@@ -911,8 +911,17 @@ void CloudObject::Update(Renderer& renderer, const std::vector<PhysicsObjectStru
 void CloudObject::setTimeframeAndRestore(unsigned int frame)
 {
   ensureFrameStore();
+  // A rigid or still cloud counted frames without recording any: scrubbing
+  // moves that count (and a rigid one's place on its orbit, taken up again at
+  // the next step), or playback would resume from where it had got to.
+  if (simulatePhysics && (dynRigid || dynStill) && coastHead > 0) {
+    const unsigned int to = std::min(frame, coastHead);
+    dynElapsed += ((double)to - (double)timeframe) * dynStepYears;
+    timeframe = to;
+  }
   if(!frameStore || frameStore->totalFrames() == 0) return;
   unsigned int maxFrame = static_cast<unsigned int>(frameStore->totalFrames()) - 1;
+  if (frame > maxFrame && timeframe > maxFrame) return;   // past the recorded part: nothing to restore
   timeframe = (frame <= maxFrame) ? frame : maxFrame;
   const void* record = frameStore->get(timeframe);
   if (record) {
@@ -928,6 +937,7 @@ void CloudObject::clearRecording()
 {
   if (frameStore) frameStore->clear();
   timeframe = 0;
+  coastHead = 0;
   dynRigid   = false;   // same as PhysicsObject::clearRecording: re-enter from the current state
   dynStill   = false;
   dynSubsteps = 1;

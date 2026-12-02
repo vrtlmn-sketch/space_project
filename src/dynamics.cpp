@@ -376,15 +376,25 @@ void UpdateSceneDynamics(std::vector<PhysicsObject>& objects,
 void TransportRigidClouds(std::vector<PhysicsObject>& objects,
                           std::vector<std::unique_ptr<CloudObject>>& clouds,
                           Renderer& renderer) {
-  if (renderer.paused || !renderer.playingForward || renderer.framesThisTick <= 0) return;
+  if (renderer.paused || renderer.framesThisTick <= 0) return;
   const double dt = units::kDtYears * (double)renderer.simSpeed;
-  const int steps = renderer.framesThisTick;
+  const bool fwd = renderer.playingForward;
   for (int k = 0; k < (int)clouds.size(); ++k) {
     if (!clouds[k]) continue;
     CloudObject& c = *clouds[k];
     if (!c.simulatePhysics) continue;
-    if (c.dynStill && !c.dynRigid) { c.timeframe += (unsigned int)steps; continue; }   // not stepped, but time passes
-    if (!c.dynRigid) continue;
+    if (!c.dynStill && !c.dynRigid) continue;
+    // These clouds record no frames, so their frame count is the only clock
+    // they have: it has to run backward too, or the playhead (which follows
+    // the furthest simulated thing) can never rewind.
+    int steps = renderer.framesThisTick;
+    if (!fwd) steps = -(int)std::min((unsigned int)steps, c.timeframe);
+    c.dynStepYears = dt;
+    if (!c.dynRigid) {                     // not stepped, but time passes
+      c.timeframe += steps;
+      c.coastHead = std::max(c.coastHead, c.timeframe);
+      continue;
+    }
     dvec3 ppos{0,0,0};
     if (c.dynParent >= 0 && c.dynParent < (int)objects.size()) ppos = objects[c.dynParent].data.position;
     else if (c.dynParent <= -2 && (-2 - c.dynParent) < (int)clouds.size() && clouds[-2 - c.dynParent])
@@ -396,7 +406,8 @@ void TransportRigidClouds(std::vector<PhysicsObject>& objects,
     const dvec3 newCom = ppos + rel;
     c.position += newCom - c.dynComWorld;
     c.dynComWorld = newCom;
-    c.timeframe += (unsigned int)steps;
+    c.timeframe += steps;
+    c.coastHead = std::max(c.coastHead, c.timeframe);
   }
 }
 

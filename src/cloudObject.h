@@ -1,5 +1,6 @@
 #pragma once
 #include <vector>
+#include <algorithm>
 #include <string>
 #include <memory>
 #include "renderedObject.h"
@@ -146,6 +147,8 @@ public:
   int    dynParent{-1};          // -1 none; >=0 object index; <0 (-2-k) cloud k
   bool   dynRigid{false};
   bool   dynStill{false};        // far too slow to see at this step: not stepped (dynamics.h)
+  unsigned int coastHead{0};     // furthest frame reached while rigid or still (no frames are recorded then)
+  double dynStepYears{0.0};      // the step it was last carried with
   int    dynSubsteps{1};         // internal integration sub-steps per frame (>=1)
   double dynT{0.0};              // internal dynamical time 2π·median r / median v (yr)
   double dynMu{0.0};
@@ -199,7 +202,7 @@ public:
 
   // Timeline accessors
   unsigned int getTimeframe() const { return timeframe; }
-  unsigned int getBufferSize() const { return frameStore ? static_cast<unsigned int>(frameStore->totalFrames()) : 0u; }
+  unsigned int getBufferSize() const { return std::max(frameStore ? static_cast<unsigned int>(frameStore->totalFrames()) : 0u, coastHead); }
   void setTimeframeAndRestore(unsigned int frame);
   void clearRecording();
   // Scale every particle's mass so the cloud's own gravity matches its
