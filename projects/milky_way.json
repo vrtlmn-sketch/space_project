@@ -6043,32 +6043,7 @@
         0.15000000596046448
       ],
       "description": "A test black hole with Sagittarius A*'s mass, drawn with a far larger lens and a cloud of matter around it.",
-      "keyframes": [
-        {
-          "frame": 1229,
-          "m": [
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0
-          ],
-          "pitch": 0.0,
-          "pos": [
-            -2.1390706986034172e-05,
-            -5.460751398672411e-06,
-            -0.0003280560198561843
-          ],
-          "roll": 0.0,
-          "rotation": 0.0,
-          "smooth": 1.0,
-          "zoom": 0.0
-        }
-      ],
+      "keyframes": [],
       "mass": 4150000.0,
       "meshPath": "",
       "name": "Test A*",
