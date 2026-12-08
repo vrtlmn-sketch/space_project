@@ -10174,7 +10174,8 @@ GLuint Renderer::RunAeMeter(GLuint srcHDR, int role) {
     glUniform1f(aeExLocExposure, rtExposure);
     glUniform1f(aeExLocLimit,    std::max(aeLimit, 1e-4f));
     // On the ground the bright thing fills the frame: it is the scene, not a highlight to hold down.
-    glUniform1f(aeExLocHiLimit,  std::max(landed ? std::max(aeHiLimit, 0.14f) : aeHiLimit, 1e-4f));
+    // Under air more so: the pale band of haze along the horizon is always the brightest region.
+    glUniform1f(aeExLocHiLimit,  std::max(landed ? std::max(aeHiLimit, landHasAir ? 0.21f : 0.14f) : aeHiLimit, 1e-4f));
     glUniform1f(aeExLocHiPower,  std::clamp(aeHiPower, 1.0f, 8.0f));
     glUniform1f(aeExLocFloor,    std::pow(2.0f, std::min(aeMaxDarkenStops, 0.0f)));
     // A frame of stars may rise exactly far enough to undo the star field

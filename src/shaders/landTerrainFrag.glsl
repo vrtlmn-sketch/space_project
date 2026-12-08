@@ -196,6 +196,7 @@ void main() {
   float cav = clamp(1.0 - 9.0 * max(max(mx.h, mz.h) - m0.h, 0.0) / max(e, 0.004) * 0.02, 0.6, 1.0);
   ao *= cav;
 
+  ao *= rockSky(vRel);
   float sunLit = S * rockShadow(vRel, Ng);
   // the sun cannot light a face turned away from it, however the detail tilts
   sunLit *= smoothstep(-0.05, 0.05, dot(Ng, uSunDir));
@@ -203,7 +204,7 @@ void main() {
   if (wet > 0.5) {
     // open liquid: only its own colour here. The surface (waves, the sky
     // mirrored in it, the sun's path) is shaded with the sky, in the composite.
-    col = mix(uColLiquid, vec3(dot(uColLiquid, vec3(0.3, 0.5, 0.2))) * vec3(0.85, 1.10, 1.05), 0.45) * (uSkyAmb * 0.85 + uSunRad * max(uSunDir.y, 0.0) * 0.20) * S;
+    col = mix(uColLiquid, vec3(dot(uColLiquid, vec3(0.3, 0.5, 0.2))) * vec3(0.85, 1.10, 1.05), 0.45) * (uSkyAmb * 0.62 + uSunRad * max(uSunDir.y, 0.0) * 0.16 * S);
   } else {
     col = shadeSurface(albedo, Nn, V, sunLit, ao, lunar, spec, gloss);
   }

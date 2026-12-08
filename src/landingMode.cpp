@@ -108,6 +108,7 @@ bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const
   in.recipe  = o.surface;
   in.radiusM = radiusM;
   in.hasAir  = o.atmosphereEnabled;
+  landHasAir = in.hasAir;
   in.seed    = o.surface.seed * 2654435761u
              + (uint32_t)(std::fabs(in.p0.x) * 9.1e5) + (uint32_t)(std::fabs(in.p0.y) * 7.3e5) + (uint32_t)(std::fabs(in.p0.z) * 5.7e5);
   RenderedObject& ro = o.renderedObject;

@@ -276,7 +276,7 @@ struct LandingSite::Impl {
   int      count[kRockLods][kRockVars]{};
   double   rockX{1e30}, rockZ{1e30};
 
-  GLuint shadowFbo{0}, shadowTex[2]{0, 0};
+  GLuint shadowFbo{0}, shadowTex[3]{0, 0, 0};   // toward the sun: near, far. Straight down: what the rocks hide of the sky
   vec3   bakedSun{0, 0, 0};
   bool   sunBaked{false};
 
@@ -369,7 +369,7 @@ void LandingSite::Impl::meshes() {
   glBindVertexArray(0);
 
   glGenFramebuffers(1, &shadowFbo);
-  for (int c = 0; c < 2; ++c) {
+  for (int c = 0; c < 3; ++c) {
     glGenTextures(1, &shadowTex[c]);
     glBindTexture(GL_TEXTURE_2D, shadowTex[c]);
     glTexStorage2D(GL_TEXTURE_2D, 1, GL_DEPTH_COMPONENT32F, kShadowRes, kShadowRes);
@@ -858,16 +858,10 @@ void LandingSite::Render(const LandFrame& f) {
   }
 
   // ── rock shadows: two square maps looking down the sun's direction ──
-  float shadowMat[2][16];
+  float shadowMat[3][16];
   const bool sunVisible = f.sunDir.y > 0.01f;
   {
-    const float Lx = f.sunDir.x, Ly = f.sunDir.y, Lz = f.sunDir.z;
-    float X[3] = { Lz, 0.0f, -Lx };                                // up x L
-    float xl = std::sqrt(X[0] * X[0] + X[2] * X[2]);
-    if (xl < 1e-4f) { X[0] = 1; X[2] = 0; xl = 1; }
-    X[0] /= xl; X[2] /= xl;
-    const float Y[3] = { Ly * X[2] - Lz * X[1], Lz * X[0] - Lx * X[2], Lx * X[1] - Ly * X[0] };   // L x X
-    const float radii[2] = { 40.0f, 520.0f };
+    const float radii[3] = { 40.0f, 520.0f, 40.0f };
     glBindFramebuffer(GL_FRAMEBUFFER, m.shadowFbo);
     glDrawBuffer(GL_NONE);
     glViewport(0, 0, kShadowRes, kShadowRes);
@@ -878,7 +872,13 @@ void LandingSite::Render(const LandFrame& f) {
     rk.i("uDepthOnly", 1);
     rk.f3("uCamSite", (float)cx, (float)cy, (float)cz);
     rk.f("uRadiusM", (float)in.radiusM);
-    for (int c = 0; c < 2; ++c) {
+    for (int c = 0; c < 3; ++c) {
+      const float Lx = c == 2 ? 0.0f : f.sunDir.x, Ly = c == 2 ? 1.0f : f.sunDir.y, Lz = c == 2 ? 0.0f : f.sunDir.z;
+      float X[3] = { Lz, 0.0f, -Lx };                                // up x L
+      float xl = std::sqrt(X[0] * X[0] + X[2] * X[2]);
+      if (xl < 1e-4f) { X[0] = 1; X[2] = 0; xl = 1; }
+      X[0] /= xl; X[2] /= xl;
+      const float Y[3] = { Ly * X[2] - Lz * X[1], Lz * X[0] - Lx * X[2], Lx * X[1] - Ly * X[0] };   // L x X
       const float Rr = radii[c], D = 2.0f * Rr, texel = 2.0f * Rr / (float)kShadowRes;
       const double px = cx * X[0] + cy * X[1] + cz * X[2], py = cx * Y[0] + cy * Y[1] + cz * Y[2];
       const float ox = -(float)std::fmod(px, (double)texel) / Rr, oy = -(float)std::fmod(py, (double)texel) / Rr;
@@ -890,10 +890,10 @@ void LandingSite::Render(const LandFrame& f) {
       glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m.shadowTex[c], 0);
       glClearDepth(1.0);
       glClear(GL_DEPTH_BUFFER_BIT);
-      if (!sunVisible) continue;
+      if (!sunVisible && c < 2) continue;
       rk.m4("uShadowMat", M);
       // stones are too small to matter in the wide map
-      for (int l = (c == 0 ? 0 : 1); l < kRockLods; ++l)
+      for (int l = (c == 1 ? 1 : 0); l < kRockLods; ++l)
         for (int v = 0; v < kRockVars; ++v) {
           if (m.count[l][v] <= 0) continue;
           glBindVertexArray(m.rock[l][v].vao);
@@ -940,6 +940,7 @@ void LandingSite::Render(const LandFrame& f) {
     }
     u.i("uShadowNear", 5); u.i("uShadowFar", 6);
     u.m4("uShadowMatNear", shadowMat[0]); u.m4("uShadowMatFar", shadowMat[1]);
+    u.i("uShadowTop", 8); u.m4("uShadowMatTop", shadowMat[2]);
     u.f("uShadowOn", sunVisible ? 1.0f : 0.0f);
     const SurfaceRecipe& r = in.recipe;
     u.f("uSeed", (float)(r.seed % 100003U) + 1.0f);
@@ -957,6 +958,7 @@ void LandingSite::Render(const LandFrame& f) {
   glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D, in.planetTex);
   glActiveTexture(GL_TEXTURE5); glBindTexture(GL_TEXTURE_2D, m.shadowTex[0]);
   glActiveTexture(GL_TEXTURE6); glBindTexture(GL_TEXTURE_2D, m.shadowTex[1]);
+  glActiveTexture(GL_TEXTURE8); glBindTexture(GL_TEXTURE_2D, m.shadowTex[2]);
 
   const U t{m.progTerrain};
   glUseProgram(m.progTerrain);

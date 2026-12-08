@@ -9,6 +9,8 @@ uniform int   uFillCount;
 uniform sampler2DShadow uShadowNear, uShadowFar;
 uniform mat4  uShadowMatNear, uShadowMatFar;   // camera-relative local -> shadow clip
 uniform float uShadowOn;
+uniform sampler2DShadow uShadowTop;            // the rocks seen from straight above
+uniform mat4  uShadowMatTop;
 
 float cascade(sampler2DShadow s, mat4 m, vec3 rel, vec3 n, float texel) {
   vec4 p = m * vec4(rel + n * texel * 1.5, 1.0);
@@ -29,6 +31,28 @@ float rockShadow(vec3 rel, vec3 n) {
   if (a >= 0.0) return a;
   float b = cascade(uShadowFar, uShadowMatFar, rel, n, 0.3);
   return (b >= 0.0) ? b : 1.0;
+}
+
+// How much of the sky the rocks around a point of ground hide: 1 = open.
+// Without it a stone on ground that the sun does not reach has nothing under
+// it at all, and floats.
+float rockSky(vec3 rel) {
+  vec4 p = uShadowMatTop * vec4(rel + vec3(0.0, 0.03, 0.0), 1.0);
+  vec3 c = vec3(p.xy * 0.5 + 0.5, p.z);
+  float edge = min(min(c.x, c.y), min(1.0 - c.x, 1.0 - c.y));
+  if (edge < 0.03) return 1.0;
+  float sum = 0.0, wsum = 0.0;
+  // turned differently at every pixel: a fixed ring of taps prints copies of each rock's outline beside it
+  float turn = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  for (int i = 0; i < 16; ++i) {
+    float r = (float(i) + 0.5) / 16.0, a = float(i) * 2.399963 + turn;
+    float rad = 0.05 + 0.85 * r * r;                       // metres: most taps close in, a few reaching a boulder's width
+    float w = 1.0 - 0.7 * r;
+    sum += w * texture(uShadowTop, vec3(c.xy + vec2(cos(a), sin(a)) * rad / 40.0 * 0.5, c.z - 0.00006));
+    wsum += w;
+  }
+  float open = sum / wsum;
+  return mix(1.0, 1.0 - 0.85 * clamp((1.0 - open) * 2.2, 0.0, 1.0), smoothstep(0.03, 0.12, edge));
 }
 
 // A dusty surface: between Lambert and the flat, edge-bright look of regolith,

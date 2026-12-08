@@ -985,6 +985,7 @@ public:
   // Search and the quit dialog also free the cursor while they are open.
   // ── Landing: standing on a planet (landingMode.cpp) ──
   bool   landed{false};
+  bool landHasAir{false};
   bool   landHeadless{false};      // set by the harness: stay landed outside exploration
   int    landObj{-1};
   int    landRequest{0};           // l was pressed
