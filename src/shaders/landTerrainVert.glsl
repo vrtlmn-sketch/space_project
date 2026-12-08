@@ -5,6 +5,7 @@
 layout (location = 0) in vec2 aGrid;       // cell coordinates, -N/2 .. N/2
 
 #include "land_sample.glsl"
+#include "land_grass.glsl"
 
 uniform float uRingStep;      // metres per cell
 uniform vec2  uRingCentre;    // site coords, snapped to this ring's grid
@@ -20,6 +21,21 @@ out float vHeight;
 void main() {
   vec2 xz = uRingCentre + aGrid * uRingStep;
   float h = siteHeight(xz, uRingStep);
+  // Past the last real tree the ground is raised to the tops of the crowns:
+  // far hills then carry the lumpy outline of a forest and none of its trees.
+  if (uForestP.x > 0.5) {
+    float dd = length(xz - uCamSite.xz);
+    float shell = smoothstep(uForestP.z * 0.82, uForestP.z * 1.0, dd);
+    if (shell > 0.0) {
+      int fl; float ff, flod;
+      levelFor(xz, uRingStep, fl, ff, flod);
+      vec3 fuv = levelUV(xz, fl);
+      float wet = textureLod(uLA, fuv, 0.0).a;
+      float st  = length(textureLod(uLN, fuv, 0.0).xy);
+      float fo  = forestAt(xz) * (wet > 0.5 ? 0.0 : 1.0) * (1.0 - smoothstep(0.55, 0.9, st));
+      h += uForestP.w * fo * shell * (0.65 + 0.7 * ggNoise(xz * 0.09) * ggNoise(xz * 0.031 + 4.0) * 2.0);
+    }
+  }
   // Under the finer ring this one only has to fill what the finer ring's
   // coarser edge might leave open, so it sits a touch lower there.
   if (uInner.w > 0.5) {

@@ -18,6 +18,8 @@ struct LandInputs {
   uint32_t seed{1};
   float    plants{0.0f};          // 0 = nothing grows here
   bool     pictured{false};       // the globe's picture says where it is green
+  float    forest{0.0f};          // how wooded the country round the landing point is, 0..1
+  float    warmth{0.6f};          // 0 = cold (conifers), 1 = hot (palms)
   float    climate{1.0f};         // how well things grow at this spot, 0..1 (generated planets)
 };
 

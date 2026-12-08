@@ -10,6 +10,14 @@ uniform int   uHasPlanetTex;
 uniform vec3  uPlanetColor;
 uniform vec4  uPlants;            // amount (0 = none), 1 = the picture says where, climate here, blade height in metres
 uniform float uGrassSeed;
+uniform sampler2D uForest;        // how wooded the ground is, repeating
+uniform vec4  uForestP;           // 1 = there is forest, 1 / the map's width in metres, how far out trees are drawn, canopy height
+uniform vec3  uCanopyCol;
+
+float forestAt(vec2 xz) {
+  if (uForestP.x < 0.5) return 0.0;
+  return textureLod(uForest, xz * uForestP.y, 0.0).r;
+}
 
 vec3 planetColour(vec2 xz) {
   if (uHasPlanetTex == 0) return uPlanetColor;
@@ -51,7 +59,7 @@ float grassCover(vec2 xz, vec3 pc, float steep, float wet, float fw) {
   // only decide how solid it is. Where the place says yes, the noise alone
   // never takes it all away.
   float f = where * (0.45 + 1.1 * uPlants.x) - 0.75 + 0.22 * prov + 0.28 * clump + 0.20 * fine;
-  return smoothstep(0.0, 0.30, f) * (1.0 - smoothstep(0.45, 0.85, steep));
+  return smoothstep(0.0, 0.30, f) * (1.0 - smoothstep(0.45, 0.85, steep)) * (1.0 - 0.6 * forestAt(xz));
 }
 // 0 = lush, 1 = dry and yellow.
 float grassDry(vec2 xz) {

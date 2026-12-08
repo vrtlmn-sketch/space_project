@@ -1,8 +1,11 @@
 #include "landing.h"
+#include "landTrees.h"
 #include "renderedObject.h"
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -143,6 +146,37 @@ float VNoise(float x, float y, float salt) {
 }
 
 struct RockInst { float pos[4]; float quat[4]; float scale[4]; };
+struct TreeInst { float pos[4]; float par[4]; };
+
+constexpr int   kTreeVars   = 4;
+constexpr int   kTreeKinds  = kTreeSpecies * kTreeVars;
+constexpr int   kForestN    = 512;
+constexpr float kForestM    = 8192.0f;      // the forest map repeats every this many metres
+constexpr float kTreeReach  = 900.0f;
+constexpr float kTreeLodRef = 48.0f;
+// A tree is its real mesh out to the end of the fade and its photograph from the start of it.
+constexpr float kTreeFade0 = 46.0f, kTreeFade1 = 60.0f, kBushFade0 = 16.0f, kBushFade1 = 24.0f;
+constexpr float kBushReach = 260.0f;
+constexpr float kScatterStep = 12.0f;       // trees are re-sorted when the camera has moved this far
+constexpr int   kImpTile = 160, kImpCols = 8, kImpRows = 2, kImpSide = 12;   // photographs: 12 from the side, 4 from above
+const float kLeafCol[kTreeSpecies][3] = { {0.042f, 0.078f, 0.048f}, {0.105f, 0.180f, 0.050f}, {0.065f, 0.130f, 0.035f}, {0.085f, 0.160f, 0.045f}, {0.080f, 0.150f, 0.045f} };
+const float kBarkCol[kTreeSpecies][3] = { {0.100f, 0.075f, 0.055f}, {0.200f, 0.165f, 0.125f}, {0.120f, 0.095f, 0.070f}, {0.220f, 0.180f, 0.130f}, {0.110f, 0.085f, 0.060f} };
+const float kLeafAspect[kTreeSpecies] = { 0.42f, 1.0f, 0.62f, 0.16f, 1.0f };
+const int   kLeafKind[kTreeSpecies]   = { 0, 1, 2, 3, 1 };
+constexpr int kBush = 4;
+
+int TreeSpeciesFor(float warmth) { return warmth < 0.30f ? 0 : warmth < 0.58f ? 1 : warmth < 0.82f ? 2 : 3; }
+
+// Value noise that repeats every `period` cells.
+float PNoise(float x, float y, int period, float salt) {
+  const float fx0 = std::floor(x), fy0 = std::floor(y);
+  float fx = x - fx0, fy = y - fy0;
+  fx = fx * fx * (3.0f - 2.0f * fx); fy = fy * fy * (3.0f - 2.0f * fy);
+  auto w = [period](float v) { int i = (int)v % period; if (i < 0) i += period; return (float)i; };
+  const float a = Hash2(w(fx0), w(fy0), salt), b = Hash2(w(fx0 + 1), w(fy0), salt);
+  const float c = Hash2(w(fx0), w(fy0 + 1), salt), d = Hash2(w(fx0 + 1), w(fy0 + 1), salt);
+  return (a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy;
+}
 
 // ── rock meshes: a ball cut by random planes into facets, then roughened ──
 struct MeshData { std::vector<float> v; std::vector<unsigned> idx; };
@@ -256,7 +290,7 @@ struct Air {
 }  // namespace
 
 struct LandingSite::Impl {
-  GLuint progGen{0}, progErode{0}, progTerrain{0}, progRock{0}, progComp{0}, progGrass{0};
+  GLuint progGen{0}, progErode{0}, progTerrain{0}, progRock{0}, progComp{0}, progGrass{0}, progTree{0};
   GLuint fbo{0}, vaoTri{0};
   GLuint texH[2]{0, 0}, texA[2]{0, 0}, parentH{0}, parentA{0}, texDelta{0}, texFlow{0};
   GLuint arrH{0}, arrA{0}, arrN{0}, arrS{0};
@@ -276,6 +310,16 @@ struct LandingSite::Impl {
   int      count[kRockLods][kRockVars]{};
   double   rockX{1e30}, rockZ{1e30};
 
+  struct TreeGpu { GLuint vao{0}, vbo{0}, ibo{0}; int nTrunk{0}, nMain{0}, nStem{0}, cards{0}; float height{1}, crownY{0}, crownR{1}, boundY{0}, boundR{1}; };
+  TreeGpu  tree[kTreeKinds];
+  bool     treesBuilt{false};
+  GLuint   treeInstVbo{0}, forestTex{0}, impVao{0}, impCol{0}, impNrm{0}, progImp{0};
+  std::vector<unsigned char> forest;       // kForestN squared: how wooded, 0..255
+  bool     forestOn{false};
+  int      tfirst[2][kTreeKinds]{};          // 0 = real meshes, 1 = photographs
+  int      tcount[2][kTreeKinds]{};
+  double   treeX{1e30}, treeZ{1e30};
+
   GLuint shadowFbo{0}, shadowTex[3]{0, 0, 0};   // toward the sun: near, far. Straight down: what the rocks hide of the sky
   vec3   bakedSun{0, 0, 0};
   bool   sunBaked{false};
@@ -292,6 +336,11 @@ struct LandingSite::Impl {
   int   levelAt(double x, double z) const;
   void  scatterRocks(const LandInputs& in, double cx, double cz, const LandingSite& site);
   void  bakeShadow(const LandInputs& in, const vec3& sun, float sunSize);
+  void  treeMeshes();
+  void  bakeImpostors();
+  void  buildForest(const LandInputs& in);
+  float forestAt(double x, double z) const;
+  void  scatterTrees(const LandInputs& in, double cx, double cz, const LandingSite& site);
 };
 
 bool LandingSite::Impl::programs() {
@@ -309,7 +358,292 @@ bool LandingSite::Impl::programs() {
   // Grass is an extra: a site without it is still a site.
   progGrass = LinkProgram({ CompileStage(GL_VERTEX_SHADER, ReadWithIncludes(d + "landGrassVert.glsl"), "landGrassVert"),
                             CompileStage(GL_FRAGMENT_SHADER, ReadWithIncludes(d + "landGrassFrag.glsl"), "landGrassFrag") }, "grass");
+  progTree = LinkProgram({ CompileStage(GL_VERTEX_SHADER, ReadWithIncludes(d + "landTreeVert.glsl"), "landTreeVert"),
+                           CompileStage(GL_FRAGMENT_SHADER, ReadWithIncludes(d + "landTreeFrag.glsl"), "landTreeFrag") }, "tree");
+  progImp = LinkProgram({ CompileStage(GL_VERTEX_SHADER, ReadWithIncludes(d + "landImpostorVert.glsl"), "landImpostorVert"),
+                          CompileStage(GL_FRAGMENT_SHADER, ReadWithIncludes(d + "landImpostorFrag.glsl"), "landImpostorFrag") }, "impostor");
   return progGen && progErode && progTerrain && progRock && progComp;
+}
+
+void LandingSite::Impl::treeMeshes() {
+  if (treesBuilt) return;
+  treesBuilt = true;
+  glGenBuffers(1, &treeInstVbo);
+  glBindBuffer(GL_ARRAY_BUFFER, treeInstVbo);
+  glBufferData(GL_ARRAY_BUFFER, sizeof(TreeInst), nullptr, GL_DYNAMIC_DRAW);
+  for (int k = 0; k < kTreeKinds; ++k) {
+    const TreeMesh t = BuildTree(k / kTreeVars, (uint32_t)(k * 7919 + 17));
+    TreeGpu& g = tree[k];
+    g.nTrunk = t.nTrunk; g.nMain = t.nMain; g.nStem = t.nStem; g.cards = t.cards;
+    g.height = t.height; g.crownY = t.crownY; g.crownR = t.crownR; g.boundY = t.boundY; g.boundR = t.boundR;
+    glGenVertexArrays(1, &g.vao);
+    glBindVertexArray(g.vao);
+    glGenBuffers(1, &g.vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, g.vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(t.v.size() * sizeof(float)), t.v.data(), GL_STATIC_DRAW);
+    const GLsizei st = kTreeVerts * sizeof(float);
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, st, nullptr);
+    glEnableVertexAttribArray(1); glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, st, (void*)(3 * sizeof(float)));
+    glEnableVertexAttribArray(2); glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, st, (void*)(6 * sizeof(float)));
+    glEnableVertexAttribArray(3); glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, st, (void*)(10 * sizeof(float)));
+    glBindBuffer(GL_ARRAY_BUFFER, treeInstVbo);
+    glEnableVertexAttribArray(4); glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(TreeInst), nullptr);
+    glEnableVertexAttribArray(5); glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, sizeof(TreeInst), (void*)(4 * sizeof(float)));
+    glVertexAttribDivisor(4, 1); glVertexAttribDivisor(5, 1);
+    glGenBuffers(1, &g.ibo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g.ibo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(t.idx.size() * sizeof(unsigned)), t.idx.data(), GL_STATIC_DRAW);
+  }
+  glGenVertexArrays(1, &impVao);
+  glBindVertexArray(impVao);
+  glBindBuffer(GL_ARRAY_BUFFER, treeInstVbo);
+  glEnableVertexAttribArray(4); glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(TreeInst), nullptr);
+  glEnableVertexAttribArray(5); glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, sizeof(TreeInst), (void*)(4 * sizeof(float)));
+  glVertexAttribDivisor(4, 1); glVertexAttribDivisor(5, 1);
+  glBindVertexArray(0);
+  bakeImpostors();
+}
+
+// Photograph every tree once: from twelve directions round it and four from
+// above, into one sheet a tree. Colour in one texture; in the other, which
+// way each bit faces and how much of the sky the rest of the tree leaves it.
+void LandingSite::Impl::bakeImpostors() {
+  GLint prevFbo = 0, prevProg = 0, prevVao = 0, vp[4], prevDepthFunc = GL_GREATER;
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+  glGetIntegerv(GL_CURRENT_PROGRAM, &prevProg);
+  glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prevVao);
+  glGetIntegerv(GL_VIEWPORT, vp);
+  glGetIntegerv(GL_DEPTH_FUNC, &prevDepthFunc);
+  const GLboolean wasBlend = glIsEnabled(GL_BLEND), wasDepth = glIsEnabled(GL_DEPTH_TEST),
+                  wasCull = glIsEnabled(GL_CULL_FACE), wasScissor = glIsEnabled(GL_SCISSOR_TEST);
+  GLboolean wasDepthMask = GL_TRUE; glGetBooleanv(GL_DEPTH_WRITEMASK, &wasDepthMask);
+
+  const int W = kImpTile * kImpCols, H = kImpTile * kImpRows;
+  for (GLuint* t : { &impCol, &impNrm }) {
+    glGenTextures(1, t);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, *t);
+    glTexStorage3D(GL_TEXTURE_2D_ARRAY, 5, GL_RGBA8, W, H, kTreeKinds);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  }
+  GLuint bfbo = 0, rbo = 0;
+  glGenFramebuffers(1, &bfbo);
+  glBindFramebuffer(GL_FRAMEBUFFER, bfbo);
+  glGenRenderbuffers(1, &rbo);
+  glBindRenderbuffer(GL_RENDERBUFFER, rbo);
+  glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT32F, W, H);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, rbo);
+  const GLenum two[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
+
+  const TreeInst one{ {0, 0, 0, 0}, {1, 0, 0.5f, 1} };
+  glBindBuffer(GL_ARRAY_BUFFER, treeInstVbo);
+  glBufferData(GL_ARRAY_BUFFER, sizeof(TreeInst), &one, GL_DYNAMIC_DRAW);
+
+  glDisable(GL_BLEND); glDisable(GL_CULL_FACE); glDisable(GL_SCISSOR_TEST);
+  glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE); glDepthFunc(GL_LESS);
+  const U u{progTree};
+  glUseProgram(progTree);
+  u.i("uBake", 1); u.i("uDepthOnly", 0);
+  u.f3("uLod", kTreeLodRef, 1.0f, 1.0f);
+  for (int k = 0; k < kTreeKinds; ++k) {
+    const TreeGpu& T = tree[k];
+    const int sp = k / kTreeVars;
+    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, impCol, 0, k);
+    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, impNrm, 0, k);
+    glDrawBuffers(2, two);
+    glViewport(0, 0, W, H);
+    // empty texels hold the leaf colour, so the edge of a crown does not darken as it shrinks
+    const float c0[4] = { kLeafCol[sp][0], kLeafCol[sp][1], kLeafCol[sp][2], 0.0f }, c1[4] = { 0.5f, 1.0f, 0.5f, 1.0f };
+    glClearBufferfv(GL_COLOR, 0, c0);
+    glClearBufferfv(GL_COLOR, 1, c1);
+    glClearDepth(1.0);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    u.f4("uTree", T.height, T.crownY, T.crownR, kLeafAspect[sp]);
+    u.i("uLeafKind", kLeafKind[sp]);
+    u.f3("uLod", kTreeLodRef, 1.0f, sp == 0 ? 1.4f : 1.15f);
+    u.f3("uLeafCol", kLeafCol[sp][0], kLeafCol[sp][1], kLeafCol[sp][2]);
+    u.f3("uBarkCol", kBarkCol[sp][0], kBarkCol[sp][1], kBarkCol[sp][2]);
+    glBindVertexArray(T.vao);
+    for (int t = 0; t < kImpCols * kImpRows; ++t) {
+      const bool top = t >= kImpSide;
+      const float az = 6.2831853f * (top ? (float)(t - kImpSide) / 4.0f : (float)t / (float)kImpSide);
+      const float el = top ? 0.96f : 0.14f;
+      const float f[3] = { std::cos(el) * std::cos(az), std::sin(el), std::cos(el) * std::sin(az) };
+      float r[3] = { f[2], 0.0f, -f[0] };
+      const float rl = std::sqrt(r[0] * r[0] + r[2] * r[2]); r[0] /= rl; r[2] /= rl;
+      const float up[3] = { f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0] };
+      const float R = T.boundR, cy = T.boundY;
+      float M[16] = { r[0] / R, up[0] / R, -f[0] / (2 * R), 0,
+                      r[1] / R, up[1] / R, -f[1] / (2 * R), 0,
+                      r[2] / R, up[2] / R, -f[2] / (2 * R), 0,
+                      -cy * r[1] / R, -cy * up[1] / R, 0.5f + cy * f[1] / (2 * R), 1 };
+      glViewport((t % kImpCols) * kImpTile, (t / kImpCols) * kImpTile, kImpTile, kImpTile);
+      u.m4("uBakeMat", M);
+      u.f3("uBakeDir", f[0], f[1], f[2]);
+      glDrawElementsInstancedBaseInstance(GL_TRIANGLES, T.nStem, GL_UNSIGNED_INT, nullptr, 1, 0);
+      glDrawElementsInstancedBaseInstance(GL_TRIANGLES, T.cards * 6, GL_UNSIGNED_INT, (void*)((size_t)T.nStem * sizeof(unsigned)), 1, 0);
+    }
+  }
+  u.i("uBake", 0);
+  glClearDepth(0.0);
+  for (GLuint t : { impCol, impNrm }) { glBindTexture(GL_TEXTURE_2D_ARRAY, t); glGenerateMipmap(GL_TEXTURE_2D_ARRAY); }
+  glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFbo);
+  glDeleteFramebuffers(1, &bfbo);
+  glDeleteRenderbuffers(1, &rbo);
+  glViewport(vp[0], vp[1], vp[2], vp[3]);
+  glUseProgram((GLuint)prevProg);
+  glBindVertexArray((GLuint)prevVao);
+  glDepthFunc((GLenum)prevDepthFunc);
+  glDepthMask(wasDepthMask);
+  if (wasBlend) glEnable(GL_BLEND);
+  if (!wasDepth) glDisable(GL_DEPTH_TEST);
+  if (wasCull) glEnable(GL_CULL_FACE);
+  if (wasScissor) glEnable(GL_SCISSOR_TEST);
+}
+
+// Where the woods are: provinces a kilometre across broken into stands and
+// clearings, with a glade round the landing point so that you arrive looking
+// at a forest and not at a trunk.
+void LandingSite::Impl::buildForest(const LandInputs& in) {
+  forestOn = in.forest > 0.01f && progTree != 0 && progImp != 0;
+  treeX = treeZ = 1e30;
+  for (auto& b : tcount) for (int& c : b) c = 0;
+  if (!forestOn) { forest.clear(); return; }
+  treeMeshes();
+  forest.resize((size_t)kForestN * kForestN);
+  const float salt = (float)(in.seed % 977U) + 300.0f;
+  const float thr = 0.74f - 0.52f * in.forest;
+  for (int j = 0; j < kForestN; ++j)
+    for (int i = 0; i < kForestN; ++i) {
+      const float u = ((float)i + 0.5f) / kForestN, v = ((float)j + 0.5f) / kForestN;
+      const float n = 0.55f * PNoise(u * 8.0f, v * 8.0f, 8, salt) + 0.30f * PNoise(u * 32.0f, v * 32.0f, 32, salt + 3.0f)
+                    + 0.15f * PNoise(u * 128.0f, v * 128.0f, 128, salt + 7.0f);
+      float d = std::clamp((n - thr) / 0.10f, 0.0f, 1.0f); d = d * d * (3.0f - 2.0f * d);
+      const float wx = (u > 0.5f ? u - 1.0f : u) * kForestM, wz = (v > 0.5f ? v - 1.0f : v) * kForestM;
+      float g = std::clamp((std::sqrt(wx * wx + wz * wz) - 30.0f) / 80.0f, 0.0f, 1.0f); g = g * g * (3.0f - 2.0f * g);
+      forest[(size_t)j * kForestN + i] = (unsigned char)(255.0f * d * (0.07f + 0.93f * g) + 0.5f);
+    }
+  if (!forestTex) glGenTextures(1, &forestTex);
+  glBindTexture(GL_TEXTURE_2D, forestTex);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, kForestN, kForestN, 0, GL_RED, GL_UNSIGNED_BYTE, forest.data());
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+}
+
+float LandingSite::Impl::forestAt(double x, double z) const {
+  if (forest.empty()) return 0.0f;
+  double u = x / kForestM * kForestN - 0.5, v = z / kForestM * kForestN - 0.5;
+  const double fu = std::floor(u), fv = std::floor(v);
+  const float tx = (float)(u - fu), ty = (float)(v - fv);
+  auto at = [&](long i, long j) {
+    i %= kForestN; if (i < 0) i += kForestN;
+    j %= kForestN; if (j < 0) j += kForestN;
+    return (float)forest[(size_t)j * kForestN + (size_t)i] / 255.0f;
+  };
+  const long i = (long)fu, j = (long)fv;
+  const float a = at(i, j) + (at(i + 1, j) - at(i, j)) * tx, b = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * tx;
+  return a + (b - a) * ty;
+}
+
+// One tree to a 7 m cell at most, where the forest map says so. The same tree
+// is the same tree at any distance: near, its mesh; far, its photograph; and
+// both for a stretch between, where one fades into the other.
+void LandingSite::Impl::scatterTrees(const LandInputs& in, double cx, double cz, const LandingSite& site) {
+  treeX = cx; treeZ = cz;
+  std::vector<TreeInst> bucket[2][kTreeKinds];
+  const float slack = kScatterStep * 1.5f;
+  auto place = [&](int kind, const TreeInst& q, float dist, float fade0, float fade1) {
+    if (dist < fade1 + slack) bucket[0][kind].push_back(q);
+    if (dist > fade0 - slack) bucket[1][kind].push_back(q);
+  };
+  const float cell = 7.0f, salt = (float)(in.seed % 977U) + 500.0f;
+  const long i0 = (long)std::floor((cx - kTreeReach) / cell), i1 = (long)std::floor((cx + kTreeReach) / cell);
+  const long j0 = (long)std::floor((cz - kTreeReach) / cell), j1 = (long)std::floor((cz + kTreeReach) / cell);
+  for (long j = j0; j <= j1; ++j)
+    for (long i = i0; i <= i1; ++i) {
+      const float fi = (float)i, fj = (float)j;
+      const double x = ((double)i + 0.1 + 0.8 * Hash2(fi, fj, salt + 1.0f)) * cell;
+      const double z = ((double)j + 0.1 + 0.8 * Hash2(fi, fj, salt + 2.0f)) * cell;
+      const double dx = x - cx, dz = z - cz, d2 = dx * dx + dz * dz;
+      if (d2 > (double)kTreeReach * kTreeReach) continue;
+      const float dens = forestAt(x, z);
+      // woods where the map says, and now and then a tree standing alone in the open
+      if (Hash2(fi, fj, salt) > std::max(dens * 0.92f, 0.006f)) continue;
+      const int l = levelAt(x, z);
+      float A[4]; sampleA(l, x, z, A);
+      if (A[3] > 0.5f) continue;
+      const float sp = std::max(levelSpacing(l), 1.0f);
+      const float sx = (sampleH(l, x + sp, z) - sampleH(l, x - sp, z)) / (2.0f * sp);
+      const float sz = (sampleH(l, x, z + sp) - sampleH(l, x, z - sp)) / (2.0f * sp);
+      if (sx * sx + sz * sz > 0.55f * 0.55f) continue;
+      const int species = TreeSpeciesFor(in.warmth + (Hash2(fi, fj, salt + 4.0f) - 0.5f) * 0.16f);
+      const int var = std::min((int)(Hash2(fi, fj, salt + 5.0f) * (float)kTreeVars), kTreeVars - 1);
+      TreeInst q;
+      q.pos[0] = (float)x; q.pos[1] = site.Height(x, z) - 0.15f; q.pos[2] = (float)z;
+      q.pos[3] = Hash2(fi, fj, salt + 6.0f) * 100.0f;
+      // Taller in the heart of a wood than at its edge; now and then a giant, more often a youngster.
+      const float u7 = Hash2(fi, fj, salt + 7.0f);
+      float size = 0.55f + 0.75f * u7 * u7 + (u7 > 0.94f ? 0.35f : 0.0f);
+      if (Hash2(fi, fj, salt + 10.0f) < 0.18f) size *= 0.45f;
+      q.par[0] = size * (dens > 0.05f ? 0.55f + 0.65f * dens * dens : 1.0f);
+      q.par[1] = 6.2831853f * Hash2(fi, fj, salt + 8.0f);
+      q.par[2] = Hash2(fi, fj, salt + 9.0f);
+      q.par[3] = 0.80f + 0.45f * Hash2(fi, fj, salt + 11.0f);
+      place(species * kTreeVars + var, q, (float)std::sqrt(d2), kTreeFade0, kTreeFade1);
+    }
+  // Bushes: thickest along the edge of a wood, some under it, a few in the open.
+  {
+    const float bc = 3.5f;
+    const long a0 = (long)std::floor((cx - kBushReach) / bc), a1 = (long)std::floor((cx + kBushReach) / bc);
+    const long b0 = (long)std::floor((cz - kBushReach) / bc), b1 = (long)std::floor((cz + kBushReach) / bc);
+    for (long j = b0; j <= b1; ++j)
+      for (long i = a0; i <= a1; ++i) {
+        const float fi = (float)i, fj = (float)j;
+        const double x = ((double)i + Hash2(fi, fj, salt + 21.0f)) * bc, z = ((double)j + Hash2(fi, fj, salt + 22.0f)) * bc;
+        const double dx = x - cx, dz = z - cz, d2 = dx * dx + dz * dz;
+        if (d2 > (double)kBushReach * kBushReach) continue;
+        const float dens = forestAt(x, z);
+        const float clump = VNoise((float)x / 18.0f, (float)z / 18.0f, salt + 23.0f);
+        const float p = (0.02f + 0.55f * dens * (1.0f - dens) * 4.0f + 0.22f * dens) * (0.3f + 1.4f * clump);
+        if (Hash2(fi, fj, salt + 20.0f) > p) continue;
+        const int l = levelAt(x, z);
+        float A[4]; sampleA(l, x, z, A);
+        if (A[3] > 0.5f) continue;
+        TreeInst q;
+        q.pos[0] = (float)x; q.pos[1] = site.Height(x, z) - 0.05f; q.pos[2] = (float)z;
+        q.pos[3] = Hash2(fi, fj, salt + 24.0f) * 100.0f;
+        const float u = Hash2(fi, fj, salt + 25.0f);
+        q.par[0] = 0.35f + 1.3f * u * u;
+        q.par[1] = 6.2831853f * Hash2(fi, fj, salt + 26.0f);
+        q.par[2] = Hash2(fi, fj, salt + 27.0f);
+        q.par[3] = 0.9f + 0.6f * Hash2(fi, fj, salt + 28.0f);
+        const int var = std::min((int)(Hash2(fi, fj, salt + 29.0f) * (float)kTreeVars), kTreeVars - 1);
+        place(kBush * kTreeVars + var, q, (float)std::sqrt(d2), kBushFade0, kBushFade1);
+      }
+  }
+  std::vector<TreeInst> all;
+  for (int b = 0; b < 2; ++b)
+    for (int k = 0; k < kTreeKinds; ++k) {
+      tfirst[b][k] = (int)all.size();
+      tcount[b][k] = (int)bucket[b][k].size();
+      all.insert(all.end(), bucket[b][k].begin(), bucket[b][k].end());
+    }
+  glBindBuffer(GL_ARRAY_BUFFER, treeInstVbo);
+  glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(std::max<size_t>(all.size(), 1) * sizeof(TreeInst)),
+               all.empty() ? nullptr : all.data(), GL_DYNAMIC_DRAW);
+  if (std::getenv("LAND_TREE_DEBUG")) {
+    std::cerr << "[trees] leaves/stem triangles:";
+    for (int k = 0; k < kTreeKinds; k += kTreeVars) std::cerr << ' ' << tree[k].cards << '/' << tree[k].nStem / 3;
+    int n0 = 0, n1 = 0;
+    for (int k = 0; k < kTreeKinds; ++k) { n0 += tcount[0][k]; n1 += tcount[1][k]; }
+    std::cerr << "\n[trees] " << n0 << " as meshes, " << n1 << " as photographs\n";
+  }
 }
 
 void LandingSite::Impl::meshes() {
@@ -655,6 +989,7 @@ bool LandingSite::Build(const LandInputs& inp) {
   if (wasBlend) glEnable(GL_BLEND);
   if (wasDepth) glEnable(GL_DEPTH_TEST);
   if (wasCull) glEnable(GL_CULL_FACE);
+  m.buildForest(in);
   if (wasScissor) glEnable(GL_SCISSOR_TEST);
   ready = true;
   return true;
@@ -791,8 +1126,12 @@ void LandingSite::Render(const LandFrame& f) {
   GLboolean wasDepthMask = GL_TRUE; glGetBooleanv(GL_DEPTH_WRITEMASK, &wasDepthMask);
   glDisable(GL_SCISSOR_TEST); glDisable(GL_CULL_FACE); glDisable(GL_BLEND);
 
+  static const bool timeIt = std::getenv("LAND_TIME") != nullptr;
+  std::chrono::steady_clock::time_point t0;
+  if (timeIt) { glFinish(); t0 = std::chrono::steady_clock::now(); }
   const double cx = f.camSite[0], cy = f.camSite[1], cz = f.camSite[2];
   if (std::fabs(cx - m.rockX) > 1.5 || std::fabs(cz - m.rockZ) > 1.5) m.scatterRocks(in, cx, cz, *this);
+  if (m.forestOn && (std::fabs(cx - m.treeX) > kScatterStep || std::fabs(cz - m.treeZ) > kScatterStep)) m.scatterTrees(in, cx, cz, *this);
 
   // ── the sun, through the air ──
   const Air air{ in.radiusM, std::max((double)f.thickM, 1.0), (double)f.falloff };
@@ -860,6 +1199,45 @@ void LandingSite::Render(const LandFrame& f) {
     if (!m.sunBaked || dot < 0.999998f) m.bakeShadow(in, f.sunDir, f.sunSize);
   }
 
+  // Near trees as meshes. `share` > 0 fixes how much of each crown is drawn; otherwise distance decides.
+  auto drawTrees = [&](const U& u, float share) {
+    for (int k = 0; k < kTreeKinds; ++k) {
+      if (m.tcount[0][k] <= 0) continue;
+      const Impl::TreeGpu& T = m.tree[k];
+      const int sp = k / kTreeVars;
+      u.f4("uTree", T.height, T.crownY, T.crownR, kLeafAspect[sp]);
+      u.i("uLeafKind", kLeafKind[sp]);
+      u.f("uUnder", std::clamp(in.forest * 1.4f, 0.0f, 1.0f) * (sp == kBush ? 1.0f : 0.8f));
+      u.f3("uLeafCol", kLeafCol[sp][0], kLeafCol[sp][1], kLeafCol[sp][2]);
+      u.f3("uBarkCol", kBarkCol[sp][0], kBarkCol[sp][1], kBarkCol[sp][2]);
+      u.f3("uLod", sp == kBush ? 12.0f : kTreeLodRef, share, 1.0f);
+      if (sp == kBush) u.f2("uFade", kBushFade0, kBushFade1); else u.f2("uFade", kTreeFade0, kTreeFade1);
+      glBindVertexArray(T.vao);
+      glDrawElementsInstancedBaseInstance(GL_TRIANGLES, T.nStem, GL_UNSIGNED_INT, nullptr, m.tcount[0][k], (GLuint)m.tfirst[0][k]);
+      const int cards = share > 0.0f ? (int)std::ceil((float)T.cards * share) : T.cards;
+      glDrawElementsInstancedBaseInstance(GL_TRIANGLES, cards * 6, GL_UNSIGNED_INT, (void*)((size_t)T.nStem * sizeof(unsigned)),
+                                          m.tcount[0][k], (GLuint)m.tfirst[0][k]);
+    }
+  };
+  // Far trees as photographs.
+  auto drawImpostors = [&](const U& u) {
+    glActiveTexture(GL_TEXTURE10); glBindTexture(GL_TEXTURE_2D_ARRAY, m.impCol);
+    glActiveTexture(GL_TEXTURE11); glBindTexture(GL_TEXTURE_2D_ARRAY, m.impNrm);
+    u.i("uImpCol", 10); u.i("uImpNrm", 11);
+    u.f("uTile", (float)kImpTile);
+    glBindVertexArray(m.impVao);
+    for (int k = 0; k < kTreeKinds; ++k) {
+      if (m.tcount[1][k] <= 0) continue;
+      const Impl::TreeGpu& T = m.tree[k];
+      const int sp = k / kTreeVars;
+      u.i("uLayer", k);
+      u.f4("uImp", T.boundY, T.boundR, 0.0f, 0.0f);
+      u.f("uUnder", std::clamp(in.forest * 1.4f, 0.0f, 1.0f) * (sp == kBush ? 1.0f : 0.8f));
+      if (sp == kBush) u.f2("uFade", kBushFade0, kBushFade1); else u.f2("uFade", kTreeFade0, kTreeFade1);
+      glDrawArraysInstancedBaseInstance(GL_TRIANGLE_STRIP, 0, 4, m.tcount[1][k], (GLuint)m.tfirst[1][k]);
+    }
+  };
+
   // ── rock shadows: two square maps looking down the sun's direction ──
   float shadowMat[3][16];
   const bool sunVisible = f.sunDir.y > 0.01f;
@@ -894,6 +1272,7 @@ void LandingSite::Render(const LandFrame& f) {
       glClearDepth(1.0);
       glClear(GL_DEPTH_BUFFER_BIT);
       if (!sunVisible && c < 2) continue;
+      glUseProgram(m.progRock);
       rk.m4("uShadowMat", M);
       // stones are too small to matter in the wide map
       for (int l = (c == 1 ? 1 : 0); l < kRockLods; ++l)
@@ -903,6 +1282,28 @@ void LandingSite::Render(const LandFrame& f) {
           glDrawElementsInstancedBaseInstance(GL_TRIANGLES, m.rock[l][v].count, GL_UNSIGNED_INT, nullptr,
                                               m.count[l][v], (GLuint)m.first[l][v]);
         }
+      if (m.forestOn && c < 2) {
+        const U tr{m.progTree};
+        glUseProgram(m.progTree);
+        tr.i("uDepthOnly", 1);
+        tr.f3("uCamSite", (float)cx, (float)cy, (float)cz);
+        tr.f("uRadiusM", (float)in.radiusM);
+        tr.f("uTime", f.timeS);
+        tr.i("uShadowNear", 5); tr.i("uShadowFar", 6); tr.i("uShadowTop", 8);
+        tr.m4("uShadowMat", M);
+        drawTrees(tr, c == 0 ? 0.0f : 0.25f);
+        if (c == 1) {
+          const U im{m.progImp};
+          glUseProgram(m.progImp);
+          im.i("uDepthOnly", 1);
+          im.f3("uCamSite", (float)cx, (float)cy, (float)cz);
+          im.f("uRadiusM", (float)in.radiusM);
+          im.i("uShadowNear", 5); im.i("uShadowFar", 6); im.i("uShadowTop", 8);
+          im.m4("uShadowMat", M);
+          im.f3("uFaceDir", Lx, Ly, Lz);
+          drawImpostors(im);
+        }
+      }
     }
     glDisable(GL_POLYGON_OFFSET_FILL);
     glClearDepth(0.0);
@@ -978,6 +1379,12 @@ void LandingSite::Render(const LandFrame& f) {
     u.f3("uGrassCol", 0.100f, 0.170f, 0.048f);
     u.f3("uGrassDry", 0.330f, 0.290f, 0.125f);
     u.f("uGrassFar", kGrassFar);
+    glActiveTexture(GL_TEXTURE9);
+    glBindTexture(GL_TEXTURE_2D, m.forestOn ? m.forestTex : 0);
+    u.i("uForest", 9);
+    u.f4("uForestP", m.forestOn ? 1.0f : 0.0f, 1.0f / kForestM, kTreeReach, 9.0f);
+    const float* cc = kLeafCol[TreeSpeciesFor(in.warmth)];
+    u.f3("uCanopyCol", cc[0], cc[1], cc[2]);
   };
 
   const U t{m.progTerrain};
@@ -1027,6 +1434,20 @@ void LandingSite::Render(const LandFrame& f) {
       glDrawElementsInstancedBaseInstance(GL_TRIANGLES, m.rock[l][v].count, GL_UNSIGNED_INT, nullptr,
                                           m.count[l][v], (GLuint)m.first[l][v]);
     }
+
+  if (m.forestOn) {
+    const U tr{m.progTree};
+    glUseProgram(m.progTree);
+    bindCommon(tr);
+    tr.i("uDepthOnly", 0);
+    tr.f("uTime", f.timeS);
+    drawTrees(tr, 0.0f);
+    const U im{m.progImp};
+    glUseProgram(m.progImp);
+    bindCommon(im);
+    im.i("uDepthOnly", 0);
+    drawImpostors(im);
+  }
 
   if (grassOn) {
     const U g{m.progGrass};
@@ -1091,6 +1512,12 @@ void LandingSite::Render(const LandFrame& f) {
   glBlendFuncSeparate((GLenum)bs, (GLenum)bd, (GLenum)bsa, (GLenum)bda);
   if (wasBlend) glEnable(GL_BLEND); else glDisable(GL_BLEND);
   if (wasDepth) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+  if (timeIt) {
+    glFinish();
+    static int n = 0; static double sum = 0.0;
+    sum += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    if (++n == 8) { std::cerr << "[land] ground, plants and sky: " << sum / n << " ms a frame\n"; n = 0; sum = 0.0; }
+  }
   if (wasCull) glEnable(GL_CULL_FACE);
   if (wasScissor) glEnable(GL_SCISSOR_TEST);
 }

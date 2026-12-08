@@ -20,6 +20,7 @@ uniform float uTime;
 
 out vec3 vRel;
 out vec3 vNormal;
+out float vShade;             // how much sky the trees overhead leave
 out vec4 vInfo;               // height along the blade, its own shade, dryness, the ground's shadow
 
 void main() {
@@ -75,6 +76,7 @@ void main() {
   vec3 rel = vec3(q.x, p.y - uCamSite.y - curveDrop(length(q)), q.y);
   vRel = rel;
   vNormal = normalize(vec3(-wdir.y, 0.0, wdir.x) + vec3(lean.x, 0.0, lean.y) * (-0.6 * t));
+  vShade = 1.0 - 0.6 * forestAt(xz);
   vInfo = vec4(t, r1, clamp(grassDry(xz) + 0.25 * (r2 - 0.5), 0.0, 1.0), S);
   gl_Position = uProj * vec4(uView * rel, 1.0);
 }

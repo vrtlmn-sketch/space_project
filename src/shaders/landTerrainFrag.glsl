@@ -182,8 +182,23 @@ void main() {
     albedo = mix(albedo, mix(albedo * 0.22 + gc * 0.34, gc * 0.72, far), grass);
   }
 
+  // Forest. Under the trees you can see, a dark floor of litter; past where
+  // trees are drawn, the ground is the top of the canopy.
+  float forest = forestAt(xz) * (1.0 - smoothstep(0.55, 0.9, steep)) * (wet > 0.5 ? 0.0 : 1.0);
+  if (forest > 0.001) {
+    // Close by, the floor of the wood. A little way off the gaps between
+    // crowns are deep shade, not soil. Past the last real tree, the crowns
+    // themselves: mottled at the size of a tree.
+    float mid = smoothstep(40.0, 150.0, dist);
+    float far = smoothstep(uForestP.z * 0.80, uForestP.z * 0.98, dist);
+    vec3  litter = mix(albedo, vec3(0.085, 0.062, 0.038) * (0.8 + 0.4 * n2), 0.5) * 0.8;
+    float crowns = mix(ggNoise(xz * 0.16) * 0.6 + ggNoise(xz * 0.047) * 0.4, 0.5, smoothstep(4.0, 30.0, fw));
+    vec3  floorC = mix(litter, uCanopyCol * 0.22, mid);
+    albedo = mix(albedo, mix(floorC, uCanopyCol * (0.30 + 0.50 * crowns) * (0.45 + 0.55 * smoothstep(0.0, 0.6, uSunDir.y)), far), forest);
+  }
+
   // ice and frost
-  float lunar = uLunar * (1.0 - grass);
+  float lunar = uLunar * (1.0 - max(grass, forest));
   float spec = 0.0, gloss = 24.0;
   if (uIce > 0.001) {
     float ic = smoothstep(0.45, 0.75, uIce + 0.35 * n1 + 0.25 * n3 - 0.4 * rock);
@@ -196,6 +211,7 @@ void main() {
   ao *= cav;
 
   ao *= rockSky(vRel);
+  ao *= 1.0 - 0.6 * forest;          // the canopy hides most of the sky
   float sunLit = S * rockShadow(vRel, Ng);
   // the sun cannot light a face turned away from it, however the detail tilts
   sunLit *= smoothstep(-0.05, 0.05, dot(Ng, uSunDir));

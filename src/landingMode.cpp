@@ -140,6 +140,36 @@ bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const
       in.climate = (float)std::clamp(0.62 + 0.75 * wetness - cold, 0.0, 1.0) * (1.0f - in.ice);
     }
   }
+  if (const char* e = std::getenv("LAND_PLANTS")) in.plants = (float)std::atof(e);
+  if (in.plants > 0.0f) {
+    // Trees follow the plants: thin cover is grass alone, more of it is wooded.
+    float where = in.climate;
+    if (in.pictured) {
+      const float gr = std::max(in.planetColor.y, 1e-3f);
+      auto ss = [](float a, float b, float x) { const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); };
+      const float lum = in.planetColor.x * 0.3f + in.planetColor.y * 0.5f + in.planetColor.z * 0.2f;
+      // dark green in the picture is forest, light green is open country
+      where = ss(-0.10f, 0.03f, (in.planetColor.y - in.planetColor.x) / gr) * ss(0.98f, 0.88f, in.planetColor.z / gr)
+            * (0.45f + 0.55f * ss(0.50f, 0.25f, lum));
+    }
+    const float t = std::clamp((in.plants * where - 0.25f) / 0.6f, 0.0f, 1.0f);
+    in.forest = in.ocean ? 0.0f : t * t * (3.0f - 2.0f * t);
+    // Warmth: the sunlight this planet gets, less toward its poles.
+    double flux = 0.0;
+    const dvec3 pc = CameraRelative(ro.coordinates, ro.localOffset);
+    const int nL = (int)std::min(ro.litPositions.size(), ro.litColors.size());
+    for (int i = 0; i < nL; ++i) {
+      const vec3& p = ro.litPositions[(size_t)i]; const vec3& c = ro.litColors[(size_t)i];
+      const dvec3 d{ p.x - pc.x, p.y - pc.y, p.z - pc.z };
+      flux += std::max({ c.x, c.y, c.z }) / std::max(Dot(d, d), 1e-12);
+    }
+    const double kEarthFlux = 1.0;
+    const double stops = flux > 0.0 ? std::log2(flux / kEarthFlux) : 0.0;
+    in.warmth = (float)std::clamp(0.92 + 0.30 * stops - 0.90 * in.p0.y * in.p0.y, 0.0, 1.0);
+    if (const char* e = std::getenv("LAND_FOREST")) in.forest = (float)std::atof(e);
+    if (const char* e = std::getenv("LAND_WARMTH")) in.warmth = (float)std::atof(e);
+    std::cerr << "[land] plants " << in.plants << " forest " << in.forest << " warmth " << in.warmth << " (sunlight " << flux << ")\n";
+  }
   if (!gSite.Build(in)) {
     landMessage = "Could not build the landing site";
     landMessageAt = ImGui::GetTime();
