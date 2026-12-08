@@ -1268,6 +1268,13 @@ static uint64_t SiteKey(const LandInputs& in) {
 }
 
 // Start building a site, or pick up one already built or being built for this place.
+void LandingSite::Prewarm() {
+  if (!impl) impl = new Impl;
+  if (!impl->programs()) return;
+  impl->meshes();
+  if (impl->progTree != 0 && impl->progImp != 0) impl->treeMeshes();
+}
+
 bool LandingSite::Begin(const LandInputs& inp) {
   if (!impl) impl = new Impl;
   Impl& m = *impl;

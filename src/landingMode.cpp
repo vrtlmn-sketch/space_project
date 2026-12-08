@@ -441,6 +441,17 @@ void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
   const int req = landRequest;
   landRequest = 0;
   landMarkCount = 0;
+  if (landWarm > 0 && !std::getenv("LAND_WARM_HOLD")) --landWarm;
+  if (exploring() && !landPrewarmed) { landPrewarmed = true; gSite.Prewarm(); }
+  // How long the view has been still: a build may take most of a frame then, since nothing shows the frame rate.
+  {
+    bool same = true;
+    for (int i = 0; i < 9; ++i) if (camMatrix[i] != landStillMat[i]) same = false;
+    for (int i = 0; i < 3; ++i) if (cameraTranslate[i] - gCamAnchor[i] != landStillPos[i]) same = false;
+    if (!same || ImGui::GetIO().MouseDelta.x != 0.0f || ImGui::GetIO().MouseDelta.y != 0.0f) landStillSince = ImGui::GetTime();
+    std::memcpy(landStillMat, camMatrix, sizeof(landStillMat));
+    for (int i = 0; i < 3; ++i) landStillPos[i] = cameraTranslate[i] - gCamAnchor[i];
+  }
   landApproachHide = nullptr;
   if (!landDescentActive && !landAscentActive) landApproachFade = 0.0f;
   // A site nobody is using any more: a descent or a climb that ended or was given up.
@@ -494,7 +505,7 @@ void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
         dir = [&] { double R[9]; EulerDegToMat3d(physicsObjects[(size_t)idx].renderedObject.rotationDeg, R); return Norm(Mul(R, landPreIn.p0)); }();   // l lands on the spot already built
       } else if (landCandObj != idx || !near(d, landCandDir)) {
         landCandObj = idx; landCandDir = d; landCandAt = now;
-      } else if (now - landCandAt > 0.5 && !std::getenv("LAND_NOAHEAD")) {
+      } else if (now - landCandAt > 0.15 && !std::getenv("LAND_NOAHEAD")) {
         landPreValid = PrepareLanding(physicsObjects, idx, dir, landPreIn);
         landPreObj = idx; landPreName = physicsObjects[(size_t)idx].name; landPreSeenAt = now;
         if (landPreValid) gSite.Begin(landPreIn);
@@ -504,8 +515,12 @@ void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
     if (landPreValid && !gSite.Ready() && exploreFlying()) {
       const double frameMs = std::max((double)std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f) * 1000.0 - landBuildMs, 4.0);
       const double t0 = glfwGetTime();
-      gSite.Step(std::clamp(frameMs * 0.35, 4.0, 16.0));
+      gSite.Step(now - landStillSince > 0.3 ? 100.0 : std::clamp(frameMs * 0.35, 4.0, 16.0));
       landBuildMs = (glfwGetTime() - t0) * 1000.0;
+      if (gSite.Ready()) {         // draw it unseen for a few frames: shadows, rocks and trees are then in place
+        landP0 = landPreIn.p0; landE = landPreIn.east; landN = landPreIn.north;
+        landWarm = 4;
+      }
     } else landBuildMs = 0.0;
   }
   if (req == 0) return;
@@ -658,6 +673,7 @@ void Renderer::StepLandDescent(std::vector<PhysicsObject>& physicsObjects) {
     static const double fixedMs = std::getenv("LAND_STEP_MS") ? std::atof(std::getenv("LAND_STEP_MS")) : 120.0;
     const double t0 = glfwGetTime();
     gSite.Step(fixedMs);
+    if (gSite.Ready()) landWarm = 4;
     char buf[64];
     std::snprintf(buf, sizeof(buf), "Preparing the ground  %d%%", (int)(gSite.Progress() * 100.0f));
     landMessage = buf; landMessageAt = ImGui::GetTime() - 0.3;
@@ -675,7 +691,7 @@ void Renderer::StepLandDescent(std::vector<PhysicsObject>& physicsObjects) {
   const double exag = (double)activeSizeExag();
   const double mToAU0 = exag / (units::kKmPerAU * 1000.0);
   const double r  = (double)o.renderRadius() * exag;
-  const bool siteReady = !landPreValid || gSite.Ready();
+  const bool siteReady = (!landPreValid || gSite.Ready()) && landWarm == 0;
   // The flight ends standing on the real ground, once that is known.
   if (landPreValid && gSite.Ready()) {
     if (!landDatumReady) ComputeLandDatum();
@@ -839,16 +855,21 @@ void Renderer::LandingView(float out[9]) const {
 void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
   landAeDim = 1.0f;
   const bool approach = !landed && (landDescentActive || landAscentActive) && landApproachFade > 0.0f;
-  if ((!landed && !approach) || rayTracerView || !realisticRasterView || !gSite.Ready()) return;
+  // A site that has just been built is drawn a few times with nothing of it shown.
+  const bool warm = !landed && !approach && landWarm > 0 && landPreValid;
+  if ((!landed && !approach && !warm) || rayTracerView || !realisticRasterView || !gSite.Ready()) return;
   if (std::getenv("LAND_NODRAW")) return;      // the planet as space draws it, from the landing point
-  const int drawObj = landed ? landObj : landApproachObj;
+  const int drawObj = landed ? landObj : warm ? landPreObj : landApproachObj;
   if (drawObj < 0 || drawObj >= (int)physicsObjects.size()) return;
   PhysicsObject& o = physicsObjects[(size_t)drawObj];
   RenderedObject& ro = o.renderedObject;
-  NoteLitBodyForExposure(ro);
+  if (!warm) NoteLitBodyForExposure(ro);
 
   LandFrame f;
-  if (approach) {
+  if (warm) {
+    f.camSite[1] = (double)gSite.Height(0.0, 0.0) + landEyeM;
+    f.fade = 0.0f;
+  } else if (approach) {
     for (int i = 0; i < 3; ++i) f.camSite[i] = landApproachCam[i];
     std::memcpy(f.view, landApproachView, sizeof(f.view));
     f.fade = landApproachFade;
@@ -917,6 +938,7 @@ void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
   if (approach) landAeDim = 1.0f + (landAeDim - 1.0f) * landApproachFade;
   if (std::getenv("LAND_NOSITE")) return;      // everything but the ground, for timing
   gSite.Render(f);
+  if (warm) landAeDim = 1.0f;
 
   // A line of text, briefly: where you are, or why you could not land.
 }

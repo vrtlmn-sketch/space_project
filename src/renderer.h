@@ -1047,7 +1047,11 @@ public:
   // Building ahead: the spot under the landing ring, once it has rested there a moment.
   int    landCandObj{-1};
   dvec3  landCandDir{0, 1, 0};
-  double landCandAt{0.0}, landPreSeenAt{0.0}, landDescentWall{0.0};
+  double landCandAt{0.0}, landPreSeenAt{0.0}, landDescentWall{0.0}, landStillSince{0.0};
+  int    landWarm{0};            // frames left of drawing a just-built site unseen, so its first-frame work is not a hitch later
+  bool   landPrewarmed{false};
+  float  landStillMat[9]{};
+  double landStillPos[3]{};
   double landBuildMs{0.0};            // what the last slice of site building cost
   bool   landPreValid{false};         // a site prepared at the start of a descent
   int    landPreObj{-1};

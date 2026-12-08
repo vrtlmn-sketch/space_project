@@ -63,6 +63,7 @@ class LandingSite {
   bool   Building() const;
   float  Progress() const;                       // 0..1 through the build
   void   Destroy();
+  void   Prewarm();                              // what every site needs and no site owns: programs, meshes, tree models
   bool   Ready() const { return ready; }
   float  Height(double x, double z) const;       // metres above the landing point
   double WalkLimit() const;                      // how far from the centre the ground is worth walking
