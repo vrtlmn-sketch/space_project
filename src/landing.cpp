@@ -1310,6 +1310,13 @@ void LandingSite::Render(const LandFrame& f) {
     skyZen = sky(0.0, 1.0, 0.0);
     skyHor = sky(-f.sunDir.x, 0.06, -f.sunDir.z + 1e-4);
   }
+  // Night is not black: starlight and the sky's own faint glow leave the ground
+  // just visible. Given back through the dusk dimming, so it only shows once that has set in.
+  if (f.dim < 1.0f) {
+    static const float kNight = std::getenv("LAND_NIGHT") ? (float)std::atof(std::getenv("LAND_NIGHT")) : 1e-3f;
+    const float sl = (f.sunCol.x * 0.299f + f.sunCol.y * 0.587f + f.sunCol.z * 0.114f) * kNight * (1.0f - f.dim) / f.dim;
+    skyAmb = vec3{ skyAmb.x + 0.55f * sl, skyAmb.y + 0.68f * sl, skyAmb.z + 1.0f * sl };
+  }
   const float sunUp = std::clamp(f.sunDir.y * 6.0f + 0.1f, 0.0f, 1.0f);
   const vec3 bounce{ sunRad.x * std::max(f.sunDir.y, 0.0f) * 0.30f * sunUp, sunRad.y * std::max(f.sunDir.y, 0.0f) * 0.30f * sunUp,
                      sunRad.z * std::max(f.sunDir.y, 0.0f) * 0.30f * sunUp };
