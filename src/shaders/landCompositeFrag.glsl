@@ -28,6 +28,7 @@ uniform vec4  uCloud;           // coverage (0 = none), whiteness, drift, softne
 uniform vec3  uCloudTint;
 uniform vec2  uCloudAlt;        // base and top of the layer, metres
 uniform float uTime;
+uniform float uDebug;          // 4 = water's Fresnel weight, 5 = the sky it reflects, 6 = its slope
 
 vec3 gSca, gExt;                // scattering and extinction per unit of depth
 
@@ -262,21 +263,28 @@ vec4 sky(float a0, vec3 rd, float dither, int NV, int NC) {
 vec2 waterSlope(vec2 xz, float fw, out float rough) {
   vec2 s = vec2(0.0);
   rough = 0.0006;
-  vec2 q = xz + 2.5 * (vec2(cn(vec3(xz / 19.0, 0.5)), cn(vec3(xz / 19.0, 5.5))) - 0.5)
-              + 14.0 * (vec2(cn(vec3(xz / 130.0, 2.5)), cn(vec3(xz / 130.0, 8.5))) - 0.5);
+  // bent by slow sines, not lattice noise: noise cells show up in a reflection as little squares
+  vec2 q = xz + 1.6 * vec2(sin(xz.y / 7.3 + 0.4 * sin(xz.x / 5.1)), sin(xz.x / 9.1 + 0.4 * sin(xz.y / 6.3)))
+              + 9.0 * vec2(sin(xz.y / 61.0 + 1.0), sin(xz.x / 47.0 + 2.0));
   float L = 70.0;
-  for (int i = 0; i < 13; ++i) {
+  for (int i = 0; i < 20; ++i) {
     float fi = float(i);
-    float an = 0.6 + (fract(sin(fi * 12.9898) * 43758.5453) - 0.5) * (1.3 + 0.22 * fi);
+    // Every train runs within a fan round the wind, at an angle and a length
+    // that share no ratio with the others. Trains crossing near a right angle
+    // at similar lengths tile the sea with a grid of rounded squares.
+    float an = 0.6 + (fract(fi * 0.6180340) - 0.5) * (0.9 + 0.07 * fi);
     vec2  d  = vec2(cos(an), sin(an));
     float k  = 6.2831853 / L;
-    float st = 0.050 + 0.035 * fract(sin(fi * 78.233) * 9631.7);       // steepness
-    if (i < 2) st *= 0.5;
-    float keep = smoothstep(0.40, 0.08, fw / L);
-    float phs = dot(d, q) * k + uTime * sqrt(9.81 * k) + fi * 1.7;
-    s += d * st * cos(phs) * keep;
-    rough += 0.5 * st * st * (1.0 - keep * keep);
-    L *= 0.64;
+    float st = 0.085 + 0.05 * fract(fi * 0.7548777);
+    if (i < 3) st *= 0.35 + 0.15 * fi;
+    st *= 0.55 + 0.45 * sin(dot(q, vec2(-d.y, d.x)) * k / 5.3 + fi * 2.0) + 0.35 * sin(dot(q, d) * k / 7.9 + fi);
+    float keep = 1.0 - smoothstep(0.05, 0.28, fw / L);     // gone before it is three pixels long
+    float x  = dot(d, q) * k + uTime * sqrt(9.81 * k) + fi * 1.7;
+    float w  = exp(sin(x) - 1.0) * cos(x);                 // peaked crests, flat troughs
+    s += d * st * w * keep;
+    rough += 0.18 * st * st * (1.0 - keep * keep);
+    q -= d * w * L * 0.045 * keep;                         // each train is carried by the ones under it, so none repeats
+    L *= 0.71 - 0.06 * fract(fi * 0.3247180);
   }
   return s;
 }
@@ -290,16 +298,30 @@ vec3 shadeWater(float a0, vec3 rd, float gd, vec3 body, float dither) {
   vec3  N  = normalize(vec3(-sl.x, 1.0, -sl.y));
   vec3  V  = -rd;
   float sg = sqrt(rough);
-  // The facets a grazing eye sees are the ones tilted toward it.
-  float nv = max(dot(N, V), 0.0) + 0.55 * sg;
-  float fres = 0.02 + 0.98 * pow(1.0 - min(nv, 1.0), 5.0);
+  // How much sky a pixel of sea returns is the average over every facet in it,
+  // and facets tilted away from the eye return far more than the mean slope
+  // says: that is why a ruffled sea is pale well below the horizon.
+  float nv = max(dot(N, V), 0.0);
+  float spread = 1.2 * sqrt(rough + 0.02);       // ripples too fine for any train here still tilt the facets
+  float f0 = pow(1.0 - clamp(nv - spread, 0.01, 1.0), 5.0);
+  float f1 = pow(1.0 - clamp(nv, 0.01, 1.0), 5.0);
+  float f2 = pow(1.0 - clamp(nv + spread, 0.01, 1.0), 5.0);
+  float fres = 0.02 + 0.98 * (0.25 * f0 + 0.5 * f1 + 0.25 * f2);
   vec3  R = reflect(rd, N);
-  R.y = abs(R.y) + 1.1 * sg + 0.012;
+  R.y = abs(R.y) + 0.30 * sg + 0.004;
   R = normalize(R);
   vec3 refl = vec3(0.0);
   vec3 sunT = uSunCol;
   if (uHasAir > 0.5) {
-    refl = sky(a0, R, 0.5, 12, 36).rgb;          // no dither: the waves hide the steps, and noise here shows as sparkle
+    // Ripples below any train here smear what the sea mirrors. One sharp sample
+    // draws each cloud as hard-edged islands along the wave contours.
+    float ja = 6.2831853 * dither;
+    vec3  jt = normalize(cross(R, vec3(0.0, 1.0, 0.0)));
+    vec3  jb = cross(R, jt);
+    vec3  jo = (jt * cos(ja) + jb * sin(ja)) * 0.10;
+    vec3  Ra = normalize(R + jo), Rb = normalize(R - jo);
+    Ra.y = abs(Ra.y) + 0.003; Rb.y = abs(Rb.y) + 0.003;
+    refl = 0.5 * (sky(a0, Ra, dither, 8, 20).rgb + sky(a0, Rb, 1.0 - dither, 8, 20).rgb);
     float msun = uSunDir.y;
     sunT = uSunCol * exp(-sunDepth(a0, msun) * gExt) * sunVis(a0, msun);
   }
@@ -307,9 +329,10 @@ vec3 shadeWater(float a0, vec3 rd, float gd, vec3 body, float dither) {
   vec3  H  = normalize(uSunDir + V);
   float nh = max(dot(N, H), 1e-3);
   float tan2 = (1.0 - nh * nh) / (nh * nh);
-  float s2 = rough + 0.004;
+  float s2 = rough + 0.011;          // ripples finer than any train here: without them the sun draws thin rings round each crest
   float glit = exp(-tan2 / (2.0 * s2)) / (25.13 * s2 * max(V.y + sg, 0.04));
   float fh = 0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+  if (uDebug > 3.5) return (uDebug < 4.5) ? vec3(fres) * dot(uSunCol, LUM) : (uDebug < 5.5) ? refl : vec3(sl * 2.0 + 0.5, 0.5) * dot(uSunCol, LUM) * 0.2;
   return mix(body, refl, fres) + sunT * glit * fh * step(0.0, uSunDir.y + 0.02);
 }
 
@@ -336,7 +359,7 @@ void main() {
   if (!land) { FragColor = sky(a0, rd, dither, 32, 110); return; }
   vec3 col = g.rgb;
   if (water) col = shadeWater(a0, rd, gd, g.rgb, dither);
-  if (air) {
+  if (air && !(water && uDebug > 3.5)) {
     float od;
     vec3 ins = airMarch(a0, rd, gd, dither, 20, od);
     col = col * exp(-od * gExt) + ins;

@@ -203,15 +203,15 @@ void main() {
   if (wet > 0.5) {
     // open liquid: only its own colour here. The surface (waves, the sky
     // mirrored in it, the sun's path) is shaded with the sky, in the composite.
-    col = uColLiquid * (uSkyAmb * 0.55 + uSunRad * max(uSunDir.y, 0.0) * 0.10) * S;
+    col = mix(uColLiquid, vec3(dot(uColLiquid, vec3(0.3, 0.5, 0.2))) * vec3(0.85, 1.10, 1.05), 0.45) * (uSkyAmb * 0.85 + uSunRad * max(uSunDir.y, 0.0) * 0.20) * S;
   } else {
     col = shadeSurface(albedo, Nn, V, sunLit, ao, lunar, spec, gloss);
   }
-  if (uDebug > 0.5) {
+  if (uDebug > 0.5 && uDebug < 3.5) {
     if (uDebug < 1.5) col = vec3(sand, gravel, rock) * 0.2;
     else if (uDebug < 2.5) col = vec3(S * ao) * 0.2;
     else col = (Nn * 0.5 + 0.5) * 0.2;
   }
-  oColor = vec4(col, (wet > 0.5 && uDebug < 0.5) ? 2.0 : 1.0);
+  oColor = vec4(col, (wet > 0.5 && (uDebug < 0.5 || uDebug > 3.5)) ? 2.0 : 1.0);
   oDist  = vec4(dist, 0.0, 0.0, 1.0);
 }

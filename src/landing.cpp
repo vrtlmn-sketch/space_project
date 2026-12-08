@@ -1031,6 +1031,7 @@ void LandingSite::Render(const LandFrame& f) {
   c.f("uCamAlt", f.camAltM);
   c.f2("uCamXZ", (float)cx, (float)cz);
   c.f("uTime", f.timeS);
+  c.f("uDebug", (float)f.debug);
   c.v3("uSunDir", f.sunDir); c.v3("uSunCol", f.sunCol);
   c.v3("uSkyAmb", skyAmb);
   c.f4("uCloud", in.hasAir ? f.cloudCover : 0.0f, f.cloudWhite, f.cloudDrift, f.cloudSoft);
