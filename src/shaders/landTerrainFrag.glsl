@@ -15,6 +15,7 @@ layout (location = 1) out vec4 oDist;
 #include "land_sample.glsl"
 #include "land_light.glsl"
 #include "land_grass.glsl"
+#include "land_snow.glsl"
 
 uniform vec4  uGround;            // erosion, sediment, rocks, has air
 uniform vec3  uColIce, uColLiquid;
@@ -88,6 +89,26 @@ Micro micro(vec2 p, float fw, float sand, float gravel, float rock) {
   return m;
 }
 
+// The shape of bare mountain rock too fine for the height maps, in metres:
+// beds tilted across the face with the hard ones standing proud, and long
+// fractures cut into it. Read in three dimensions, so a cliff is not smeared.
+float rockRelief(vec3 p, float fw, out float bedId) {
+  float warp = vnoise(p / 85.0) + 0.4 * vnoise(p / 27.0);
+  float big  = (p.y + 0.50 * p.x + 0.28 * p.z) / 42.0 + 2.4 * warp;
+  float fb   = fract(big);
+  bedId = mix(h12(vec2(floor(big), 7.0)), h12(vec2(floor(big) + 1.0, 7.0)), smoothstep(0.85, 1.0, fb));
+  float r = 9.0 * (bedId - 0.5) * smoothstep(28.0, 8.0, fw);
+  float bed = (p.y + 0.50 * p.x + 0.28 * p.z) / 7.0 + 14.0 * warp;
+  float f   = fract(bed);
+  r += 1.3 * (0.25 + 0.75 * h12(vec2(floor(bed), 5.0))) * smoothstep(0.0, 0.18, f) * (1.0 - smoothstep(0.70, 1.0, f)) * smoothstep(5.0, 1.2, fw);
+  float c = abs(vnoise(p / 60.0 + 9.0) - 0.5 + 0.45 * (vnoise(p / 21.0 + 3.0) - 0.5));
+  r -= 1.5 * smoothstep(0.060, 0.0, c) * smoothstep(9.0, 2.0, fw);
+  float c2 = abs(vnoise(p.zyx / 13.0 + 5.0) - 0.5 + 0.4 * (vnoise(p.zyx / 4.5) - 0.5));
+  r -= 0.7 * smoothstep(0.035, 0.0, c2) * smoothstep(2.0, 0.4, fw);
+  r += 0.5 * (vnoise(p / 2.3) - 0.5) * smoothstep(0.9, 0.2, fw);
+  return r;
+}
+
 void main() {
   initSeed();
   float dist = length(vRel);
@@ -119,7 +140,12 @@ void main() {
   float n2 = gfbm(xz * 0.9 + SO.yz, 3);                  // 1 m patches
   float n3 = gnoise(xz * 0.011 + SO.zx);                 // 90 m provinces
   float sedAmt = clamp(sed * 1.4 + (uGround.y - 0.5) * 0.9 + 0.30 * n1 + 0.10 * n2, 0.0, 1.0);
-  float rock = smoothstep(0.50, 0.95, steep + 0.30 * n1 + 0.15 * n2 - 0.35 * sedAmt);
+  // above the last trees the ground is rock and scree, not soil
+  float high = (uSnow.x > 0.5) ? smoothstep(uSnow.z - 150.0, uSnow.z + 450.0, vHeight + 120.0 * n3) : 0.0;
+  float rock = smoothstep(0.45, 0.85, steep + 0.30 * n1 + 0.15 * n2 - 0.35 * sedAmt + 0.40 * high);
+  // outcrops: where the mountain's own rock stands out of the slope
+  if (uGround.w > 0.5) rock = max(rock, smoothstep(0.40, 0.75, blocky + 0.15 * n2) * 0.95);
+  float crag = rock;
   // flat pavement: bedrock swept clean, in provinces
   rock = max(rock, smoothstep(0.30, 0.55, n3 + 0.5 * n1 - sedAmt * 0.8 + (uGround.z - 0.5) * 0.5) * 0.85);
   float gravel = clamp(flow * 1.3 * uGround.x + (1.0 - sedAmt) * 0.55 + blocky * 0.6 + 0.35 * n2
@@ -134,12 +160,32 @@ void main() {
   Micro mz = micro(xz + vec2(0.0, e), fw, sand, gravel, rock);
   vec2  ds = vec2(mx.h - m0.h, mz.h - m0.h) / e;
   ds *= smoothstep(600.0, 60.0, dist);
+  // mountain rock: its beds and fractures tilt the light
+  float mtn = max(max(high, smoothstep(0.30, 0.70, blocky)), smoothstep(0.50, 0.80, steep)) * step(0.5, uGround.w);
+  float bedId = 0.5, relief = 0.0;
+  if (mtn * rock > 0.01 && fw < 28.0) {
+    float er = max(fw * 0.8, 0.25), b1;
+    vec3  P  = vec3(xz.x, vHeight, xz.y);
+    relief = rockRelief(P, fw, bedId);
+    float rx = rockRelief(P + vec3(er, slope.x * er, 0.0), fw, b1);
+    float rz = rockRelief(P + vec3(0.0, slope.y * er, er), fw, b1);
+    ds += 0.75 * mtn * rock * vec2(rx - relief, rz - relief) / er;
+  }
   vec3  Nn = normalize(vec3(-(slope.x + ds.x), 1.0, -(slope.y + ds.y)));
   vec3  Ng = normalize(vec3(-slope.x, 1.0, -slope.y));
 
   // ── Colour ──
   vec3 base = planetColour(xz);
-  float grass = grassCover(xz, base, steep, wet, fw);
+  // hollows are read at the width of a gully, whatever level the rest comes from
+  float conc = N.a;
+  {
+    int lc = min(3, uLevels - 1);
+    if (l < lc) conc = mix(textureLod(uLN, levelUV(xz, lc), 0.0).a, conc, 0.35);
+  }
+  // thin snow leaves the proud beds showing; deep snow buries them
+  float snowD = (wet > 0.5) ? -1.0 : snowDepth(xz, vHeight, slope, conc) - 0.05 * mtn * rock * clamp(relief, -2.0, 3.0);
+  float snow  = smoothstep(-0.07, 0.07, snowD);
+  float grass = grassCover(xz, base, steep, wet, fw) * (1.0 - snow) * alpine(vHeight) * (1.0 - 0.9 * crag);
   {
     // A picture of a living planet is green where things grow. Nothing grows
     // here yet: what is under it is soil and stone.
@@ -156,6 +202,19 @@ void main() {
   float bd  = h12(vec2(floor(bed), 3.0));
   rockC *= 0.78 + 0.40 * mix(bd, h12(vec2(floor(bed) + 1.0, 3.0)), smoothstep(0.80, 1.0, fract(bed)));
   rockC *= 0.9 + 0.2 * n2;
+  // Mountain rock is its own stone, not the colour of the country below:
+  // grey beds with rusty and pale ones among them, and grey scree under it.
+  if (mtn > 0.001) {
+    float hue = bedId;
+    float patchy = gnoise(xz * 0.0017 + 31.0);
+    vec3  stone = mix(vec3(0.22, 0.21, 0.21), vec3(0.27, 0.22, 0.19), smoothstep(0.70, 0.95, hue) * smoothstep(0.45, 0.75, patchy));
+    stone = mix(stone, vec3(0.30, 0.29, 0.28), 0.6 * smoothstep(0.0, 0.2, hue) * (1.0 - smoothstep(0.2, 0.4, hue)));
+    stone *= 0.88 + 0.24 * hue;
+    stone *= (0.78 + 0.40 * mix(bd, 0.5, 0.5)) * (0.9 + 0.2 * n2) * (0.85 + 0.3 * n1);
+    rockC = mix(rockC, stone, 0.85 * mtn);
+    dust  = mix(dust,  vec3(0.27, 0.26, 0.25) * (0.9 + 0.25 * n2), 0.8 * high);
+    sandC = mix(sandC, vec3(0.31, 0.30, 0.28) * (0.9 + 0.2 * n2), 0.8 * high);
+  }
   vec3 albedo = mix(dust, sandC, sand);
   albedo = mix(albedo, rockC, rock);
   // stones: each its own shade, between the bedrock colour and a darker grey
@@ -184,7 +243,7 @@ void main() {
 
   // Forest. Under the trees you can see, a dark floor of litter; past where
   // trees are drawn, the ground is the top of the canopy.
-  float forest = forestAt(xz) * (1.0 - smoothstep(0.55, 0.9, steep)) * (wet > 0.5 ? 0.0 : 1.0);
+  float forest = forestAt(xz) * treeLine(xz, vHeight) * (1.0 - smoothstep(0.55, 0.9, steep)) * (wet > 0.5 ? 0.0 : 1.0);
   if (forest > 0.001) {
     // Close by, the floor of the wood. A little way off the gaps between
     // crowns are deep shade, not soil. Past the last real tree, the crowns
@@ -197,9 +256,17 @@ void main() {
     albedo = mix(albedo, mix(floorC, uCanopyCol * (0.30 + 0.50 * crowns) * (0.45 + 0.55 * smoothstep(0.0, 0.6, uSunDir.y)), far), forest);
   }
 
+  // Snow: it buries the small shapes of the ground and lies on the crowns of a far wood.
+  float spec = 0.0, gloss = 24.0;
+  if (snow > 0.001) {
+    float sn = snow * (1.0 - 0.45 * forest);
+    albedo = mix(albedo, vec3(0.83, 0.86, 0.91) * (0.96 + 0.06 * n2), sn);
+    Nn = normalize(mix(Nn, Ng, sn * mix(0.30, 0.95, smoothstep(0.05, 0.80, snowD))));
+    spec = 0.04 * sn; gloss = 40.0;
+  }
+
   // ice and frost
   float lunar = uLunar * (1.0 - max(grass, forest));
-  float spec = 0.0, gloss = 24.0;
   if (uIce > 0.001) {
     float ic = smoothstep(0.45, 0.75, uIce + 0.35 * n1 + 0.25 * n3 - 0.4 * rock);
     albedo = mix(albedo, uColIce * (0.92 + 0.08 * n2), ic);
@@ -208,7 +275,7 @@ void main() {
 
   // small hollows between stones and ripples catch less sky
   float cav = clamp(1.0 - 9.0 * max(max(mx.h, mz.h) - m0.h, 0.0) / max(e, 0.004) * 0.02, 0.6, 1.0);
-  ao *= cav;
+  ao *= mix(cav, 1.0, snow);
 
   ao *= rockSky(vRel);
   ao *= 1.0 - 0.6 * forest;          // the canopy hides most of the sky
@@ -223,6 +290,7 @@ void main() {
   } else {
     col = shadeSurface(albedo, Nn, V, sunLit, ao, lunar, spec, gloss);
   }
+  if (uDebug > 4.5) col = vec3(snow) * 0.25;
   if (uDebug > 0.5 && uDebug < 3.5) {
     if (uDebug < 1.5) col = vec3(sand, gravel, rock) * 0.2;
     else if (uDebug < 2.5) col = vec3(S * ao) * 0.2;

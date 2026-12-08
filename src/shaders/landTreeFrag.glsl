@@ -13,6 +13,7 @@ layout (location = 0) out vec4 oColor;
 layout (location = 1) out vec4 oDist;
 
 #include "land_light.glsl"
+#include "land_snow.glsl"
 #include "land_foliage.glsl"
 
 uniform int   uDepthOnly;
@@ -91,6 +92,7 @@ void main() {
     return;
   }
   vec3 V = normalize(-vRel);
+  if (leaf) alb = snowOnLeaves(alb, N, vRel);
   vec3 col = leaf ? foliageLight(alb, N, V, vRel, crown, ao, uUnder * smoothstep(0.3, -0.8, vCrown.y))
                   : shadeSurface(alb, N, V, rockShadow(vRel, N) * smoothstep(-0.02, 0.06, uSunDir.y), ao * (1.0 - 0.85 * uUnder), 0.0, 0.0, 1.0);
   oColor = vec4(col, 1.0);

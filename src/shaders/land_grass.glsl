@@ -59,7 +59,7 @@ float grassCover(vec2 xz, vec3 pc, float steep, float wet, float fw) {
   // only decide how solid it is. Where the place says yes, the noise alone
   // never takes it all away.
   float f = where * (0.45 + 1.1 * uPlants.x) - 0.75 + 0.22 * prov + 0.28 * clump + 0.20 * fine;
-  return smoothstep(0.0, 0.30, f) * (1.0 - smoothstep(0.45, 0.85, steep)) * (1.0 - 0.6 * forestAt(xz));
+  return smoothstep(0.0, 0.30, f) * (1.0 - smoothstep(0.42, 0.72, steep)) * (1.0 - 0.6 * forestAt(xz));
 }
 // 0 = lush, 1 = dry and yellow.
 float grassDry(vec2 xz) {

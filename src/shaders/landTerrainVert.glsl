@@ -6,6 +6,7 @@ layout (location = 0) in vec2 aGrid;       // cell coordinates, -N/2 .. N/2
 
 #include "land_sample.glsl"
 #include "land_grass.glsl"
+#include "land_snow.glsl"
 
 uniform float uRingStep;      // metres per cell
 uniform vec2  uRingCentre;    // site coords, snapped to this ring's grid
@@ -32,7 +33,7 @@ void main() {
       vec3 fuv = levelUV(xz, fl);
       float wet = textureLod(uLA, fuv, 0.0).a;
       float st  = length(textureLod(uLN, fuv, 0.0).xy);
-      float fo  = forestAt(xz) * (wet > 0.5 ? 0.0 : 1.0) * (1.0 - smoothstep(0.55, 0.9, st));
+      float fo  = forestAt(xz) * treeLine(xz, h) * (wet > 0.5 ? 0.0 : 1.0) * (1.0 - smoothstep(0.55, 0.9, st));
       h += uForestP.w * fo * shell * (0.65 + 0.7 * ggNoise(xz * 0.09) * ggNoise(xz * 0.031 + 4.0) * 2.0);
     }
   }

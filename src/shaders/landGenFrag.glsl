@@ -11,6 +11,8 @@
 // uMode 2  apply a round of droplet erosion     -> height, aux
 // uMode 3  finish a level                       -> height, material map, normals
 // uMode 4  sun shadow for a level               -> shadow
+// uMode 5  one step of running water (drainage, valley cutting) -> height, aux, drainage
+// uMode 6  a level's first drainage, from its parent's
 in vec2 vUV;
 layout (location = 0) out vec4 o0;
 layout (location = 1) out vec4 o1;
@@ -37,6 +39,10 @@ uniform vec3  uSunDir;     // local: x east, y up, z north
 uniform sampler2DArray uArrH, uArrS;
 uniform int   uLayer;
 uniform float uSunSize;
+uniform sampler2D uMtnMap;   // pictured planets: how mountainous, over the coarsest level
+uniform float uMtnSpan;     // metres the mountain map covers
+uniform vec4  uMtn;          // 1 = the map says where, mountain height (metres), running water (0..1), 1 = slopes rest at a loose angle
+uniform sampler2D uStream, uParentS;
 
 float H0() { return planetTerrain(normalize(uP0)); }   // the planet's height at the landing point
 vec2 siteXZ() { return (vUV - 0.5) * uN * uSpacing; }
@@ -101,19 +107,85 @@ float band(vec2 xz, float lam, float ridgeShare) {
   return mix(g, rd, ridgeShare) * 1.6;
 }
 
+// Ridges: connected crest lines (where a warped noise field crosses zero),
+// one face steeper than the other, rising to summits and sinking to passes
+// along their length. Spurs branch off the main ridges, not off the valleys.
+float ridgeLine(vec2 p, float lean) {
+  float g = gnoise(p);
+  return clamp(1.0 - abs(g) * (g * lean > 0.0 ? 4.6 : 2.5), 0.0, 1.0);
+}
+float ridgeNet(vec2 xz, float lam) {
+  vec2 p = xz / lam + SO.xy * 3.1;
+  p += 0.42 * vec2(gnoise(p * 0.47 + 3.1), gnoise(p * 0.47 + 11.7)) + 0.10 * vec2(gnoise(p * 2.3 + 5.0), gnoise(p * 2.3 + 9.0));
+  float lean  = gnoise(p * 0.21 + 40.0);
+  float main  = ridgeLine(p, lean);
+  float along = 0.30 + 0.70 * smoothstep(-0.30, 0.35, gnoise(p * 0.83 + 17.0) + 0.5 * gnoise(p * 2.1 + 23.0));
+  float spur  = ridgeLine(p * 2.9 + 7.7, -lean);
+  float rib   = ridgeLine(p * 8.3 + 1.9, lean);
+  float body  = pow(main, 1.25) * along;
+  return body + 0.34 * spur * (0.15 + body) + 0.10 * rib * body * (1.0 - 0.6 * main);
+}
+
+// How mountainous a point of a pictured planet is, and how far its range lifts it (0..1).
+float rangeAt(vec2 xz, out float M) {
+  float raw = texture(uMtnMap, xz / uMtnSpan + 0.5).r;
+  M = smoothstep(0.10, 0.80, raw + 0.45 * gfbm(xz / 30000.0 + SO.yx, 3) * smoothstep(0.02, 0.30, raw));
+  float wet = uMtn.z;
+  float ws = clamp(pow(uRadiusM / 6.371e6, 0.75), 0.15, 1.5);      // a small world's ranges are small
+  float range = 0.55 * band(xz, 42000.0 * ws, wet) + 0.30 * band(xz, 19000.0 * ws, wet) + 0.15 * band(xz, 9000.0 * ws, wet);
+  float body = pow(clamp((range + 0.62) / 1.25, 0.0, 1.3), 1.5) * 0.50;
+  float peak = uMtn.w > 0.5 ? 0.0 : 1.05 * ridgeNet(xz, 6800.0 * ws);
+  return M * (body + peak * smoothstep(0.25, 0.75, M));
+}
+
+// Outcrops: blocks of bedrock with crevices between them, each block its own
+// height. Returns 0..1; `face` is high at a block's edge.
+float crags(vec2 p, out float face) {
+  vec2 b = floor(p), f = p - b;
+  float d1 = 9.0, d2 = 9.0, hid = 0.0;
+  for (int j = -1; j <= 1; ++j) for (int i = -1; i <= 1; ++i) {
+    vec2 c = vec2(i, j);
+    vec2 o = c + 0.15 + 0.7 * h22(b + c + 17.0) - f;
+    float d = dot(o, o);
+    if (d < d1) { d2 = d1; d1 = d; hid = h12(b + c + 3.3); } else if (d < d2) d2 = d;
+  }
+  float gap = sqrt(d2) - sqrt(d1);
+  face = 1.0 - smoothstep(0.0, 0.22, gap);
+  return (0.35 + 0.65 * hid) * smoothstep(0.0, 0.30, gap);
+}
+
 void modeBuild() {
   vec2  xz = siteXZ();
   float h = 0.0, sed = 0.0, flow = 0.0, rocky = 0.0;
-  float slopeP = 0.0;
+  float slopeP = 0.0, M = 0.0;
   if (uTop == 1) {
     vec3 d = normalize(uP0 + (uE * xz.x - uNn * xz.y) / uRadiusM);   // map v runs south
     h = (planetTerrain(d) - H0()) * uReliefM;
+    if (uMtn.x > 0.5) {
+      // The picture's own relief says where the ranges are; noise breaks the
+      // map's coarse cells into foothills and spurs, and the range is raised here.
+      float M0;
+      h += uMtn.y * (rangeAt(xz, M) - rangeAt(vec2(0.0), M0));     // heights stay measured from the landing point
+    } else {
+      float mm = ridged(d * uTerrain.w + SO * 1.3, 5);
+      M = clamp(uTerrain.z * mm * mm * 2.4, 0.0, 1.0);
+    }
   } else {
     // The parent covers four times the ground, so this level is its middle quarter.
     vec2 puv = 0.5 + (vUV - 0.5) * 0.25;
     h = bicubic(uParentH, puv).r;
+    // The parent's grid was too coarse to hold a crest: give back what it rounded off.
+    if (uMtn.x > 0.5 && uMtn.w < 0.5 && uSpacing > 3.9) {
+      float ps = uSpacing * 4.0, Mi;
+      vec2  q  = xz / ps - 0.5, qi = floor(q), qf = q - qi;
+      vec2  c0 = (qi + 0.5) * ps;
+      float r00 = rangeAt(c0, Mi), r10 = rangeAt(c0 + vec2(ps, 0.0), Mi);
+      float r01 = rangeAt(c0 + vec2(0.0, ps), Mi), r11 = rangeAt(c0 + vec2(ps), Mi);
+      vec2  bq = abs(vUV - 0.5) * 2.0;
+      h += uMtn.y * (rangeAt(xz, Mi) - mix(mix(r00, r10, qf.x), mix(r01, r11, qf.x), qf.y)) * smoothstep(1.0, 0.86, max(bq.x, bq.y));
+    }
     vec4 a = texture(uParentA, puv);
-    sed = a.r; flow = a.g; rocky = a.b;
+    sed = a.r; flow = a.g; rocky = a.b; M = a.a;
     vec2 e = vec2(1.0 / uN, 0.0);
     float ps = uSpacing * 4.0;
     slopeP = length(vec2(texture(uParentH, puv + e.xy).r - texture(uParentH, puv - e.xy).r,
@@ -126,14 +198,30 @@ void modeBuild() {
   float rough  = mix(0.35, 1.3, uDetail.x);
   float amp0   = uLambda0 * 0.050 * rough * (0.45 + uTerrain.z);
   float plains = smoothstep(-0.22, 0.30, gfbm(xz / 9000.0 + SO.xy, 3) + 0.45 * gfbm(xz / 900.0 + SO.yz, 2));
-  float calm   = mix(0.10, 1.0, plains);
+  float calm   = mix(0.10, 1.0, plains) * mix(0.40, 1.05, M);
   if (uTop == 0) calm *= mix(0.55, 1.5, smoothstep(0.03, 0.45, slopeP)) * (1.0 - 0.65 * clamp(sed / 0.6, 0.0, 1.0));
   float lamMax = (uTop == 1) ? uLambda0 : uSpacing * 16.0;
   float lamMin = uSpacing * ((uFinest == 1) ? 4.0 : 8.0);
-  float ridgeShare = clamp(uTerrain.z * 1.1, 0.0, 0.85);
+  // Water leaves sharp crests; a dry world's mountains are worn round by impacts.
+  float ridgeShare = clamp(uTerrain.z * 1.1 + 0.7 * M, 0.0, 0.97) * mix(0.35, 1.0, max(uMtn.z, step(0.5, uGround.w)));
   for (float lam = lamMax; lam >= lamMin * 0.999; lam *= 0.5) {
     float a = amp0 * pow(lam / uLambda0, 0.86);
     h += a * calm * band(xz, lam, ridgeShare);
+  }
+
+  // Where there are mountains and weather, bedrock breaks out of the slopes
+  // in fields of crags: big buttresses on the wider levels, tors and blocks
+  // on the fine ones.
+  if (M > 0.03 && uGround.w > 0.5 && uTop == 0 && uSpacing < 20.0 && uSpacing > 0.9) {
+    float cell  = uSpacing * 13.0;
+    float field = gfbm(xz / 520.0 + SO.zy, 3) + 0.5 * gnoise(xz / (cell * 5.0) + SO.xz) + 0.9 * smoothstep(0.15, 0.6, slopeP);
+    float mask  = smoothstep(0.10, 0.55, field) * smoothstep(0.03, 0.35, M) * (1.0 - clamp(sed / 0.5, 0.0, 1.0));
+    if (mask > 0.01) {
+      float face;
+      float c = crags(xz / cell + SO.xy, face);
+      h += cell * 0.30 * mask * c;
+      rocky = max(rocky, mask * (0.55 + 0.45 * face));
+    }
   }
 
   // Craters of the sizes this level resolves. Equal numbers per size class is
@@ -148,7 +236,7 @@ void modeBuild() {
   }
   if (uOcean > 0.5) h = 0.0;
   o0 = vec4(h, 0.0, 0.0, 1.0);
-  o1 = vec4(sed, flow, rocky, 0.0);
+  o1 = vec4(sed, flow, rocky, M);
 }
 
 // Material slides off anything steeper than the talus angle and piles up
@@ -164,17 +252,90 @@ void modeThermal() {
     if (i == 0 && j == 0) continue;
     float hn   = texelFetch(uSrcH, clamp(p + ivec2(i, j), ivec2(0), mx), 0).r;
     float dist = length(vec2(i, j)) * uSpacing;
-    float lim  = uTalus * dist;
+    // loose ground rests at the talus angle; a high range's bedrock stands as cliffs
+    float lim  = uTalus * dist * (uMtn.w < 0.5 ? mix(1.0, 3.2, smoothstep(0.30, 0.80, a.a)) : 1.0);
     float in_  = max(0.0, (hn - h) - lim);
     float out_ = max(0.0, (h - hn) - lim);
     dh  += (in_ - out_) * uRate / length(vec2(i, j));
     got += in_ * uRate / length(vec2(i, j));
   }
+  // Standing rock does not slump: only what is loose slides.
+  if (uMtn.w < 0.5) dh *= 1.0 - 0.9 * clamp(a.b, 0.0, 1.0);
   // Hold the border: a level has to meet its parent there.
   vec2  q = abs(vUV - 0.5) * 2.0;
   float edge = (uTop == 1) ? 1.0 : smoothstep(1.0, 0.86, max(q.x, q.y));
   o0 = vec4(h + dh * edge, 0.0, 0.0, 1.0);
-  o1 = vec4(max(a.r + (dh > 0.0 ? dh : dh * 0.5) * edge, 0.0), a.g, a.b, a.a);
+  // On a dry world what slides off a face lies below it as blocks.
+  float rubble = uMtn.w * clamp(got * edge / (0.04 * uSpacing), 0.0, 1.0);
+  o1 = vec4(max(a.r + (dh > 0.0 ? dh : dh * 0.5) * edge, 0.0), a.g, max(a.b, rubble), a.a);
+}
+
+// Running water, after Schott et al. 2024 (multi-scale stream power erosion).
+// Each cell collects the drainage its higher neighbours send it, shared out
+// by slope, and the ground is cut by drainage^0.8 x slope^2, never below the
+// cell it drains to. A cell with no way out fills until it has one. Run many
+// times at each level; a level starts from its parent's drainage, so rivers
+// reach it already formed.
+const ivec2 kN8[8] = ivec2[8](ivec2(0, 1), ivec2(1, 1), ivec2(1, 0), ivec2(1, -1), ivec2(0, -1), ivec2(-1, -1), ivec2(-1, 0), ivec2(-1, 1));
+void modeStream() {
+  ivec2 p  = ivec2(gl_FragCoord.xy);
+  ivec2 mx = textureSize(uSrcH, 0) - 1;
+  float hh[25];
+  for (int j = -2; j <= 2; ++j) for (int i = -2; i <= 2; ++i)
+    hh[(j + 2) * 5 + i + 2] = texelFetch(uSrcH, clamp(p + ivec2(i, j), ivec2(0), mx), 0).r;
+  float h = hh[12];
+  vec4  a = texelFetch(uSrcA, p, 0);
+  float area = uSpacing * uSpacing;
+  float stream = area;
+  float low = h, slope = 0.0, hmin = 1e30;
+  for (int k = 0; k < 8; ++k) {
+    ivec2 q  = kN8[k];
+    float hq = hh[(q.y + 2) * 5 + q.x + 2];
+    float dk = (k & 1) == 1 ? 1.41421356 : 1.0;
+    hmin = min(hmin, hq);
+    float s = (h - hq) / dk;
+    if (s > slope) { slope = s; low = hq; }
+    if (hq <= h) continue;
+    ivec2 pq = p + q;
+    if (pq.x < 0 || pq.y < 0 || pq.x > mx.x || pq.y > mx.y) continue;
+    float sum = 0.0, mine = 0.0;
+    for (int m = 0; m < 8; ++m) {
+      ivec2 r  = q + kN8[m];
+      float sr = (hq - hh[(r.y + 2) * 5 + r.x + 2]) / ((m & 1) == 1 ? 1.41421356 : 1.0);
+      if (sr <= 0.0) continue;
+      float w = sr * sqrt(sr);
+      sum += w;
+      if (r == ivec2(0)) mine = w;
+    }
+    if (sum > 0.0) stream += mine / sum * texelFetch(uStream, pq, 0).r;
+  }
+  slope /= uSpacing;
+  vec2  qd = abs(vUV - 0.5) * 2.0;
+  float border = max(qd.x, qd.y);
+  float edge = (uTop == 1) ? 1.0 : smoothstep(1.0, 0.86, border);
+  if (uTop == 0 && border > 1.0 - 6.0 / uN) stream = texture(uParentS, 0.5 + (vUV - 0.5) * 0.25).r * 0.25;
+  float sea = (uLiquid.x > 0.5) ? (seaHeight() - H0()) * uReliefM : -1e30;
+  float nh = h, sed = a.r;
+  edge *= smoothstep(0.0, 0.15, a.a);          // flat country is left to the rain alone
+  if (h > sea) {
+    if (slope <= 0.0) {
+      float up = max(hmin - h, 0.0) + 0.01 * uSpacing;      // a pit: fill to its lowest side
+      nh = h + up * edge; sed += up * edge;
+    } else {
+      // high faces are cut into gullies, with ribs of rock left between them
+      float cut = uRate * (0.15 + a.a) * mix(1.0, 2.6, float(uTop == 0) * smoothstep(0.30, 0.80, a.a)) * pow(stream, 0.8) * min(slope * slope, 1.0);
+      nh = max(max(h - cut * edge, low), sea);
+    }
+  }
+  float trunk = 2.5 * max(log2(stream / area) - 6.0, 0.0);
+  o0 = vec4(nh, 0.0, 0.0, 1.0);
+  o1 = vec4(sed, max(a.g, trunk * edge), a.b, a.a);
+  o2 = vec4(stream, 0.0, 0.0, 1.0);
+}
+void modeStreamInit() {
+  float s = uSpacing * uSpacing;
+  if (uTop == 0) s = max(s, texture(uParentS, 0.5 + (vUV - 0.5) * 0.25).r * 0.25);
+  o2 = vec4(s, 0.0, 0.0, 1.0);
 }
 
 void modeApply() {
@@ -241,6 +402,16 @@ void modeFinish() {
   }
   float ao = clamp(1.0 - occ * 0.55, 0.0, 1.0);
 
+  // How hollow the ground is at the width of a gully: the ground around it,
+  // less its own height. Positive in chutes and bowls, negative on ribs.
+  float crad = clamp(140.0 / uSpacing, 1.5, 20.0), conc = 0.0;
+  for (int k = 0; k < 8; ++k) {
+    float an = float(k) * 0.7853982;
+    vec2  o  = vec2(cos(an), sin(an)) * t;
+    conc += 0.6 * srcH(vUV + o * crad) + 0.4 * srcH(vUV + o * crad * 0.5);
+  }
+  conc = (conc / 8.0 - h) / (crad * uSpacing);
+
   float wet = 0.0;
   if (uOcean > 0.5) wet = 1.0;
   else if (uLiquid.x > 0.5) {
@@ -251,7 +422,7 @@ void modeFinish() {
   // Sediment depth and water traffic squeezed to 0..1 for the material and the
   // rock scatter: both only ever ask "little or a lot".
   o1 = vec4(1.0 - exp(-a.r / 0.35), 1.0 - exp(-a.g * 0.12), clamp(a.b, 0.0, 1.0), wet);
-  o2 = vec4(slope, ao, 1.0);
+  o2 = vec4(slope, ao, conc);
 }
 
 // March toward the sun through this level's heights; the parent's answer
@@ -290,5 +461,7 @@ void main() {
   else if (uMode == 1) modeThermal();
   else if (uMode == 2) modeApply();
   else if (uMode == 3) modeFinish();
+  else if (uMode == 5) modeStream();
+  else if (uMode == 6) modeStreamInit();
   else                 modeShadow();
 }

@@ -7,6 +7,7 @@
 // falls with distance while the ground they cover does not.
 #include "land_sample.glsl"
 #include "land_grass.glsl"
+#include "land_snow.glsl"
 
 uniform vec3  uCamSite;
 uniform mat3  uView;
@@ -42,9 +43,9 @@ void main() {
   vec3  uv = levelUV(xz, l);
   vec4  A  = textureLod(uLA, uv, 0.0);
   vec4  N  = textureLod(uLN, uv, 0.0);
-  float cover = grassCover(xz, planetColour(xz), length(N.xy), A.a, 0.0);
-  if (cover < 0.05 + 0.9 * r2) return;                                // thin cover is fewer blades
   float h  = siteHeight(xz, uCell);
+  float cover = grassCover(xz, planetColour(xz), length(N.xy), A.a, 0.0) * (1.0 - snowCover(xz, h, N.xy, N.a)) * alpine(h);
+  if (cover < 0.05 + 0.9 * r2) return;                                // thin cover is fewer blades
   float S  = textureLod(uLS, uv, 0.0).r;
 
   float tall = uPlants.w * (0.45 + 0.9 * r1) * mix(0.55, 1.0, cover) * (0.65 + 0.7 * ggNoise(xz * 0.21 + 4.0));

@@ -2,7 +2,14 @@
 // `N` is the direction the bit of foliage faces, `crown` how far out from the
 // middle of the crown it sits (0 inside, 1 at the edge), `ao` what the rest of
 // the tree leaves it of the sky.
+uniform vec3 uCamSite;
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+
+// Snow lies on whatever part of a crown faces up.
+vec3 snowOnLeaves(vec3 alb, vec3 N, vec3 rel) {
+  float s = snowCover(rel.xz + uCamSite.xz, rel.y + uCamSite.y, vec2(0.0), 0.0);
+  return mix(alb, vec3(0.83, 0.86, 0.91), 0.85 * s * smoothstep(-0.05, 0.55, N.y));
+}
 
 vec3 foliageLight(vec3 alb, vec3 N, vec3 V, vec3 rel, float crown, float ao, float under) {
   float sunUp  = smoothstep(-0.02, 0.06, uSunDir.y);

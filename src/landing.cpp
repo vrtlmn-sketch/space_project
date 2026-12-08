@@ -293,6 +293,7 @@ struct LandingSite::Impl {
   GLuint progGen{0}, progErode{0}, progTerrain{0}, progRock{0}, progComp{0}, progGrass{0}, progTree{0};
   GLuint fbo{0}, vaoTri{0};
   GLuint texH[2]{0, 0}, texA[2]{0, 0}, parentH{0}, parentA{0}, texDelta{0}, texFlow{0};
+  GLuint texS[2]{0, 0}, parentS{0}, mtnTex{0};
   GLuint arrH{0}, arrA{0}, arrN{0}, arrS{0};
   GLuint drops{0};
   int    levels{0};
@@ -582,7 +583,10 @@ void LandingSite::Impl::scatterTrees(const LandInputs& in, double cx, double cz,
       const float sx = (sampleH(l, x + sp, z) - sampleH(l, x - sp, z)) / (2.0f * sp);
       const float sz = (sampleH(l, x, z + sp) - sampleH(l, x, z - sp)) / (2.0f * sp);
       if (sx * sx + sz * sz > 0.55f * 0.55f) continue;
-      const int species = TreeSpeciesFor(in.warmth + (Hash2(fi, fj, salt + 4.0f) - 0.5f) * 0.16f);
+      // Higher is colder: palms in the valley, spruce up the slope, nothing past the tree line.
+      const float alt = site.Height(x, z);
+      if (in.snowOn && alt > in.treeLine + 200.0f * (Hash2(fi, fj, salt + 12.0f) - 0.5f)) continue;
+      const int species = TreeSpeciesFor(in.warmth - in.lapse * alt + (Hash2(fi, fj, salt + 4.0f) - 0.5f) * 0.16f);
       const int var = std::min((int)(Hash2(fi, fj, salt + 5.0f) * (float)kTreeVars), kTreeVars - 1);
       TreeInst q;
       q.pos[0] = (float)x; q.pos[1] = site.Height(x, z) - 0.15f; q.pos[2] = (float)z;
@@ -617,6 +621,7 @@ void LandingSite::Impl::scatterTrees(const LandInputs& in, double cx, double cz,
         if (A[3] > 0.5f) continue;
         TreeInst q;
         q.pos[0] = (float)x; q.pos[1] = site.Height(x, z) - 0.05f; q.pos[2] = (float)z;
+        if (in.snowOn && q.pos[1] > in.treeLine + 150.0f) continue;
         q.pos[3] = Hash2(fi, fj, salt + 24.0f) * 100.0f;
         const float u = Hash2(fi, fj, salt + 25.0f);
         q.par[0] = 0.35f + 1.3f * u * u;
@@ -799,7 +804,8 @@ void LandingSite::Destroy() {
   if (!impl) return;
   Impl& m = *impl;
   auto delTex = [](GLuint& t) { if (t) { glDeleteTextures(1, &t); t = 0; } };
-  for (int i = 0; i < 2; ++i) { delTex(m.texH[i]); delTex(m.texA[i]); }
+  for (int i = 0; i < 2; ++i) { delTex(m.texH[i]); delTex(m.texA[i]); delTex(m.texS[i]); }
+  delTex(m.parentS); delTex(m.mtnTex);
   delTex(m.parentH); delTex(m.parentA); delTex(m.texDelta); delTex(m.texFlow);
   delTex(m.arrH); delTex(m.arrA); delTex(m.arrN); delTex(m.arrS);
   m.cpuH.clear(); m.cpuH.shrink_to_fit(); m.cpuA.clear(); m.cpuA.shrink_to_fit();
@@ -809,6 +815,11 @@ void LandingSite::Destroy() {
 }
 
 // ─── Generation ──────────────────────────────────────────────────────────────
+double LandingSite::TopHalfExtentM(double R) {
+  int L = 2;
+  while (L < kMaxLevels && 0.5 * kTexN * kSpacing0 * std::pow(4.0, L) <= 0.45 * R) ++L;
+  return 0.5 * kTexN * kSpacing0 * std::pow(4.0, L - 1);
+}
 bool LandingSite::Build(const LandInputs& inp) {
   if (!impl) impl = new Impl;
   Impl& m = *impl;
@@ -834,6 +845,17 @@ bool LandingSite::Build(const LandInputs& inp) {
   for (int i = 0; i < 2; ++i) {
     m.texH[i] = MakeTex2D(GL_R32F, kTexN, GL_LINEAR);
     m.texA[i] = MakeTex2D(GL_RGBA16F, kTexN, GL_LINEAR);
+  }
+  for (int i = 0; i < 2; ++i) m.texS[i] = MakeTex2D(GL_R32F, kTexN, GL_LINEAR);
+  m.parentS  = MakeTex2D(GL_R32F, kTexN, GL_LINEAR);
+  m.mtnTex   = MakeTex2D(GL_R32F, 16, GL_LINEAR);
+  {
+    std::vector<float> mm(256, 0.0f);
+    if (in.mtnFromMap && in.mtnMap.size() == 256) mm = in.mtnMap;
+    glBindTexture(GL_TEXTURE_2D, m.mtnTex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 16, 16, GL_RED, GL_FLOAT, mm.data());
   }
   m.parentH  = MakeTex2D(GL_R32F, kTexN, GL_LINEAR);
   m.parentA  = MakeTex2D(GL_RGBA16F, kTexN, GL_LINEAR);
@@ -873,6 +895,13 @@ bool LandingSite::Build(const LandInputs& inp) {
   g.f("uN", (float)kTexN);
   g.i("uParentH", 0); g.i("uParentA", 1); g.i("uSrcH", 2); g.i("uSrcA", 3);
   g.i("uDelta", 4); g.i("uFlowI", 5); g.i("uArrH", 6); g.i("uArrS", 7);
+  g.i("uStream", 8); g.i("uMtnMap", 9); g.i("uParentS", 10);
+  // Running water needs air; without it mountains are worn by impacts and by their own weight.
+  const float water = in.hasAir ? std::clamp(r.erosion * 1.6f, 0.0f, 1.0f) : 0.0f;
+  const bool  dry   = !in.hasAir;
+  g.f("uMtnSpan", (float)(kTexN * (double)m.levelSpacing(L - 1)));
+  g.f4("uMtn", in.mtnFromMap ? 1.0f : 0.0f, reliefM * 0.10f * (float)std::sqrt(6.371e6 / std::max(R, 1.0e5)) * (dry ? 1.6f : 1.0f), water, dry ? 1.0f : 0.0f);
+  glActiveTexture(GL_TEXTURE9); glBindTexture(GL_TEXTURE_2D, m.mtnTex);
 
   const U e{m.progErode};
   glUseProgram(m.progErode);
@@ -898,6 +927,18 @@ bool LandingSite::Build(const LandInputs& inp) {
     glDrawArrays(GL_TRIANGLES, 0, 3);
   };
 
+  auto spass = [&](int mode, int cur, int scur) {   // as pass, and drainage [scur] -> [1 - scur]
+    glBindFramebuffer(GL_FRAMEBUFFER, m.fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m.texH[1 - cur], 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, m.texA[1 - cur], 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, m.texS[1 - scur], 0);
+    glDrawBuffers(3, three);
+    glUseProgram(m.progGen);
+    g.i("uMode", mode);
+    bind2D(2, m.texH[cur]); bind2D(3, m.texA[cur]); bind2D(8, m.texS[scur]); bind2D(10, m.parentS);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, 0, 0);
+  };
   const float erosion = std::clamp(r.erosion, 0.0f, 1.0f);
   for (int l = L - 1; l >= 0; --l) {
     const float sp = m.levelSpacing(l);
@@ -907,6 +948,17 @@ bool LandingSite::Build(const LandInputs& inp) {
     g.f("uSpacing", sp);
     int cur = 1;
     pass(0, cur); cur = 0;                 // the raw level is now in [0]
+
+    // Valleys: cut at every level wide enough to hold one, coarsest first.
+    if (water > 0.01f && !in.ocean && sp >= 3.9f) {
+      int scur = 0;
+      spass(6, cur, 1 - scur);         // writes drainage [scur]; the height it writes is scratch
+      const int steps = l == L - 1 ? 140 : (sp >= 60.0f ? 90 : (sp >= 15.0f ? 50 : 30));
+      glUseProgram(m.progGen);
+      g.f("uRate", 3.5e-4f * water);
+      for (int k = 0; k < steps; ++k) { spass(5, cur, scur); cur = 1 - cur; scur = 1 - scur; }
+      glCopyImageSubData(m.texS[scur], GL_TEXTURE_2D, 0, 0, 0, 0, m.parentS, GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
+    }
 
     if (erosion > 0.01f && !in.ocean) {
       glUseProgram(m.progErode);
@@ -944,8 +996,10 @@ bool LandingSite::Build(const LandInputs& inp) {
     if (!in.ocean) {
       glUseProgram(m.progGen);
       // Slopes past the angle of repose slump.
-      g.f("uTalus", 0.80f); g.f("uRate", 0.12f);
-      for (int k = 0; k < 10; ++k) { pass(1, cur); cur = 1 - cur; }
+      // Dry rubble rests at about thirty degrees, and has had forever to get there.
+      const bool wide = sp >= 3.9f;      // levels that hold whole slopes: let them come to rest
+      g.f("uTalus", dry ? 0.60f : (wide ? 0.62f : 0.80f)); g.f("uRate", 0.12f);
+      for (int k = 0; k < (dry ? 40 : (wide ? 30 : 10)); ++k) { pass(1, cur); cur = 1 - cur; }
       // A little creep: it takes the droplets' own tracks out of the ground.
       g.f("uTalus", 0.10f); g.f("uRate", 0.05f);
       for (int k = 0; k < 3; ++k) { pass(1, cur); cur = 1 - cur; }
@@ -1354,6 +1408,7 @@ void LandingSite::Render(const LandFrame& f) {
     u.f4("uLiquid",  r.liquid ? 1.0f : 0.0f, r.seaLevel, r.liquidDepth, r.ice);
     u.f4("uGround",  r.erosion, r.sediment, r.rocks, in.hasAir ? 1.0f : 0.0f);
     u.f("uLunar", in.hasAir ? 0.25f : 0.60f);
+    u.f4("uSnow", in.snowOn ? 1.0f : 0.0f, in.snowLine, in.treeLine, in.p0.y >= 0.0 ? -1.0f : 1.0f);
   };
   glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D_ARRAY, m.arrH);
   glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D_ARRAY, m.arrA);

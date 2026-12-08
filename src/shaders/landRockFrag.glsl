@@ -12,6 +12,8 @@ layout (location = 1) out vec4 oDist;
 #include "land_common.glsl"
 #include "land_sample.glsl"
 #include "land_light.glsl"
+#include "land_snow.glsl"
+uniform vec3 uCamSite;
 
 uniform int   uDepthOnly;
 uniform vec3  uRockColor, uDustColor;
@@ -68,6 +70,11 @@ void main() {
   // close to the ground a rock sees less sky
   float ao = mix(0.45, 1.0, smoothstep(0.0, max(vSize, 0.05) * 0.9, vAbove));
   ao *= 0.80 + 0.20 * smoothstep(-0.5, 0.3, d0);
+  // a boulder in snow country wears a cap of it
+  {
+    float sn = snowCover(vSite, vRel.y + uCamSite.y, vec2(0.0), 0.0) * smoothstep(0.35, 0.75, N.y);
+    alb = mix(alb, vec3(0.83, 0.86, 0.91), sn);
+  }
   vec3 col = shadeSurface(alb, N, V, sunLit, ao, uLunar * 0.6, 0.0, 16.0);
   oColor = vec4(col, 1.0);
   oDist  = vec4(dist, 0.0, 0.0, 1.0);

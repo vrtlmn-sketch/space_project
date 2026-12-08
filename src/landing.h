@@ -21,6 +21,13 @@ struct LandInputs {
   float    forest{0.0f};          // how wooded the country round the landing point is, 0..1
   float    warmth{0.6f};          // 0 = cold (conifers), 1 = hot (palms)
   float    climate{1.0f};         // how well things grow at this spot, 0..1 (generated planets)
+  // Mountains. A pictured planet says where its ranges are (mtnMap, 16 x 16 over
+  // the widest level, row 0 north); a generated one has them in its own height function.
+  bool     mtnFromMap{false};
+  std::vector<float> mtnMap;
+  bool     snowOn{false};
+  float    snowLine{1e9f}, treeLine{1e9f};   // metres above the landing point
+  float    lapse{0.0f};           // warmth lost per metre of height
 };
 
 struct LandFrame {
@@ -54,6 +61,7 @@ class LandingSite {
   double WalkLimit() const;                      // how far from the centre the ground is worth walking
   void   Render(const LandFrame& f);             // over whatever is bound in f.targetFbo
   const LandInputs& Inputs() const { return in; }
+  static double TopHalfExtentM(double radiusM);  // half the width of the widest level
 
  private:
   struct Impl;

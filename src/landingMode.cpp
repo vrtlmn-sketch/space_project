@@ -49,6 +49,75 @@ dvec3 Mul(const double R[9], const dvec3& v) {
 dvec3 MulT(const double R[9], const dvec3& v) {
   return { R[0] * v.x + R[3] * v.y + R[6] * v.z, R[1] * v.x + R[4] * v.y + R[7] * v.z, R[2] * v.x + R[5] * v.y + R[8] * v.z };
 }
+// How mountainous the ground is over the widest level of a site, 16 x 16, row 0
+// north. A normal map is rough where the planet has relief; with none, ranges
+// are placed by the planet's seed.
+std::vector<float> MountainMap(GLuint normalTex, const LandInputs& in, double half) {
+  std::vector<float> out(256, 0.0f);
+  GLint lw = 0, lh = 0;
+  std::vector<unsigned char> px;
+  if (normalTex) {
+    glBindTexture(GL_TEXTURE_2D, normalTex);
+    GLint w = 0, h = 0, level = 0;
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
+    while (w > 2048 && h > 1) { w /= 2; h /= 2; ++level; }
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, level, GL_TEXTURE_WIDTH, &lw);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, level, GL_TEXTURE_HEIGHT, &lh);
+    if (lw > 0 && lh > 0) {
+      px.resize((size_t)lw * (size_t)lh * 4);
+      glPixelStorei(GL_PACK_ALIGNMENT, 1);
+      glGetTexImage(GL_TEXTURE_2D, level, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+      glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    }
+  }
+  auto hash3 = [&](double x, double y, double z) {
+    const double v = std::sin(x * 127.1 + y * 311.7 + z * 74.7 + (double)(in.recipe.seed % 9973u)) * 43758.5453;
+    return v - std::floor(v);
+  };
+  auto noise3 = [&](dvec3 p) {
+    const double ix = std::floor(p.x), iy = std::floor(p.y), iz = std::floor(p.z);
+    double f[3] = { p.x - ix, p.y - iy, p.z - iz };
+    for (double& t : f) t = t * t * (3.0 - 2.0 * t);
+    double acc = 0.0;
+    for (int c = 0; c < 8; ++c) {
+      const int a = c & 1, b = (c >> 1) & 1, d = (c >> 2) & 1;
+      acc += hash3(ix + a, iy + b, iz + d) * (a ? f[0] : 1.0 - f[0]) * (b ? f[1] : 1.0 - f[1]) * (d ? f[2] : 1.0 - f[2]);
+    }
+    return acc;
+  };
+  const double cellM = 2.0 * half / 16.0;
+  for (int j = 0; j < 16; ++j)
+    for (int i = 0; i < 16; ++i) {
+      const double x = ((i + 0.5) / 16.0 - 0.5) * 2.0 * half, z = ((j + 0.5) / 16.0 - 0.5) * 2.0 * half;
+      const dvec3 d = Norm(dvec3{ in.p0.x + (in.east.x * x - in.north.x * z) / in.radiusM,
+                                  in.p0.y + (in.east.y * x - in.north.y * z) / in.radiusM,
+                                  in.p0.z + (in.east.z * x - in.north.z * z) / in.radiusM });
+      double rough;
+      if (!px.empty()) {
+        double u = std::atan2(d.z, d.x) / 6.283185307179586;
+        if (u < 0.0) u += 1.0;
+        const double v = std::acos(std::clamp(d.y, -1.0, 1.0)) / 3.141592653589793;
+        const int win = std::clamp((int)std::lround(0.5 * cellM / (6.283185307179586 * in.radiusM / lw)), 2, 6);
+        const int cx = (int)(u * lw), cy = (int)(v * lh);
+        double acc = 0.0; int n = 0;
+        for (int b = -win; b <= win; ++b)
+          for (int a = -win; a <= win; ++a) {
+            const int xx = ((cx + a) % lw + lw) % lw, yy = std::clamp(cy + b, 0, lh - 1);
+            const unsigned char* p = &px[((size_t)yy * (size_t)lw + (size_t)xx) * 4];
+            const double nx = p[0] / 127.5 - 1.0, ny = p[1] / 127.5 - 1.0;
+            acc += std::sqrt(nx * nx + ny * ny); ++n;
+          }
+        rough = acc / n;
+        out[(size_t)j * 16 + i] = (float)std::clamp((rough - 0.03) / 0.10, 0.0, 1.0);
+      } else {
+        rough = 0.6 * noise3(dvec3{ d.x * 5.0, d.y * 5.0, d.z * 5.0 }) + 0.4 * noise3(dvec3{ d.x * 13.0 + 7.0, d.y * 13.0, d.z * 13.0 });
+        out[(size_t)j * 16 + i] = (float)std::clamp((rough - 0.50) / 0.20, 0.0, 1.0);
+      }
+      if (i == 8 && j == 8 && std::getenv("LAND_TREE_DEBUG")) std::cerr << "[land] relief read at the landing point: " << rough << "\n";
+    }
+  return out;
+}
 bool CanLandOn(const PhysicsObject& o) {
   if (o.inertSlot()) return false;
   return o.shaderType == ObjectType::Planet || o.shaderType == ObjectType::SmallBody;
@@ -117,8 +186,10 @@ bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const
   double u = std::atan2(in.p0.z, in.p0.x) / 6.283185307179586;
   if (u < 0.0) u += 1.0;
   const double v = std::acos(std::clamp(in.p0.y, -1.0, 1.0)) / 3.141592653589793;
-  vec3 here;
+  vec3 here{0.5f, 0.5f, 0.5f};
+  bool gotHere = false;
   if (TexelAt(in.planetTex, u, v, here)) {
+    gotHere = true;
     in.planetColor = here;
     // A picture of a planet says where its seas are; the recipe does not know.
     const bool pictured = o.surfaceBakedHash == 0;
@@ -140,6 +211,48 @@ bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const
       in.climate = (float)std::clamp(0.62 + 0.75 * wetness - cold, 0.0, 1.0) * (1.0f - in.ice);
     }
   }
+  double sunStops = 0.0;
+  {
+    // Warmth: the sunlight this planet gets, less toward its poles.
+    double flux = 0.0;
+    const dvec3 pc = CameraRelative(ro.coordinates, ro.localOffset);
+    const int nL = (int)std::min(ro.litPositions.size(), ro.litColors.size());
+    for (int i = 0; i < nL; ++i) {
+      const vec3& p = ro.litPositions[(size_t)i]; const vec3& c = ro.litColors[(size_t)i];
+      const dvec3 d{ p.x - pc.x, p.y - pc.y, p.z - pc.z };
+      flux += std::max({ c.x, c.y, c.z }) / std::max(Dot(d, d), 1e-12);
+    }
+    const double kEarthFlux = 1.0;
+    const double stops = flux > 0.0 ? std::log2(flux / kEarthFlux) : 0.0;
+    sunStops = stops;
+    in.warmth = (float)std::clamp(0.92 + 0.30 * stops - 0.90 * in.p0.y * in.p0.y, 0.0, 1.0);
+  }
+  if (const char* e = std::getenv("LAND_WARMTH")) in.warmth = (float)std::atof(e);
+  // Mountains: a pictured planet's own relief map says where its ranges are.
+  const bool picturedGlobe = o.surfaceBakedHash == 0;
+  float mtnHere = o.surface.mountains * 0.5f;
+  if (picturedGlobe) {
+    in.mtnFromMap = true;
+    in.mtnMap = MountainMap(ro.normalMapLoaded() ? ro.normalMapHandle() : 0, in, LandingSite::TopHalfExtentM(radiusM));
+    if (const char* e = std::getenv("LAND_MOUNTAINS")) in.mtnMap.assign(256, (float)std::atof(e));
+    mtnHere = 0.25f * (in.mtnMap[119] + in.mtnMap[120] + in.mtnMap[135] + in.mtnMap[136]);
+  }
+  // Snow lies above a height set by how cold the place is; trees climb a little way into it.
+  {
+    const double scale = radiusM / 6.371e6 * std::clamp((double)o.surface.relief, 0.3, 2.0);
+    // Water snow needs a world warm enough for water to move at all: not Titan.
+    in.snowOn = o.atmosphereEnabled && (o.surface.plants > 0.001f || o.surface.liquid) && 0.92 + 0.30 * sunStops > 0.25;
+    const double base = (200.0 + 1400.0 * mtnHere) * scale;          // how high the landing point itself is, roughly
+    double line = ((double)in.warmth - 0.20) / 0.72 * 5200.0 * scale;
+    // white in the picture, on a world with weather, is snow or ice
+    const float mxc = std::max({ here.x, here.y, here.z }), mnc = std::min({ here.x, here.y, here.z });
+    if (picturedGlobe && gotHere && mnc > 0.70f && mxc - mnc < 0.12f) line = std::min(line, base - 400.0 * scale);
+    in.snowLine = (float)(line - base);
+    in.treeLine = in.snowLine + (float)(350.0 * scale);
+    in.lapse    = (float)(0.72 / (5200.0 * scale));
+    if (const char* e = std::getenv("LAND_SNOWLINE")) { in.snowOn = true; in.snowLine = (float)std::atof(e); in.treeLine = in.snowLine + (float)(350.0 * scale); }
+    std::cerr << "[land] mountains " << mtnHere << " warmth " << in.warmth << " snow " << (in.snowOn ? "on" : "off") << " line " << in.snowLine << " m, trees to " << in.treeLine << " m\n";
+  }
   if (const char* e = std::getenv("LAND_PLANTS")) in.plants = (float)std::atof(e);
   if (in.plants > 0.0f) {
     // Trees follow the plants: thin cover is grass alone, more of it is wooded.
@@ -154,21 +267,9 @@ bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const
     }
     const float t = std::clamp((in.plants * where - 0.25f) / 0.6f, 0.0f, 1.0f);
     in.forest = in.ocean ? 0.0f : t * t * (3.0f - 2.0f * t);
-    // Warmth: the sunlight this planet gets, less toward its poles.
-    double flux = 0.0;
-    const dvec3 pc = CameraRelative(ro.coordinates, ro.localOffset);
-    const int nL = (int)std::min(ro.litPositions.size(), ro.litColors.size());
-    for (int i = 0; i < nL; ++i) {
-      const vec3& p = ro.litPositions[(size_t)i]; const vec3& c = ro.litColors[(size_t)i];
-      const dvec3 d{ p.x - pc.x, p.y - pc.y, p.z - pc.z };
-      flux += std::max({ c.x, c.y, c.z }) / std::max(Dot(d, d), 1e-12);
-    }
-    const double kEarthFlux = 1.0;
-    const double stops = flux > 0.0 ? std::log2(flux / kEarthFlux) : 0.0;
-    in.warmth = (float)std::clamp(0.92 + 0.30 * stops - 0.90 * in.p0.y * in.p0.y, 0.0, 1.0);
     if (const char* e = std::getenv("LAND_FOREST")) in.forest = (float)std::atof(e);
     if (const char* e = std::getenv("LAND_WARMTH")) in.warmth = (float)std::atof(e);
-    std::cerr << "[land] plants " << in.plants << " forest " << in.forest << " warmth " << in.warmth << " (sunlight " << flux << ")\n";
+    std::cerr << "[land] plants " << in.plants << " forest " << in.forest << " warmth " << in.warmth << "\n";
   }
   if (!gSite.Build(in)) {
     landMessage = "Could not build the landing site";

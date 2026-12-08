@@ -11,6 +11,7 @@ layout (location = 0) out vec4 oColor;
 layout (location = 1) out vec4 oDist;
 
 #include "land_light.glsl"
+#include "land_snow.glsl"
 #include "land_foliage.glsl"
 
 uniform int   uDepthOnly;
@@ -42,7 +43,7 @@ void main() {
   vec3  ball = normalize(vR * s.x + vU * s.y + vF * sqrt(max(1.0 - dot(s, s), 0.0)) + vec3(0.0, 0.25, 0.0));
   vec3  N  = normalize(mix(n, ball, 0.30));
   vec3  V  = normalize(-vRel);
-  vec3  alb = a.rgb * (0.8 + 0.4 * vTint.x);
+  vec3  alb = snowOnLeaves(a.rgb * (0.8 + 0.4 * vTint.x), N, vRel);
   vec3  col = foliageLight(alb, N, V, vRel, clamp(length(s) * 1.15, 0.0, 1.0), nn.a, uUnder * smoothstep(0.1, -0.6, s.y));
   oColor = vec4(col, 1.0);
   oDist  = vec4(length(vRel), 0.0, 0.0, 1.0);
