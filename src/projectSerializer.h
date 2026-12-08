@@ -289,7 +289,7 @@ struct SceneSettings {
   // brightness once it can no longer grow, in stops.
   float glareLimit{6.0f};
   float reflGlareLimit{1.5f};
-  float nearStarStops{4.0f};
+  float nearStarStops{0.5f};
   bool  autoExposure{true};
   float aeLimit{0.18f};
   float aeMaxDarkenStops{-16.0f};

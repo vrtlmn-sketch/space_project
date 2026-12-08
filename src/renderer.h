@@ -847,7 +847,7 @@ public:
   float pointObjectStops{1.7f};
   float glareLimit{6.0f};
   float reflGlareLimit{1.5f};  // the same limit for bodies that only reflect light: planets and moons (0 = same as Glare Limit)      // times over white a pixel may feed into bloom and spikes (0 = off)
-  float nearStarStops{4.0f};   // cap on a near star particle's brightness gain, in stops
+  float nearStarStops{0.5f};   // cap on a near star particle's brightness gain, in stops
   // How far exposure rises to undo the star field dimming: what auto exposure
   // gives a frame of stars, and what manual Exposure always applies, so turning
   // auto off leaves the star field as auto shows it. The raytracer never dims.
@@ -1176,8 +1176,24 @@ public:
   // The whole pose is kept (position, facing, field of view), so you come back
   // looking at what you were looking at. A history, not one slot: each b goes
   // one trip further back (see travelBackStack).
+  // Standing on a world when a trip began: going back puts you on the ground again.
+  struct LandMemo {
+    bool   valid{false};
+    int    obj{-1};
+    std::string name;
+    dvec3  p0{0, 1, 0};
+    double pos[3]{0, 0, 0};
+    float  yaw{0}, pitch{0}, zoom{60.0f};
+    double savedTranslate[3]{0, 0, 0};
+    float  savedMatrix[9]{1,0,0, 0,1,0, 0,0,1};
+    float  savedZoom{45.0f};
+  };
+  LandMemo landTakeoff;
+  LandMemo CaptureLandMemo(const std::vector<PhysicsObject>& physicsObjects) const;
+  void     RestoreLanding(std::vector<PhysicsObject>& physicsObjects, const LandMemo& m);
   struct TravelPose {
     bool   valid{false};
+    LandMemo land;
     double anchor[3]{0, 0, 0}, translate[3]{0, 0, 0};
     float  rot[9]{1,0,0, 0,1,0, 0,0,1};
     float  zoom{45.0f};
@@ -1193,6 +1209,7 @@ public:
   std::vector<TravelPose> travelBackStack;
   void PushTravelBack() {
     travelBackStack.push_back(CaptureTravelPose());
+    travelBackStack.back().land = landTakeoff; landTakeoff.valid = false;
     if (travelBackStack.size() > 32) travelBackStack.erase(travelBackStack.begin());
   }
   TravelPose travelBackFrom, travelBackTo;             // the back trip in flight

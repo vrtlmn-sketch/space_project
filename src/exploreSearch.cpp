@@ -301,7 +301,11 @@ void Renderer::StepExploreTravel(std::vector<PhysicsObject>& physicsObjects,
   const int backReq = paused ? exploreBackRequest : 0;
   exploreBackRequest = 0;
   if (!paused) travelPendObj = travelPendCloud = -1;
-  if (landed && (req != 0 || backReq != 0)) LeaveLanding(physicsObjects, true);   // take off, then go
+  landTakeoff.valid = false;
+  if (landed && (req != 0 || backReq != 0)) {
+    if (req != 0) landTakeoff = CaptureLandMemo(physicsObjects);
+    LeaveLanding(physicsObjects, true);   // take off, then go
+  }
   if (req != 0 || backReq != 0) landDescentActive = false;
   if (!exploreFlying()) {
     exploreTravelActive = travelBackActive = false;
@@ -329,6 +333,7 @@ void Renderer::StepExploreTravel(std::vector<PhysicsObject>& physicsObjects,
     if (backReq == 2) {
       travelBackActive = false;
       ApplyTravelPose(dest);
+      RestoreLanding(physicsObjects, dest.land);
       travelBackHintAt = ImGui::GetTime();
       return;
     }
@@ -393,6 +398,7 @@ void Renderer::StepExploreTravel(std::vector<PhysicsObject>& physicsObjects,
     if (travelBackT >= 1.0) {
       travelBackActive = false;
       ApplyTravelPose(B);                             // land exactly
+      RestoreLanding(physicsObjects, B.land);
       travelBackHintAt = ImGui::GetTime();
     }
     return;

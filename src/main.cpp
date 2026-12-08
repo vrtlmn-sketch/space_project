@@ -2826,6 +2826,27 @@ int main(int argc, char** argv) {
         for (auto& c : clouds) if (c && c->demoteToChunks) c->simulatePhysics = false;
       // Harness gate: "Bring to me" on the first cloud at frame 2, and report
       // the framing it produced.
+      // NEAR_STAR_TEST=<AU>: park the camera that far in front of the star
+      // particle nearest to it (unrotated clouds only).
+      if (const char* ns = std::getenv("NEAR_STAR_TEST"); ns && cmpFrame == 2 && !clouds.empty()) {
+        const dvec3 cam{ gCamAnchor[0] - renderer.cameraTranslate[0], gCamAnchor[1] - renderer.cameraTranslate[1],
+                         gCamAnchor[2] - renderer.cameraTranslate[2] };
+        double best = 1e300; dvec3 bp{0, 0, 0};
+        for (auto& c : clouds) {
+          if (!c) continue;
+          for (const CloudParticle& q : c->renderedObject.particles()) {
+            const double x = c->position.x + q.position.x - cam.x, y = c->position.y + q.position.y - cam.y, z = c->position.z + q.position.z - cam.z;
+            const double d = x * x + y * y + z * z;
+            if (d < best) { best = d; bp = dvec3{ x, y, z }; }
+          }
+        }
+        const vec3 f = renderer.CameraForward();
+        const double dist = std::atof(ns);
+        renderer.cameraTranslate[0] -= (float)(bp.x - f.x * dist);
+        renderer.cameraTranslate[1] -= (float)(bp.y - f.y * dist);
+        renderer.cameraTranslate[2] -= (float)(bp.z - f.z * dist);
+        std::cerr << "[nearstar] was " << std::sqrt(best) << " AU away, parked at " << dist << "\n";
+      }
       if (std::getenv("BRING_TEST") && cmpFrame == 2 && !clouds.empty()) {
         CloudObject& c = *clouds[0];
         dvec3 cen; double rad = 1.0;

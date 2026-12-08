@@ -321,6 +321,30 @@ void Renderer::LeaveLanding(std::vector<PhysicsObject>& physicsObjects, bool sta
   gSite.Destroy();
 }
 
+Renderer::LandMemo Renderer::CaptureLandMemo(const std::vector<PhysicsObject>& physicsObjects) const {
+  LandMemo m;
+  if (!landed || landObj < 0 || landObj >= (int)physicsObjects.size()) return m;
+  m.valid = true; m.obj = landObj; m.name = physicsObjects[(size_t)landObj].name; m.p0 = landP0;
+  for (int i = 0; i < 3; ++i) { m.pos[i] = landPos[i]; m.savedTranslate[i] = landSavedTranslate[i]; }
+  m.yaw = landYaw; m.pitch = landPitch; m.zoom = zoom;
+  std::memcpy(m.savedMatrix, landSavedMatrix, sizeof(landSavedMatrix));
+  m.savedZoom = landSavedZoom;
+  return m;
+}
+
+void Renderer::RestoreLanding(std::vector<PhysicsObject>& physicsObjects, const LandMemo& m) {
+  if (!m.valid || landed || m.obj < 0 || m.obj >= (int)physicsObjects.size()) return;
+  PhysicsObject& o = physicsObjects[(size_t)m.obj];
+  if (o.name != m.name) return;
+  double R[9];
+  EulerDegToMat3d(o.renderedObject.rotationDeg, R);
+  if (!LandOn(physicsObjects, m.obj, Mul(R, m.p0), true)) return;
+  for (int i = 0; i < 3; ++i) { landPos[i] = m.pos[i]; landSavedTranslate[i] = m.savedTranslate[i]; }
+  landYaw = m.yaw; landPitch = m.pitch; zoom = m.zoom;
+  std::memcpy(landSavedMatrix, m.savedMatrix, sizeof(landSavedMatrix));
+  landSavedZoom = m.savedZoom;
+}
+
 // l pressed: land on what is ahead, or leave.
 void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
   if (landed && (landObj < 0 || landObj >= (int)physicsObjects.size() || !CanLandOn(physicsObjects[(size_t)landObj])))
