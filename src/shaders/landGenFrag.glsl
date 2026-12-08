@@ -43,6 +43,7 @@ uniform sampler2D uMtnMap;   // pictured planets: how mountainous, over the coar
 uniform float uMtnSpan;     // metres the mountain map covers
 uniform vec4  uMtn;          // 1 = the map says where, mountain height (metres), running water (0..1), 1 = slopes rest at a loose angle
 uniform sampler2D uStream, uParentS;
+uniform float uAreaK;     // cells of the level in one cell of this pass (valleys cut at half size: 4)
 
 float H0() { return planetTerrain(normalize(uP0)); }   // the planet's height at the landing point
 vec2 siteXZ() { return (vUV - 0.5) * uN * uSpacing; }
@@ -301,6 +302,7 @@ void modeStream() {
   vec4  a = texelFetch(uSrcA, p, 0);
   float area = uSpacing * uSpacing;
   float stream = area;
+  float cell = area / uAreaK;
   float low = h, slope = 0.0, hmin = 1e30;
   for (int k = 0; k < 8; ++k) {
     ivec2 q  = kN8[k];
@@ -338,15 +340,29 @@ void modeStream() {
     } else {
       // high faces are cut into gullies, with ribs of rock left between them
       // the small catchments of a face cut hardest: couloirs, not deeper valleys
-      float face = float(uTop == 0) * smoothstep(0.30, 0.80, a.a) * (1.0 - smoothstep(25.0, 220.0, stream / area));
+      float face = float(uTop == 0) * smoothstep(0.30, 0.80, a.a) * (1.0 - smoothstep(25.0, 220.0, stream / cell));
       float cut = uRate * (0.15 + a.a) * (1.0 + 5.0 * face) * pow(stream, 0.8) * min(slope * slope, 1.0);
       nh = max(max(h - cut * edge, low), sea);
     }
   }
-  float trunk = 2.5 * max(log2(stream / area) - 6.0, 0.0);
+  float trunk = 2.5 * max(log2(stream / cell) - 6.0, 0.0);
   o0 = vec4(nh, 0.0, 0.0, 1.0);
   o1 = vec4(sed, max(a.g, trunk * edge), a.b, a.a);
   o2 = vec4(stream, 0.0, 0.0, 1.0);
+}
+// Valleys cut at half size: the level, taken down...
+void modeHalve() {
+  o0 = vec4(texture(uSrcH, vUV).r, 0.0, 0.0, 1.0);
+  o1 = texture(uSrcA, vUV);
+}
+// ...and what the cutting changed, put back on the full level.
+void modeUnhalve() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  float h = texelFetch(uSrcH, p, 0).r;
+  vec4  a = texelFetch(uSrcA, p, 0);
+  vec4  b0 = texture(uParentA, vUV), b1 = texture(uParentS, vUV);
+  o0 = vec4(h + texture(uStream, vUV).r - texture(uParentH, vUV).r, 0.0, 0.0, 1.0);
+  o1 = vec4(a.r + max(b1.r - b0.r, 0.0), max(a.g, b1.g), a.b, a.a);
 }
 void modeStreamInit() {
   float s = uSpacing * uSpacing;
@@ -480,5 +496,8 @@ void main() {
   else if (uMode == 3) modeFinish();
   else if (uMode == 5) modeStream();
   else if (uMode == 6) modeStreamInit();
+  else if (uMode == 7) modeHalve();
+  else if (uMode == 8) modeUnhalve();
+  else if (uMode == 9) o0 = vec4(texture(uSrcH, vUV).r, 0.0, 0.0, 1.0);
   else                 modeShadow();
 }

@@ -314,6 +314,7 @@ struct LandingSite::Impl {
   GLuint fbo{0}, vaoTri{0};
   GLuint texH[2]{0, 0}, texA[2]{0, 0}, parentH{0}, parentA{0}, texDelta{0}, texFlow{0};
   GLuint texS[2]{0, 0}, parentS{0}, mtnTex{0};
+  GLuint hH[3]{0, 0, 0}, hA[3]{0, 0, 0}, hS[2]{0, 0};   // valleys are cut at half size
   GLuint arrH{0}, arrA{0}, arrN{0}, arrS{0};
   GLuint drops{0};
   int    levels{0};
@@ -861,6 +862,8 @@ void LandingSite::Destroy() {
   if (m.co) { m.co.destroy(); m.co = {}; }
   for (int i = 0; i < 2; ++i) { delTex(m.texH[i]); delTex(m.texA[i]); delTex(m.texS[i]); }
   delTex(m.parentS); delTex(m.mtnTex);
+  for (int i = 0; i < 3; ++i) { delTex(m.hH[i]); delTex(m.hA[i]); }
+  for (int i = 0; i < 2; ++i) delTex(m.hS[i]);
   delTex(m.parentH); delTex(m.parentA); delTex(m.texDelta); delTex(m.texFlow);
   if (ready && m.key != 0) {
     // A finished site is kept for a while: coming back to it costs nothing.
@@ -902,7 +905,14 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
     m.texA[i] = MakeTex2D(GL_RGBA16F, kTexN, GL_LINEAR);
   }
   for (int i = 0; i < 2; ++i) m.texS[i] = MakeTex2D(GL_R32F, kTexN, GL_LINEAR);
-  m.parentS  = MakeTex2D(GL_R32F, kTexN, GL_LINEAR);
+  // LAND_FAST: 1 = valleys cut at half size on the coarse levels, 2 = one round of rain instead of two (3 = both, the default; 0 = the old full erosion)
+  static const int fast = std::getenv("LAND_FAST") ? std::atoi(std::getenv("LAND_FAST")) : 3;
+  const int Nh = kTexN / 2;
+  m.parentS  = MakeTex2D(GL_R32F, (fast & 1) ? Nh : kTexN, GL_LINEAR);
+  if (fast & 1) {
+    for (int i = 0; i < 3; ++i) { m.hH[i] = MakeTex2D(GL_R32F, Nh, GL_LINEAR); m.hA[i] = MakeTex2D(GL_RGBA16F, Nh, GL_LINEAR); }
+    for (int i = 0; i < 2; ++i) m.hS[i] = MakeTex2D(GL_R32F, Nh, GL_LINEAR);
+  }
   m.mtnTex   = MakeTex2D(GL_R32F, 16, GL_LINEAR);
   {
     std::vector<float> mm(256, 0.0f);
@@ -949,6 +959,7 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
   g.f("uLambda0", lambda0);
   g.f("uOcean", in.ocean ? 1.0f : 0.0f);
   g.f("uN", (float)kTexN);
+  g.f("uAreaK", 1.0f);
   g.i("uParentH", 0); g.i("uParentA", 1); g.i("uSrcH", 2); g.i("uSrcA", 3);
   g.i("uDelta", 4); g.i("uFlowI", 5); g.i("uArrH", 6); g.i("uArrS", 7);
   g.i("uStream", 8); g.i("uMtnMap", 9); g.i("uParentS", 10);
@@ -1010,8 +1021,8 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
     for (int l = L - 1; l >= 0; --l) {
       const float sp = m.levelSpacing(l);
       total += 9;
-      if (water > 0.01f && !in.ocean && sp >= 3.9f) total += l == L - 1 ? 140 : (sp >= 60.0f ? 90 : (sp >= 15.0f ? 50 : 30));
-      if (erosion > 0.01f && !in.ocean) total += 32;
+      if (water > 0.01f && !in.ocean && sp >= 3.9f) total += (l == L - 1 ? 140 : (sp >= 60.0f ? 90 : (sp >= 15.0f ? 50 : 30))) / ((fast & 1) ? 8 : 1);
+      if (erosion > 0.01f && !in.ocean) total += (fast & 2) ? 16 : 32;
       if (!in.ocean) total += (dry ? 14 : (sp >= 3.9f ? 30 : 10)) / 4;
     }
     m.unitsTotal = total;
@@ -1042,7 +1053,62 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
     tick(0);
 
     // Valleys: cut at every level wide enough to hold one, coarsest first.
-    if (water > 0.01f && !in.ocean && sp >= 3.9f && !(skip & 1)) {
+    auto hpassDown = [&](GLuint sS) {
+      glBindFramebuffer(GL_FRAMEBUFFER, m.fbo);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m.parentS, 0);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
+      glDrawBuffers(1, two);
+      glUseProgram(m.progGen);
+      g.i("uMode", 9);
+      bind2D(2, sS);
+      glViewport(0, 0, Nh, Nh);
+      glDrawArrays(GL_TRIANGLES, 0, 3);
+      glViewport(0, 0, kTexN, kTexN);
+    };
+    static const float fastMin = std::getenv("LAND_FAST_MIN") ? (float)std::atof(std::getenv("LAND_FAST_MIN")) : 200.0f;
+    if (water > 0.01f && !in.ocean && sp >= 3.9f && !(skip & 1) && (fast & 1) && sp >= fastMin) {
+      // At half size: a quarter of the cells, and each step carries the water twice as far.
+      auto hpass = [&](int mode, GLuint sH, GLuint sA, GLuint sS, GLuint dH, GLuint dA, GLuint dS) {
+        glBindFramebuffer(GL_FRAMEBUFFER, m.fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dH, 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, dA, 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, dS, 0);
+        glDrawBuffers(dS ? 3 : 2, three);
+        glUseProgram(m.progGen);
+        g.i("uMode", mode);
+        bind2D(2, sH); bind2D(3, sA); bind2D(8, sS); bind2D(10, m.parentS);
+        glViewport(0, 0, Nh, Nh);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, 0, 0);
+      };
+      hpass(7, m.texH[cur], m.texA[cur], 0, m.hH[0], m.hA[0], 0);
+      g.f("uN", (float)Nh); g.f("uSpacing", sp * 2.0f); g.f("uAreaK", 4.0f);
+      static const float fastRate = std::getenv("LAND_FAST_RATE") ? (float)std::atof(std::getenv("LAND_FAST_RATE")) : 2.0f;
+      g.f("uRate", 3.5e-4f * fastRate * water);
+      int scur = 0;
+      hpass(6, m.hH[0], m.hA[0], m.hS[1], m.hH[1], m.hA[1], m.hS[0]);
+      const int steps = (l == L - 1 ? 140 : (sp >= 60.0f ? 90 : (sp >= 15.0f ? 50 : 30))) / 2;
+      int hc = 0;                                  // [0] stays as the level was before the cutting
+      for (int k = 0; k < steps; ++k) {
+        const int hn = hc == 1 ? 2 : 1;
+        hpass(5, m.hH[hc], m.hA[hc], m.hS[scur], m.hH[hn], m.hA[hn], m.hS[1 - scur]);
+        hc = hn; scur = 1 - scur;
+        if ((k & 3) == 3) { co_yield 0; enter(); glUseProgram(m.progGen); }
+      }
+      glCopyImageSubData(m.hS[scur], GL_TEXTURE_2D, 0, 0, 0, 0, m.parentS, GL_TEXTURE_2D, 0, 0, 0, 0, Nh, Nh, 1);
+      glUseProgram(m.progGen);
+      g.f("uN", (float)kTexN); g.f("uSpacing", sp); g.f("uAreaK", 1.0f);
+      glViewport(0, 0, kTexN, kTexN);
+      glBindFramebuffer(GL_FRAMEBUFFER, m.fbo);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m.texH[1 - cur], 0);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, m.texA[1 - cur], 0);
+      glDrawBuffers(2, two);
+      g.i("uMode", 8);
+      bind2D(0, m.hH[0]); bind2D(1, m.hA[0]); bind2D(2, m.texH[cur]); bind2D(3, m.texA[cur]); bind2D(8, m.hH[hc]); bind2D(10, m.hA[hc]);
+      glDrawArrays(GL_TRIANGLES, 0, 3);
+      cur = 1 - cur;
+      co_yield 0; enter(); glUseProgram(m.progGen);
+    } else if (water > 0.01f && !in.ocean && sp >= 3.9f && !(skip & 1)) {
       int scur = 0;
       spass(6, cur, 1 - scur);         // writes drainage [scur]; the height it writes is scratch
       const int steps = l == L - 1 ? 140 : (sp >= 60.0f ? 90 : (sp >= 15.0f ? 50 : 30));
@@ -1052,7 +1118,11 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
         spass(5, cur, scur); cur = 1 - cur; scur = 1 - scur;
         co_yield 0; enter(); glUseProgram(m.progGen);
       }
-      glCopyImageSubData(m.texS[scur], GL_TEXTURE_2D, 0, 0, 0, 0, m.parentS, GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
+      if (fast & 1) {          // the kept drainage map is half size in this mode
+        hpassDown(m.texS[scur]);
+      } else
+  glCopyImageSubData(m.texS[scur], GL_TEXTURE_2D, 0, 0, 0, 0, m.parentS, GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
+
     }
 
     tick(1);
@@ -1065,7 +1135,7 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
       e.f4("uQ", 0.022f, 1.5f, 0.002f, 1.5f);
       glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, m.drops);
       const GLuint groups = (GLuint)((kDroplets + 255) / 256);
-      const int rounds = 2, steps = 64;
+      const int rounds = (fast & 2) ? 1 : 2, steps = 64;
       for (int rd = 0; rd < rounds; ++rd) {
         glClearTexImage(m.texDelta, 0, GL_RED_INTEGER, GL_INT, &zero);
         glClearTexImage(m.texFlow,  0, GL_RED_INTEGER, GL_INT, &zero);
@@ -1176,6 +1246,8 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
     auto delTex = [](GLuint& t) { if (t) { glDeleteTextures(1, &t); t = 0; } };
     for (int i = 0; i < 2; ++i) { delTex(m.texH[i]); delTex(m.texA[i]); delTex(m.texS[i]); }
     delTex(m.parentS); delTex(m.mtnTex); delTex(m.parentH); delTex(m.parentA); delTex(m.texDelta); delTex(m.texFlow);
+    for (int i = 0; i < 3; ++i) { delTex(m.hH[i]); delTex(m.hA[i]); }
+    for (int i = 0; i < 2; ++i) delTex(m.hS[i]);
   }
   co_return;
 }
