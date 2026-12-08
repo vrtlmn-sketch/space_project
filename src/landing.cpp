@@ -1567,6 +1567,7 @@ void LandingSite::Render(const LandFrame& f) {
   const float th = std::tan(f.fovYRad * 0.5f);
   c.f2("uTanHalf", th * (float)f.targetW / (float)std::max(f.targetH, 1), th);
   c.f("uHasAir", in.hasAir ? 1.0f : 0.0f);
+  c.f("uDim", f.dim);
   c.f("uRadiusM", (float)in.radiusM); c.f("uThickM", std::max(f.thickM, 1.0f));
   c.f("uFalloff", f.falloff); c.f("uIntensity", f.intensity);
   c.v3("uScatter", f.scatter);

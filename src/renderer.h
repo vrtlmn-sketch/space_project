@@ -862,6 +862,7 @@ public:
   // sky never rises above rtExposure. Live tuning values, NOT saved in projects
   // yet. On by default.
   bool  autoExposure{true};
+  float landAeDim{1.0f};            // landed under a low or set sun: the picture is allowed to stay this much darker
   float aeLimit{0.18f};             // average on-screen brightness to aim for
   float aeMaxDarkenStops{-16.0f};    // furthest a bright frame can pull exposure down
   // Brightest REGION of at least aeHiSize (fraction of frame height): catches a

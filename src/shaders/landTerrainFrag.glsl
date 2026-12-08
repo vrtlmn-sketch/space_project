@@ -149,10 +149,16 @@ void main() {
   float n2 = gfbm(xz * 0.9 + SO.yz, 3);                  // 1 m patches
   float n3 = gnoise(xz * 0.011 + SO.zx);                 // 90 m provinces
   float sedAmt = clamp(sed * 1.4 + (uGround.y - 0.5) * 0.9 + 0.30 * n1 + 0.10 * n2, 0.0, 1.0);
+  // Where nothing grows there is no soil to hide the rock: a desert's hills are stone.
+  float bare = 0.0;
+  if (uGround.w > 0.5) {
+    float veg = grassCover(xz, planetColour(xz), 0.0, 0.0, fw);
+    bare = (1.0 - veg) * smoothstep(60.0, 420.0, vHeight + 80.0 * n3);
+  }
   // above the last trees the ground is rock and scree, not soil
   float high = (uSnow.x > 0.5) ? smoothstep(uSnow.z - 150.0, uSnow.z + 450.0, vHeight + 120.0 * n3) : 0.0;
   // below the tree line soil and plants hold on slopes that would be bare higher up
-  float rock = smoothstep(0.45, 0.85, steep * mix(0.68, 1.0, max(high, 1.0 - uGround.w)) + 0.30 * n1 + 0.15 * n2 - 0.35 * sedAmt + 0.40 * high);
+  float rock = smoothstep(0.45, 0.85, steep * mix(0.68, 1.0, max(max(high, bare), 1.0 - uGround.w)) + 0.30 * n1 + 0.15 * n2 - 0.35 * sedAmt + 0.40 * high + 0.30 * bare);
   // outcrops: where the mountain's own rock stands out of the slope
   rock = max(rock, smoothstep(0.40, 0.75, blocky + 0.15 * n2) * (uGround.w > 0.5 ? 0.95 : 0.80));
   float crag = rock;
@@ -171,7 +177,8 @@ void main() {
   vec2  ds = vec2(mx.h - m0.h, mz.h - m0.h) / e;
   ds *= smoothstep(600.0, 60.0, dist);
   // mountain rock: its beds and fractures tilt the light
-  float mtn = max(max(high, smoothstep(0.30, 0.70, blocky)), smoothstep(0.50, 0.80, steep * mix(0.68, 1.0, max(high, 1.0 - uGround.w))));
+  float mtn = max(max(high, smoothstep(0.30, 0.70, blocky)), smoothstep(0.50, 0.80, steep * mix(0.68, 1.0, max(max(high, bare), 1.0 - uGround.w))));
+  mtn = max(mtn, 0.8 * bare * smoothstep(0.25, 0.55, steep));
   float bedId = 0.5, relief = 0.0;
   if (mtn * rock > 0.01 && fw < 28.0) {
     float er = max(fw * 0.8, 0.25), b1;
@@ -225,6 +232,7 @@ void main() {
     stone *= 0.88 + 0.24 * hue;
     stone *= (0.78 + 0.40 * mix(bd, 0.5, 0.5)) * (0.9 + 0.2 * n2) * (0.85 + 0.3 * n1);
     // an airless world's rock keeps the colour of its own ground
+    if (bare > 0.0) stone = mix(stone, rockC * (1.05 + 0.40 * hue) * (0.9 + 0.2 * n1), 0.55 * bare);
     if (uGround.w < 0.5) stone = rockC * (1.10 + 0.40 * hue) * (0.9 + 0.2 * n1);
     rockC = mix(rockC, stone, 0.85 * mtn);
     dust  = mix(dust,  vec3(0.27, 0.26, 0.25) * (0.9 + 0.25 * n2), 0.8 * high);

@@ -28,6 +28,7 @@ uniform vec4  uCloud;           // coverage (0 = none), whiteness, drift, softne
 uniform vec3  uCloudTint;
 uniform vec2  uCloudAlt;        // base and top of the layer, metres
 uniform float uTime;
+uniform float uDim;            // dusk and night: ground and air this much darker, so the exposure can rise for the stars
 uniform float uDebug;          // 4 = water's Fresnel weight, 5 = the sky it reflects, 6 = its slope
 
 vec3 gSca, gExt;                // scattering and extinction per unit of depth
@@ -109,6 +110,14 @@ vec3 airMarch(float a0, vec3 rd, float t1, float dither, int NV, out vec3 trOut)
   float twi = smoothstep(-0.32, 0.03, uSunDir.y);
   float am  = 1.0 / (max(uSunDir.y, 0.0) + 0.16);
   vec3  ms  = 0.34 * (gSca / max(max(gSca.r, gSca.g), max(gSca.b, 1e-4))) * exp(-gExt * vert * am) * twi * twi;
+  // Twilight: red light from under the horizon mixing with the blue overhead.
+  // A pink band low all round the sky, purple above the glow on the sun's side.
+  float twW  = smoothstep(0.26, 0.05, uSunDir.y) * smoothstep(-0.36, -0.08, uSunDir.y);
+  float toS  = dot(normalize(rd.xz + vec2(1e-5)), normalize(uSunDir.xz + vec2(1e-5)));
+  float ev   = max(mu, 0.0);
+  float belt = exp(-pow((ev - 0.12) / 0.11, 2.0)) * (0.55 + 0.45 * abs(toS));
+  float high = exp(-pow((ev - 0.36) / 0.22, 2.0)) * (0.35 + 0.65 * max(toS, 0.0));
+  ms *= (1.0 + 1.3 * twW) * mix(vec3(1.0), vec3(2.6, 0.85, 1.30), twW * belt) * mix(vec3(1.0), vec3(1.55, 0.80, 1.60), twW * high);
   vec3  msH = (0.30 * exp(-gExt * vert * am * 0.6) * twi * twi + 1.6 * ms) * 0.93;
   float phH = 0.93 * (0.55 * hg(sd, 0.66) + 0.45 * hg(sd, 0.15)) * 12.566;
   vec3  inS = vec3(0.0);
@@ -375,7 +384,7 @@ void main() {
   // an ordered pattern, not white noise: its error is spread evenly, so it reads as smooth instead of as grain
   float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
 
-  if (!land) { FragColor = sky(a0, rd, dither, 32, 110); return; }
+  if (!land) { FragColor = sky(a0, rd, dither, 32, 110); FragColor.rgb *= uDim; return; }
   vec3 col = g.rgb;
   if (water) col = shadeWater(a0, rd, gd, g.rgb, dither);
   if (air && !(water && uDebug > 3.5)) {
@@ -383,5 +392,5 @@ void main() {
     vec3 ins = airMarch(a0, rd, gd, dither, 20, tr);
     col = col * tr + ins;
   }
-  FragColor = vec4(col, 1.0);
+  FragColor = vec4(col * uDim, 1.0);
 }

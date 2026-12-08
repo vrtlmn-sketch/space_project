@@ -461,7 +461,7 @@ void Renderer::StepLandDescent(std::vector<PhysicsObject>& physicsObjects) {
 void Renderer::StepLanding(std::vector<PhysicsObject>& physicsObjects) {
   if (!landed || landObj < 0 || landObj >= (int)physicsObjects.size()) return;
   PhysicsObject& o = physicsObjects[(size_t)landObj];
-  o.renderedObject.landedHide = true;
+  o.renderedObject.landedHide = !std::getenv("LAND_NODRAW");
   ImGuiIO& io = ImGui::GetIO();
   const float dt = std::clamp(io.DeltaTime, 0.0f, 0.1f);
 
@@ -543,7 +543,9 @@ void Renderer::LandingView(float out[9]) const {
 }
 
 void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
+  landAeDim = 1.0f;
   if (!landed || rayTracerView || !realisticRasterView || !gSite.Ready()) return;
+  if (std::getenv("LAND_NODRAW")) return;      // the planet as space draws it, from the landing point
   if (landObj < 0 || landObj >= (int)physicsObjects.size()) return;
   PhysicsObject& o = physicsObjects[(size_t)landObj];
   RenderedObject& ro = o.renderedObject;
@@ -581,6 +583,14 @@ void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
     const vec3 rad{ (float)(c.x / d2), (float)(c.y / d2), (float)(c.z / d2) };
     if (k == 0) {
       f.sunDir = dl; f.sunCol = rad;
+      // Dusk is dark. Left alone, the exposure lifts a setting sun's light back to noon's.
+      if (landHasAir && !std::getenv("LAND_NODIM")) {
+        float t = std::clamp((0.22f - dl.y) / 0.45f, 0.0f, 1.0f); t = t * t * (3.0f - 2.0f * t);
+        landAeDim = std::exp2(-2.5f * std::pow(t, 1.3f));
+        float n = std::clamp((0.08f - dl.y) / 0.36f, 0.0f, 1.0f); n = n * n * (3.0f - 2.0f * n);
+        f.dim = std::exp2(-9.0f * n);
+        landAeDim += (1.0f - landAeDim) * n * n;      // full night: the exposure the stars get in space
+      }
       // how wide that star is from here, for the softness of shadow edges
       for (const PhysicsObject& s : physicsObjects) {
         if (s.shaderType != ObjectType::Star || s.inertSlot()) continue;

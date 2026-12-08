@@ -40,6 +40,7 @@ struct LandFrame {
   float  camAltM{2.0f};           // above the planet's sphere, for the air
   vec3   sunDir{0, 1, 0};         // local
   vec3   sunCol{1, 1, 1};         // colour / d^2
+  float  dim{1.0f};               // dusk and night: the ground and air are drawn this much darker, the stars are not
   float  sunSize{0.0093f};        // angular diameter, radians
   vec3   fillDir[3];
   vec3   fillCol[3];
