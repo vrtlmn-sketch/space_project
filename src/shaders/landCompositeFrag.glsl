@@ -242,7 +242,10 @@ vec4 sky(float a0, vec3 rd, float dither, int NV, int NC) {
   float alpha = clamp(1.0 - exp(-od * dot(gExt, LUM)), 0.0, 1.0);
   // By day the sky outshines the stars; the sun itself stays.
   float lumSun = max(dot(uSunCol, LUM), 1e-20);
-  float day = smoothstep(0.0015, 0.03, dot(rgb, LUM) / lumSun) * (1.0 - smoothstep(0.99985, 0.99996, dot(rd, uSunDir)));
+  // Over a wide range of brightness, in stops: a narrow one drew an edge across
+  // the twilight sky where the stars and the night behind them cut out.
+  float day = smoothstep(-4.3, -1.4, log(max(dot(rgb, LUM) / lumSun, 1e-9)) * 0.4343)
+            * (1.0 - smoothstep(0.99985, 0.99996, dot(rd, uSunDir)));
   alpha = max(alpha, day);
   if (uCloud.x > 0.001) {
     addCirrus(a0, rd, rgb, alpha);
@@ -269,7 +272,7 @@ vec2 waterSlope(vec2 xz, float fw, out float rough) {
     float k  = 6.2831853 / L;
     float st = 0.050 + 0.035 * fract(sin(fi * 78.233) * 9631.7);       // steepness
     if (i < 2) st *= 0.5;
-    float keep = smoothstep(0.55, 0.14, fw / L);
+    float keep = smoothstep(0.40, 0.08, fw / L);
     float phs = dot(d, q) * k + uTime * sqrt(9.81 * k) + fi * 1.7;
     s += d * st * cos(phs) * keep;
     rough += 0.5 * st * st * (1.0 - keep * keep);
@@ -280,7 +283,8 @@ vec2 waterSlope(vec2 xz, float fw, out float rough) {
 vec3 shadeWater(float a0, vec3 rd, float gd, vec3 body, float dither) {
   vec2  xz = uCamXZ + rd.xz * gd;
   float px = 2.0 * uTanHalf.y / float(textureSize(uColor, 0).y);
-  float fw = gd * px * 1.5;
+  // a pixel near the horizon covers a long strip of sea, not a square
+  float fw = gd * px * 1.5 / sqrt(clamp(-rd.y, 0.02, 1.0));
   float rough;
   vec2  sl = waterSlope(xz, fw, rough);
   vec3  N  = normalize(vec3(-sl.x, 1.0, -sl.y));
@@ -295,7 +299,7 @@ vec3 shadeWater(float a0, vec3 rd, float gd, vec3 body, float dither) {
   vec3 refl = vec3(0.0);
   vec3 sunT = uSunCol;
   if (uHasAir > 0.5) {
-    refl = sky(a0, R, dither, 12, 22).rgb;
+    refl = sky(a0, R, 0.5, 12, 36).rgb;          // no dither: the waves hide the steps, and noise here shows as sparkle
     float msun = uSunDir.y;
     sunT = uSunCol * exp(-sunDepth(a0, msun) * gExt) * sunVis(a0, msun);
   }
@@ -326,9 +330,10 @@ void main() {
   vec2  ndc = vUV * 2.0 - 1.0;
   vec3  rd  = normalize(uViewInv * vec3(ndc * uTanHalf, -1.0));
   float a0  = max(uCamAlt, 0.0);
-  float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+  // an ordered pattern, not white noise: its error is spread evenly, so it reads as smooth instead of as grain
+  float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
 
-  if (!land) { FragColor = sky(a0, rd, dither, 28, 64); return; }
+  if (!land) { FragColor = sky(a0, rd, dither, 32, 110); return; }
   vec3 col = g.rgb;
   if (water) col = shadeWater(a0, rd, gd, g.rgb, dither);
   if (air) {
