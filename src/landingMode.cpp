@@ -486,9 +486,9 @@ void Renderer::StepLanding(std::vector<PhysicsObject>& physicsObjects) {
     if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) fwd  -= 1.0;
     if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) side += 1.0;
     if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) side -= 1.0;
-    double speed = 1.5;                                                   // a walk
-    if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS) speed = 9.0;
-    if (glfwGetKey(window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS) speed = 60.0;
+    double speed = 6.0;                                                   // a walk
+    if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS) speed = 36.0;
+    if (glfwGetKey(window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS) speed = 240.0;
     const double cy = std::cos((double)landYaw), sy = std::sin((double)landYaw);
     landPos[0] += (sy * fwd + cy * side) * speed * dt;
     landPos[2] += (-cy * fwd + sy * side) * speed * dt;

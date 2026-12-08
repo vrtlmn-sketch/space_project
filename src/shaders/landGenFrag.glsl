@@ -112,7 +112,7 @@ float band(vec2 xz, float lam, float ridgeShare) {
 // along their length. Spurs branch off the main ridges, not off the valleys.
 float ridgeLine(vec2 p, float lean) {
   float g = gnoise(p);
-  return clamp(1.0 - abs(g) * (g * lean > 0.0 ? 4.6 : 2.5), 0.0, 1.0);
+  return clamp(1.0 - abs(g) * (g * lean > 0.0 ? 2.15 : 1.45), 0.0, 1.0);
 }
 float ridgeNet(vec2 xz, float lam) {
   vec2 p = xz / lam + SO.xy * 3.1;
@@ -124,7 +124,7 @@ float ridgeNet(vec2 xz, float lam) {
   float spur  = ridgeLine(p * 2.9 + 7.7, -lean);
   float rib   = ridgeLine(p * 8.3 + 1.9, lean);
   float body  = pow(main, 1.4) * along;      // faces steepen toward the crest, so a summit is a horn and not a dome
-  return body + 0.34 * spur * (0.15 + body) + 0.10 * rib * body * (1.0 - 0.6 * main);
+  return body + 0.30 * spur * (0.15 + body) + 0.15 * rib * body * (1.0 - 0.6 * main);
 }
 
 // You come down on low ground: a basin a few kilometres across with an
@@ -146,8 +146,8 @@ float rangeAt(vec2 xz, out float M) {
   float wet = uMtn.z;
   float ws = clamp(pow(uRadiusM / 6.371e6, 0.75), 0.15, 1.5);      // a small world's ranges are small
   float range = 0.55 * band(xz, 42000.0 * ws, wet) + 0.30 * band(xz, 19000.0 * ws, wet) + 0.15 * band(xz, 9000.0 * ws, wet);
-  float body = pow(clamp((range + 0.62) / 1.25, 0.0, 1.3), 1.5) * 0.50;
-  float peak = (uMtn.w > 0.5 ? 0.75 : 1.15) * ridgeNet(xz, 6800.0 * ws);
+  float body = pow(clamp((range + 0.62) / 1.25, 0.0, 1.3), 1.5) * 0.34;
+  float peak = (uMtn.w > 0.5 ? 0.50 : 0.78) * ridgeNet(xz, 6800.0 * ws);
   return M * (body + peak * smoothstep(0.25, 0.75, M));
 }
 
@@ -226,7 +226,7 @@ void modeBuild() {
   // Where there are mountains and weather, bedrock breaks out of the slopes
   // in fields of crags: big buttresses on the wider levels, tors and blocks
   // on the fine ones.
-  if (M > 0.03 && uGround.w > 0.5 && uTop == 0 && uSpacing < 20.0 && uSpacing > 0.9) {
+  if (M > 0.03 && uTop == 0 && uSpacing < 20.0 && uSpacing > 0.9) {
     float cell  = uSpacing * 13.0;
     float field = gfbm(xz / 520.0 + SO.zy, 3) + 0.5 * gnoise(xz / (cell * 5.0) + SO.xz) + 0.9 * smoothstep(0.15, 0.6, slopeP);
     float mask  = smoothstep(0.10, 0.55, field) * smoothstep(0.03, 0.35, M) * (1.0 - clamp(sed / 0.5, 0.0, 1.0));
@@ -267,7 +267,7 @@ void modeThermal() {
     float hn   = texelFetch(uSrcH, clamp(p + ivec2(i, j), ivec2(0), mx), 0).r;
     float dist = length(vec2(i, j)) * uSpacing;
     // loose ground rests at the talus angle; a high range's bedrock stands as cliffs
-    float lim  = uTalus * dist * mix(1.0, uMtn.w < 0.5 ? 4.6 : 2.8, smoothstep(0.30, 0.80, a.a));
+    float lim  = uTalus * dist * mix(1.0, uMtn.w < 0.5 ? 2.5 : 2.4, smoothstep(0.30, 0.80, a.a));
     float in_  = max(0.0, (hn - h) - lim);
     float out_ = max(0.0, (h - hn) - lim);
     dh  += (in_ - out_) * uRate / length(vec2(i, j));
@@ -337,7 +337,9 @@ void modeStream() {
       nh = h + up * edge; sed += up * edge;
     } else {
       // high faces are cut into gullies, with ribs of rock left between them
-      float cut = uRate * (0.15 + a.a) * mix(1.0, 2.6, float(uTop == 0) * smoothstep(0.30, 0.80, a.a)) * pow(stream, 0.8) * min(slope * slope, 1.0);
+      // the small catchments of a face cut hardest: couloirs, not deeper valleys
+      float face = float(uTop == 0) * smoothstep(0.30, 0.80, a.a) * (1.0 - smoothstep(25.0, 220.0, stream / area));
+      float cut = uRate * (0.15 + a.a) * (1.0 + 5.0 * face) * pow(stream, 0.8) * min(slope * slope, 1.0);
       nh = max(max(h - cut * edge, low), sea);
     }
   }

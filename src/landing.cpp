@@ -941,6 +941,8 @@ bool LandingSite::Build(const LandInputs& inp) {
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, 0, 0);
   };
   const float erosion = std::clamp(r.erosion, 0.0f, 1.0f);
+  // LAND_SKIP: 1 = no stream cutting, 2 = no rain erosion, 4 = no slumping (for finding what shapes a peak)
+  const int skip = std::getenv("LAND_SKIP") ? std::atoi(std::getenv("LAND_SKIP")) : 0;
   for (int l = L - 1; l >= 0; --l) {
     const float sp = m.levelSpacing(l);
     glUseProgram(m.progGen);
@@ -951,7 +953,7 @@ bool LandingSite::Build(const LandInputs& inp) {
     pass(0, cur); cur = 0;                 // the raw level is now in [0]
 
     // Valleys: cut at every level wide enough to hold one, coarsest first.
-    if (water > 0.01f && !in.ocean && sp >= 3.9f) {
+    if (water > 0.01f && !in.ocean && sp >= 3.9f && !(skip & 1)) {
       int scur = 0;
       spass(6, cur, 1 - scur);         // writes drainage [scur]; the height it writes is scratch
       const int steps = l == L - 1 ? 140 : (sp >= 60.0f ? 90 : (sp >= 15.0f ? 50 : 30));
@@ -961,7 +963,7 @@ bool LandingSite::Build(const LandInputs& inp) {
       glCopyImageSubData(m.texS[scur], GL_TEXTURE_2D, 0, 0, 0, 0, m.parentS, GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
     }
 
-    if (erosion > 0.01f && !in.ocean) {
+    if (erosion > 0.01f && !in.ocean && !(skip & 2)) {
       glUseProgram(m.progErode);
       e.f("uSpacing", sp);
       // Finer levels are carved more lightly: a rill is not a canyon.
@@ -994,13 +996,13 @@ bool LandingSite::Build(const LandInputs& inp) {
         }
       }
     }
-    if (!in.ocean) {
+    if (!in.ocean && !(skip & 4)) {
       glUseProgram(m.progGen);
       // Slopes past the angle of repose slump.
       // Dry rubble rests at about thirty degrees, and has had forever to get there.
       const bool wide = sp >= 3.9f;      // levels that hold whole slopes: let them come to rest
       g.f("uTalus", dry ? 0.72f : (wide ? 0.62f : 0.80f)); g.f("uRate", 0.12f);
-      for (int k = 0; k < (dry ? 22 : (wide ? 30 : 10)); ++k) { pass(1, cur); cur = 1 - cur; }
+      for (int k = 0; k < (dry ? 14 : (wide ? 30 : 10)); ++k) { pass(1, cur); cur = 1 - cur; }
       // A little creep: it takes the droplets' own tracks out of the ground.
       g.f("uTalus", 0.10f); g.f("uRate", 0.05f);
       for (int k = 0; k < 3; ++k) { pass(1, cur); cur = 1 - cur; }
@@ -1035,6 +1037,29 @@ bool LandingSite::Build(const LandInputs& inp) {
   glBindTexture(GL_TEXTURE_2D_ARRAY, m.arrA);
   glGetTexImage(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA, GL_UNSIGNED_BYTE, m.cpuA.data());
   glPixelStorei(GL_PACK_ALIGNMENT, 4);
+
+  // LAND_PEAK_DEBUG=1: the highest summit within 8 km, and its outline as each level holds it.
+  if (std::getenv("LAND_PEAK_DEBUG") && L > 3) {
+    const float* b = &m.cpuH[(size_t)3 * kTexN * kTexN];
+    int bi = 0, bj = 0; float bh = -1e30f;
+    for (int j = 100; j < kTexN - 100; ++j) for (int i = 100; i < kTexN - 100; ++i)
+      if (b[(size_t)j * kTexN + i] > bh) { bh = b[(size_t)j * kTexN + i]; bi = i; bj = j; }
+    const float s3 = m.levelSpacing(3);
+    const double px = (bi + 0.5 - kTexN * 0.5) * s3, pz = (bj + 0.5 - kTexN * 0.5) * s3;
+    std::cerr << "[peak] at " << px << ", " << pz << " height " << bh << " m\n";
+    const int offs[] = { 0, 16, 32, 64, 128, 256, 512, 1024 };
+    for (int l = L - 1; l >= 2; --l) {
+      if (std::max(std::abs(px), std::abs(pz)) + 1024.0 > 0.5 * kTexN * m.levelSpacing(l)) continue;
+      std::cerr << "[peak] level " << m.levelSpacing(l) << " m, drop below the top at";
+      const float top = m.sampleH(l, px, pz);
+      for (int o : offs) {
+        // the gentlest and the steepest of the four directions
+        const float d[4] = { top - m.sampleH(l, px + o, pz), top - m.sampleH(l, px - o, pz), top - m.sampleH(l, px, pz + o), top - m.sampleH(l, px, pz - o) };
+        std::cerr << "  " << o << "m: " << (int)std::min({d[0], d[1], d[2], d[3]}) << ".." << (int)std::max({d[0], d[1], d[2], d[3]});
+      }
+      std::cerr << "  (top " << (int)top << ")\n";
+    }
+  }
 
   glActiveTexture(GL_TEXTURE0);
   glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFbo);

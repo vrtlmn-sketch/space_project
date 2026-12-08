@@ -60,7 +60,7 @@ Micro micro(vec2 p, float fw, float sand, float gravel, float rock) {
   Micro m; m.h = 0.0; m.stone = 0.0; m.stoneId = 0.0; m.ripple = 0.0;
   // sand ripples, a few centimetres high, bent by a slow warp
   float kr = smoothstep(0.10, 0.03, fw) * sand;
-  if (uGround.w < 0.5 && uGround.x < 0.3) kr = 0.0;      // ripples need wind
+  if (uGround.w < 0.5) kr = 0.0;      // ripples need wind
   if (kr > 0.01) {
     vec2  w  = p + 0.25 * vec2(gnoise(p * 0.6), gnoise(p * 0.6 + 7.1));
     float ph = dot(w, vec2(0.83, 0.55)) * 6.2831853 / 0.11;
@@ -94,11 +94,11 @@ Micro micro(vec2 p, float fw, float sand, float gravel, float rock) {
 // fractures cut into it. Read in three dimensions, so a cliff is not smeared.
 float rockRelief(vec3 p, float fw, out float bedId) {
   float warp = vnoise(p / 85.0) + 0.4 * vnoise(p / 27.0);
-  float big  = (p.y + 0.50 * p.x + 0.28 * p.z) / 42.0 + 2.4 * warp;
+  float big  = (p.y + 0.50 * p.x + 0.28 * p.z) / 42.0 + 0.9 * warp;
   float fb   = fract(big);
-  bedId = mix(h12(vec2(floor(big), 7.0)), h12(vec2(floor(big) + 1.0, 7.0)), smoothstep(0.85, 1.0, fb));
-  float r = 9.0 * (bedId - 0.5) * smoothstep(28.0, 8.0, fw);
-  float bed = (p.y + 0.50 * p.x + 0.28 * p.z) / 7.0 + 14.0 * warp;
+  bedId = mix(h12(vec2(floor(big), 7.0)), h12(vec2(floor(big) + 1.0, 7.0)), smoothstep(0.55, 1.0, fb));
+  float r = 5.0 * (bedId - 0.5) * smoothstep(28.0, 8.0, fw);
+  float bed = (p.y + 0.50 * p.x + 0.28 * p.z) / 7.0 + 3.0 * warp;
   float f   = fract(bed);
   r += 1.3 * (0.25 + 0.75 * h12(vec2(floor(bed), 5.0))) * smoothstep(0.0, 0.18, f) * (1.0 - smoothstep(0.70, 1.0, f)) * smoothstep(5.0, 1.2, fw);
   // joints: sets of near-parallel cracks, steep and straight, some missing
@@ -152,9 +152,9 @@ void main() {
   // above the last trees the ground is rock and scree, not soil
   float high = (uSnow.x > 0.5) ? smoothstep(uSnow.z - 150.0, uSnow.z + 450.0, vHeight + 120.0 * n3) : 0.0;
   // below the tree line soil and plants hold on slopes that would be bare higher up
-  float rock = smoothstep(0.45, 0.85, steep * mix(0.68, 1.0, high) + 0.30 * n1 + 0.15 * n2 - 0.35 * sedAmt + 0.40 * high);
+  float rock = smoothstep(0.45, 0.85, steep * mix(0.68, 1.0, max(high, 1.0 - uGround.w)) + 0.30 * n1 + 0.15 * n2 - 0.35 * sedAmt + 0.40 * high);
   // outcrops: where the mountain's own rock stands out of the slope
-  if (uGround.w > 0.5) rock = max(rock, smoothstep(0.40, 0.75, blocky + 0.15 * n2) * 0.95);
+  rock = max(rock, smoothstep(0.40, 0.75, blocky + 0.15 * n2) * (uGround.w > 0.5 ? 0.95 : 0.80));
   float crag = rock;
   // flat pavement: bedrock swept clean, in provinces
   rock = max(rock, smoothstep(0.30, 0.55, n3 + 0.5 * n1 - sedAmt * 0.8 + (uGround.z - 0.5) * 0.5) * 0.85);
@@ -171,7 +171,7 @@ void main() {
   vec2  ds = vec2(mx.h - m0.h, mz.h - m0.h) / e;
   ds *= smoothstep(600.0, 60.0, dist);
   // mountain rock: its beds and fractures tilt the light
-  float mtn = max(max(high, smoothstep(0.30, 0.70, blocky)), smoothstep(0.50, 0.80, steep * mix(0.68, 1.0, high))) * step(0.5, uGround.w);
+  float mtn = max(max(high, smoothstep(0.30, 0.70, blocky)), smoothstep(0.50, 0.80, steep * mix(0.68, 1.0, max(high, 1.0 - uGround.w))));
   float bedId = 0.5, relief = 0.0;
   if (mtn * rock > 0.01 && fw < 28.0) {
     float er = max(fw * 0.8, 0.25), b1;
@@ -179,7 +179,10 @@ void main() {
     relief = rockRelief(P, fw, bedId);
     float rx = rockRelief(P + vec3(er, slope.x * er, 0.0), fw, b1);
     float rz = rockRelief(P + vec3(0.0, slope.y * er, er), fw, b1);
-    ds += 0.75 * mtn * rock * vec2(rx - relief, rz - relief) / er;
+    // beds and joints show where rock is cut, not on its flat top
+    float cut = smoothstep(0.22, 0.55, steep);
+    ds += 0.75 * mtn * rock * cut * vec2(rx - relief, rz - relief) / er;
+    bedId = mix(0.5, bedId, cut); relief *= cut;
   }
   vec3  Nn = normalize(vec3(-(slope.x + ds.x), 1.0, -(slope.y + ds.y)));
   vec3  Ng = normalize(vec3(-slope.x, 1.0, -slope.y));
@@ -221,6 +224,8 @@ void main() {
     stone = mix(stone, vec3(0.30, 0.29, 0.28), 0.6 * smoothstep(0.0, 0.2, hue) * (1.0 - smoothstep(0.2, 0.4, hue)));
     stone *= 0.88 + 0.24 * hue;
     stone *= (0.78 + 0.40 * mix(bd, 0.5, 0.5)) * (0.9 + 0.2 * n2) * (0.85 + 0.3 * n1);
+    // an airless world's rock keeps the colour of its own ground
+    if (uGround.w < 0.5) stone = rockC * (1.10 + 0.40 * hue) * (0.9 + 0.2 * n1);
     rockC = mix(rockC, stone, 0.85 * mtn);
     dust  = mix(dust,  vec3(0.27, 0.26, 0.25) * (0.9 + 0.25 * n2), 0.8 * high);
     sandC = mix(sandC, vec3(0.31, 0.30, 0.28) * (0.9 + 0.2 * n2), 0.8 * high);
