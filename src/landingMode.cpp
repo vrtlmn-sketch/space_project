@@ -653,14 +653,11 @@ void Renderer::StepLandDescent(std::vector<PhysicsObject>& physicsObjects) {
   // A build that was lost on the way starts again; one that cannot start does not hold the landing up.
   if (landPreValid && !gSite.Ready() && !gSite.Building() && !gSite.Begin(landPreIn)) landPreValid = false;
   if (landPreValid && !gSite.Ready()) {
-    // The build gets about as long as the rest of the frame takes, whatever the
-    // frame rate; all it can use while you are held waiting for it.
-    static const double share = std::getenv("LAND_STEP_SHARE") ? std::atof(std::getenv("LAND_STEP_SHARE")) : 1.0;
-    const double frameMs = std::max(dtS * 1000.0 - landBuildMs, 4.0);
+    // You stay where you are until the ground is built, so the build can have
+    // most of each frame: large slices cost less in total than small ones.
+    static const double fixedMs = std::getenv("LAND_STEP_MS") ? std::atof(std::getenv("LAND_STEP_MS")) : 120.0;
     const double t0 = glfwGetTime();
-    static const double fixedMs = std::getenv("LAND_STEP_MS") ? std::atof(std::getenv("LAND_STEP_MS")) : 0.0;
-    // Small slices cost more in total (measured: 6.4 s of work in 28 ms slices against 4.3 s in 60 ms ones).
-    gSite.Step(fixedMs > 0.0 ? fixedMs : landDescentT >= 1.0 ? 60.0 : std::clamp(frameMs * 2.0 * share, 24.0, 60.0));
+    gSite.Step(fixedMs);
     char buf[64];
     std::snprintf(buf, sizeof(buf), "Preparing the ground  %d%%", (int)(gSite.Progress() * 100.0f));
     landMessage = buf; landMessageAt = ImGui::GetTime() - 0.3;
@@ -684,22 +681,13 @@ void Renderer::StepLandDescent(std::vector<PhysicsObject>& physicsObjects) {
     if (!landDatumReady) ComputeLandDatum();
     landDescentH1 = std::max((double)gSite.Height(0.0, 0.0) + landEyeM - landDatumM, 1.0) * mToAU0;
   }
-  // Two legs. Down to where the globe's picture runs out of detail, and over
-  // the spot; there you wait if the ground is not built yet. Then down through
+  // The flight starts once the ground is built. Two legs: down to where the
+  // globe's picture runs out of detail, and over the spot; then down through
   // the height where the ground view takes over, to the ground.
   const double hGate = std::min(0.03 * r, landDescentH0);
   if (landDescentT < 1.0) {
-    // The first leg is timed to end as the ground is finished: you fly slower
-    // the whole way rather than stop and wait at the end of it.
-    landDescentWall += dtS;
-    const double nominal = std::max((double)travelSeconds * 0.75, 2.5);
-    double rate = 1.0 / nominal;
-    if (!siteReady) {
-      const double pr = (double)gSite.Progress();
-      const double left = pr > 0.15 ? landDescentWall * (1.0 - pr) / pr : 7.0 * (1.0 - pr);
-      rate = std::min(rate, (1.0 - landDescentT) / std::max(left, 0.05));
-    }
-    landDescentT = (landDescentH0 <= hGate * 1.001) ? 1.0 : std::min(landDescentT + dtS * rate, siteReady ? 1.0 : 0.97);
+    if (siteReady)
+      landDescentT = (landDescentH0 <= hGate * 1.001) ? 1.0 : std::min(landDescentT + dtS / std::max((double)travelSeconds * 0.75, 2.5), 1.0);
   } else if (siteReady) {
     landDescentT = std::min(landDescentT + dtS / std::max((double)travelSeconds, 4.0), 2.0);
   }
