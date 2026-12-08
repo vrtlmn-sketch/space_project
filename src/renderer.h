@@ -1001,6 +1001,17 @@ public:
   double landDescentH0{1.0}, landDescentT{0.0};
   float  landDescentRot0[9]{1,0,0, 0,1,0, 0,0,1};
   float  landDescentZoom0{45.0f};
+  // Leaving with l: the same flight, upwards, back to where you came down from.
+  bool   landAscentActive{false};
+  int    landAscentObj{-1};
+  std::string landAscentName;
+  dvec3  landAscentN0{0, 1, 0}, landAscentN1{0, 1, 0};   // centre -> camera, world: at the ground, and at the top
+  double landAscentH0{1.0}, landAscentH1{1.0}, landAscentT{0.0};
+  float  landAscentRot0[9]{1,0,0, 0,1,0, 0,0,1}, landAscentRot1[9]{1,0,0, 0,1,0, 0,0,1};
+  float  landAscentZoom0{60.0f}, landAscentZoom1{45.0f};
+  void   StartLandAscent(std::vector<PhysicsObject>& physicsObjects);
+  void   StartLandDescent(std::vector<PhysicsObject>& physicsObjects, int idx, const dvec3& dir);
+  void   StepLandAscent(std::vector<PhysicsObject>& physicsObjects);
   // The ring on the ground where l would put you: camera-relative points.
   int    landMarkCount{0};
   dvec3  landMark[49];
@@ -1021,7 +1032,27 @@ public:
   bool   CanLand(const PhysicsObject& o) const;
   void   HandleLandRequest(std::vector<PhysicsObject>& physicsObjects);
   bool   LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const dvec3& dirWorld, bool keepSaved = false);
-  void   LeaveLanding(std::vector<PhysicsObject>& physicsObjects, bool stayHere = false);
+  bool   PrepareLanding(std::vector<PhysicsObject>& physicsObjects, int idx, const dvec3& dirWorld, struct LandInputs& in);
+  // Coming down and going up, the ground is drawn from the flying camera and
+  // faded in over the globe by height.
+  const RenderedObject* landApproachHide{nullptr};   // the globe is not drawn this frame: the ground view has replaced it
+  float  landApproachFade{0.0f};
+  int    landApproachObj{-1};
+  double landApproachCam[3]{0, 0, 0};
+  float  landApproachView[9]{1,0,0, 0,1,0, 0,0,1};
+  bool   landDatumReady{false};
+  double landDescentH1{0.0};          // where the flight ends, above the sphere: eased to the real ground once it is known
+  void   UpdateLandApproach(PhysicsObject& o, int idx);
+  void   ComputeLandDatum();
+  // Building ahead: the spot under the landing ring, once it has rested there a moment.
+  int    landCandObj{-1};
+  dvec3  landCandDir{0, 1, 0};
+  double landCandAt{0.0}, landPreSeenAt{0.0}, landDescentWall{0.0};
+  double landBuildMs{0.0};            // what the last slice of site building cost
+  bool   landPreValid{false};         // a site prepared at the start of a descent
+  int    landPreObj{-1};
+  std::string landPreName;
+  void   LeaveLanding(std::vector<PhysicsObject>& physicsObjects, bool stayHere = false, bool keepSite = false);
   void   StepLanding(std::vector<PhysicsObject>& physicsObjects);
   void   DrawLanding(std::vector<PhysicsObject>& physicsObjects);
   void   DrawLandingHud();
@@ -1218,7 +1249,7 @@ public:
   double travelBackHintAt{-1e9};                       // when the "Travel back" hint last appeared
   int    exploreBackRequest{0};                        // 1 = travel back, 2 = jump back
   bool   backKeyPressed{false}, backKeyShift{false};
-  bool   exploreTripActive() const { return exploreTravelActive || travelBackActive || landDescentActive; }
+  bool   exploreTripActive() const { return exploreTravelActive || travelBackActive || landDescentActive || landAscentActive; }
   // View share of the galaxy most in need of a detail rebuild this frame (0 =
   // every galaxy in view is as detailed as its size calls for). A trip waits on it.
   float  exploreLodBehind{0.0f};

@@ -21,6 +21,7 @@ uniform mat3  uViewInv;         // view -> local
 uniform vec2  uTanHalf;         // tan(fov/2) * (aspect, 1)
 uniform float uHasAir;
 uniform float uRadiusM;
+uniform float uFade;      // 1 = the ground view alone; less lets what is behind it (the globe, from space) show through
 uniform float uThickM;          // depth of the atmosphere shell
 uniform float uFalloff;
 uniform float uIntensity;
@@ -406,7 +407,7 @@ void main() {
   bool  water = g.a > 1.5;
   bool  air   = uHasAir > 0.5;
   if (!air && !land) discard;
-  if (uPass == 2 && !land) { FragColor = texture(uSkyTex, vUV); return; }
+  if (uPass == 2 && !land) { FragColor = texture(uSkyTex, vUV) * uFade; return; }
   if (uPass == 1) {
     // nothing to draw where every pixel this one could be spread over is ground
     vec2 px = 1.0 / vec2(textureSize(uColor, 0));
@@ -431,7 +432,7 @@ void main() {
   // an ordered pattern, not white noise: its error is spread evenly, so it reads as smooth instead of as grain
   float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
 
-  if (!land) { FragColor = sky(a0, rd, dither, 32, 110); FragColor.rgb *= uDim; return; }
+  if (!land) { FragColor = sky(a0, rd, dither, 32, 110); FragColor.rgb *= uDim; if (uPass != 1) FragColor *= uFade; return; }
   vec3 col = g.rgb;
   if (water) col = shadeWater(a0, rd, gd, g.rgb, dither);
   if (air && !(water && uDebug > 3.5)) {
@@ -439,5 +440,5 @@ void main() {
     vec3 ins = airMarch(a0, rd, gd, dither, 20, tr);
     col = col * tr + ins;
   }
-  FragColor = vec4(col * uDim, 1.0);
+  FragColor = vec4(col * uDim, 1.0) * uFade;
 }

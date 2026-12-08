@@ -40,6 +40,7 @@ struct LandFrame {
   float  camAltM{2.0f};           // above the planet's sphere, for the air
   vec3   sunDir{0, 1, 0};         // local
   vec3   sunCol{1, 1, 1};         // colour / d^2
+  float  fade{1.0f};              // coming down or going up: how much of the picture is the ground view yet
   float  dim{1.0f};               // dusk and night: the ground and air are drawn this much darker, the stars are not
   float  sunSize{0.0093f};        // angular diameter, radians
   vec3   fillDir[3];
@@ -57,6 +58,10 @@ struct LandFrame {
 class LandingSite {
  public:
   bool   Build(const LandInputs& in);
+  bool   Begin(const LandInputs& in);           // start building (or find it already built); then Step until Ready
+  bool   Step(double budgetMs);
+  bool   Building() const;
+  float  Progress() const;                       // 0..1 through the build
   void   Destroy();
   bool   Ready() const { return ready; }
   float  Height(double x, double z) const;       // metres above the landing point

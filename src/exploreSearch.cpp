@@ -318,7 +318,7 @@ void Renderer::StepExploreTravel(std::vector<PhysicsObject>& physicsObjects,
     if (req != 0) landTakeoff = CaptureLandMemo(physicsObjects);
     LeaveLanding(physicsObjects, true);   // take off, then go
   }
-  if (req != 0 || backReq != 0) landDescentActive = false;
+  if (req != 0 || backReq != 0) { if (landDescentActive || landAscentActive) std::cerr << "[land] flight dropped: travel " << req << " back " << backReq << "\n"; landDescentActive = landAscentActive = false; }
   if (!exploreFlying()) {
     exploreTravelActive = travelBackActive = false;
     travelPendObj = travelPendCloud = -1;

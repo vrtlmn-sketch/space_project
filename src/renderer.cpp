@@ -788,7 +788,7 @@ void Renderer::DrawAtmosphere(PhysicsObject& obj) {
   if (obj.inertSlot()) return;
   if (rayTracerView) return;
   if (!obj.atmosphereEnabled || obj.shaderType != ObjectType::Planet) return;
-  if (obj.renderedObject.landedHide) return;     // from the ground the air is drawn with the site
+  if (obj.renderedObject.landedHide || &obj.renderedObject == landApproachHide) return;     // from the ground the air is drawn with the site
   obj.EnsureAtmosphere(activeSizeExag());
   obj.atmosphereObject.coordinates = obj.data.position;
   obj.atmosphereObject.localOffset = obj.localOffset;
@@ -1825,7 +1825,7 @@ void Renderer::NoteLitBodyForExposure(const RenderedObject& ro) {
 void Renderer::DrawPhysicsObject(RenderedObject& ro, float mass, float temperature, float objectType,
                                   vec3 velocity, vec3 color) {
   if (ro.inert) return;            // an unassigned universe-content slot
-  if (ro.landedHide && !rayTracerView) return;   // the ground is drawn instead (landingMode.cpp)
+  if ((ro.landedHide || &ro == landApproachHide) && !rayTracerView) return;   // the ground is drawn instead (landingMode.cpp)
   // Far stand-in FIRST, and before the nebula early-out: a nebula that has
   // shrunk below a pixel needs one too, and DrawNebula runs in its own reduced
   // -resolution pass which a sub-pixel volume would never survive.
@@ -1987,7 +1987,7 @@ bool Renderer::UpdateInputs() {
     if (exploreTripActive()) {
       for (int k : {GLFW_KEY_W, GLFW_KEY_A, GLFW_KEY_S, GLFW_KEY_D, GLFW_KEY_SPACE,
                     GLFW_KEY_LEFT, GLFW_KEY_RIGHT, GLFW_KEY_UP, GLFW_KEY_DOWN})
-        if (glfwGetKey(window, k) == GLFW_PRESS) { exploreTravelActive = travelBackActive = landDescentActive = false; break; }
+        if (glfwGetKey(window, k) == GLFW_PRESS) { if (landDescentActive) std::cerr << "[land] descent dropped: steering key " << k << "\n"; exploreTravelActive = travelBackActive = landDescentActive = false; break; }
     }
 
     // Remember when you last moved under your own power: it dismisses the
@@ -10199,11 +10199,11 @@ GLuint Renderer::RunAeMeter(GLuint srcHDR, int role) {
     glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, aeMeterTex.back());
     glUniform1i(aeExLocMeter, 0);
     glUniform1f(aeExLocExposure, rtExposure);
-    const float landDim = landed ? landAeDim : 1.0f;
+    const float landDim = (landed || landApproachFade > 0.0f) ? landAeDim : 1.0f;
     glUniform1f(aeExLocLimit,    std::max(aeLimit * landDim, 1e-4f));
     // On the ground the bright thing fills the frame: it is the scene, not a highlight to hold down.
     // Under air more so: the pale band of haze along the horizon is always the brightest region.
-    glUniform1f(aeExLocHiLimit,  std::max((landed ? std::max(aeHiLimit, landHasAir ? 0.21f : 0.14f) : aeHiLimit) * landDim, 1e-4f));
+    glUniform1f(aeExLocHiLimit,  std::max(((landed || landApproachFade > 0.5f) ? std::max(aeHiLimit, landHasAir ? 0.21f : 0.14f) : aeHiLimit) * landDim, 1e-4f));
     glUniform1f(aeExLocHiPower,  std::clamp(aeHiPower, 1.0f, 8.0f));
     glUniform1f(aeExLocFloor,    std::pow(2.0f, std::min(aeMaxDarkenStops, 0.0f)));
     // A frame of stars may rise exactly far enough to undo the star field

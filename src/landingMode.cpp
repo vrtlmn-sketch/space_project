@@ -18,6 +18,7 @@
 // (LandingSite::Render). l again leaves, back to where you were.
 namespace {
 LandingSite gSite;
+static LandInputs landPreIn;      // what the descent prepared (Renderer::landPreValid)
 
 // The colour of a texture at (u, v), read from a small mip.
 bool TexelAt(GLuint tex, double u, double v, vec3& out) {
@@ -157,7 +158,8 @@ int Renderer::LandingPick(std::vector<PhysicsObject>& physicsObjects, dvec3& dir
   return best;
 }
 
-bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const dvec3& dirWorld, bool keepSaved) {
+// Everything the site is made from: the place, its climate, what grows there.
+bool Renderer::PrepareLanding(std::vector<PhysicsObject>& physicsObjects, int idx, const dvec3& dirWorld, LandInputs& in) {
   if (idx < 0 || idx >= (int)physicsObjects.size()) return false;
   PhysicsObject& o = physicsObjects[(size_t)idx];
   const double radiusM = (double)o.renderRadius() * units::kKmPerAU * 1000.0;
@@ -168,7 +170,7 @@ bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const
   }
   double R[9];
   EulerDegToMat3d(o.renderedObject.rotationDeg, R);
-  LandInputs in;
+  in = LandInputs{};
   in.p0 = Norm(MulT(R, dirWorld));
   {
     // The same place always gives the same ground; a place a kilometre off does not.
@@ -279,6 +281,45 @@ bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const
     if (const char* e = std::getenv("LAND_WARMTH")) in.warmth = (float)std::atof(e);
     std::cerr << "[land] plants " << in.plants << " forest " << in.forest << " warmth " << in.warmth << "\n";
   }
+  return true;
+}
+
+bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const dvec3& dirWorld, bool keepSaved) {
+  if (idx < 0 || idx >= (int)physicsObjects.size()) return false;
+  PhysicsObject& o = physicsObjects[(size_t)idx];
+  // The descent may already have this place prepared, and most of it built.
+  LandInputs in;
+  if (landPreValid && landPreObj == idx && landPreName == o.name) in = landPreIn;
+  else if (!PrepareLanding(physicsObjects, idx, dirWorld, in)) return false;
+  landPreValid = false;
+  landHasAir = in.hasAir;
+  // LAND_STEPPED=<ms>: build in slices as a descent does, with the GL state
+  // scrambled between them as a frame's drawing would leave it.
+  if (const char* e = std::getenv("LAND_STEPPED")) {
+    const double ms = std::atof(e);
+    int n = 0; double worst = 0.0;
+    if (gSite.Begin(in))
+      for (;;) {
+        const double t0 = glfwGetTime();
+        const bool done = gSite.Step(ms);
+        worst = std::max(worst, (glfwGetTime() - t0) * 1000.0); ++n;
+        if ((glfwGetTime() - t0) * 1000.0 > 16.0) std::cerr << "[land] slice " << n << " took " << (glfwGetTime() - t0) * 1000.0 << " ms\n";
+        if (done || !gSite.Building()) break;
+        glUseProgram(0); glBindVertexArray(0); glViewport(3, 5, 77, 99);
+        glEnable(GL_BLEND); glEnable(GL_DEPTH_TEST); glEnable(GL_SCISSOR_TEST); glScissor(0, 0, 4, 4);
+        for (int u = 0; u < 12; ++u) { glActiveTexture(GL_TEXTURE0 + (GLenum)u); glBindTexture(GL_TEXTURE_2D, 0); }
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+      }
+    glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND);
+    std::cerr << "[land] built in " << n << " slices of " << ms << " ms, longest " << worst << " ms\n";
+  }
+  if (std::getenv("LAND_CACHE_TEST")) {        // build, leave, come back: the second time is from memory
+    gSite.Build(in); gSite.Destroy();
+    const double t0 = glfwGetTime();
+    gSite.Build(in); glFinish();
+    std::cerr << "[land] back to a kept site in " << (glfwGetTime() - t0) * 1000.0 << " ms\n";
+  }
   if (!gSite.Build(in)) {
     landMessage = "Could not build the landing site";
     landMessageAt = ImGui::GetTime();
@@ -297,17 +338,56 @@ bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const
   if (zoom < 20.0f || zoom > 90.0f) zoom = 60.0f;
   // The lowest ground within reach: the camera is kept above the planet's
   // sphere by at least this much, whatever hollow it walks into.
-  double lo = 0.0;
-  const double lim = std::min(gSite.WalkLimit(), 4000.0);
-  for (int j = -8; j <= 8; ++j) for (int i = -8; i <= 8; ++i)
-    lo = std::min(lo, (double)gSite.Height(lim * i / 8.0, lim * j / 8.0));
-  landDatumM = lo;
+  ComputeLandDatum();
   landName = o.name;
   landMessageAt = -1.0;
   return true;
 }
 
-void Renderer::LeaveLanding(std::vector<PhysicsObject>& physicsObjects, bool stayHere) {
+void Renderer::ComputeLandDatum() {
+  double lo = 0.0;
+  const double lim = std::min(gSite.WalkLimit(), 4000.0);
+  for (int j = -8; j <= 8; ++j) for (int i = -8; i <= 8; ++i)
+    lo = std::min(lo, (double)gSite.Height(lim * i / 8.0, lim * j / 8.0));
+  landDatumM = lo;
+  landDatumReady = true;
+}
+
+// Where the flying camera is in the site's own frame, and how much of the
+// picture the ground view should be at that height. Exactly the inverse of
+// what StepLanding does, so the ground view and the globe line up.
+void Renderer::UpdateLandApproach(PhysicsObject& o, int idx) {
+  landApproachFade = 0.0f; landApproachObj = idx;
+  if (!gSite.Ready()) return;
+  if (!landDatumReady) ComputeLandDatum();
+  dvec3 up, east, south;
+  LandingAxes(o, up, east, south);
+  const double exag  = (double)activeSizeExag();
+  const double mToAU = exag / (units::kKmPerAU * 1000.0);
+  const dvec3 c = CameraRelative(o.renderedObject.coordinates, o.renderedObject.localOffset);
+  const dvec3 P{ -c.x, -c.y, -c.z };
+  const double altM = (Dot(P, up) - (double)o.renderRadius() * exag) / mToAU;
+  landApproachCam[0] = Dot(P, east) / mToAU;
+  landApproachCam[1] = altM + landDatumM;
+  landApproachCam[2] = Dot(P, south) / mToAU;
+  const dvec3 ax[3] = { east, up, south };
+  for (int r = 0; r < 3; ++r) for (int j = 0; j < 3; ++j)
+    landApproachView[r * 3 + j] = (float)((double)camMatrix[r * 3] * ax[j].x + (double)camMatrix[r * 3 + 1] * ax[j].y + (double)camMatrix[r * 3 + 2] * ax[j].z);
+  // In by height, evenly per factor of height: nothing at 3% of the radius up
+  // (about 190 km on an Earth, where the flight down pauses), all of it by a tenth of that.
+  const double R = gSite.Inputs().radiusM;
+  static const double kHi = std::getenv("LAND_FADE_HI") ? std::atof(std::getenv("LAND_FADE_HI")) : 0.03;
+  static const double kLo = std::getenv("LAND_FADE_LO") ? std::atof(std::getenv("LAND_FADE_LO")) : 0.003;
+  double f = std::clamp(std::log(kHi * R / std::max(altM, 1e-3)) / std::log(kHi / kLo), 0.0, 1.0);
+  f = f * f * (3.0 - 2.0 * f);
+  // not off to one side of the site either
+  const double side = std::sqrt(landApproachCam[0] * landApproachCam[0] + landApproachCam[2] * landApproachCam[2]);
+  if (side > 0.25 * LandingSite::TopHalfExtentM(R)) f = 0.0;
+  landApproachFade = (float)f;
+  if (f >= 0.999) landApproachHide = &o.renderedObject;
+}
+
+void Renderer::LeaveLanding(std::vector<PhysicsObject>& physicsObjects, bool stayHere, bool keepSite) {
   if (!landed) return;
   const bool have = landObj >= 0 && landObj < (int)physicsObjects.size();
   if (have) physicsObjects[(size_t)landObj].renderedObject.landedHide = false;
@@ -325,7 +405,7 @@ void Renderer::LeaveLanding(std::vector<PhysicsObject>& physicsObjects, bool sta
   }
   zoom = landSavedZoom;
   landed = false; landObj = -1;
-  gSite.Destroy();
+  if (!keepSite) gSite.Destroy();
 }
 
 Renderer::LandMemo Renderer::CaptureLandMemo(const std::vector<PhysicsObject>& physicsObjects) const {
@@ -357,13 +437,23 @@ void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
   if (landed && (landObj < 0 || landObj >= (int)physicsObjects.size() || !CanLandOn(physicsObjects[(size_t)landObj])))
     LeaveLanding(physicsObjects);
   if (landed && !exploring() && !landHeadless) LeaveLanding(physicsObjects);
-  if (!exploring()) landDescentActive = false;
+  if (!exploring() && (landDescentActive || landAscentActive)) { std::cerr << "[land] flight dropped: not exploring\n"; landDescentActive = landAscentActive = false; }
   const int req = landRequest;
   landRequest = 0;
   landMarkCount = 0;
+  landApproachHide = nullptr;
+  if (!landDescentActive && !landAscentActive) landApproachFade = 0.0f;
+  // A site nobody is using any more: a descent or a climb that ended or was given up.
+  if (!landed && !landDescentActive && !landAscentActive && !landPreValid && (gSite.Ready() || gSite.Building())) gSite.Destroy();
   if (landDescentActive) { if (req == 0) StepLandDescent(physicsObjects); return; }
-  if (landed) { if (req != 0) LeaveLanding(physicsObjects); return; }
+  if (landAscentActive) { if (req == 0) StepLandAscent(physicsObjects); return; }
+  if (landed) {
+    if (req == 1 && !landHeadless) StartLandAscent(physicsObjects);      // l: fly up
+    else if (req != 0) LeaveLanding(physicsObjects);                     // L: at once
+    return;
+  }
   dvec3 dir;
+  bool preUnderRing = false;
   int idx = LandingPick(physicsObjects, dir);
   // The ring on the ground: where l would set you down.
   if (idx >= 0 && exploreFlying() && !landHeadless && !exploreTripActive() && CanLand(physicsObjects[(size_t)idx])) {
@@ -386,6 +476,38 @@ void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
     }
     landMarkCount = 49;
   }
+  // Build ahead: once the ring has rested on a spot for a moment, its ground
+  // starts building, so that l finds most of it done.
+  {
+    const double now = ImGui::GetTime();
+    const bool ring = landMarkCount > 0;
+    preUnderRing = false;
+    auto bodyDir = [&](int i, const dvec3& d) { double R[9]; EulerDegToMat3d(physicsObjects[(size_t)i].renderedObject.rotationDeg, R); return Norm(MulT(R, d)); };
+    auto near = [](const dvec3& a, const dvec3& b) { const dvec3 x = Cross(a, b); return Dot(x, x) < 1e-8 && Dot(a, b) > 0.0; };   // within about 600 m on an Earth
+    const bool preHere = landPreValid && landPreObj >= 0 && landPreObj < (int)physicsObjects.size() &&
+                         physicsObjects[(size_t)landPreObj].name == landPreName;
+    if (landPreValid && !preHere) landPreValid = false;
+    if (ring) {
+      const dvec3 d = bodyDir(idx, dir);
+      if (preHere && landPreObj == idx && near(d, landPreIn.p0)) {
+        landPreSeenAt = now; preUnderRing = true;
+        dir = [&] { double R[9]; EulerDegToMat3d(physicsObjects[(size_t)idx].renderedObject.rotationDeg, R); return Norm(Mul(R, landPreIn.p0)); }();   // l lands on the spot already built
+      } else if (landCandObj != idx || !near(d, landCandDir)) {
+        landCandObj = idx; landCandDir = d; landCandAt = now;
+      } else if (now - landCandAt > 0.5 && !std::getenv("LAND_NOAHEAD")) {
+        landPreValid = PrepareLanding(physicsObjects, idx, dir, landPreIn);
+        landPreObj = idx; landPreName = physicsObjects[(size_t)idx].name; landPreSeenAt = now;
+        if (landPreValid) gSite.Begin(landPreIn);
+      }
+    }
+    if (landPreValid && now - landPreSeenAt > 20.0) landPreValid = false;      // looked away for good: let it go
+    if (landPreValid && !gSite.Ready() && exploreFlying()) {
+      const double frameMs = std::max((double)std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f) * 1000.0 - landBuildMs, 4.0);
+      const double t0 = glfwGetTime();
+      gSite.Step(std::clamp(frameMs * 0.35, 4.0, 16.0));
+      landBuildMs = (glfwGetTime() - t0) * 1000.0;
+    } else landBuildMs = 0.0;
+  }
   if (req == 0) return;
   // Nothing dead ahead: the highlighted body, at the point facing you.
   if (idx < 0 && landHintObj >= 0 && landHintObj < (int)physicsObjects.size()) {
@@ -400,8 +522,15 @@ void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
     return;
   }
   PhysicsObject& o = physicsObjects[(size_t)idx];
+  const bool preReady = landPreValid && landPreObj == idx && landPreName == o.name && preUnderRing;   // dir was set to it above
+  if (!preReady) landPreValid = false;
   if (req == 2 || landHeadless || !CanLand(o)) { LandOn(physicsObjects, idx, dir); return; }   // at once (or to say why not)
-  // Fly down to it first. Leaving later comes back to where this began.
+  StartLandDescent(physicsObjects, idx, dir);
+}
+
+// Fly down to it first. Leaving later comes back to where this began.
+void Renderer::StartLandDescent(std::vector<PhysicsObject>& physicsObjects, int idx, const dvec3& dir) {
+  PhysicsObject& o = physicsObjects[(size_t)idx];
   { const dvec3 r = CameraRelative(o.renderedObject.coordinates, o.renderedObject.localOffset); landSavedTranslate[0] = r.x; landSavedTranslate[1] = r.y; landSavedTranslate[2] = r.z; }
   std::memcpy(landSavedMatrix, camMatrix, sizeof(camMatrix));
   landSavedZoom = zoom;
@@ -414,12 +543,98 @@ void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
   landDescentFrom = Norm(from);
   landDescentH0   = std::max(std::sqrt(Dot(from, from)) - r, r * 1e-9);
   landDescentT    = 0.0;
+  landDescentWall = 0.0;
   std::memcpy(landDescentRot0, camMatrix, sizeof(camMatrix));
   landDescentZoom0 = zoom;
   landDescentObj = idx; landDescentName = o.name;
   landDescentActive = true;
+  // The ground is built on the way down, a little each frame.
+  if (!landPreValid) {
+    landPreValid = PrepareLanding(physicsObjects, idx, dir, landPreIn);
+    landPreObj = idx; landPreName = o.name;
+  }
+  if (landPreValid) {
+    gSite.Begin(landPreIn);
+    landP0 = landPreIn.p0; landE = landPreIn.east; landN = landPreIn.north;     // the site's frame, for drawing it on the way
+    landHasAir = landPreIn.hasAir;
+  }
+  landDatumReady = false;
+  landDescentH1 = 40.0 * (double)activeSizeExag() / (units::kKmPerAU * 1000.0);
+  landBuildMs = 0.0;
   landMarkCount = 0;
   invalidateZoomAnchor();
+}
+
+void Renderer::StartLandAscent(std::vector<PhysicsObject>& physicsObjects) {
+  if (!landed || landObj < 0 || landObj >= (int)physicsObjects.size()) { LeaveLanding(physicsObjects); return; }
+  const int idx = landObj;
+  const PhysicsObject& o = physicsObjects[(size_t)idx];
+  const double r = (double)o.renderRadius() * (double)activeSizeExag();
+  const dvec3 c = CameraRelative(o.renderedObject.coordinates, o.renderedObject.localOffset);
+  const dvec3 from{ -c.x, -c.y, -c.z };
+  const dvec3 to{ -landSavedTranslate[0], -landSavedTranslate[1], -landSavedTranslate[2] };
+  const double lf = std::sqrt(Dot(from, from)), lt = std::sqrt(Dot(to, to));
+  if (!(lf > 0.0) || !(lt > r)) { LeaveLanding(physicsObjects); return; }       // nowhere sensible to go back to
+  landAscentN0 = Norm(from); landAscentN1 = Norm(to);
+  landAscentH0 = std::max(lf - r, r * 1e-9); landAscentH1 = std::max(lt - r, r * 1e-9);
+  std::memcpy(landAscentRot0, camMatrix, sizeof(camMatrix));
+  std::memcpy(landAscentRot1, landSavedMatrix, sizeof(landSavedMatrix));
+  landAscentZoom0 = zoom; landAscentZoom1 = landSavedZoom;
+  landAscentObj = idx; landAscentName = o.name; landAscentT = 0.0;
+  LeaveLanding(physicsObjects, true, true);      // from where you stand; the ground stays in the picture on the way up
+  zoom = landAscentZoom0;
+  landAscentActive = true;
+  invalidateZoomAnchor();
+}
+
+void Renderer::StepLandAscent(std::vector<PhysicsObject>& physicsObjects) {
+  if (landAscentObj < 0 || landAscentObj >= (int)physicsObjects.size() ||
+      physicsObjects[(size_t)landAscentObj].name != landAscentName || !exploreFlying()) { landAscentActive = false; return; }
+  const PhysicsObject& o = physicsObjects[(size_t)landAscentObj];
+  const double dtS = (double)std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
+  const double r = (double)o.renderRadius() * (double)activeSizeExag();
+  // The way down, backwards: up through the height where the globe takes over
+  // again, then across to where you came from.
+  const double hGate = std::clamp(0.03 * r, landAscentH0, std::max(landAscentH1, landAscentH0));
+  if (landAscentT < 1.0) landAscentT = std::min(landAscentT + dtS / std::max((double)travelSeconds, 4.0), 1.0);
+  else landAscentT = (landAscentH1 <= hGate * 1.001) ? 2.0 : std::min(landAscentT + dtS / std::max((double)travelSeconds * 0.75, 2.5), 2.0);
+  auto ease = [](double x) { return x * x * x * (x * (6.0 * x - 15.0) + 10.0); };
+  const double ta = std::min(landAscentT, 1.0), tb = std::clamp(landAscentT - 1.0, 0.0, 1.0);
+  const double t = tb;
+  const double e = 0.5 * (ease(ta) + ease(tb));
+  const double h = landAscentT <= 1.0 ? std::exp(std::log(landAscentH0) + (std::log(hGate) - std::log(landAscentH0)) * ease(ta))
+                                      : std::exp(std::log(hGate) + (std::log(std::max(landAscentH1, hGate)) - std::log(hGate)) * ease(tb));
+  // straight up first, then across
+  double u = tb;
+  u = u * u * (3.0 - 2.0 * u);
+  const double cosw = std::clamp(Dot(landAscentN0, landAscentN1), -1.0, 1.0), w = std::acos(cosw);
+  dvec3 n = (u < 0.5) ? landAscentN0 : landAscentN1;
+  if (w > 1e-6 && w < 3.14) {
+    const double sw = std::sin(w), a = std::sin((1.0 - u) * w) / sw, b = std::sin(u * w) / sw;
+    n = Norm(dvec3{ landAscentN0.x * a + landAscentN1.x * b, landAscentN0.y * a + landAscentN1.y * b, landAscentN0.z * a + landAscentN1.z * b });
+  }
+  const dvec3& C = o.renderedObject.coordinates;
+  const dvec3& Lo = o.renderedObject.localOffset;
+  const double d = r + h;
+  cameraTranslate[0] = -((C.x - gCamAnchor[0]) + Lo.x + n.x * d);
+  cameraTranslate[1] = -((C.y - gCamAnchor[1]) + Lo.y + n.y * d);
+  cameraTranslate[2] = -((C.z - gCamAnchor[2]) + Lo.z + n.z * d);
+
+  double v = std::clamp((t - 0.86) / 0.14, 0.0, 1.0);      // turn back to the old view only as you arrive
+  v = v * v * (3.0 - 2.0 * v);
+  double m[9];
+  for (int i = 0; i < 9; ++i) m[i] = (double)landAscentRot0[i] * (1.0 - v) + (double)landAscentRot1[i] * v;
+  dvec3 back = Norm(dvec3{ m[6], m[7], m[8] });
+  dvec3 right{ m[0], m[1], m[2] };
+  const double rb = Dot(right, back);
+  right = Norm(dvec3{ right.x - back.x * rb, right.y - back.y * rb, right.z - back.z * rb });
+  const dvec3 upv = Cross(back, right);
+  const double mo[9] = { right.x, right.y, right.z, upv.x, upv.y, upv.z, back.x, back.y, back.z };
+  SetCameraMatrixD(mo);
+  zoom = (float)std::exp(std::log((double)landAscentZoom0) + (std::log((double)landAscentZoom1) - std::log((double)landAscentZoom0)) * e);
+  UpdateLandApproach(physicsObjects[(size_t)landAscentObj], landAscentObj);
+  rtDirty = true;
+  if (landAscentT >= 2.0) { landAscentActive = false; SetCameraMatrix(landAscentRot1); zoom = landAscentZoom1; invalidateZoomAnchor(); }
 }
 
 // One frame of the way down: the camera swings over the spot while its height
@@ -428,20 +643,78 @@ void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
 void Renderer::StepLandDescent(std::vector<PhysicsObject>& physicsObjects) {
   if (landDescentObj < 0 || landDescentObj >= (int)physicsObjects.size() ||
       physicsObjects[(size_t)landDescentObj].name != landDescentName ||
-      !CanLand(physicsObjects[(size_t)landDescentObj]) || !exploreFlying()) { landDescentActive = false; return; }
+      !CanLand(physicsObjects[(size_t)landDescentObj]) || !exploreFlying()) {
+    std::cerr << "[land] descent dropped: obj " << landDescentObj << " exploring " << exploring() << " menu " << exploreMenuOpen
+              << " search " << exploreSearchOpen << " quit " << showQuitDialog << " launch " << LaunchBusy() << "\n";
+    landDescentActive = false; return; }
   PhysicsObject& o = physicsObjects[(size_t)landDescentObj];
-  landDescentT += (double)std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f) / std::max((double)travelSeconds, 0.1);
-  const double t = std::min(landDescentT, 1.0);
-  const double e = t * t * t * (t * (6.0 * t - 15.0) + 10.0);
+  const double dtS = (double)std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
+  landPreSeenAt = ImGui::GetTime();          // steering out of the flight keeps what is built so far
+  // A build that was lost on the way starts again; one that cannot start does not hold the landing up.
+  if (landPreValid && !gSite.Ready() && !gSite.Building() && !gSite.Begin(landPreIn)) landPreValid = false;
+  if (landPreValid && !gSite.Ready()) {
+    // The build gets about as long as the rest of the frame takes, whatever the
+    // frame rate; all it can use while you are held waiting for it.
+    static const double share = std::getenv("LAND_STEP_SHARE") ? std::atof(std::getenv("LAND_STEP_SHARE")) : 1.0;
+    const double frameMs = std::max(dtS * 1000.0 - landBuildMs, 4.0);
+    const double t0 = glfwGetTime();
+    static const double fixedMs = std::getenv("LAND_STEP_MS") ? std::atof(std::getenv("LAND_STEP_MS")) : 0.0;
+    // Small slices cost more in total (measured: 6.4 s of work in 28 ms slices against 4.3 s in 60 ms ones).
+    gSite.Step(fixedMs > 0.0 ? fixedMs : landDescentT >= 1.0 ? 60.0 : std::clamp(frameMs * 2.0 * share, 24.0, 60.0));
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "Preparing the ground  %d%%", (int)(gSite.Progress() * 100.0f));
+    landMessage = buf; landMessageAt = ImGui::GetTime() - 0.3;
+    landBuildMs = (glfwGetTime() - t0) * 1000.0;
+    if (std::getenv("LAND_STEP_LOG")) {
+      static double first = 0.0, sum = 0.0; static int n = 0; static bool was = false;
+      if (!was || n == 0) first = t0;
+      was = true; sum += landBuildMs; ++n;
+      if (n % 20 == 0 || gSite.Ready())
+        std::cerr << "[landstep] steps " << n << " wall " << glfwGetTime() - first << " s, in build " << sum / 1000.0 << " s, last " << landBuildMs
+                  << " ms, dt " << dtS * 1000.0 << " ms, progress " << gSite.Progress() << " t " << landDescentT << "\n";
+      if (gSite.Ready()) { n = 0; sum = 0.0; }
+    }
+  } else landBuildMs = 0.0;
+  const double exag = (double)activeSizeExag();
+  const double mToAU0 = exag / (units::kKmPerAU * 1000.0);
+  const double r  = (double)o.renderRadius() * exag;
+  const bool siteReady = !landPreValid || gSite.Ready();
+  // The flight ends standing on the real ground, once that is known.
+  if (landPreValid && gSite.Ready()) {
+    if (!landDatumReady) ComputeLandDatum();
+    landDescentH1 = std::max((double)gSite.Height(0.0, 0.0) + landEyeM - landDatumM, 1.0) * mToAU0;
+  }
+  // Two legs. Down to where the globe's picture runs out of detail, and over
+  // the spot; there you wait if the ground is not built yet. Then down through
+  // the height where the ground view takes over, to the ground.
+  const double hGate = std::min(0.03 * r, landDescentH0);
+  if (landDescentT < 1.0) {
+    // The first leg is timed to end as the ground is finished: you fly slower
+    // the whole way rather than stop and wait at the end of it.
+    landDescentWall += dtS;
+    const double nominal = std::max((double)travelSeconds * 0.75, 2.5);
+    double rate = 1.0 / nominal;
+    if (!siteReady) {
+      const double pr = (double)gSite.Progress();
+      const double left = pr > 0.15 ? landDescentWall * (1.0 - pr) / pr : 7.0 * (1.0 - pr);
+      rate = std::min(rate, (1.0 - landDescentT) / std::max(left, 0.05));
+    }
+    landDescentT = (landDescentH0 <= hGate * 1.001) ? 1.0 : std::min(landDescentT + dtS * rate, siteReady ? 1.0 : 0.97);
+  } else if (siteReady) {
+    landDescentT = std::min(landDescentT + dtS / std::max((double)travelSeconds, 4.0), 2.0);
+  }
+  auto ease = [](double x) { return x * x * x * (x * (6.0 * x - 15.0) + 10.0); };
+  const double ta = std::min(landDescentT, 1.0), tb = std::clamp(landDescentT - 1.0, 0.0, 1.0);
+  const double t = tb;                // the turn to the horizon is timed on the second leg
+  const double e = 0.5 * (ease(ta) + ease(tb));
   double R[9];
   EulerDegToMat3d(o.renderedObject.rotationDeg, R);
   const dvec3 up = Norm(Mul(R, landDescentSpot));
-  const double exag = (double)activeSizeExag();
-  const double r  = (double)o.renderRadius() * exag;
-  const double h1 = 40.0 * exag / (units::kKmPerAU * 1000.0);
-  const double h  = std::exp(std::log(landDescentH0) + (std::log(h1) - std::log(landDescentH0)) * e);
-  // over the spot well before the bottom
-  double u = std::min(t / 0.7, 1.0);
+  const double h1 = std::min(landDescentH1, hGate);
+  const double h  = landDescentT <= 1.0 ? std::exp(std::log(landDescentH0) + (std::log(hGate) - std::log(landDescentH0)) * ease(ta))
+                                        : std::exp(std::log(hGate) + (std::log(h1) - std::log(hGate)) * ease(tb));
+  // over the spot by the end of the first leg
+  double u = ta;
   u = u * u * (3.0 - 2.0 * u);
   const double cosw = std::clamp(Dot(landDescentFrom, up), -1.0, 1.0), w = std::acos(cosw);
   dvec3 n = up;
@@ -467,7 +740,8 @@ void Renderer::StepLandDescent(std::vector<PhysicsObject>& physicsObjects) {
                          up.x * cp + south.x * sp, up.y * cp + south.y * sp, up.z * cp + south.z * sp,
                          -up.x * sp + south.x * cp, -up.y * sp + south.y * cp, -up.z * sp + south.z * cp };
   // Keep looking at the ground coming up, then lift the eyes to the horizon.
-  double v = std::clamp((t - 0.45) / 0.55, 0.0, 1.0);
+  // Keep looking where you were looking; turn to the horizon only as you arrive.
+  double v = std::clamp((t - 0.86) / 0.14, 0.0, 1.0);
   v = v * v * (3.0 - 2.0 * v);
   double m[9];
   for (int i = 0; i < 9; ++i) m[i] = (double)landDescentRot0[i] * (1.0 - v) + to[i] * v;
@@ -482,7 +756,8 @@ void Renderer::StepLandDescent(std::vector<PhysicsObject>& physicsObjects) {
   zoom = (float)std::exp(std::log((double)landDescentZoom0) + (std::log((double)toZoom) - std::log((double)landDescentZoom0)) * e);
   rtDirty = true;
 
-  if (landDescentT >= 1.0) {
+  if (landPreValid) UpdateLandApproach(o, landDescentObj);
+  if (landDescentT >= 2.0 && siteReady) {
     landDescentActive = false;
     LandOn(physicsObjects, landDescentObj, up, true);
   }
@@ -575,22 +850,30 @@ void Renderer::LandingView(float out[9]) const {
 
 void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
   landAeDim = 1.0f;
-  if (!landed || rayTracerView || !realisticRasterView || !gSite.Ready()) return;
+  const bool approach = !landed && (landDescentActive || landAscentActive) && landApproachFade > 0.0f;
+  if ((!landed && !approach) || rayTracerView || !realisticRasterView || !gSite.Ready()) return;
   if (std::getenv("LAND_NODRAW")) return;      // the planet as space draws it, from the landing point
-  if (landObj < 0 || landObj >= (int)physicsObjects.size()) return;
-  PhysicsObject& o = physicsObjects[(size_t)landObj];
+  const int drawObj = landed ? landObj : landApproachObj;
+  if (drawObj < 0 || drawObj >= (int)physicsObjects.size()) return;
+  PhysicsObject& o = physicsObjects[(size_t)drawObj];
   RenderedObject& ro = o.renderedObject;
   NoteLitBodyForExposure(ro);
 
   LandFrame f;
-  f.camSite[0] = landPos[0]; f.camSite[1] = landPos[1]; f.camSite[2] = landPos[2];
-  LandingView(f.view);
+  if (approach) {
+    for (int i = 0; i < 3; ++i) f.camSite[i] = landApproachCam[i];
+    std::memcpy(f.view, landApproachView, sizeof(f.view));
+    f.fade = landApproachFade;
+  } else {
+    f.camSite[0] = landPos[0]; f.camSite[1] = landPos[1]; f.camSite[2] = landPos[2];
+    LandingView(f.view);
+  }
   f.fovYRad = zoom * 3.14159265f / 180.0f;
   GLint fbo = 0, vp[4];
   glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fbo);
   glGetIntegerv(GL_VIEWPORT, vp);
   f.targetFbo = (unsigned)fbo; f.targetW = std::max(vp[2], 1); f.targetH = std::max(vp[3], 1);
-  f.camAltM = (float)std::max(landPos[1] - landDatumM, 1.0);
+  f.camAltM = (float)std::max(f.camSite[1] - landDatumM, 1.0);
   f.debug = landDebug;
 
   dvec3 up, east, south;
@@ -643,6 +926,7 @@ void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
     f.cloudTint  = gSite.Inputs().planetColor;
   }
   f.timeS = landHeadless ? 0.0f : (float)std::fmod(ImGui::GetTime(), 3600.0);
+  if (approach) landAeDim = 1.0f + (landAeDim - 1.0f) * landApproachFade;
   if (std::getenv("LAND_NOSITE")) return;      // everything but the ground, for timing
   gSite.Render(f);
 

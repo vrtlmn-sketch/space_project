@@ -2750,6 +2750,42 @@ int main(int argc, char** argv) {
       // between captures (pair COMPARE_FRAMES=n with n+1 to measure temporal
       // flicker: the per-pixel change between adjacent frames).
       if (std::getenv("PLAY") && cmpFrame == 1) { renderer.paused = false; renderer.playingForward = true; }
+      // Harness gate: LAND_DESCEND=<body> presses l on it in exploration at frame 5
+      // (the real fly-down, built on the way), LAND_LEAVE=<frame> presses l again.
+      if (const char* ld = std::getenv("LAND_DESCEND")) {
+        if (cmpFrame == 2) renderer.appMode = Renderer::AppMode::Exploration;
+        if (cmpFrame == 5) {
+          // LAND_DESCEND_SUN=<deg>: come down where the sun stands that high, instead of at the point facing the camera
+          for (int i = 0; i < (int)physicsObjects.size(); ++i) {
+            if (physicsObjects[(size_t)i].name != ld) continue;
+            renderer.landHintObj = i;
+            const char* se = std::getenv("LAND_DESCEND_SUN");
+            const RenderedObject& ro = physicsObjects[(size_t)i].renderedObject;
+            if (se && !ro.litPositions.empty()) {
+              const vec3& lp = ro.litPositions[0];
+              const double ll = std::sqrt((double)lp.x * lp.x + (double)lp.y * lp.y + (double)lp.z * lp.z);
+              const dvec3 sdir{ lp.x / ll, lp.y / ll, lp.z / ll };
+              dvec3 perp{ sdir.z, 0.0, -sdir.x };
+              const double pl = std::sqrt(perp.x * perp.x + perp.z * perp.z);
+              perp = dvec3{ perp.x / pl, 0.0, perp.z / pl };
+              const double el = std::atof(se) * M_PI / 180.0;
+              if (const char* ae = std::getenv("LAND_AZ")) {
+                const double az = std::atof(ae) * M_PI / 180.0;
+                const dvec3 c2{ sdir.y * perp.z - sdir.z * perp.y, sdir.z * perp.x - sdir.x * perp.z, sdir.x * perp.y - sdir.y * perp.x };
+                perp = dvec3{ perp.x * std::cos(az) + c2.x * std::sin(az), perp.y * std::cos(az) + c2.y * std::sin(az), perp.z * std::cos(az) + c2.z * std::sin(az) };
+              }
+              const dvec3 dir{ sdir.x * std::sin(el) + perp.x * std::cos(el), sdir.y * std::sin(el) + perp.y * std::cos(el), sdir.z * std::sin(el) + perp.z * std::cos(el) };
+              renderer.StartLandDescent(physicsObjects, i, dir);
+              renderer.landHintObj = -2;
+            }
+          }
+          if (renderer.landHintObj != -2) renderer.landRequest = 1;
+        }
+        if (const char* lv = std::getenv("LAND_LEAVE"); lv && cmpFrame == std::atoi(lv)) renderer.landRequest = 1;
+        if (cmpFrame % 25 == 0 || cmpFrame == 6)
+          std::cerr << "[descend] f " << cmpFrame << " descending " << renderer.landDescentActive << " t " << renderer.landDescentT
+                    << " landed " << renderer.Landed() << " ascending " << renderer.landAscentActive << " msg " << renderer.landMessage << "\n";
+      }
       // Harness gate: EXPLORE_PLAY=<body> plays from that body as exploration's p
       // does, and logs where it and a few others are, each frame.
       if (const char* ep = std::getenv("EXPLORE_PLAY")) {

@@ -18,6 +18,9 @@ void main() {
   float target = max(texelFetch(uTarget, ivec2(0), 0).r, 1e-8);
   if (uReset != 0) { FragColor = vec4(target, 0.0, 0.0, 1.0); return; }
   float prev = max(texelFetch(uPrev, ivec2(0), 0).r, 1e-8);
+  // one bad frame must not leave the picture black for good
+  if (isnan(target) || isinf(target)) target = isnan(prev) || isinf(prev) ? 1.0 : prev;
+  if (isnan(prev) || isinf(prev)) prev = target;
   float d    = log2(target) - log2(prev);
   float e    = (abs(d) <= uMaxStep) ? target : prev * pow(2.0, sign(d) * uMaxStep);
   FragColor  = vec4(e, 0.0, 0.0, 1.0);
