@@ -11,6 +11,12 @@ out vec4 FragColor;
 
 uniform sampler2D uColor;       // ground radiance, a = 1 ground, 2 open water (rgb = the water's own colour)
 uniform sampler2D uDistTex;     // metres to the ground
+uniform sampler2D uSkyTex;      // the sky and its clouds, drawn first at half size
+uniform sampler2D uSunLut;
+uniform sampler2D uWeather;     // where clouds are and how tall, drawn once over the whole reach of the sky
+uniform vec4  uWeatherMap;      // its centre, 1 / its width, 1 = use it
+uniform int   uSunLutOn;
+uniform int   uPass;            // 1 = draw that sky, 2 = use it, 0 = march the sky here, 3 = fill the sun table, 4 = draw the weather
 uniform mat3  uViewInv;         // view -> local
 uniform vec2  uTanHalf;         // tan(fov/2) * (aspect, 1)
 uniform float uHasAir;
@@ -70,7 +76,14 @@ float sunVis(float al, float ms) {
   float hc = (uRadiusM + al) * sqrt(max(1.0 - ms * ms, 0.0)) - uRadiusM;
   return smoothstep(-0.006 * uThickM, 0.014 * uThickM, hc);
 }
-float sunDepth(float a0, float mu) {
+// The air between a point and the sun depends only on the point's height and
+// the sun's height there, so it is worked out once into a small table.
+vec2 sunLutUV(float al, float mu) {
+  float m = clamp(mu, -0.5, 1.0);
+  float u = m >= 0.0 ? 0.5 + 0.5 * sqrt(m) : 0.5 - 0.5 * sqrt(-2.0 * m);
+  return vec2(u, sqrt(clamp(al / uThickM, 0.0, 1.0)));
+}
+float sunDepthMarch(float a0, float mu) {
   float len = exitDist(a0, mu);
   float od = 0.0;
   const int NL = 8;
@@ -79,6 +92,11 @@ float sunDepth(float a0, float mu) {
     od += dens(altAt(a0, mu, t));
   }
   return od * len / float(NL) / uThickM;
+}
+float sunDepth(float a0, float mu) {
+  if (uSunLutOn == 0) return sunDepthMarch(a0, mu);
+  vec2 sz = vec2(textureSize(uSunLut, 0));
+  return texture(uSunLut, (sunLutUV(a0, mu) * (sz - 1.0) + 0.5) / sz).r;
 }
 float hg(float c, float g) { float k = 1.0 + g * g - 2.0 * g * c; return (1.0 - g * g) / (12.566 * k * sqrt(k)); }
 
@@ -163,25 +181,33 @@ vec3 airTrans(float a0, float mu, float t) {
 // A slow weather field says where clouds are at all and how tall they grow;
 // billows shape them; finer, sharper noise eats at their edges so no two are
 // the same soft blob. Flat bases, uneven tops.
+vec2 weatherAt(vec2 w) { return vec2(cfbm(vec3(w / 34000.0, 3.7), 3), cn(vec3(w / 7000.0 + 40.0, 9.1))); }
 float cloudDensity(vec2 xz, float alt, int oct, float fine) {
   float hgt = (alt - uCloudAlt.x) / (uCloudAlt.y - uCloudAlt.x);
   if (hgt <= 0.0 || hgt >= 1.0) return 0.0;
   vec2  w  = xz + vec2(uCloud.z * 4000.0 + uTime * 18.0, uCloud.z * 900.0 + uTime * 5.0);
-  float weather = cfbm(vec3(w / 34000.0, 3.7), 3);
+  vec2  wt = (uWeatherMap.w > 0.5) ? texture(uWeather, (w - uWeatherMap.xy) * uWeatherMap.z + 0.5).rg : weatherAt(w);
+  float weather = wt.x, tall = wt.y;
   float cover = clamp(uCloud.x * (0.25 + 1.5 * weather), 0.0, 1.0);
-  float tall  = cn(vec3(w / 7000.0 + 40.0, 9.1));
   float topH  = mix(0.28, 1.0, smoothstep(0.40, 0.80, tall) * smoothstep(0.35, 0.65, weather)) ;
   float prof  = smoothstep(0.0, 0.06, hgt) * smoothstep(topH, topH * 0.40, hgt);
   if (prof <= 0.0) return 0.0;
-  vec3  q = vec3(w.x, alt * 1.25, w.y) / 3800.0 + vec3(0.0, uTime * 0.004, 0.0);   // they also slowly change shape
   // detail finer than the march's own step would only alias into stripes
-  float d = (cfbm(q, 3) + 0.0625 * mix(0.5, cn(q * 8.36 + vec3(51.3, 9.9, 29.1)), fine)) * prof - mix(0.74, 0.26, cover);
+  float thr = mix(0.74, 0.26, cover);
+  if (0.9375 * prof <= thr) return 0.0;          // the most the billows could add still leaves nothing here
+  vec3  q = vec3(w.x, alt * 1.25, w.y) / 3800.0 + vec3(0.0, uTime * 0.004, 0.0);   // they also slowly change shape
+  float d = (cfbm(q, 3) + 0.0625 * (fine > 0.0 ? mix(0.5, cn(q * 8.36 + vec3(51.3, 9.9, 29.1)), fine) : 0.5)) * prof - thr;
   if (d <= 0.0) return 0.0;
   if (oct > 3 && fine > 0.01) {
-    float e1 = cfbm(q * 4.7 + 4.0, 3);
-    d -= fine * 0.26 * abs(2.0 * e1 - 1.0) * (1.0 - smoothstep(0.0, 0.32, d));
-    float e2 = cfbm(q * 15.0 + 11.0, 2);
-    d -= fine * 0.10 * e2 * (1.0 - smoothstep(0.0, 0.14, d));
+    // only the thin outer part of a cloud is eaten at; its body is left alone
+    if (d < 0.32) {
+      float e1 = cfbm(q * 4.7 + 4.0, 3);
+      d -= fine * 0.26 * abs(2.0 * e1 - 1.0) * (1.0 - smoothstep(0.0, 0.32, d));
+    }
+    if (d < 0.14) {
+      float e2 = cfbm(q * 15.0 + 11.0, 2);
+      d -= fine * 0.10 * e2 * (1.0 - smoothstep(0.0, 0.14, d));
+    }
   }
   return clamp(d / max(uCloud.w * 0.55, 0.03), 0.0, 1.0);
 }
@@ -365,12 +391,33 @@ vec3 shadeWater(float a0, vec3 rd, float gd, vec3 body, float dither) {
 }
 
 void main() {
+  if (uPass == 4) { FragColor = vec4(weatherAt(uWeatherMap.xy + (vUV - 0.5) / uWeatherMap.z), 0.0, 1.0); return; }
+  if (uPass == 3) {
+    vec2 sz = vec2(textureSize(uSunLut, 0));
+    vec2 q = (gl_FragCoord.xy - 0.5) / (sz - 1.0);
+    float sgn = 2.0 * q.x - 1.0;
+    float mu = sgn >= 0.0 ? sgn * sgn : -0.5 * sgn * sgn;
+    FragColor = vec4(sunDepthMarch(q.y * q.y * uThickM, mu), 0.0, 0.0, 1.0);
+    return;
+  }
   vec4  g     = texture(uColor, vUV);
   float gd    = texture(uDistTex, vUV).r;
   bool  land  = g.a > 0.5;
   bool  water = g.a > 1.5;
   bool  air   = uHasAir > 0.5;
   if (!air && !land) discard;
+  if (uPass == 2 && !land) { FragColor = texture(uSkyTex, vUV); return; }
+  if (uPass == 1) {
+    // nothing to draw where every pixel this one could be spread over is ground
+    vec2 px = 1.0 / vec2(textureSize(uColor, 0));
+    float open = 0.0;
+    for (int j = -1; j <= 1; ++j) for (int i = -1; i <= 1; ++i) {
+      vec4 a4 = textureGather(uColor, vUV + vec2(i, j) * 2.0 * px, 3);
+      open += dot(vec4(lessThan(a4, vec4(0.5))), vec4(1.0));
+    }
+    if (open < 0.5) { FragColor = vec4(0.0); return; }
+    land = false;
+  }
 
   gSca = uScatter * 1.35;
   // Ozone: takes green and orange out of long paths. It is what makes the sky

@@ -556,6 +556,16 @@ void Renderer::EndFrame() {
   ImGui::Render();
   ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
+  {
+    // FRAME_TIME=1: what a whole frame costs, finished on the GPU, before the wait for the display
+    static const bool timeIt = std::getenv("FRAME_TIME") != nullptr;
+    if (timeIt) {
+      glFinish();
+      static int n = 0; static double sum = 0.0;
+      sum += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - frameStartTP).count();
+      if (++n == 8) { std::cerr << "[frame] " << sum / n << " ms\n"; n = 0; sum = 0.0; }
+    }
+  }
   glfwSwapBuffers(window);
   rimClouds.clear();
   farGalaxyRecs.clear(); farGalaxyVerts.clear(); farGalaxyRep = nullptr;

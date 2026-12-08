@@ -302,13 +302,20 @@ struct LandingSite::Impl {
 
   GLuint gridVao{0}, gridVbo{0}, iboFull{0}, iboRing{0};
   GLsizei nFull{0}, nRing{0};
+  // the ground mesh in 8 x 8 blocks, so that only the blocks in view are drawn
+  GLsizei blkFirst[2][64]{}, blkCount[2][64]{};
+  float   hMin{0}, hMax{0};         // lowest and highest ground on the site
 
   struct RockMesh { GLuint vao{0}, vbo{0}, ibo{0}; GLsizei count{0}; };
   RockMesh rock[kRockLods][kRockVars];
+  RockMesh rockLo[kRockLods][kRockVars][kRockLods];   // the same rocks with fewer faces, for when they are small on screen
+  std::vector<RockInst> vis;                           // the rocks in view this frame, grouped by mesh
   GLuint   instVbo{0};
   std::vector<RockInst> inst;
   int      first[kRockLods][kRockVars]{};
   int      count[kRockLods][kRockVars]{};
+  struct ShadowKeep { double c[3]{}; float ox{0}, oy{0}; float sun[3]{}; int frame{0}; bool valid{false}; } keep[3];   // a shadow map stays until the eye or the sun has moved
+  int      shadowFrame{0};
   double   rockX{1e30}, rockZ{1e30};
 
   struct TreeGpu { GLuint vao{0}, vbo{0}, ibo{0}; int nTrunk{0}, nMain{0}, nStem{0}, cards{0}; float height{1}, crownY{0}, crownR{1}, boundY{0}, boundR{1}; };
@@ -326,6 +333,12 @@ struct LandingSite::Impl {
   bool   sunBaked{false};
 
   GLuint landFbo{0}, landCol{0}, landDist{0}, landDepth{0};
+  GLuint weatherFbo{0}, weatherTex{0};
+  GLuint grassCmd{0};               // which blocks of grass to draw this frame
+  double weatherC[2]{0, 0}, weatherHalf{-1};
+  GLuint lutFbo{0}, lutTex{0};      // air between a point and the sun, by height and sun height
+  double lutKey[3]{-1, -1, -1};
+  GLuint skyFbo{0}, skyTex{0};      // the sky and clouds at half size: they are soft, and cost per pixel
   int    landW{0}, landH{0};
 
   bool programs();
@@ -660,13 +673,19 @@ void LandingSite::Impl::meshes() {
   std::vector<float> verts; verts.reserve((size_t)V * V * 2);
   for (int j = 0; j < V; ++j) for (int i = 0; i < V; ++i) { verts.push_back((float)(i - half)); verts.push_back((float)(j - half)); }
   std::vector<unsigned> full, ring;
-  for (int j = 0; j < kGridN; ++j) for (int i = 0; i < kGridN; ++i) {
-    const unsigned a = (unsigned)(j * V + i), b = a + 1, c = a + (unsigned)V, e = c + 1;
-    const unsigned q[6] = { a, c, b, b, c, e };
-    full.insert(full.end(), q, q + 6);
-    const int ci = i - half, cj = j - half;
-    const bool hole = ci >= -kHoleHalf && ci < kHoleHalf && cj >= -kHoleHalf && cj < kHoleHalf;
-    if (!hole) ring.insert(ring.end(), q, q + 6);
+  const int kBlk = kGridN / 8;
+  for (int bj = 0; bj < 8; ++bj) for (int bi = 0; bi < 8; ++bi) {
+    const int B = bj * 8 + bi;
+    blkFirst[0][B] = (GLsizei)full.size(); blkFirst[1][B] = (GLsizei)ring.size();
+    for (int j = bj * kBlk; j < (bj + 1) * kBlk; ++j) for (int i = bi * kBlk; i < (bi + 1) * kBlk; ++i) {
+      const unsigned a = (unsigned)(j * V + i), b = a + 1, c = a + (unsigned)V, e = c + 1;
+      const unsigned q[6] = { a, c, b, b, c, e };
+      full.insert(full.end(), q, q + 6);
+      const int ci = i - half, cj = j - half;
+      const bool hole = ci >= -kHoleHalf && ci < kHoleHalf && cj >= -kHoleHalf && cj < kHoleHalf;
+      if (!hole) ring.insert(ring.end(), q, q + 6);
+    }
+    blkCount[0][B] = (GLsizei)full.size() - blkFirst[0][B]; blkCount[1][B] = (GLsizei)ring.size() - blkFirst[1][B];
   }
   nFull = (GLsizei)full.size(); nRing = (GLsizei)ring.size();
   glGenVertexArrays(1, &gridVao);
@@ -684,10 +703,8 @@ void LandingSite::Impl::meshes() {
   glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(ring.size() * sizeof(unsigned)), ring.data(), GL_STATIC_DRAW);
 
   glGenBuffers(1, &instVbo);
-  for (int l = 0; l < kRockLods; ++l)
-    for (int v = 0; v < kRockVars; ++v) {
-      const MeshData m = MakeRock(l + 1, (unsigned)(v * 7 + l * 131 + 5));
-      RockMesh& r = rock[l][v];
+  auto makeRock = [&](RockMesh& r, int sub, unsigned seed) {
+      const MeshData m = MakeRock(sub, seed);
       glGenVertexArrays(1, &r.vao);
       glBindVertexArray(r.vao);
       glGenBuffers(1, &r.vbo);
@@ -707,6 +724,12 @@ void LandingSite::Impl::meshes() {
         glVertexAttribPointer(2 + a, 4, GL_FLOAT, GL_FALSE, sizeof(RockInst), (void*)(size_t)(a * 16));
         glVertexAttribDivisor(2 + a, 1);
       }
+  };
+  for (int l = 0; l < kRockLods; ++l)
+    for (int v = 0; v < kRockVars; ++v) {
+      const unsigned seed = (unsigned)(v * 7 + l * 131 + 5);
+      makeRock(rock[l][v], l + 1, seed);
+      for (int d = 0; d < l; ++d) makeRock(rockLo[l][v][d], d + 1, seed);
     }
   glBindVertexArray(0);
 
@@ -748,6 +771,17 @@ void LandingSite::Impl::target(int w, int h) {
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, landCol, 0);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, landDist, 0);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, landDepth, 0);
+  if (skyTex) glDeleteTextures(1, &skyTex);
+  if (!skyFbo) glGenFramebuffers(1, &skyFbo);
+  glGenTextures(1, &skyTex);
+  glBindTexture(GL_TEXTURE_2D, skyTex);
+  glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA16F, (w + 1) / 2, (h + 1) / 2);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glBindFramebuffer(GL_FRAMEBUFFER, skyFbo);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, skyTex, 0);
   landW = w; landH = h;
 }
 
@@ -810,7 +844,7 @@ void LandingSite::Destroy() {
   delTex(m.arrH); delTex(m.arrA); delTex(m.arrN); delTex(m.arrS);
   m.cpuH.clear(); m.cpuH.shrink_to_fit(); m.cpuA.clear(); m.cpuA.shrink_to_fit();
   m.inst.clear();
-  m.sunBaked = false; m.rockX = 1e30;
+  m.sunBaked = false; m.rockX = 1e30; for (auto& k : m.keep) k = {}; m.shadowFrame = 0;
   ready = false;
 }
 
@@ -1034,6 +1068,7 @@ bool LandingSite::Build(const LandInputs& inp) {
   glPixelStorei(GL_PACK_ALIGNMENT, 1);
   glBindTexture(GL_TEXTURE_2D_ARRAY, m.arrH);
   glGetTexImage(GL_TEXTURE_2D_ARRAY, 0, GL_RED, GL_FLOAT, m.cpuH.data());
+  { const auto mm = std::minmax_element(m.cpuH.begin(), m.cpuH.end()); m.hMin = *mm.first; m.hMax = *mm.second; }
   glBindTexture(GL_TEXTURE_2D_ARRAY, m.arrA);
   glGetTexImage(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA, GL_UNSIGNED_BYTE, m.cpuA.data());
   glPixelStorei(GL_PACK_ALIGNMENT, 4);
@@ -1183,8 +1218,9 @@ void LandingSite::Impl::scatterRocks(const LandInputs& in, double cx, double cz,
       inst.insert(inst.end(), bucket[l][v].begin(), bucket[l][v].end());
     }
   glBindBuffer(GL_ARRAY_BUFFER, instVbo);
-  glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(std::max<size_t>(inst.size(), 1) * sizeof(RockInst)),
-               inst.empty() ? nullptr : inst.data(), GL_DYNAMIC_DRAW);
+  // room for the whole scatter, and after it for the part of it in view
+  glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(std::max<size_t>(inst.size(), 1) * 2 * sizeof(RockInst)), nullptr, GL_DYNAMIC_DRAW);
+  if (!inst.empty()) glBufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)(inst.size() * sizeof(RockInst)), inst.data());
   rockX = cx; rockZ = cz;
 }
 
@@ -1209,10 +1245,15 @@ void LandingSite::Render(const LandFrame& f) {
   static const bool timeIt = std::getenv("LAND_TIME") != nullptr;
   std::chrono::steady_clock::time_point t0;
   if (timeIt) { glFinish(); t0 = std::chrono::steady_clock::now(); }
+  static double tSec[9]; static const char* tName[9] = {"scatter","sun+ground shadow","rock shadow","terrain","rocks","trees","grass","sky half","composite"};
+  std::chrono::steady_clock::time_point tm0 = t0;
+  auto mark = [&](int i) { if (!timeIt) return; glFinish(); auto n = std::chrono::steady_clock::now();
+                           tSec[i] += std::chrono::duration<double, std::milli>(n - tm0).count(); tm0 = n; };
   const double cx = f.camSite[0], cy = f.camSite[1], cz = f.camSite[2];
   if (std::fabs(cx - m.rockX) > 1.5 || std::fabs(cz - m.rockZ) > 1.5) m.scatterRocks(in, cx, cz, *this);
   if (m.forestOn && (std::fabs(cx - m.treeX) > kScatterStep || std::fabs(cz - m.treeZ) > kScatterStep)) m.scatterTrees(in, cx, cz, *this);
 
+  mark(0);
   // ── the sun, through the air ──
   const Air air{ in.radiusM, std::max((double)f.thickM, 1.0), (double)f.falloff };
   const double coef[3] = { f.scatter.x * 1.35, f.scatter.y * 1.35, f.scatter.z * 1.35 };
@@ -1318,11 +1359,14 @@ void LandingSite::Render(const LandFrame& f) {
     }
   };
 
+  mark(1);
   // ── rock shadows: two square maps looking down the sun's direction ──
   float shadowMat[3][16];
   const bool sunVisible = f.sunDir.y > 0.01f;
   {
     const float radii[3] = { 40.0f, 520.0f, 40.0f };
+    static const bool noKeep = std::getenv("LAND_NOKEEP") != nullptr;
+    ++m.shadowFrame;
     glBindFramebuffer(GL_FRAMEBUFFER, m.shadowFbo);
     glDrawBuffer(GL_NONE);
     glViewport(0, 0, kShadowRes, kShadowRes);
@@ -1334,20 +1378,34 @@ void LandingSite::Render(const LandFrame& f) {
     rk.f3("uCamSite", (float)cx, (float)cy, (float)cz);
     rk.f("uRadiusM", (float)in.radiusM);
     for (int c = 0; c < 3; ++c) {
-      const float Lx = c == 2 ? 0.0f : f.sunDir.x, Ly = c == 2 ? 1.0f : f.sunDir.y, Lz = c == 2 ? 0.0f : f.sunDir.z;
+      const float Sx = c == 2 ? 0.0f : f.sunDir.x, Sy = c == 2 ? 1.0f : f.sunDir.y, Sz = c == 2 ? 0.0f : f.sunDir.z;
+      Impl::ShadowKeep& K = m.keep[c];
+      const float kd[3] = { (float)(cx - K.c[0]), (float)(cy - K.c[1]), (float)(cz - K.c[2]) };
+      // Trees move in the wind, so the near map follows them; a stone's shadow does not move.
+      const bool sway = m.forestOn && c == 0 && (m.shadowFrame - K.frame) >= 2;
+      const bool fresh = !K.valid || sway || noKeep || m.shadowFrame <= 2 || K.sun[0] * Sx + K.sun[1] * Sy + K.sun[2] * Sz < 0.999998f
+                      || kd[0] * kd[0] + kd[1] * kd[1] + kd[2] * kd[2] > 0.01f * radii[c] * radii[c];
+      // a kept map is still looking down the sun it was drawn with
+      const float Lx = fresh ? Sx : K.sun[0], Ly = fresh ? Sy : K.sun[1], Lz = fresh ? Sz : K.sun[2];
       float X[3] = { Lz, 0.0f, -Lx };                                // up x L
       float xl = std::sqrt(X[0] * X[0] + X[2] * X[2]);
       if (xl < 1e-4f) { X[0] = 1; X[2] = 0; xl = 1; }
       X[0] /= xl; X[2] /= xl;
       const float Y[3] = { Ly * X[2] - Lz * X[1], Lz * X[0] - Lx * X[2], Lx * X[1] - Ly * X[0] };   // L x X
       const float Rr = radii[c], D = 2.0f * Rr, texel = 2.0f * Rr / (float)kShadowRes;
-      const double px = cx * X[0] + cy * X[1] + cz * X[2], py = cx * Y[0] + cy * Y[1] + cz * Y[2];
-      const float ox = -(float)std::fmod(px, (double)texel) / Rr, oy = -(float)std::fmod(py, (double)texel) / Rr;
+      if (fresh) {
+        const double px = cx * X[0] + cy * X[1] + cz * X[2], py = cx * Y[0] + cy * Y[1] + cz * Y[2];
+        K.ox = -(float)std::fmod(px, (double)texel) / Rr; K.oy = -(float)std::fmod(py, (double)texel) / Rr;
+        K.c[0] = cx; K.c[1] = cy; K.c[2] = cz; K.sun[0] = Sx; K.sun[1] = Sy; K.sun[2] = Sz;
+        K.frame = m.shadowFrame; K.valid = true;
+      }
+      const float d[3] = { fresh ? 0.0f : kd[0], fresh ? 0.0f : kd[1], fresh ? 0.0f : kd[2] };
       float* M = shadowMat[c];
-      M[0] = X[0] / Rr; M[4] = X[1] / Rr; M[8]  = X[2] / Rr; M[12] = ox;
-      M[1] = Y[0] / Rr; M[5] = Y[1] / Rr; M[9]  = Y[2] / Rr; M[13] = oy;
-      M[2] = -Lx / (2 * D); M[6] = -Ly / (2 * D); M[10] = -Lz / (2 * D); M[14] = 0.5f;
+      M[0] = X[0] / Rr; M[4] = X[1] / Rr; M[8]  = X[2] / Rr; M[12] = K.ox + (X[0] * d[0] + X[1] * d[1] + X[2] * d[2]) / Rr;
+      M[1] = Y[0] / Rr; M[5] = Y[1] / Rr; M[9]  = Y[2] / Rr; M[13] = K.oy + (Y[0] * d[0] + Y[1] * d[1] + Y[2] * d[2]) / Rr;
+      M[2] = -Lx / (2 * D); M[6] = -Ly / (2 * D); M[10] = -Lz / (2 * D); M[14] = 0.5f - (Lx * d[0] + Ly * d[1] + Lz * d[2]) / (2 * D);
       M[3] = 0; M[7] = 0; M[11] = 0; M[15] = 1;
+      if (!fresh) continue;
       glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m.shadowTex[c], 0);
       glClearDepth(1.0);
       glClear(GL_DEPTH_BUFFER_BIT);
@@ -1389,6 +1447,7 @@ void LandingSite::Render(const LandFrame& f) {
     glClearDepth(0.0);
   }
 
+  mark(2);
   // ── the ground and the rocks, into their own buffer ──
   m.target(f.targetW, f.targetH);
   glBindFramebuffer(GL_FRAMEBUFFER, m.landFbo);
@@ -1410,6 +1469,21 @@ void LandingSite::Render(const LandFrame& f) {
     proj[5] = fl; proj[10] = zn / (zf - zn); proj[11] = -1.0f; proj[14] = (zf * zn) / (zf - zn);
   }
 
+  // Is any of a box (camera-relative, local axes) inside the view?
+  static const bool noCull = std::getenv("LAND_NOCULL") != nullptr;
+  const float cullTy = std::tan(f.fovYRad * 0.5f) * 1.03f, cullTx = cullTy * (float)f.targetW / (float)std::max(f.targetH, 1);
+  auto boxInView = [&](const float lo[3], const float hi[3]) {
+    if (noCull) return true;
+    const float* R = f.view; const float* Up = f.view + 3; const float* Bk = f.view + 6;
+    for (int p = 0; p < 4; ++p) {
+      const float sg = (p & 1) ? -1.0f : 1.0f;
+      const float* A = p < 2 ? R : Up; const float t = p < 2 ? cullTx : cullTy;
+      float least = 0.0f;
+      for (int i = 0; i < 3; ++i) { const float n = sg * A[i] + t * Bk[i]; least += std::min(n * lo[i], n * hi[i]); }
+      if (least > 0.0f) return false;
+    }
+    return true;
+  };
   auto bindCommon = [&](const U& u) {
     u.i("uLH", 0); u.i("uLA", 1); u.i("uLN", 2); u.i("uLS", 3);
     u.i("uLevels", m.levels); u.f("uSpacing0", kSpacing0); u.f("uTexN", (float)kTexN);
@@ -1487,11 +1561,28 @@ void LandingSite::Render(const LandFrame& f) {
     t.f2("uRingCentre", (float)c[0], (float)c[1]);
     t.f4("uInner", (float)prevC[0], (float)prevC[1], (float)(64.0 * step), k > 0 ? 1.0f : 0.0f);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, k == 0 ? m.iboFull : m.iboRing);
-    glDrawElements(GL_TRIANGLES, k == 0 ? m.nFull : m.nRing, GL_UNSIGNED_INT, nullptr);
+    {
+      const int w = k == 0 ? 0 : 1;
+      GLsizei cnt[64]; const void* off[64]; int nb = 0;
+      const double bs = step * (kGridN / 8), x0 = c[0] - 0.5 * kGridN * step, z0 = c[1] - 0.5 * kGridN * step;
+      for (int B = 0; B < 64; ++B) {
+        if (m.blkCount[w][B] <= 0) continue;
+        const double bx = x0 + (B % 8) * bs - cx, bz = z0 + (B / 8) * bs - cz;
+        const double fx = std::max(std::fabs(bx), std::fabs(bx + bs)), fz = std::max(std::fabs(bz), std::fabs(bz + bs));
+        const double far = std::min(std::sqrt(fx * fx + fz * fz), in.radiusM * 0.98);
+        const double drop = in.radiusM - std::sqrt(in.radiusM * in.radiusM - far * far);
+        const float lo[3] = { (float)bx, (float)(m.hMin - cy - drop - 0.4 * step - 2.0), (float)bz };
+        const float hi[3] = { (float)(bx + bs), (float)(m.hMax - cy + 20.0), (float)(bz + bs) };
+        if (!boxInView(lo, hi)) continue;
+        cnt[nb] = m.blkCount[w][B]; off[nb] = (const void*)((size_t)m.blkFirst[w][B] * sizeof(unsigned)); ++nb;
+      }
+      if (nb > 0) glMultiDrawElements(GL_TRIANGLES, cnt, GL_UNSIGNED_INT, off, nb);
+    }
     prevC[0] = c[0]; prevC[1] = c[1];
     if (0.5 * kGridN * step > topHalf * 1.05) break;
   }
 
+  mark(3);
   const U rk{m.progRock};
   glUseProgram(m.progRock);
   bindCommon(rk);
@@ -1509,14 +1600,49 @@ void LandingSite::Render(const LandFrame& f) {
                         base.z * 0.62f * 0.6f + lum * 0.55f * 0.4f);
     rk.v3("uDustColor", base);
   }
-  for (int l = 0; l < kRockLods; ++l)
-    for (int v = 0; v < kRockVars; ++v) {
-      if (m.count[l][v] <= 0) continue;
-      glBindVertexArray(m.rock[l][v].vao);
-      glDrawElementsInstancedBaseInstance(GL_TRIANGLES, m.rock[l][v].count, GL_UNSIGNED_INT, nullptr,
-                                          m.count[l][v], (GLuint)m.first[l][v]);
+  {
+    // Only the rocks in view, and each with no more faces than its size on screen can show.
+    int vFirst[kRockLods][kRockVars][kRockLods], vCount[kRockLods][kRockVars][kRockLods];
+    const float pxPerRad = 0.5f * (float)f.targetH / std::tan(f.fovYRad * 0.5f);
+    m.vis.clear();
+    static std::vector<unsigned char> pick;
+    for (int l = 0; l < kRockLods; ++l)
+      for (int v = 0; v < kRockVars; ++v) {
+        const int n = m.count[l][v], i0 = m.first[l][v];
+        pick.assign((size_t)n, 255);
+        for (int i = 0; i < n; ++i) {
+          const RockInst& q = m.inst[(size_t)(i0 + i)];
+          const float r = 1.8f * std::max(q.scale[0], std::max(q.scale[1], q.scale[2]));
+          const double dx = q.pos[0] - cx, dz = q.pos[2] - cz;
+          const double dd = std::min(std::sqrt(dx * dx + dz * dz), in.radiusM * 0.98);
+          const float y = (float)(q.pos[1] - cy - (in.radiusM - std::sqrt(in.radiusM * in.radiusM - dd * dd)));
+          const float lo[3] = { (float)dx - r, y - r, (float)dz - r }, hi[3] = { (float)dx + r, y + r, (float)dz + r };
+          if (!boxInView(lo, hi)) continue;
+          const float px = r / 1.8f * pxPerRad / std::max((float)std::sqrt(dx * dx + dz * dz + (double)y * y), 0.05f);
+          pick[(size_t)i] = (unsigned char)(noCull ? l : std::min(l, px > 16.0f ? 2 : px > 4.0f ? 1 : 0));
+        }
+        for (int d = 0; d <= l; ++d) {
+          vFirst[l][v][d] = (int)m.vis.size();
+          for (int i = 0; i < n; ++i) if (pick[(size_t)i] == d) m.vis.push_back(m.inst[(size_t)(i0 + i)]);
+          vCount[l][v][d] = (int)m.vis.size() - vFirst[l][v][d];
+        }
+      }
+    if (!m.vis.empty()) {
+      glBindBuffer(GL_ARRAY_BUFFER, m.instVbo);
+      glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)(m.inst.size() * sizeof(RockInst)), (GLsizeiptr)(m.vis.size() * sizeof(RockInst)), m.vis.data());
     }
+    for (int l = 0; l < kRockLods; ++l)
+      for (int v = 0; v < kRockVars; ++v)
+        for (int d = 0; d <= l; ++d) {
+          if (vCount[l][v][d] <= 0) continue;
+          const Impl::RockMesh& R = d == l ? m.rock[l][v] : m.rockLo[l][v][d];
+          glBindVertexArray(R.vao);
+          glDrawElementsInstancedBaseInstance(GL_TRIANGLES, R.count, GL_UNSIGNED_INT, nullptr,
+                                              vCount[l][v][d], (GLuint)(m.inst.size() + (size_t)vFirst[l][v][d]));
+        }
+  }
 
+  mark(4);
   if (m.forestOn) {
     const U tr{m.progTree};
     glUseProgram(m.progTree);
@@ -1531,12 +1657,15 @@ void LandingSite::Render(const LandFrame& f) {
     drawImpostors(im);
   }
 
+  mark(5);
   if (grassOn) {
     const U g{m.progGrass};
     glUseProgram(m.progGrass);
     bindCommon(g);
     bindGrass(g);
     g.f("uTime", f.timeS);
+    if (!m.grassCmd) glGenBuffers(1, &m.grassCmd);
+    const double eyeUp = cy - (double)Height(cx, cz);
     glBindVertexArray(m.vaoTri);
     // Each ring out: twice the reach, half the blades per square metre, wider blades.
     float inner = 0.0f;
@@ -1547,11 +1676,35 @@ void LandingSite::Render(const LandFrame& f) {
       g.f("uCell", cell); g.i("uSide", side);
       g.f2("uBand", inner, outer);
       g.f("uWidth", 0.013f * std::pow(1.6f, (float)k));
-      glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 7, side * side);
+      const int nbx = (side + 31) / 32;
+      g.i("uBlocksX", nbx);
+      static std::vector<GLuint> cmd;
+      cmd.clear();
+      const double fx = std::floor(cx / (double)cell), fz = std::floor(cz / (double)cell);
+      for (int by = 0; by < nbx; ++by)
+        for (int bx = 0; bx < nbx; ++bx) {
+          const double x0 = (fx + bx * 32 - side / 2) * cell - cx, x1 = x0 + 33.0 * cell;
+          const double z0 = (fz + by * 32 - side / 2) * cell - cz, z1 = z0 + 33.0 * cell;
+          const double nx = std::max(std::max(x0, -x1), 0.0), nz = std::max(std::max(z0, -z1), 0.0);
+          const double mx = std::max(std::fabs(x0), std::fabs(x1)), mz = std::max(std::fabs(z0), std::fabs(z1));
+          const double nearD = std::sqrt(nx * nx + nz * nz), farD = std::sqrt(mx * mx + mz * mz);
+          if (!noCull) {
+            if (nearD >= outer * 1.15 || farD < inner * 0.85) continue;          // wholly outside this ring's band
+            const float lo[3] = { (float)x0, (float)(-eyeUp - farD - 1.0), (float)z0 };
+            const float hi[3] = { (float)x1, (float)(-eyeUp + farD + 1.5), (float)z1 };
+            if (!boxInView(lo, hi)) continue;
+          }
+          cmd.insert(cmd.end(), { 7u, 1024u, 0u, (GLuint)((by * nbx + bx) * 1024) });
+        }
+      if (cmd.empty()) { inner = outer; continue; }
+      glBindBuffer(GL_DRAW_INDIRECT_BUFFER, m.grassCmd);
+      glBufferData(GL_DRAW_INDIRECT_BUFFER, (GLsizeiptr)(cmd.size() * sizeof(GLuint)), cmd.data(), GL_STREAM_DRAW);
+      glMultiDrawArraysIndirect(GL_TRIANGLE_STRIP, nullptr, (GLsizei)(cmd.size() / 4), 0);
       inner = outer;
     }
   }
 
+  mark(6);
   // ── over the sky ──
   glBindFramebuffer(GL_FRAMEBUFFER, f.targetFbo);
   glViewport(0, 0, f.targetW, f.targetH);
@@ -1584,6 +1737,101 @@ void LandingSite::Render(const LandFrame& f) {
     c.f2("uCloudAlt", base, base * 3.4f);
   }
   glBindVertexArray(m.vaoTri);
+  static const bool skyFull = std::getenv("LAND_SKYFULL") != nullptr;
+  static const bool noLut = std::getenv("LAND_NOLUT") != nullptr;
+  const bool lutOn = in.hasAir && !noLut;
+  if (lutOn) {
+    const int LW = 512, LH = 128;
+    if (!m.lutTex) {
+      glGenTextures(1, &m.lutTex);
+      glBindTexture(GL_TEXTURE_2D, m.lutTex);
+      glTexStorage2D(GL_TEXTURE_2D, 1, GL_R32F, LW, LH);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      glGenFramebuffers(1, &m.lutFbo);
+      glBindFramebuffer(GL_FRAMEBUFFER, m.lutFbo);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m.lutTex, 0);
+      m.lutKey[0] = -1;
+    }
+    glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, m.lutTex);
+    c.i("uSunLut", 3);
+    const double key[3] = { in.radiusM, (double)std::max(f.thickM, 1.0f), (double)f.falloff };
+    if (key[0] != m.lutKey[0] || key[1] != m.lutKey[1] || key[2] != m.lutKey[2]) {
+      glBindFramebuffer(GL_FRAMEBUFFER, m.lutFbo);
+      const GLenum one[1] = { GL_COLOR_ATTACHMENT0 };
+      glDrawBuffers(1, one);
+      glViewport(0, 0, LW, LH);
+      glDisable(GL_BLEND);
+      c.i("uPass", 3); c.i("uSunLutOn", 0);
+      glDrawArrays(GL_TRIANGLES, 0, 3);
+      glEnable(GL_BLEND);
+      glBindFramebuffer(GL_FRAMEBUFFER, f.targetFbo);
+      glViewport(0, 0, f.targetW, f.targetH);
+      m.lutKey[0] = key[0]; m.lutKey[1] = key[1]; m.lutKey[2] = key[2];
+    }
+  }
+  c.i("uSunLutOn", lutOn ? 1 : 0);
+  // Where clouds stand and how tall they grow changes over kilometres, and every
+  // step of every cloud ray asks for it: drawn once, over all the sky in reach.
+  static const bool noWeather = std::getenv("LAND_NOWEATHER") != nullptr;
+  const bool weatherOn = in.hasAir && f.cloudCover > 0.001f && !noWeather;
+  if (weatherOn) {
+    const int WN = 2048;
+    const float base = (float)std::max(1200.0, in.radiusM * 2.4e-4);
+    const double reach = (std::sqrt(2.0 * in.radiusM * (double)base * 3.4) + 70000.0) * 1.05;
+    const double wx = cx + (double)f.cloudDrift * 4000.0 + (double)f.timeS * 18.0;
+    const double wz = cz + (double)f.cloudDrift * 900.0 + (double)f.timeS * 5.0;
+    const double slack = 0.12 * reach, half = reach + slack;
+    if (!m.weatherTex) {
+      glGenTextures(1, &m.weatherTex);
+      glBindTexture(GL_TEXTURE_2D, m.weatherTex);
+      glTexStorage2D(GL_TEXTURE_2D, 1, GL_RG16F, WN, WN);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      glGenFramebuffers(1, &m.weatherFbo);
+      glBindFramebuffer(GL_FRAMEBUFFER, m.weatherFbo);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m.weatherTex, 0);
+      m.weatherHalf = -1.0;
+    }
+    glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D, m.weatherTex);
+    c.i("uWeather", 4);
+    if (m.weatherHalf != half || std::fabs(wx - m.weatherC[0]) > slack || std::fabs(wz - m.weatherC[1]) > slack) {
+      m.weatherC[0] = wx; m.weatherC[1] = wz; m.weatherHalf = half;
+      glBindFramebuffer(GL_FRAMEBUFFER, m.weatherFbo);
+      const GLenum one[1] = { GL_COLOR_ATTACHMENT0 };
+      glDrawBuffers(1, one);
+      glViewport(0, 0, WN, WN);
+      glDisable(GL_BLEND);
+      c.f4("uWeatherMap", (float)wx, (float)wz, (float)(0.5 / half), 0.0f);
+      c.i("uPass", 4);
+      glDrawArrays(GL_TRIANGLES, 0, 3);
+      glEnable(GL_BLEND);
+      glBindFramebuffer(GL_FRAMEBUFFER, f.targetFbo);
+      glViewport(0, 0, f.targetW, f.targetH);
+    }
+    c.f4("uWeatherMap", (float)m.weatherC[0], (float)m.weatherC[1], (float)(0.5 / m.weatherHalf), 1.0f);
+  } else c.f4("uWeatherMap", 0.0f, 0.0f, 1.0f, 0.0f);
+  const bool skyHalf = in.hasAir && !skyFull;
+  if (skyHalf) {
+    glBindFramebuffer(GL_FRAMEBUFFER, m.skyFbo);
+    const GLenum one[1] = { GL_COLOR_ATTACHMENT0 };
+    glDrawBuffers(1, one);
+    glViewport(0, 0, (f.targetW + 1) / 2, (f.targetH + 1) / 2);
+    glDisable(GL_BLEND);
+    c.i("uPass", 1);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glEnable(GL_BLEND);
+    glBindFramebuffer(GL_FRAMEBUFFER, f.targetFbo);
+    glViewport(0, 0, f.targetW, f.targetH);
+    glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, m.skyTex);
+    c.i("uSkyTex", 2);
+  }
+  mark(7);
+  c.i("uPass", skyHalf ? 2 : 0);
   glDrawArrays(GL_TRIANGLES, 0, 3);
 
   glActiveTexture(GL_TEXTURE0);
@@ -1599,6 +1847,8 @@ void LandingSite::Render(const LandFrame& f) {
     glFinish();
     static int n = 0; static double sum = 0.0;
     sum += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    mark(8);
+    if (n == 7) { for (int i = 0; i < 9; ++i) { std::cerr << "[land]   " << tName[i] << ": " << tSec[i] / 8.0 << " ms\n"; tSec[i] = 0.0; } }
     if (++n == 8) { std::cerr << "[land] ground, plants and sky: " << sum / n << " ms a frame\n"; n = 0; sum = 0.0; }
   }
   if (wasCull) glEnable(GL_CULL_FACE);

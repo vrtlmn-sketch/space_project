@@ -13,6 +13,7 @@ uniform vec3  uCamSite;
 uniform mat3  uView;
 uniform mat4  uProj;
 uniform float uCell;          // metres per cell in this ring
+uniform int   uBlocksX;       // blocks along one side
 uniform int   uSide;          // cells along one side of the ring's grid
 uniform vec2  uBand;          // this ring's near and far edge, metres
 uniform float uWidth;         // blade width at the root, metres
@@ -27,7 +28,12 @@ out vec4 vInfo;               // height along the blade, its own shade, dryness,
 void main() {
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   vRel = vec3(0.0); vNormal = vec3(0.0, 1.0, 0.0); vInfo = vec4(0.0);
-  ivec2 ij   = ivec2(gl_InstanceID % uSide, gl_InstanceID / uSide) - uSide / 2;
+  // drawn in blocks of 32 x 32 cells, and only the blocks in view
+  int   gid  = gl_BaseInstance + gl_InstanceID;
+  int   blk  = gid >> 10, wi = gid & 1023;
+  ivec2 ic   = ivec2((blk % uBlocksX) * 32 + (wi & 31), (blk / uBlocksX) * 32 + (wi >> 5));
+  if (ic.x >= uSide || ic.y >= uSide) return;
+  ivec2 ij   = ic - uSide / 2;
   vec2  cell = floor(uCamSite.xz / uCell) + vec2(ij);
   vec2  xz   = (cell + ggHash2(cell + 17.3)) * uCell;
   vec2  dxz  = xz - uCamSite.xz;

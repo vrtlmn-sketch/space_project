@@ -58,6 +58,7 @@ struct Micro { float h; float stone; float stoneId; float ripple; };
 // Height of everything smaller than a height-map texel, at one point.
 Micro micro(vec2 p, float fw, float sand, float gravel, float rock) {
   Micro m; m.h = 0.0; m.stone = 0.0; m.stoneId = 0.0; m.ripple = 0.0;
+  if (fw >= 0.5) return m;            // every shape below has faded out by this width
   // sand ripples, a few centimetres high, bent by a slow warp
   float kr = smoothstep(0.10, 0.03, fw) * sand;
   if (uGround.w < 0.5) kr = 0.0;      // ripples need wind
@@ -72,13 +73,13 @@ Micro micro(vec2 p, float fw, float sand, float gravel, float rock) {
   }
   // lumps and grain
   m.h += 0.016 * gnoise(p * 2.1 + 11.0) * smoothstep(0.5, 0.15, fw) * (0.4 + rock);
-  m.h += 0.010 * gnoise(p * 9.0 + 3.0)  * smoothstep(0.12, 0.04, fw);
-  m.h += 0.003 * gnoise(p * 41.0)       * smoothstep(0.03, 0.01, fw);
+  if (fw < 0.12) m.h += 0.010 * gnoise(p * 9.0 + 3.0)  * smoothstep(0.12, 0.04, fw);
+  if (fw < 0.03) m.h += 0.003 * gnoise(p * 41.0)       * smoothstep(0.03, 0.01, fw);
   // cracks in bare rock: thin dark lines where two noise fields cross zero
-  if (rock > 0.05) {
+  if (rock > 0.05 && fw < 0.4) {
     float c1 = abs(gnoise(p * 1.3 + 5.0) + 0.5 * gnoise(p * 3.1));
     m.h -= 0.05 * rock * smoothstep(0.05, 0.0, c1) * smoothstep(0.4, 0.1, fw);
-    m.h += 0.04 * rock * gfbm(p * 4.0, 3) * smoothstep(0.25, 0.06, fw);
+    if (fw < 0.25) m.h += 0.04 * rock * gfbm(p * 4.0, 3) * smoothstep(0.25, 0.06, fw);
   }
   // stones, three sizes
   float id, ed, hs;
@@ -100,21 +101,23 @@ float rockRelief(vec3 p, float fw, out float bedId) {
   float r = 5.0 * (bedId - 0.5) * smoothstep(28.0, 8.0, fw);
   float bed = (p.y + 0.50 * p.x + 0.28 * p.z) / 7.0 + 3.0 * warp;
   float f   = fract(bed);
-  r += 1.3 * (0.25 + 0.75 * h12(vec2(floor(bed), 5.0))) * smoothstep(0.0, 0.18, f) * (1.0 - smoothstep(0.70, 1.0, f)) * smoothstep(5.0, 1.2, fw);
+  if (fw < 5.0) r += 1.3 * (0.25 + 0.75 * h12(vec2(floor(bed), 5.0))) * smoothstep(0.0, 0.18, f) * (1.0 - smoothstep(0.70, 1.0, f)) * smoothstep(5.0, 1.2, fw);
   // joints: sets of near-parallel cracks, steep and straight, some missing
   for (int k = 0; k < 4; ++k) {
     vec3  n  = k == 0 ? vec3(0.86, 0.22, 0.46) : k == 1 ? vec3(-0.41, 0.30, 0.86) : k == 2 ? vec3(0.62, -0.25, -0.74) : vec3(0.30, 0.18, 0.94);
     float sp = k < 2 ? 31.0 : 8.5;
+    if (fw >= (k < 2 ? 9.0 : 2.4)) continue;          // too fine to show from here
     // each crack runs a way and stops; the sets come and go across a face
     float s  = dot(p, n) / sp * (0.8 + 0.4 * vnoise(p / 140.0 + float(k))) + 1.3 * warp + float(k) * 3.7;
     float id = h12(vec2(floor(s), 11.0 + float(k)));
+    if (id < 0.45) continue;
     float run = smoothstep(0.42, 0.58, vnoise(p / (sp * 2.2) + vec3(floor(s) * 7.3, float(k) * 5.0, 0.0)));
-    if (id < 0.45 || run < 0.01) continue;
+    if (run < 0.01) continue;
     float w  = (0.035 + 0.05 * id) * (k < 2 ? 1.0 : 1.3);
     float g  = smoothstep(w, 0.0, abs(fract(s) - 0.5)) * run;
     r -= (k < 2 ? 2.2 : 0.7) * g * (k < 2 ? smoothstep(9.0, 2.5, fw) : smoothstep(2.4, 0.6, fw));
   }
-  r += 0.5 * (vnoise(p / 2.3) - 0.5) * smoothstep(0.9, 0.2, fw);
+  if (fw < 0.9) r += 0.5 * (vnoise(p / 2.3) - 0.5) * smoothstep(0.9, 0.2, fw);
   return r;
 }
 
@@ -150,9 +153,10 @@ void main() {
   float n3 = gnoise(xz * 0.011 + SO.zx);                 // 90 m provinces
   float sedAmt = clamp(sed * 1.4 + (uGround.y - 0.5) * 0.9 + 0.30 * n1 + 0.10 * n2, 0.0, 1.0);
   // Where nothing grows there is no soil to hide the rock: a desert's hills are stone.
+  vec3  base = planetColour(xz);
+  float veg  = grassCover(xz, base, 0.0, 0.0, fw);       // what grows here, before slope and water have their say
   float bare = 0.0;
   if (uGround.w > 0.5) {
-    float veg = grassCover(xz, planetColour(xz), 0.0, 0.0, fw);
     bare = (1.0 - veg) * smoothstep(60.0, 420.0, vHeight + 80.0 * n3);
   }
   // above the last trees the ground is rock and scree, not soil
@@ -180,7 +184,7 @@ void main() {
   float mtn = max(max(high, smoothstep(0.30, 0.70, blocky)), smoothstep(0.50, 0.80, steep * mix(0.68, 1.0, max(max(high, bare), 1.0 - uGround.w))));
   mtn = max(mtn, 0.8 * bare * smoothstep(0.25, 0.55, steep));
   float bedId = 0.5, relief = 0.0;
-  if (mtn * rock > 0.01 && fw < 28.0) {
+  if (mtn * rock > 0.01 && fw < 28.0 && steep > 0.22) {
     float er = max(fw * 0.8, 0.25), b1;
     vec3  P  = vec3(xz.x, vHeight, xz.y);
     relief = rockRelief(P, fw, bedId);
@@ -195,7 +199,6 @@ void main() {
   vec3  Ng = normalize(vec3(-slope.x, 1.0, -slope.y));
 
   // ── Colour ──
-  vec3 base = planetColour(xz);
   // hollows are read at the width of a gully, whatever level the rest comes from
   float conc = N.a;
   {
@@ -205,7 +208,7 @@ void main() {
   // thin snow leaves the proud beds showing; deep snow buries them
   float snowD = (wet > 0.5) ? -1.0 : snowDepth(xz, vHeight, slope, conc) - 0.05 * mtn * rock * clamp(relief, -2.0, 3.0);
   float snow  = smoothstep(-0.07, 0.07, snowD);
-  float grass = grassCover(xz, base, steep, wet, fw) * (1.0 - snow) * alpine(vHeight) * (1.0 - 0.9 * crag);
+  float grass = (wet > 0.5 ? 0.0 : veg * (1.0 - smoothstep(0.62, 0.95, steep))) * (1.0 - snow) * alpine(vHeight) * (1.0 - 0.9 * crag);
   {
     // A picture of a living planet is green where things grow. Nothing grows
     // here yet: what is under it is soil and stone.
