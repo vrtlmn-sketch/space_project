@@ -1145,7 +1145,13 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
     if (c.dark) continue;                 // what you cannot see you cannot aim at, and the pointer ignores it
     const float dx = c.x - mid.x, dy = c.y - mid.y;
     nearestAimD2 = std::min(nearestAimD2, dx * dx + dy * dy);
-    if (dx * dx + dy * dy < centreD2) { centreD2 = dx * dx + dy * dy; centre = (int)i; }
+    // A body is its whole disc, not the dot at its middle: looking anywhere on
+    // a planet that fills the view is looking at that planet. Of two discs under
+    // the pointer, the nearer one is in front.
+    const float gap = std::max(std::sqrt(dx * dx + dy * dy) - c.rpx, 0.0f);
+    const bool  onDisc = c.rpx > 0.0f && gap <= 0.0f;
+    if (onDisc ? (centreD2 > 0.0f || centre < 0 || c.dist < cands[(size_t)centre].dist)
+               : gap * gap < centreD2) { centreD2 = gap * gap; centre = (int)i; }
   }
   // The galaxy you are inside is a CIRCLE round its centre, not a dot, and the
   // circle is its target: look anywhere inside it for "Take in". A galaxy's
@@ -1190,13 +1196,13 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
   landHintObj = -1;
   if (showHint && !landed && !(centreKey & (1LL << 40)) && centreKey >= 0 && centreKey < (long long)physicsObjects.size()
       && CanLand(physicsObjects[(size_t)centreKey])) landHintObj = (int)centreKey;
-  char travelHintBuf[112];
+  char travelHintBuf[144];
   if (exploreTripActive())
     std::snprintf(travelHintBuf, sizeof(travelHintBuf), "Travelling  -  steer to stop");
   else
     std::snprintf(travelHintBuf, sizeof(travelHintBuf), "%s%s%s",
                   !canTravel ? "" : centreInside ? "Take in [t]   " : "Travel [t]   Fast travel [T]   ", "Info [i]",
-                  landHintObj >= 0 ? "   Land [l]" : "");
+                  landHintObj >= 0 ? "   Land [l]   Fast land [L]" : "");
   const char* travelHint = travelHintBuf;
   {
     const int infoReq = exploreInfoRequest;

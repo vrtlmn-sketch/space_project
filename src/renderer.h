@@ -988,8 +988,21 @@ public:
   bool landHasAir{false};
   bool   landHeadless{false};      // set by the harness: stay landed outside exploration
   int    landObj{-1};
-  int    landRequest{0};           // l was pressed
-  bool   landKeyPressed{false};
+  int    landRequest{0};           // 1 = l (fly down, or leave), 2 = L (land at once)
+  bool   landKeyPressed{false}, landKeyShift{false};
+  // Flying down to the spot before the ground takes over.
+  bool   landDescentActive{false};
+  int    landDescentObj{-1};
+  std::string landDescentName;
+  dvec3  landDescentSpot{0, 1, 0};    // the spot, in the body's own space
+  dvec3  landDescentFrom{0, 1, 0};    // centre -> camera at the start, world
+  double landDescentH0{1.0}, landDescentT{0.0};
+  float  landDescentRot0[9]{1,0,0, 0,1,0, 0,0,1};
+  float  landDescentZoom0{45.0f};
+  // The ring on the ground where l would put you: camera-relative points.
+  int    landMarkCount{0};
+  dvec3  landMark[49];
+  void   StepLandDescent(std::vector<PhysicsObject>& physicsObjects);
   double landPos[3]{0.0, 0.0, 0.0};   // on the site: east, up, south, metres
   float  landYaw{0.0f}, landPitch{0.0f};
   double landDatumM{0.0};
@@ -1005,7 +1018,7 @@ public:
   int    landHintObj{-1};          // the highlighted body, if you could land on it
   bool   CanLand(const PhysicsObject& o) const;
   void   HandleLandRequest(std::vector<PhysicsObject>& physicsObjects);
-  bool   LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const dvec3& dirWorld);
+  bool   LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const dvec3& dirWorld, bool keepSaved = false);
   void   LeaveLanding(std::vector<PhysicsObject>& physicsObjects, bool stayHere = false);
   void   StepLanding(std::vector<PhysicsObject>& physicsObjects);
   void   DrawLanding(std::vector<PhysicsObject>& physicsObjects);
@@ -1186,7 +1199,7 @@ public:
   double travelBackHintAt{-1e9};                       // when the "Travel back" hint last appeared
   int    exploreBackRequest{0};                        // 1 = travel back, 2 = jump back
   bool   backKeyPressed{false}, backKeyShift{false};
-  bool   exploreTripActive() const { return exploreTravelActive || travelBackActive; }
+  bool   exploreTripActive() const { return exploreTravelActive || travelBackActive || landDescentActive; }
   // View share of the galaxy most in need of a detail rebuild this frame (0 =
   // every galaxy in view is as detailed as its size calls for). A trip waits on it.
   float  exploreLodBehind{0.0f};

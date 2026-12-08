@@ -1977,7 +1977,7 @@ bool Renderer::UpdateInputs() {
     if (exploreTripActive()) {
       for (int k : {GLFW_KEY_W, GLFW_KEY_A, GLFW_KEY_S, GLFW_KEY_D, GLFW_KEY_SPACE,
                     GLFW_KEY_LEFT, GLFW_KEY_RIGHT, GLFW_KEY_UP, GLFW_KEY_DOWN})
-        if (glfwGetKey(window, k) == GLFW_PRESS) { exploreTravelActive = travelBackActive = false; break; }
+        if (glfwGetKey(window, k) == GLFW_PRESS) { exploreTravelActive = travelBackActive = landDescentActive = false; break; }
     }
 
     // Remember when you last moved under your own power: it dismisses the
@@ -2117,10 +2117,13 @@ bool Renderer::UpdateInputs() {
     }
 
     // l = land on the body ahead, or leave it (exploration).
-    if (exploring() && glfwGetKey(window, GLFW_KEY_L) == GLFW_PRESS) landKeyPressed = true;
-    else {
-      if (landKeyPressed && exploreFlying() && !exploreTripActive()) landRequest = 1;
-      landKeyPressed = false;
+    if (exploring() && glfwGetKey(window, GLFW_KEY_L) == GLFW_PRESS) {
+      landKeyPressed = true;
+      if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
+          glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS) landKeyShift = true;
+    } else {
+      if (landKeyPressed && exploreFlying() && !exploreTripActive()) landRequest = landKeyShift ? 2 : 1;
+      landKeyPressed = landKeyShift = false;
     }
 
     // i = show the highlighted object's description (exploration).

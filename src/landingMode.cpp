@@ -88,7 +88,7 @@ int Renderer::LandingPick(std::vector<PhysicsObject>& physicsObjects, dvec3& dir
   return best;
 }
 
-bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const dvec3& dirWorld) {
+bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const dvec3& dirWorld, bool keepSaved) {
   if (idx < 0 || idx >= (int)physicsObjects.size()) return false;
   PhysicsObject& o = physicsObjects[(size_t)idx];
   const double radiusM = (double)o.renderRadius() * units::kKmPerAU * 1000.0;
@@ -134,7 +134,7 @@ bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const
     landMessageAt = ImGui::GetTime();
     return false;
   }
-  if (!landed) {
+  if (!landed && !keepSaved) {
     for (int i = 0; i < 3; ++i) landSavedTranslate[i] = cameraTranslate[i] - gCamAnchor[i];
     std::memcpy(landSavedMatrix, camMatrix, sizeof(camMatrix));
     landSavedZoom = zoom;
@@ -176,11 +176,36 @@ void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
   if (landed && (landObj < 0 || landObj >= (int)physicsObjects.size() || !CanLandOn(physicsObjects[(size_t)landObj])))
     LeaveLanding(physicsObjects);
   if (landed && !exploring() && !landHeadless) LeaveLanding(physicsObjects);
-  if (landRequest == 0) return;
+  if (!exploring()) landDescentActive = false;
+  const int req = landRequest;
   landRequest = 0;
-  if (landed) { LeaveLanding(physicsObjects); return; }
+  landMarkCount = 0;
+  if (landDescentActive) { if (req == 0) StepLandDescent(physicsObjects); return; }
+  if (landed) { if (req != 0) LeaveLanding(physicsObjects); return; }
   dvec3 dir;
   int idx = LandingPick(physicsObjects, dir);
+  // The ring on the ground: where l would set you down.
+  if (idx >= 0 && exploreFlying() && !landHeadless && !exploreTripActive() && CanLand(physicsObjects[(size_t)idx])) {
+    const PhysicsObject& o = physicsObjects[(size_t)idx];
+    const dvec3 c = CameraRelative(o.renderedObject.coordinates, o.renderedObject.localOffset);
+    const double r = (double)o.renderRadius() * (double)activeSizeExag();
+    const dvec3 hit{ c.x + dir.x * r, c.y + dir.y * r, c.z + dir.z * r };
+    // about the same size on screen from any distance, but never a large part of the body
+    const double want = std::sqrt(Dot(hit, hit)) * std::tan((double)zoom * 3.14159265358979 / 360.0) * 0.009;
+    const double ang  = std::min(want / r, 0.30);
+    dvec3 t1 = Cross(dir, std::fabs(dir.y) < 0.9 ? dvec3{0, 1, 0} : dvec3{1, 0, 0});
+    t1 = Norm(t1);
+    const dvec3 t2 = Cross(dir, t1);
+    const double ca = std::cos(ang), sa = std::sin(ang);
+    for (int i = 0; i < 49; ++i) {
+      const double ph = 6.283185307179586 * (double)i / 48.0, cp = std::cos(ph), sp = std::sin(ph);
+      const dvec3 n{ dir.x * ca + (t1.x * cp + t2.x * sp) * sa, dir.y * ca + (t1.y * cp + t2.y * sp) * sa,
+                     dir.z * ca + (t1.z * cp + t2.z * sp) * sa };
+      landMark[i] = dvec3{ c.x + n.x * r, c.y + n.y * r, c.z + n.z * r };
+    }
+    landMarkCount = 49;
+  }
+  if (req == 0) return;
   // Nothing dead ahead: the highlighted body, at the point facing you.
   if (idx < 0 && landHintObj >= 0 && landHintObj < (int)physicsObjects.size()) {
     const PhysicsObject& h = physicsObjects[(size_t)landHintObj];
@@ -193,7 +218,93 @@ void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
     landMessageAt = ImGui::GetTime();
     return;
   }
-  LandOn(physicsObjects, idx, dir);
+  PhysicsObject& o = physicsObjects[(size_t)idx];
+  if (req == 2 || landHeadless || !CanLand(o)) { LandOn(physicsObjects, idx, dir); return; }   // at once (or to say why not)
+  // Fly down to it first. Leaving later comes back to where this began.
+  for (int i = 0; i < 3; ++i) landSavedTranslate[i] = cameraTranslate[i] - gCamAnchor[i];
+  std::memcpy(landSavedMatrix, camMatrix, sizeof(camMatrix));
+  landSavedZoom = zoom;
+  double R[9];
+  EulerDegToMat3d(o.renderedObject.rotationDeg, R);
+  const dvec3 c = CameraRelative(o.renderedObject.coordinates, o.renderedObject.localOffset);
+  const double r = (double)o.renderRadius() * (double)activeSizeExag();
+  const dvec3 from{ -c.x, -c.y, -c.z };
+  landDescentSpot = Norm(MulT(R, dir));
+  landDescentFrom = Norm(from);
+  landDescentH0   = std::max(std::sqrt(Dot(from, from)) - r, r * 1e-9);
+  landDescentT    = 0.0;
+  std::memcpy(landDescentRot0, camMatrix, sizeof(camMatrix));
+  landDescentZoom0 = zoom;
+  landDescentObj = idx; landDescentName = o.name;
+  landDescentActive = true;
+  landMarkCount = 0;
+  invalidateZoomAnchor();
+}
+
+// One frame of the way down: the camera swings over the spot while its height
+// above the ground shrinks by a constant factor a second, turns to face the
+// horizon, and at the bottom the ground takes over.
+void Renderer::StepLandDescent(std::vector<PhysicsObject>& physicsObjects) {
+  if (landDescentObj < 0 || landDescentObj >= (int)physicsObjects.size() ||
+      physicsObjects[(size_t)landDescentObj].name != landDescentName ||
+      !CanLand(physicsObjects[(size_t)landDescentObj]) || !exploreFlying()) { landDescentActive = false; return; }
+  PhysicsObject& o = physicsObjects[(size_t)landDescentObj];
+  landDescentT += (double)std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f) / std::max((double)travelSeconds, 0.1);
+  const double t = std::min(landDescentT, 1.0);
+  const double e = t * t * t * (t * (6.0 * t - 15.0) + 10.0);
+  double R[9];
+  EulerDegToMat3d(o.renderedObject.rotationDeg, R);
+  const dvec3 up = Norm(Mul(R, landDescentSpot));
+  const double exag = (double)activeSizeExag();
+  const double r  = (double)o.renderRadius() * exag;
+  const double h1 = 40.0 * exag / (units::kKmPerAU * 1000.0);
+  const double h  = std::exp(std::log(landDescentH0) + (std::log(h1) - std::log(landDescentH0)) * e);
+  // over the spot well before the bottom
+  double u = std::min(t / 0.7, 1.0);
+  u = u * u * (3.0 - 2.0 * u);
+  const double cosw = std::clamp(Dot(landDescentFrom, up), -1.0, 1.0), w = std::acos(cosw);
+  dvec3 n = up;
+  if (w > 1e-6 && w < 3.14) {
+    const double sw = std::sin(w), a = std::sin((1.0 - u) * w) / sw, b = std::sin(u * w) / sw;
+    n = Norm(dvec3{ landDescentFrom.x * a + up.x * b, landDescentFrom.y * a + up.y * b, landDescentFrom.z * a + up.z * b });
+  }
+  const dvec3& C = o.renderedObject.coordinates;
+  const dvec3& Lo = o.renderedObject.localOffset;
+  const double d = r + h;
+  cameraTranslate[0] = -((C.x - gCamAnchor[0]) + Lo.x + n.x * d);
+  cameraTranslate[1] = -((C.y - gCamAnchor[1]) + Lo.y + n.y * d);
+  cameraTranslate[2] = -((C.z - gCamAnchor[2]) + Lo.z + n.z * d);
+
+  // The view LandOn will start with: level, facing north.
+  dvec3 el = Cross(dvec3{0, 1, 0}, landDescentSpot);
+  if (Dot(el, el) < 1e-10) el = dvec3{1, 0, 0};
+  el = Norm(el);
+  const dvec3 east = Mul(R, el), north = Mul(R, Norm(Cross(landDescentSpot, el)));
+  const dvec3 south{ -north.x, -north.y, -north.z };
+  const double cp = std::cos(-0.04), sp = std::sin(-0.04);
+  const double to[9] = { east.x, east.y, east.z,
+                         up.x * cp + south.x * sp, up.y * cp + south.y * sp, up.z * cp + south.z * sp,
+                         -up.x * sp + south.x * cp, -up.y * sp + south.y * cp, -up.z * sp + south.z * cp };
+  // Keep looking at the ground coming up, then lift the eyes to the horizon.
+  double v = std::clamp((t - 0.45) / 0.55, 0.0, 1.0);
+  v = v * v * (3.0 - 2.0 * v);
+  double m[9];
+  for (int i = 0; i < 9; ++i) m[i] = (double)landDescentRot0[i] * (1.0 - v) + to[i] * v;
+  dvec3 back = Norm(dvec3{ m[6], m[7], m[8] });
+  dvec3 right{ m[0], m[1], m[2] };
+  const double rb = Dot(right, back);
+  right = Norm(dvec3{ right.x - back.x * rb, right.y - back.y * rb, right.z - back.z * rb });
+  const dvec3 upv = Cross(back, right);
+  const double mo[9] = { right.x, right.y, right.z, upv.x, upv.y, upv.z, back.x, back.y, back.z };
+  SetCameraMatrixD(mo);
+  const float toZoom = (landDescentZoom0 < 20.0f || landDescentZoom0 > 90.0f) ? 60.0f : landDescentZoom0;
+  zoom = (float)std::exp(std::log((double)landDescentZoom0) + (std::log((double)toZoom) - std::log((double)landDescentZoom0)) * e);
+  rtDirty = true;
+
+  if (landDescentT >= 1.0) {
+    landDescentActive = false;
+    LandOn(physicsObjects, landDescentObj, up, true);
+  }
 }
 
 // Walk, then put the space camera where the walker stands.
@@ -353,6 +464,16 @@ void Renderer::DrawLandingHud() {
     const ImVec2 ts = ImGui::CalcTextSize(t.c_str());
     dl->AddText(ImVec2((ds.x - ts.x) * 0.5f, ds.y * 0.82f), IM_COL32(235, 235, 235, (int)(a * 235.0f)), t.c_str());
   };
+  // Where l would set you down.
+  if (landMarkCount > 1 && !landed) {
+    ImVec2 prev; bool havePrev = false;
+    for (int i = 0; i < landMarkCount; ++i) {
+      float sx, sy;
+      const bool ok = RelToScreen(landMark[i], sx, sy);
+      if (ok && havePrev) dl->AddLine(prev, ImVec2(sx, sy), IM_COL32(255, 255, 255, 210), 1.6f);
+      prev = ImVec2(sx, sy); havePrev = ok;
+    }
+  }
   // Standing on a body: the way back stays on screen.
   if (landed && !landHeadless && exploreFlying()) { line("Info [i]   Leave [l]", 1.0f); return; }
   if (landMessageAt < 0.0) return;
