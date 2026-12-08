@@ -514,7 +514,7 @@ void LandingSite::Impl::buildForest(const LandInputs& in) {
   if (!forestOn) { forest.clear(); return; }
   treeMeshes();
   forest.resize((size_t)kForestN * kForestN);
-  const float salt = (float)(in.seed % 977U) + 300.0f;
+  const float salt = (float)(in.seed % 977U) + 300.0f + std::floor(in.siteSeed[0] * 13.0f);
   const float thr = 0.74f - 0.52f * in.forest;
   for (int j = 0; j < kForestN; ++j)
     for (int i = 0; i < kForestN; ++i) {
@@ -563,7 +563,7 @@ void LandingSite::Impl::scatterTrees(const LandInputs& in, double cx, double cz,
     if (dist < fade1 + slack) bucket[0][kind].push_back(q);
     if (dist > fade0 - slack) bucket[1][kind].push_back(q);
   };
-  const float cell = 7.0f, salt = (float)(in.seed % 977U) + 500.0f;
+  const float cell = 7.0f, salt = (float)(in.seed % 977U) + 500.0f + std::floor(in.siteSeed[1] * 13.0f);
   const long i0 = (long)std::floor((cx - kTreeReach) / cell), i1 = (long)std::floor((cx + kTreeReach) / cell);
   const long j0 = (long)std::floor((cz - kTreeReach) / cell), j1 = (long)std::floor((cz + kTreeReach) / cell);
   for (long j = j0; j <= j1; ++j)
@@ -582,7 +582,7 @@ void LandingSite::Impl::scatterTrees(const LandInputs& in, double cx, double cz,
       const float sp = std::max(levelSpacing(l), 1.0f);
       const float sx = (sampleH(l, x + sp, z) - sampleH(l, x - sp, z)) / (2.0f * sp);
       const float sz = (sampleH(l, x, z + sp) - sampleH(l, x, z - sp)) / (2.0f * sp);
-      if (sx * sx + sz * sz > 0.55f * 0.55f) continue;
+      if (sx * sx + sz * sz > 0.85f * 0.85f) continue;
       // Higher is colder: palms in the valley, spruce up the slope, nothing past the tree line.
       const float alt = site.Height(x, z);
       if (in.snowOn && alt > in.treeLine + 200.0f * (Hash2(fi, fj, salt + 12.0f) - 0.5f)) continue;
@@ -999,8 +999,8 @@ bool LandingSite::Build(const LandInputs& inp) {
       // Slopes past the angle of repose slump.
       // Dry rubble rests at about thirty degrees, and has had forever to get there.
       const bool wide = sp >= 3.9f;      // levels that hold whole slopes: let them come to rest
-      g.f("uTalus", dry ? 0.60f : (wide ? 0.62f : 0.80f)); g.f("uRate", 0.12f);
-      for (int k = 0; k < (dry ? 40 : (wide ? 30 : 10)); ++k) { pass(1, cur); cur = 1 - cur; }
+      g.f("uTalus", dry ? 0.72f : (wide ? 0.62f : 0.80f)); g.f("uRate", 0.12f);
+      for (int k = 0; k < (dry ? 22 : (wide ? 30 : 10)); ++k) { pass(1, cur); cur = 1 - cur; }
       // A little creep: it takes the droplets' own tracks out of the ground.
       g.f("uTalus", 0.10f); g.f("uRate", 0.05f);
       for (int k = 0; k < 3; ++k) { pass(1, cur); cur = 1 - cur; }

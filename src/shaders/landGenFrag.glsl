@@ -123,7 +123,7 @@ float ridgeNet(vec2 xz, float lam) {
   float along = 0.28 + 0.42 * smoothstep(-0.30, 0.35, gnoise(p * 0.83 + 17.0) + 0.5 * gnoise(p * 2.1 + 23.0)) + 0.34 * pow(clamp(1.0 - 3.0 * abs(gnoise(p * 1.37 + 29.0)), 0.0, 1.0), 1.4);
   float spur  = ridgeLine(p * 2.9 + 7.7, -lean);
   float rib   = ridgeLine(p * 8.3 + 1.9, lean);
-  float body  = pow(main, 1.25) * along;
+  float body  = pow(main, 1.4) * along;      // faces steepen toward the crest, so a summit is a horn and not a dome
   return body + 0.34 * spur * (0.15 + body) + 0.10 * rib * body * (1.0 - 0.6 * main);
 }
 
@@ -147,7 +147,7 @@ float rangeAt(vec2 xz, out float M) {
   float ws = clamp(pow(uRadiusM / 6.371e6, 0.75), 0.15, 1.5);      // a small world's ranges are small
   float range = 0.55 * band(xz, 42000.0 * ws, wet) + 0.30 * band(xz, 19000.0 * ws, wet) + 0.15 * band(xz, 9000.0 * ws, wet);
   float body = pow(clamp((range + 0.62) / 1.25, 0.0, 1.3), 1.5) * 0.50;
-  float peak = uMtn.w > 0.5 ? 0.0 : 1.05 * ridgeNet(xz, 6800.0 * ws);
+  float peak = (uMtn.w > 0.5 ? 0.75 : 1.15) * ridgeNet(xz, 6800.0 * ws);
   return M * (body + peak * smoothstep(0.25, 0.75, M));
 }
 
@@ -189,7 +189,7 @@ void modeBuild() {
     vec2 puv = 0.5 + (vUV - 0.5) * 0.25;
     h = bicubic(uParentH, puv).r;
     // The parent's grid was too coarse to hold a crest: give back what it rounded off.
-    if (uMtn.x > 0.5 && uMtn.w < 0.5 && uSpacing > 3.9) {
+    if (uMtn.x > 0.5 && uSpacing > 3.9) {
       float ps = uSpacing * 4.0, Mi;
       vec2  q  = xz / ps - 0.5, qi = floor(q), qf = q - qi;
       vec2  c0 = (qi + 0.5) * ps;
@@ -267,7 +267,7 @@ void modeThermal() {
     float hn   = texelFetch(uSrcH, clamp(p + ivec2(i, j), ivec2(0), mx), 0).r;
     float dist = length(vec2(i, j)) * uSpacing;
     // loose ground rests at the talus angle; a high range's bedrock stands as cliffs
-    float lim  = uTalus * dist * (uMtn.w < 0.5 ? mix(1.0, 3.2, smoothstep(0.30, 0.80, a.a)) : 1.0);
+    float lim  = uTalus * dist * mix(1.0, uMtn.w < 0.5 ? 4.6 : 2.8, smoothstep(0.30, 0.80, a.a));
     float in_  = max(0.0, (hn - h) - lim);
     float out_ = max(0.0, (h - hn) - lim);
     dh  += (in_ - out_) * uRate / length(vec2(i, j));
@@ -365,6 +365,7 @@ void modeApply() {
     wsum += w;
   }
   float dh = dsum / wsum / 65536.0 * uSpacing;   // the droplets work in texel units
+  dh *= mix(1.0, 0.25, smoothstep(0.30, 0.80, a.a));   // rain wears soil; a high range's rock is cut by its streams
   float fl = float(texelFetch(uFlowI, p, 0).r) / 65536.0;
   vec2  q = abs(vUV - 0.5) * 2.0;
   float edge = (uTop == 1) ? smoothstep(1.0, 0.97, max(q.x, q.y)) : smoothstep(1.0, 0.86, max(q.x, q.y));

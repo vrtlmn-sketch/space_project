@@ -21,7 +21,9 @@ out float vHeight;
 
 void main() {
   vec2 xz = uRingCentre + aGrid * uRingStep;
-  float h = siteHeight(xz, uRingStep);
+  // read finer than the ring: its vertices sit still on their grid, and a crest
+  // averaged over a cell loses its edge
+  float h = siteHeight(xz, uRingStep * 0.5);
   // Past the last real tree the ground is raised to the tops of the crowns:
   // far hills then carry the lumpy outline of a forest and none of its trees.
   if (uForestP.x > 0.5) {

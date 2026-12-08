@@ -105,11 +105,13 @@ float rockRelief(vec3 p, float fw, out float bedId) {
   for (int k = 0; k < 4; ++k) {
     vec3  n  = k == 0 ? vec3(0.86, 0.22, 0.46) : k == 1 ? vec3(-0.41, 0.30, 0.86) : k == 2 ? vec3(0.62, -0.25, -0.74) : vec3(0.30, 0.18, 0.94);
     float sp = k < 2 ? 31.0 : 8.5;
-    float s  = dot(p, n) / sp + 0.35 * warp + float(k) * 3.7;
+    // each crack runs a way and stops; the sets come and go across a face
+    float s  = dot(p, n) / sp * (0.8 + 0.4 * vnoise(p / 140.0 + float(k))) + 1.3 * warp + float(k) * 3.7;
     float id = h12(vec2(floor(s), 11.0 + float(k)));
-    if (id < 0.45) continue;
+    float run = smoothstep(0.42, 0.58, vnoise(p / (sp * 2.2) + vec3(floor(s) * 7.3, float(k) * 5.0, 0.0)));
+    if (id < 0.45 || run < 0.01) continue;
     float w  = (0.035 + 0.05 * id) * (k < 2 ? 1.0 : 1.3);
-    float g  = smoothstep(w, 0.0, abs(fract(s) - 0.5));
+    float g  = smoothstep(w, 0.0, abs(fract(s) - 0.5)) * run;
     r -= (k < 2 ? 2.2 : 0.7) * g * (k < 2 ? smoothstep(9.0, 2.5, fw) : smoothstep(2.4, 0.6, fw));
   }
   r += 0.5 * (vnoise(p / 2.3) - 0.5) * smoothstep(0.9, 0.2, fw);
@@ -149,7 +151,8 @@ void main() {
   float sedAmt = clamp(sed * 1.4 + (uGround.y - 0.5) * 0.9 + 0.30 * n1 + 0.10 * n2, 0.0, 1.0);
   // above the last trees the ground is rock and scree, not soil
   float high = (uSnow.x > 0.5) ? smoothstep(uSnow.z - 150.0, uSnow.z + 450.0, vHeight + 120.0 * n3) : 0.0;
-  float rock = smoothstep(0.45, 0.85, steep + 0.30 * n1 + 0.15 * n2 - 0.35 * sedAmt + 0.40 * high);
+  // below the tree line soil and plants hold on slopes that would be bare higher up
+  float rock = smoothstep(0.45, 0.85, steep * mix(0.68, 1.0, high) + 0.30 * n1 + 0.15 * n2 - 0.35 * sedAmt + 0.40 * high);
   // outcrops: where the mountain's own rock stands out of the slope
   if (uGround.w > 0.5) rock = max(rock, smoothstep(0.40, 0.75, blocky + 0.15 * n2) * 0.95);
   float crag = rock;
@@ -168,7 +171,7 @@ void main() {
   vec2  ds = vec2(mx.h - m0.h, mz.h - m0.h) / e;
   ds *= smoothstep(600.0, 60.0, dist);
   // mountain rock: its beds and fractures tilt the light
-  float mtn = max(max(high, smoothstep(0.30, 0.70, blocky)), smoothstep(0.50, 0.80, steep)) * step(0.5, uGround.w);
+  float mtn = max(max(high, smoothstep(0.30, 0.70, blocky)), smoothstep(0.50, 0.80, steep * mix(0.68, 1.0, high))) * step(0.5, uGround.w);
   float bedId = 0.5, relief = 0.0;
   if (mtn * rock > 0.01 && fw < 28.0) {
     float er = max(fw * 0.8, 0.25), b1;
@@ -250,7 +253,7 @@ void main() {
 
   // Forest. Under the trees you can see, a dark floor of litter; past where
   // trees are drawn, the ground is the top of the canopy.
-  float forest = forestAt(xz) * treeLine(xz, vHeight) * (1.0 - smoothstep(0.55, 0.9, steep)) * (wet > 0.5 ? 0.0 : 1.0);
+  float forest = forestAt(xz) * treeLine(xz, vHeight) * (1.0 - smoothstep(0.80, 1.15, steep)) * (wet > 0.5 ? 0.0 : 1.0);
   if (forest > 0.001) {
     // Close by, the floor of the wood. A little way off the gaps between
     // crowns are deep shade, not soil. Past the last real tree, the crowns
