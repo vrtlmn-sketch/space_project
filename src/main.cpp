@@ -2750,6 +2750,38 @@ int main(int argc, char** argv) {
       // between captures (pair COMPARE_FRAMES=n with n+1 to measure temporal
       // flicker: the per-pixel change between adjacent frames).
       if (std::getenv("PLAY") && cmpFrame == 1) { renderer.paused = false; renderer.playingForward = true; }
+      // Harness gate: EXPLORE_PLAY=<body> plays from that body as exploration's p
+      // does, and logs where it and a few others are, each frame.
+      if (const char* ep = std::getenv("EXPLORE_PLAY")) {
+        static int lockIdx = -1;
+        if (cmpFrame == 1) {
+          renderer.appMode = Renderer::AppMode::Exploration;
+          for (int i = 0; i < (int)physicsObjects.size(); ++i) if (physicsObjects[(size_t)i].name == ep) lockIdx = i;
+          std::cerr << "[xplay] lock " << lockIdx << " ok " << renderer.SetExploreLock(physicsObjects, clouds, lockIdx)
+                    << " simSpeed " << renderer.simSpeed << "\n";
+        }
+        if (cmpFrame == 8) {       // as p with nothing locked: lock and play in one go
+          renderer.exploreLockObj = -1;
+          renderer.SetExploreLock(physicsObjects, clouds, lockIdx);
+          renderer.paused = false; renderer.playingForward = true;
+        }
+        if (lockIdx >= 0 && (cmpFrame < 12 || cmpFrame % 10 == 0)) {
+          auto pos = [&](const PhysicsObject& o) { return dvec3{ o.data.position.x + o.localOffset.x, o.data.position.y + o.localOffset.y, o.data.position.z + o.localOffset.z }; };
+          const PhysicsObject& L = physicsObjects[(size_t)lockIdx];
+          const dvec3 rel{ (L.renderedObject.coordinates.x - gCamAnchor[0]) + renderer.cameraTranslate[0] + L.renderedObject.localOffset.x,
+                           (L.renderedObject.coordinates.y - gCamAnchor[1]) + renderer.cameraTranslate[1] + L.renderedObject.localOffset.y,
+                           (L.renderedObject.coordinates.z - gCamAnchor[2]) + renderer.cameraTranslate[2] + L.renderedObject.localOffset.z };
+          std::cerr << "[xplay] f " << cmpFrame << " cam-rel " << rel.x << " " << rel.y << " " << rel.z << " landed " << renderer.Landed();
+          for (const auto& o : physicsObjects) {
+            if (o.inertSlot() || &o == &L) continue;
+            if (o.name == "Sol" || o.name == "Sun" || o.name == "Moon" || o.name == "Earth" || o.name == "Saturn") {
+              const dvec3 a = pos(L), b = pos(o);
+              std::cerr << " | " << o.name << " " << std::sqrt((a.x-b.x)*(a.x-b.x) + (a.y-b.y)*(a.y-b.y) + (a.z-b.z)*(a.z-b.z)) << (o.dynAnalytic ? " A" : " N");
+            }
+          }
+          std::cerr << "\n";
+        }
+      }
       // Harness gate: LAND_TEST=<body name> lands on it at frame 3, at the point
       // where the sun stands LAND_SUNELEV degrees up (default 25). LAND_YAW /
       // LAND_PITCH (degrees) aim the view, LAND_POS=x,z walks there (metres),

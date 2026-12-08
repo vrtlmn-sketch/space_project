@@ -192,7 +192,11 @@ bool Renderer::SetExploreLock(std::vector<PhysicsObject>& physicsObjects,
   if (obj == exploreLockObj && o.name == exploreLockName) return true;      // same body: keep the frames
   exploreLockObj = obj;
   exploreLockName = o.name;
-  exploreLockHasLast = false;
+  // From where it is now: p can start playing on this same frame, and the first
+  // step must carry the camera too, or the body leaves you a whole step behind.
+  exploreLockLast = dvec3{ o.data.position.x + o.localOffset.x, o.data.position.y + o.localOffset.y,
+                           o.data.position.z + o.localOffset.z };
+  exploreLockHasLast = true;
   // The Auto step, for this body's own orbit, applied without the popup.
   const double dt = o.dynT / (double)std::max(autoStepsPerOrbit, 10);
   simSpeed = (float)std::clamp(dt / units::kDtYears, (double)kSimSpeedMin, (double)kSimSpeedMax);
@@ -213,6 +217,10 @@ void Renderer::StepExplorePlay(std::vector<PhysicsObject>& physicsObjects,
   explorePlayRequest = 0;
   exploreCanPlay = false;
   if (!exploring()) return;
+  // On the ground, play is from the world you stand on.
+  const bool onGround = landed && landObj >= 0 && landObj < (int)physicsObjects.size() &&
+                        CanPlayFrom(physicsObjects[(size_t)landObj]);
+  if (onGround) exploreGalaxyView = false;
   if (exploreGalaxyView) { paused = true; return; }   // nothing to play from out here
 
   // The locked body is gone, or no longer something that moves.
@@ -226,7 +234,7 @@ void Renderer::StepExplorePlay(std::vector<PhysicsObject>& physicsObjects,
   // Nothing locked (a project just loaded, say): the nearest simulated body
   // is what p would lock. By distance to its surface, so beside a moon it is
   // the moon and not its planet.
-  int cand = exploreLockObj;
+  int cand = onGround ? landObj : exploreLockObj;
   if (cand < 0) {
     double best = 1e300;
     for (int i = 0; i < (int)physicsObjects.size(); ++i) {
@@ -239,9 +247,13 @@ void Renderer::StepExplorePlay(std::vector<PhysicsObject>& physicsObjects,
     }
   }
   exploreCanPlay = cand >= 0;
+  // Nothing locked yet (a world just loaded): lock the nearest now, so p only
+  // ever plays and pauses, at that body's own pace.
+  if (exploreLockObj < 0 && cand >= 0 && paused && !exploreTripActive() && !LaunchBusy())
+    SetExploreLock(physicsObjects, clouds, cand);
 
   if (req != 0 && cand >= 0 && exploreFlying() && !exploreTripActive()) {
-    if (exploreLockObj < 0) SetExploreLock(physicsObjects, clouds, cand);    // leaves it paused
+    if (exploreLockObj < 0 || (onGround && exploreLockObj != cand)) SetExploreLock(physicsObjects, clouds, cand);    // leaves it paused
     paused = !paused;
     if (!paused) playingForward = true;
     explorePlayHintAt = ImGui::GetTime();

@@ -1010,7 +1010,7 @@ public:
   double landDatumM{0.0};
   double landEyeM{1.7};            // eye height above the ground, metres
   dvec3  landP0{0, 1, 0}, landE{1, 0, 0}, landN{0, 0, 1};   // the site's frame in the planet's own space
-  double landSavedTranslate[3]{0.0, 0.0, 0.0};
+  double landSavedTranslate[3]{0.0, 0.0, 0.0};   // the world as seen from where you came down: camera-relative, so it follows the world
   float  landSavedMatrix[9]{1,0,0, 0,1,0, 0,0,1};
   float  landSavedZoom{45.0f};
   int    landDebug{0};

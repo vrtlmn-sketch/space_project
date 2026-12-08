@@ -285,7 +285,7 @@ bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const
     return false;
   }
   if (!landed && !keepSaved) {
-    for (int i = 0; i < 3; ++i) landSavedTranslate[i] = cameraTranslate[i] - gCamAnchor[i];
+    { const dvec3 r = CameraRelative(o.renderedObject.coordinates, o.renderedObject.localOffset); landSavedTranslate[0] = r.x; landSavedTranslate[1] = r.y; landSavedTranslate[2] = r.z; }
     std::memcpy(landSavedMatrix, camMatrix, sizeof(camMatrix));
     landSavedZoom = zoom;
   }
@@ -309,11 +309,18 @@ bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const
 
 void Renderer::LeaveLanding(std::vector<PhysicsObject>& physicsObjects, bool stayHere) {
   if (!landed) return;
-  if (landObj >= 0 && landObj < (int)physicsObjects.size())
-    physicsObjects[(size_t)landObj].renderedObject.landedHide = false;
+  const bool have = landObj >= 0 && landObj < (int)physicsObjects.size();
+  if (have) physicsObjects[(size_t)landObj].renderedObject.landedHide = false;
   // Travelling on from the ground starts from where you stand, not from where you came.
   if (!stayHere) {
-    for (int i = 0; i < 3; ++i) cameraTranslate[i] = landSavedTranslate[i] + gCamAnchor[i];
+    // Back to where you came down from, measured from the world itself: it may
+    // have moved a long way if the simulation played while you stood on it.
+    if (have) {
+      const RenderedObject& ro = physicsObjects[(size_t)landObj].renderedObject;
+      const double c[3] = { ro.coordinates.x, ro.coordinates.y, ro.coordinates.z };
+      const double l[3] = { ro.localOffset.x, ro.localOffset.y, ro.localOffset.z };
+      for (int i = 0; i < 3; ++i) cameraTranslate[i] = landSavedTranslate[i] - (c[i] - gCamAnchor[i]) - l[i];
+    }
     SetCameraMatrix(landSavedMatrix);
   }
   zoom = landSavedZoom;
@@ -395,7 +402,7 @@ void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
   PhysicsObject& o = physicsObjects[(size_t)idx];
   if (req == 2 || landHeadless || !CanLand(o)) { LandOn(physicsObjects, idx, dir); return; }   // at once (or to say why not)
   // Fly down to it first. Leaving later comes back to where this began.
-  for (int i = 0; i < 3; ++i) landSavedTranslate[i] = cameraTranslate[i] - gCamAnchor[i];
+  { const dvec3 r = CameraRelative(o.renderedObject.coordinates, o.renderedObject.localOffset); landSavedTranslate[0] = r.x; landSavedTranslate[1] = r.y; landSavedTranslate[2] = r.z; }
   std::memcpy(landSavedMatrix, camMatrix, sizeof(camMatrix));
   landSavedZoom = zoom;
   double R[9];
