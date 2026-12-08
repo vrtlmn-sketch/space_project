@@ -563,7 +563,11 @@ void Renderer::StartLandDescent(std::vector<PhysicsObject>& physicsObjects, int 
   landDescentZoom0 = zoom;
   landDescentObj = idx; landDescentName = o.name;
   landDescentActive = true;
-  // The ground is built on the way down, a little each frame.
+  // What was built ahead is used only if it is this spot.
+  if (landPreValid) {
+    const dvec3 x = Cross(landDescentSpot, landPreIn.p0);
+    if (landPreObj != idx || landPreName != o.name || Dot(x, x) > 1e-8 || Dot(landDescentSpot, landPreIn.p0) < 0.0) landPreValid = false;
+  }
   if (!landPreValid) {
     landPreValid = PrepareLanding(physicsObjects, idx, dir, landPreIn);
     landPreObj = idx; landPreName = o.name;
@@ -610,17 +614,13 @@ void Renderer::StepLandAscent(std::vector<PhysicsObject>& physicsObjects) {
   const double r = (double)o.renderRadius() * (double)activeSizeExag();
   // The way down, backwards: up through the height where the globe takes over
   // again, then across to where you came from.
-  const double hGate = std::clamp(0.03 * r, landAscentH0, std::max(landAscentH1, landAscentH0));
-  if (landAscentT < 1.0) landAscentT = std::min(landAscentT + dtS / std::max((double)travelSeconds, 4.0), 1.0);
-  else landAscentT = (landAscentH1 <= hGate * 1.001) ? 2.0 : std::min(landAscentT + dtS / std::max((double)travelSeconds * 0.75, 2.5), 2.0);
+  landAscentT = std::min(landAscentT + 2.0 * dtS / std::max((double)travelSeconds * 1.25, 4.5), 2.0);
   auto ease = [](double x) { return x * x * x * (x * (6.0 * x - 15.0) + 10.0); };
-  const double ta = std::min(landAscentT, 1.0), tb = std::clamp(landAscentT - 1.0, 0.0, 1.0);
-  const double t = tb;
-  const double e = 0.5 * (ease(ta) + ease(tb));
-  const double h = landAscentT <= 1.0 ? std::exp(std::log(landAscentH0) + (std::log(hGate) - std::log(landAscentH0)) * ease(ta))
-                                      : std::exp(std::log(hGate) + (std::log(std::max(landAscentH1, hGate)) - std::log(hGate)) * ease(tb));
+  const double t = 0.5 * landAscentT;          // one move, ground to where you came from
+  const double e = ease(t);
+  const double h = std::exp(std::log(landAscentH0) + (std::log(std::max(landAscentH1, landAscentH0)) - std::log(landAscentH0)) * e);
   // straight up first, then across
-  double u = tb;
+  double u = std::clamp((t - 0.4) / 0.6, 0.0, 1.0);
   u = u * u * (3.0 - 2.0 * u);
   const double cosw = std::clamp(Dot(landAscentN0, landAscentN1), -1.0, 1.0), w = std::acos(cosw);
   dvec3 n = (u < 0.5) ? landAscentN0 : landAscentN1;
@@ -697,28 +697,19 @@ void Renderer::StepLandDescent(std::vector<PhysicsObject>& physicsObjects) {
     if (!landDatumReady) ComputeLandDatum();
     landDescentH1 = std::max((double)gSite.Height(0.0, 0.0) + landEyeM - landDatumM, 1.0) * mToAU0;
   }
-  // The flight starts once the ground is built. Two legs: down to where the
-  // globe's picture runs out of detail, and over the spot; then down through
-  // the height where the ground view takes over, to the ground.
-  const double hGate = std::min(0.03 * r, landDescentH0);
-  if (landDescentT < 1.0) {
-    if (siteReady)
-      landDescentT = (landDescentH0 <= hGate * 1.001) ? 1.0 : std::min(landDescentT + dtS / std::max((double)travelSeconds * 0.75, 2.5), 1.0);
-  } else if (siteReady) {
-    landDescentT = std::min(landDescentT + dtS / std::max((double)travelSeconds, 4.0), 2.0);
-  }
+  // The flight starts once the ground is built, and is one move from where you are to the ground.
+  const double total = std::max((double)travelSeconds * 1.25, 4.5);
+  if (siteReady) landDescentT = std::min(landDescentT + 2.0 * dtS / total, 2.0);
   auto ease = [](double x) { return x * x * x * (x * (6.0 * x - 15.0) + 10.0); };
-  const double ta = std::min(landDescentT, 1.0), tb = std::clamp(landDescentT - 1.0, 0.0, 1.0);
-  const double t = tb;                // the turn to the horizon is timed on the second leg
-  const double e = 0.5 * (ease(ta) + ease(tb));
+  const double t = 0.5 * landDescentT;         // one move, start to ground
+  const double e = ease(t);
   double R[9];
   EulerDegToMat3d(o.renderedObject.rotationDeg, R);
   const dvec3 up = Norm(Mul(R, landDescentSpot));
-  const double h1 = std::min(landDescentH1, hGate);
-  const double h  = landDescentT <= 1.0 ? std::exp(std::log(landDescentH0) + (std::log(hGate) - std::log(landDescentH0)) * ease(ta))
-                                        : std::exp(std::log(hGate) + (std::log(h1) - std::log(hGate)) * ease(tb));
-  // over the spot by the end of the first leg
-  double u = ta;
+  const double h1 = std::min(landDescentH1, landDescentH0);
+  const double h  = std::exp(std::log(landDescentH0) + (std::log(h1) - std::log(landDescentH0)) * e);
+  // over the spot before the height where the ground view comes in
+  double u = std::min(t / 0.4, 1.0);
   u = u * u * (3.0 - 2.0 * u);
   const double cosw = std::clamp(Dot(landDescentFrom, up), -1.0, 1.0), w = std::acos(cosw);
   dvec3 n = up;
