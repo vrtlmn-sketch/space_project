@@ -160,6 +160,13 @@ SurfaceRecipe SurfaceFromSeed(uint32_t seed, float radiusAU, float starDistAU) {
     std::swap(r.colLow.x, r.colLow.z); std::swap(r.colMid.x, r.colMid.z); std::swap(r.colHigh.x, r.colHigh.z);
     r.storms *= 0.5f;
   }
+  // Worlds with open water mostly have something growing on them. From its own
+  // hash of the seed, so nothing above is drawn differently.
+  if (r.liquid && r.colLiquid.z > r.colLiquid.x + 0.1f) {
+    uint32_t h = seed * 747796405u + 2891336453u;
+    h ^= h >> 16; h *= 2246822519u; h ^= h >> 13;
+    if ((h & 0xffu) < 190u) r.plants = 0.35f + 0.65f * (float)((h >> 8) & 0xffu) / 255.0f;
+  }
   return r;
 }
 

@@ -14,26 +14,16 @@ layout (location = 1) out vec4 oDist;
 #include "land_common.glsl"
 #include "land_sample.glsl"
 #include "land_light.glsl"
+#include "land_grass.glsl"
 
-uniform vec3  uP0, uE, uNn;       // site frame in the planet's own space
-uniform sampler2D uPlanetTex;     // the globe's colour map
-uniform int   uHasPlanetTex;
-uniform vec3  uPlanetColor;
 uniform vec4  uGround;            // erosion, sediment, rocks, has air
 uniform vec3  uColIce, uColLiquid;
 uniform float uIce;               // how icy this latitude is, 0..1
 uniform vec3  uSkyHorizon, uSkyZenith;
 uniform float uLunar;
 uniform float uDebug;
-
-vec3 planetColour(vec2 xz) {
-  if (uHasPlanetTex == 0) return uPlanetColor;
-  vec3 d = normalize(uP0 + (uE * xz.x - uNn * xz.y) / uRadiusM);
-  float u = atan(d.z, d.x) / 6.2831853;
-  if (u < 0.0) u += 1.0;
-  float v = acos(clamp(d.y, -1.0, 1.0)) / 3.14159265;
-  return textureLod(uPlanetTex, vec2(u, v), 0.0).rgb;
-}
+uniform vec3  uGrassCol, uGrassDry;
+uniform float uGrassFar;          // how far out blades are drawn; past it the ground itself is the grass
 
 // Pebbles: one stone per cell of a jittered grid, each a low dome. Returns the
 // height in metres; id picks the stone's own shade.
@@ -149,6 +139,7 @@ void main() {
 
   // ── Colour ──
   vec3 base = planetColour(xz);
+  float grass = grassCover(xz, base, steep, wet, fw);
   {
     // A picture of a living planet is green where things grow. Nothing grows
     // here yet: what is under it is soil and stone.
@@ -183,8 +174,16 @@ void main() {
   // dark streaks down slopes where water ran
   albedo *= 1.0 - 0.18 * flow * uGround.x * smoothstep(0.1, 0.5, steep);
 
+  // Grass. Close by the blades are real and this is the shaded soil between
+  // them; past their reach the ground is the top of the sward itself.
+  if (grass > 0.001) {
+    vec3  gc  = mix(uGrassCol, uGrassDry, grassDry(xz)) * (0.9 + 0.2 * n2);
+    float far = smoothstep(uGrassFar * 0.45, uGrassFar * 0.95, dist);
+    albedo = mix(albedo, mix(albedo * 0.22 + gc * 0.34, gc * 0.72, far), grass);
+  }
+
   // ice and frost
-  float lunar = uLunar;
+  float lunar = uLunar * (1.0 - grass);
   float spec = 0.0, gloss = 24.0;
   if (uIce > 0.001) {
     float ic = smoothstep(0.45, 0.75, uIce + 0.35 * n1 + 0.25 * n3 - 0.4 * rock);

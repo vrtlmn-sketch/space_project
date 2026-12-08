@@ -366,7 +366,8 @@
         "roughness": 0.4,
         "erosion": 0.85,
         "sediment": 0.5,
-        "rocks": 0.55
+        "rocks": 0.55,
+        "plants": 0.75
       }
     },
     {

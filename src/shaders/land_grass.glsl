@@ -1,0 +1,59 @@
+// ─── Landing site: where grass grows ────────────────────────────────────────
+// One rule, read by the ground (which is coloured as grass cover) and by the
+// blades (which stand where the cover is). A planet has plants or it does not
+// (uPlants.x); a picture of the planet says where it is green, and otherwise
+// the climate at the landing point does. Within that, grass comes in
+// provinces and patches and keeps off steep ground and out of the water.
+uniform vec3  uP0, uE, uNn;       // site frame in the planet's own space
+uniform sampler2D uPlanetTex;     // the globe's colour map
+uniform int   uHasPlanetTex;
+uniform vec3  uPlanetColor;
+uniform vec4  uPlants;            // amount (0 = none), 1 = the picture says where, climate here, blade height in metres
+uniform float uGrassSeed;
+
+vec3 planetColour(vec2 xz) {
+  if (uHasPlanetTex == 0) return uPlanetColor;
+  vec3 d = normalize(uP0 + (uE * xz.x - uNn * xz.y) / uRadiusM);
+  float u = atan(d.z, d.x) / 6.2831853;
+  if (u < 0.0) u += 1.0;
+  float v = acos(clamp(d.y, -1.0, 1.0)) / 3.14159265;
+  return textureLod(uPlanetTex, vec2(u, v), 0.0).rgb;
+}
+
+float ggHash(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * 0.1031 + uGrassSeed * 0.0137);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+vec2 ggHash2(vec2 p) { return vec2(ggHash(p), ggHash(p + 41.7)); }
+float ggNoise(vec2 p) {            // 0..1
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(ggHash(i), ggHash(i + vec2(1, 0)), f.x), mix(ggHash(i + vec2(0, 1)), ggHash(i + vec2(1, 1)), f.x), f.y);
+}
+
+// How much of the ground at a point is under grass, 0..1. `fw` is the width of
+// what is being shaded, metres: patches smaller than that are left out.
+float grassCover(vec2 xz, vec3 pc, float steep, float wet, float fw) {
+  if (uPlants.x <= 0.001 || wet > 0.5) return 0.0;
+  float where = uPlants.z;
+  if (uPlants.y > 0.5) {
+    // Green in the picture against red, as a share of the green: tan desert is
+    // well below zero, forest and farmland above it. Snow and bare grey rock
+    // are as blue as they are green, and are not plants.
+    float gr = max(pc.g, 1e-3);
+    where *= smoothstep(-0.10, 0.03, (pc.g - pc.r) / gr) * smoothstep(0.98, 0.88, pc.b / gr);
+  }
+  float prov  = ggNoise(xz * 0.0011 + 3.1) + 0.5 * ggNoise(xz * 0.0043 + 8.7);        // kilometre provinces
+  float clump = ggNoise(xz * 0.031 + 1.9) + 0.5 * ggNoise(xz * 0.11 + 5.3);           // patches of tens of metres
+  float fine  = ggNoise(xz * 0.9 + 7.7) * (1.0 - smoothstep(0.3, 1.2, fw));
+  // The place decides whether there is grass; the Plants amount and the noise
+  // only decide how solid it is. Where the place says yes, the noise alone
+  // never takes it all away.
+  float f = where * (0.45 + 1.1 * uPlants.x) - 0.75 + 0.22 * prov + 0.28 * clump + 0.20 * fine;
+  return smoothstep(0.0, 0.30, f) * (1.0 - smoothstep(0.45, 0.85, steep));
+}
+// 0 = lush, 1 = dry and yellow.
+float grassDry(vec2 xz) {
+  return clamp(1.0 - uPlants.z * 0.75 + 1.1 * (ggNoise(xz * 0.017 + 12.0) - 0.5) + 0.5 * (ggNoise(xz * 0.23 + 2.0) - 0.5), 0.0, 1.0);
+}

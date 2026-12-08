@@ -48,6 +48,7 @@ struct SurfaceRecipe {
   float erosion{0.50f};          // how much running water has carved the ground
   float sediment{0.50f};         // loose cover: dust, sand, regolith
   float rocks{0.50f};            // how much loose rock lies about
+  float plants{0.0f};            // 0 = a dead world. Above it, grass grows where the climate lets it
   // Shape — small bodies only
   vec3  axes{1.0f, 0.82f, 0.74f};       // relative lengths of the three axes
   float lumps{0.35f};

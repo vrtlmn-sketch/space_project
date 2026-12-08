@@ -37,7 +37,7 @@ static vec3 jsonToVec3(const json& j) {
 static json surfaceToJson(const SurfaceRecipe& r) {
   return json{
     {"seed", r.seed}, {"enabled", r.enabled},
-    {"erosion", r.erosion}, {"sediment", r.sediment}, {"rocks", r.rocks},
+    {"erosion", r.erosion}, {"sediment", r.sediment}, {"rocks", r.rocks}, {"plants", r.plants},
     {"continents", r.continents}, {"continentScale", r.continentScale},
     {"mountains", r.mountains}, {"mountainScale", r.mountainScale},
     {"roughness", r.roughness}, {"relief", r.relief},
@@ -54,7 +54,7 @@ static json surfaceToJson(const SurfaceRecipe& r) {
 static SurfaceRecipe jsonToSurface(const json& j) {
   SurfaceRecipe r, d;
   r.enabled = j.value("enabled", true);      // false: a pictured planet's ground, used only when landed
-  r.erosion = j.value("erosion", d.erosion); r.sediment = j.value("sediment", d.sediment); r.rocks = j.value("rocks", d.rocks);
+  r.erosion = j.value("erosion", d.erosion); r.sediment = j.value("sediment", d.sediment); r.rocks = j.value("rocks", d.rocks); r.plants = j.value("plants", d.plants);
   auto col = [&](const char* k, const vec3& def) { return j.contains(k) ? jsonToVec3(j[k]) : def; };
   r.seed = j.value("seed", d.seed);
   r.continents = j.value("continents", d.continents); r.continentScale = j.value("continentScale", d.continentScale);
@@ -240,7 +240,7 @@ bool ProjectSerializer::Save(const std::string& path,
     {
       SurfaceRecipe a = obj.surface, def; a.enabled = false;
       const bool touched = SurfaceHash(a) != SurfaceHash(def) || a.erosion != def.erosion
-                        || a.sediment != def.sediment || a.rocks != def.rocks;
+                        || a.sediment != def.sediment || a.rocks != def.rocks || a.plants != def.plants;
       if (obj.surface.enabled || touched) o["surface"] = surfaceToJson(obj.surface);
     }
     objsArr.push_back(o);

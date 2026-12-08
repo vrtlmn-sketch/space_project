@@ -7225,6 +7225,9 @@ static void DrawSurfaceEditor(SurfaceRecipe& r, bool small) {
   ImGui::SliderFloat("##gsediment", &r.sediment, 0.0f, 1.0f, "%.2f");
   PropLabel("Ground: Rocks");
   ImGui::SliderFloat("##grocks", &r.rocks, 0.0f, 1.0f, "%.2f");
+  PropLabel("Ground: Plants");
+  ImGui::SliderFloat("##gplants", &r.plants, 0.0f, 1.0f, "%.2f");
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("0 = nothing grows. Needs an atmosphere.\nGrass grows where the planet is green in its picture,\nor where the climate allows on a generated one.");
   auto slider = [](const char* label, const char* id, float* v, float lo, float hi) {
     PropLabel(label);
     ImGui::SliderFloat(id, v, lo, hi, "%.2f");

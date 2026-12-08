@@ -16,6 +16,9 @@ struct LandInputs {
   unsigned planetTex{0};
   vec3     planetColor{0.5f, 0.45f, 0.4f};
   uint32_t seed{1};
+  float    plants{0.0f};          // 0 = nothing grows here
+  bool     pictured{false};       // the globe's picture says where it is green
+  float    climate{1.0f};         // how well things grow at this spot, 0..1 (generated planets)
 };
 
 struct LandFrame {

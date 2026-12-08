@@ -129,6 +129,17 @@ bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const
     const float t = std::clamp(((float)std::fabs(in.p0.y) - (1.0f - o.surface.ice)) / 0.06f, 0.0f, 1.0f);
     in.ice = t * t * (3.0f - 2.0f * t);
   }
+  if (o.atmosphereEnabled && o.surface.plants > 0.001f) {
+    in.plants   = o.surface.plants;
+    in.pictured = o.surfaceBakedHash == 0 && in.planetTex != 0;
+    if (!in.pictured) {
+      // wet and dry regions a fair fraction of the globe across, thinning toward the poles
+      const double sd = (double)(o.surface.seed % 977u);
+      const double wetness = std::sin(in.p0.x * 5.1 + sd) * std::sin(in.p0.y * 4.3 + 1.7 * sd) * std::sin(in.p0.z * 4.7 + 0.6 * sd);
+      const double cold = std::max(std::fabs(in.p0.y) - 0.72, 0.0) * 3.5;
+      in.climate = (float)std::clamp(0.62 + 0.75 * wetness - cold, 0.0, 1.0) * (1.0f - in.ice);
+    }
+  }
   if (!gSite.Build(in)) {
     landMessage = "Could not build the landing site";
     landMessageAt = ImGui::GetTime();

@@ -256,7 +256,7 @@ struct Air {
 }  // namespace
 
 struct LandingSite::Impl {
-  GLuint progGen{0}, progErode{0}, progTerrain{0}, progRock{0}, progComp{0};
+  GLuint progGen{0}, progErode{0}, progTerrain{0}, progRock{0}, progComp{0}, progGrass{0};
   GLuint fbo{0}, vaoTri{0};
   GLuint texH[2]{0, 0}, texA[2]{0, 0}, parentH{0}, parentA{0}, texDelta{0}, texFlow{0};
   GLuint arrH{0}, arrA{0}, arrN{0}, arrS{0};
@@ -306,6 +306,9 @@ bool LandingSite::Impl::programs() {
                            CompileStage(GL_FRAGMENT_SHADER, ReadWithIncludes(d + "landRockFrag.glsl"), "landRockFrag") }, "rock");
   progComp = LinkProgram({ CompileStage(GL_VERTEX_SHADER, kTriVS, "tri"),
                            CompileStage(GL_FRAGMENT_SHADER, ReadWithIncludes(d + "landCompositeFrag.glsl"), "landCompositeFrag") }, "composite");
+  // Grass is an extra: a site without it is still a site.
+  progGrass = LinkProgram({ CompileStage(GL_VERTEX_SHADER, ReadWithIncludes(d + "landGrassVert.glsl"), "landGrassVert"),
+                            CompileStage(GL_FRAGMENT_SHADER, ReadWithIncludes(d + "landGrassFrag.glsl"), "landGrassFrag") }, "grass");
   return progGen && progErode && progTerrain && progRock && progComp;
 }
 
@@ -960,14 +963,27 @@ void LandingSite::Render(const LandFrame& f) {
   glActiveTexture(GL_TEXTURE6); glBindTexture(GL_TEXTURE_2D, m.shadowTex[1]);
   glActiveTexture(GL_TEXTURE8); glBindTexture(GL_TEXTURE_2D, m.shadowTex[2]);
 
+  // Grass: blades out to kGrassFar, and the same rule colours the ground past it.
+  const bool  grassOn  = in.plants > 0.001f && m.progGrass != 0;
+  const float kGrassFar = 48.0f;
+  auto bindGrass = [&](const U& u) {
+    u.f3("uP0", (float)in.p0.x, (float)in.p0.y, (float)in.p0.z);
+    u.f3("uE",  (float)in.east.x, (float)in.east.y, (float)in.east.z);
+    u.f3("uNn", (float)in.north.x, (float)in.north.y, (float)in.north.z);
+    u.i("uPlanetTex", 4); u.i("uHasPlanetTex", in.planetTex ? 1 : 0);
+    u.v3("uPlanetColor", in.planetColor);
+    u.f4("uPlants", grassOn ? in.plants : 0.0f, in.pictured ? 1.0f : 0.0f, in.climate,
+         0.07f + 0.21f * in.plants * in.climate);
+    u.f("uGrassSeed", (float)(in.seed % 9973u));
+    u.f3("uGrassCol", 0.100f, 0.170f, 0.048f);
+    u.f3("uGrassDry", 0.330f, 0.290f, 0.125f);
+    u.f("uGrassFar", kGrassFar);
+  };
+
   const U t{m.progTerrain};
   glUseProgram(m.progTerrain);
   bindCommon(t);
-  t.f3("uP0", (float)in.p0.x, (float)in.p0.y, (float)in.p0.z);
-  t.f3("uE",  (float)in.east.x, (float)in.east.y, (float)in.east.z);
-  t.f3("uNn", (float)in.north.x, (float)in.north.y, (float)in.north.z);
-  t.i("uPlanetTex", 4); t.i("uHasPlanetTex", in.planetTex ? 1 : 0);
-  t.v3("uPlanetColor", in.planetColor);
+  bindGrass(t);
   t.v3("uColIce", in.recipe.colIce); t.v3("uColLiquid", in.recipe.colLiquid);
   t.f("uIce", in.ice);
   t.v3("uSkyHorizon", skyHor); t.v3("uSkyZenith", skyZen);
@@ -1011,6 +1027,27 @@ void LandingSite::Render(const LandFrame& f) {
       glDrawElementsInstancedBaseInstance(GL_TRIANGLES, m.rock[l][v].count, GL_UNSIGNED_INT, nullptr,
                                           m.count[l][v], (GLuint)m.first[l][v]);
     }
+
+  if (grassOn) {
+    const U g{m.progGrass};
+    glUseProgram(m.progGrass);
+    bindCommon(g);
+    bindGrass(g);
+    g.f("uTime", f.timeS);
+    glBindVertexArray(m.vaoTri);
+    // Each ring out: twice the reach, half the blades per square metre, wider blades.
+    float inner = 0.0f;
+    for (int k = 0; k < 5; ++k) {
+      const float outer = 3.0f * std::pow(2.0f, (float)k);
+      const float cell  = 0.032f * std::pow(1.5f, (float)k);
+      const int   side  = 2 * (int)std::ceil(outer * 1.16f / cell) + 2;
+      g.f("uCell", cell); g.i("uSide", side);
+      g.f2("uBand", inner, outer);
+      g.f("uWidth", 0.013f * std::pow(1.6f, (float)k));
+      glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 7, side * side);
+      inner = outer;
+    }
+  }
 
   // ── over the sky ──
   glBindFramebuffer(GL_FRAMEBUFFER, f.targetFbo);
