@@ -24,7 +24,9 @@ float snowDepth(vec2 xz, float alt, vec2 slope, float conc) {
   float shade = steep > 1e-4 ? -slope.y * uSnow.w / steep * min(steep / 0.35, 1.0) : 0.0;
   float hollow = clamp(conc / 0.10, -1.0, 1.6);
   float fray = 0.5 * snNoise(xz / 260.0) + 0.3 * snNoise(xz / 60.0) + 0.2 * snNoise(xz / 13.0) - 0.5;
-  float d = (alt - uSnow.y) / 420.0 + 0.30 * shade + 0.85 * hollow + 0.45 * fray;
+  float e = (alt - uSnow.y) / 420.0;
+  // a hollow keeps snow a few hundred metres below the line, no lower
+  float d = e + 0.30 * shade + 0.85 * hollow * smoothstep(-1.1, -0.1, e) + 0.45 * fray;
   // a face sheds it; a chute holds it steeper than an open face does
   return d - 2.4 * smoothstep(0.62, 1.15, steep - 0.22 * max(hollow, 0.0));
 }

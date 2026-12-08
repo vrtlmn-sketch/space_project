@@ -9,6 +9,7 @@
 struct LandInputs {
   SurfaceRecipe recipe;
   double   radiusM{1.0e6};
+  float    siteSeed[3]{0, 0, 0};                        // this place's own offset into the fine noise
   dvec3    p0{0, 1, 0}, east{1, 0, 0}, north{0, 0, 1};   // site frame in the planet's own space
   bool     hasAir{false};
   bool     ocean{false};          // the landing point is open water (textured planets)

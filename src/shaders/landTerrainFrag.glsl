@@ -101,10 +101,17 @@ float rockRelief(vec3 p, float fw, out float bedId) {
   float bed = (p.y + 0.50 * p.x + 0.28 * p.z) / 7.0 + 14.0 * warp;
   float f   = fract(bed);
   r += 1.3 * (0.25 + 0.75 * h12(vec2(floor(bed), 5.0))) * smoothstep(0.0, 0.18, f) * (1.0 - smoothstep(0.70, 1.0, f)) * smoothstep(5.0, 1.2, fw);
-  float c = abs(vnoise(p / 60.0 + 9.0) - 0.5 + 0.45 * (vnoise(p / 21.0 + 3.0) - 0.5));
-  r -= 1.5 * smoothstep(0.060, 0.0, c) * smoothstep(9.0, 2.0, fw);
-  float c2 = abs(vnoise(p.zyx / 13.0 + 5.0) - 0.5 + 0.4 * (vnoise(p.zyx / 4.5) - 0.5));
-  r -= 0.7 * smoothstep(0.035, 0.0, c2) * smoothstep(2.0, 0.4, fw);
+  // joints: sets of near-parallel cracks, steep and straight, some missing
+  for (int k = 0; k < 4; ++k) {
+    vec3  n  = k == 0 ? vec3(0.86, 0.22, 0.46) : k == 1 ? vec3(-0.41, 0.30, 0.86) : k == 2 ? vec3(0.62, -0.25, -0.74) : vec3(0.30, 0.18, 0.94);
+    float sp = k < 2 ? 31.0 : 8.5;
+    float s  = dot(p, n) / sp + 0.35 * warp + float(k) * 3.7;
+    float id = h12(vec2(floor(s), 11.0 + float(k)));
+    if (id < 0.45) continue;
+    float w  = (0.035 + 0.05 * id) * (k < 2 ? 1.0 : 1.3);
+    float g  = smoothstep(w, 0.0, abs(fract(s) - 0.5));
+    r -= (k < 2 ? 2.2 : 0.7) * g * (k < 2 ? smoothstep(9.0, 2.5, fw) : smoothstep(2.4, 0.6, fw));
+  }
   r += 0.5 * (vnoise(p / 2.3) - 0.5) * smoothstep(0.9, 0.2, fw);
   return r;
 }

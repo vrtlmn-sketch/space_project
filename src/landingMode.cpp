@@ -170,6 +170,14 @@ bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const
   EulerDegToMat3d(o.renderedObject.rotationDeg, R);
   LandInputs in;
   in.p0 = Norm(MulT(R, dirWorld));
+  {
+    // The same place always gives the same ground; a place a kilometre off does not.
+    auto hsh = [](double x, double y, double z, double k) { double v = std::sin(x * 127.1 + y * 311.7 + z * 74.7 + k) * 43758.5453; return (float)(v - std::floor(v)); };
+    const double q = 1.0e4;
+    const double qx = std::round(in.p0.x * q), qy = std::round(in.p0.y * q), qz = std::round(in.p0.z * q);
+    for (int k = 0; k < 3; ++k) in.siteSeed[k] = hsh(qx, qy, qz, 17.0 * k) * 61.0;
+    if (std::getenv("LAND_SITESEED")) { const float v = (float)std::atof(std::getenv("LAND_SITESEED")); in.siteSeed[0] = v; in.siteSeed[1] = v * 1.7f; in.siteSeed[2] = v * 2.3f; }
+  }
   dvec3 e = Cross(dvec3{0, 1, 0}, in.p0);
   if (Dot(e, e) < 1e-10) e = dvec3{1, 0, 0};
   in.east  = Norm(e);
@@ -242,7 +250,7 @@ bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const
     const double scale = radiusM / 6.371e6 * std::clamp((double)o.surface.relief, 0.3, 2.0);
     // Water snow needs a world warm enough for water to move at all: not Titan.
     in.snowOn = o.atmosphereEnabled && (o.surface.plants > 0.001f || o.surface.liquid) && 0.92 + 0.30 * sunStops > 0.25;
-    const double base = (200.0 + 1400.0 * mtnHere) * scale;          // how high the landing point itself is, roughly
+    const double base = (200.0 + 500.0 * mtnHere) * scale;          // how high the landing point itself is, roughly
     double line = ((double)in.warmth - 0.20) / 0.72 * 5200.0 * scale;
     // white in the picture, on a world with weather, is snow or ice
     const float mxc = std::max({ here.x, here.y, here.z }), mnc = std::min({ here.x, here.y, here.z });

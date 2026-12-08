@@ -119,17 +119,30 @@ float ridgeNet(vec2 xz, float lam) {
   p += 0.42 * vec2(gnoise(p * 0.47 + 3.1), gnoise(p * 0.47 + 11.7)) + 0.10 * vec2(gnoise(p * 2.3 + 5.0), gnoise(p * 2.3 + 9.0));
   float lean  = gnoise(p * 0.21 + 40.0);
   float main  = ridgeLine(p, lean);
-  float along = 0.30 + 0.70 * smoothstep(-0.30, 0.35, gnoise(p * 0.83 + 17.0) + 0.5 * gnoise(p * 2.1 + 23.0));
+  // summits come to a point along the crest too
+  float along = 0.28 + 0.42 * smoothstep(-0.30, 0.35, gnoise(p * 0.83 + 17.0) + 0.5 * gnoise(p * 2.1 + 23.0)) + 0.34 * pow(clamp(1.0 - 3.0 * abs(gnoise(p * 1.37 + 29.0)), 0.0, 1.0), 1.4);
   float spur  = ridgeLine(p * 2.9 + 7.7, -lean);
   float rib   = ridgeLine(p * 8.3 + 1.9, lean);
   float body  = pow(main, 1.25) * along;
   return body + 0.34 * spur * (0.15 + body) + 0.10 * rib * body * (1.0 - 0.6 * main);
 }
 
+// You come down on low ground: a basin a few kilometres across with an
+// uneven edge, open far out on some sides, and the high country stands round it.
+float lowGround(vec2 xz) {
+  float r0   = mix(1400.0, 4200.0, h12(SO.xy + 1.7));
+  float r    = length(xz);
+  vec2  dir  = xz / max(r, 1.0);
+  float open = smoothstep(-0.05, 0.40, gnoise(dir * 1.15 + SO.yz));          // sides with no wall for a long way
+  float edge = r0 * (1.0 + 5.0 * open) * (0.75 + 0.9 * (gnoise(dir * 2.3 + SO.zx) + 0.5)) + 0.35 * r0 * gnoise(xz / (r0 * 0.9) + SO.xy);
+  return smoothstep(0.55, 2.3, r / max(edge, 1.0));
+}
+
 // How mountainous a point of a pictured planet is, and how far its range lifts it (0..1).
 float rangeAt(vec2 xz, out float M) {
   float raw = texture(uMtnMap, xz / uMtnSpan + 0.5).r;
   M = smoothstep(0.10, 0.80, raw + 0.45 * gfbm(xz / 30000.0 + SO.yx, 3) * smoothstep(0.02, 0.30, raw));
+  M *= lowGround(xz);
   float wet = uMtn.z;
   float ws = clamp(pow(uRadiusM / 6.371e6, 0.75), 0.15, 1.5);      // a small world's ranges are small
   float range = 0.55 * band(xz, 42000.0 * ws, wet) + 0.30 * band(xz, 19000.0 * ws, wet) + 0.15 * band(xz, 9000.0 * ws, wet);
@@ -160,15 +173,16 @@ void modeBuild() {
   float slopeP = 0.0, M = 0.0;
   if (uTop == 1) {
     vec3 d = normalize(uP0 + (uE * xz.x - uNn * xz.y) / uRadiusM);   // map v runs south
-    h = (planetTerrain(d) - H0()) * uReliefM;
+    float low = lowGround(xz);
+    h = (planetTerrain(d) - H0()) * uReliefM * mix(0.22, 1.0, low);
     if (uMtn.x > 0.5) {
       // The picture's own relief says where the ranges are; noise breaks the
       // map's coarse cells into foothills and spurs, and the range is raised here.
       float M0;
       h += uMtn.y * (rangeAt(xz, M) - rangeAt(vec2(0.0), M0));     // heights stay measured from the landing point
     } else {
-      float mm = ridged(d * uTerrain.w + SO * 1.3, 5);
-      M = clamp(uTerrain.z * mm * mm * 2.4, 0.0, 1.0);
+      float mm = ridged(d * uTerrain.w + SP * 1.3, 5);
+      M = clamp(uTerrain.z * mm * mm * 2.4, 0.0, 1.0) * low;
     }
   } else {
     // The parent covers four times the ground, so this level is its middle quarter.

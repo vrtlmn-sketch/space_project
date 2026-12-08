@@ -880,6 +880,7 @@ bool LandingSite::Build(const LandInputs& inp) {
   const U g{m.progGen};
   glUseProgram(m.progGen);
   g.f("uSeed", (float)(r.seed % 100003U) + 1.0f);
+  g.f3("uSiteSeed", in.siteSeed[0], in.siteSeed[1], in.siteSeed[2]);
   g.f4("uTerrain", r.continents, r.continentScale, r.mountains, r.mountainScale);
   g.f4("uDetail",  r.roughness, r.relief, r.bands, r.bandCount);
   g.f4("uCrater",  r.craters, r.craterSize, r.craterDepth, r.storms);
@@ -1402,6 +1403,7 @@ void LandingSite::Render(const LandFrame& f) {
     u.f("uShadowOn", sunVisible ? 1.0f : 0.0f);
     const SurfaceRecipe& r = in.recipe;
     u.f("uSeed", (float)(r.seed % 100003U) + 1.0f);
+    u.f3("uSiteSeed", in.siteSeed[0], in.siteSeed[1], in.siteSeed[2]);
     u.f4("uTerrain", r.continents, r.continentScale, r.mountains, r.mountainScale);
     u.f4("uDetail",  r.roughness, r.relief, r.bands, r.bandCount);
     u.f4("uCrater",  r.craters, r.craterSize, r.craterDepth, r.storms);

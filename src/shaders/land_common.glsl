@@ -9,7 +9,9 @@ uniform vec4  uDetail;    // roughness, relief, bands, band count
 uniform vec4  uCrater;    // density, size, depth, storms
 uniform vec4  uLiquid;    // enabled, sea level, depth darkening, ice
 
-vec3 SO;                  // per-seed offset into the noise
+uniform vec3 uSiteSeed;   // this landing place's own offset
+vec3 SP;                  // the planet's offset into the noise: the globe's own terrain
+vec3 SO;                  // the landing place's: everything finer than the globe
 
 float hash13(vec3 p) {
   p = fract(p * 0.1031);
@@ -48,7 +50,7 @@ float ridged(vec3 p, int oct) {
   return s / n;
 }
 float craterLayer(vec3 d, float freq, float density, float sizeK) {
-  vec3  p    = d * freq + SO * 1.9;
+  vec3  p    = d * freq + SP * 1.9;
   vec3  base = floor(p - 0.5);
   float acc  = 0.0;
   for (int i = 0; i < 2; ++i)
@@ -84,14 +86,15 @@ float planetTerrain(vec3 d) {
   float c = fbm(p + w * 0.9, 5);
   float h = 0.5 + (c - 0.5) * 2.0 * uTerrain.x;
   float land = (uLiquid.x > 0.5) ? smoothstep(seaHeight() - 0.02, seaHeight() + 0.10, h) : 1.0;
-  float m = ridged(d * uTerrain.w + SO * 1.3, 5);
+  float m = ridged(d * uTerrain.w + SP * 1.3, 5);
   h += uTerrain.z * 0.35 * m * m * land;
-  h += uDetail.x * 0.06 * (fbm(d * 28.0 + SO, 4) - 0.5);
+  h += uDetail.x * 0.06 * (fbm(d * 28.0 + SP, 4) - 0.5);
   h += planetCraters(d) * uCrater.z;
   return h;
 }
 void initSeed() {
-  SO = vec3(fract(uSeed * 0.1031), fract(uSeed * 0.11369), fract(uSeed * 0.13787)) * 97.0 + 3.0;
+  SP = vec3(fract(uSeed * 0.1031), fract(uSeed * 0.11369), fract(uSeed * 0.13787)) * 97.0 + 3.0;
+  SO = SP + uSiteSeed;
 }
 
 // ─── 2D noise for everything below what the globe resolves ──────────────────
