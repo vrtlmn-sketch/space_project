@@ -201,20 +201,9 @@ void main() {
   sunLit *= smoothstep(-0.05, 0.05, dot(Ng, uSunDir));
   vec3 col;
   if (wet > 0.5) {
-    // open liquid: small waves, the sky mirrored, the sun's glitter path
-    vec2 wp = xz * 0.35;
-    vec2 wn = vec2(gnoise(wp + 1.3) + 0.5 * gnoise(wp * 2.7), gnoise(wp + 9.1) + 0.5 * gnoise(wp * 2.7 + 4.0));
-    wn += 0.6 * vec2(gnoise(xz * 1.9 + 3.0), gnoise(xz * 1.9 + 8.0)) * smoothstep(120.0, 3.0, dist)
-        + 0.4 * vec2(gnoise(xz * 7.0 + 1.0), gnoise(xz * 7.0 + 5.0)) * smoothstep(30.0, 2.0, dist);
-    wn *= 0.10 * smoothstep(400.0, 4.0, dist) + 0.015;
-    vec3 Nw = normalize(vec3(-wn.x, 1.0, -wn.y));
-    float fres = 0.02 + 0.98 * pow(1.0 - max(dot(Nw, V), 0.0), 5.0);
-    vec3 R = reflect(-V, Nw);
-    vec3 sky = mix(uSkyHorizon, uSkyZenith, clamp(R.y * 1.6, 0.0, 1.0));
-    vec3 body = uColLiquid * (uSkyAmb + uSunRad * max(uSunDir.y, 0.0) * 0.35) * 0.6;
-    vec3 h = normalize(uSunDir + V);
-    float g = pow(max(dot(Nw, h), 0.0), 900.0) * 220.0;
-    col = mix(body, sky, fres) + uSunRad * g * fres * S;
+    // open liquid: only its own colour here. The surface (waves, the sky
+    // mirrored in it, the sun's path) is shaded with the sky, in the composite.
+    col = uColLiquid * (uSkyAmb * 0.55 + uSunRad * max(uSunDir.y, 0.0) * 0.10) * S;
   } else {
     col = shadeSurface(albedo, Nn, V, sunLit, ao, lunar, spec, gloss);
   }
@@ -223,6 +212,6 @@ void main() {
     else if (uDebug < 2.5) col = vec3(S * ao) * 0.2;
     else col = (Nn * 0.5 + 0.5) * 0.2;
   }
-  oColor = vec4(col, 1.0);
+  oColor = vec4(col, (wet > 0.5 && uDebug < 0.5) ? 2.0 : 1.0);
   oDist  = vec4(dist, 0.0, 0.0, 1.0);
 }

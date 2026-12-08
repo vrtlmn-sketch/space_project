@@ -339,6 +339,7 @@ void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
     f.cloudDrift = o.cloudPhase;    f.cloudSoft  = o.cloudSoftness;
     f.cloudTint  = gSite.Inputs().planetColor;
   }
+  f.timeS = landHeadless ? 0.0f : (float)std::fmod(ImGui::GetTime(), 3600.0);
   gSite.Render(f);
 
   // A line of text, briefly: where you are, or why you could not land.

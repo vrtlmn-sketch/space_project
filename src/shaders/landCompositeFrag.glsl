@@ -1,15 +1,15 @@
 #version 460 core
 // ─── Landing site over the space scene ──────────────────────────────────────
 // The ground was drawn into its own buffer. Here it goes on top of the sky the
-// rest of the renderer already drew, and if the planet has air that air is
-// marched from the eye: to the ground where there is ground (distance haze),
-// to the top of the atmosphere where there is not (the sky itself).
-// Same density law and coefficients as atmosphereFrag.glsl, so the sky from
-// the ground belongs to the atmosphere seen from orbit.
+// rest of the renderer already drew. If the planet has air, that air is marched
+// from the eye (to the ground for distance haze, to the top of the atmosphere
+// for the sky itself), clouds are marched where the ray crosses their layer,
+// and open water mirrors that same sky by asking for it a second time along
+// the reflected ray.
 in vec2 vUV;
 out vec4 FragColor;
 
-uniform sampler2D uColor;       // ground radiance, a = covered
+uniform sampler2D uColor;       // ground radiance, a = 1 ground, 2 open water (rgb = the water's own colour)
 uniform sampler2D uDistTex;     // metres to the ground
 uniform mat3  uViewInv;         // view -> local
 uniform vec2  uTanHalf;         // tan(fov/2) * (aspect, 1)
@@ -20,12 +20,57 @@ uniform float uFalloff;
 uniform float uIntensity;
 uniform vec3  uScatter;
 uniform float uCamAlt;          // metres above the sphere
+uniform vec2  uCamXZ;           // where the eye stands on the site
 uniform vec3  uSunDir;
 uniform vec3  uSunCol;          // colour / d^2, before the air
-uniform vec3  uSkyAmb;         // light from the whole sky, for the undersides of clouds
-uniform vec4  uCloud;          // coverage (0 = none), whiteness, drift, softness
+uniform vec3  uSkyAmb;          // light from the whole sky
+uniform vec4  uCloud;           // coverage (0 = none), whiteness, drift, softness
 uniform vec3  uCloudTint;
-uniform vec2  uCloudAlt;       // base and top of the layer, metres
+uniform vec2  uCloudAlt;        // base and top of the layer, metres
+uniform float uTime;
+
+vec3 gSca, gExt;                // scattering and extinction per unit of depth
+
+const vec3 LUM = vec3(0.299, 0.587, 0.114);
+
+float dens(float alt) {
+  float a = clamp(alt / uThickM, 0.0, 1.0);
+  return exp(-a * uFalloff) * (1.0 - a);
+}
+// Altitude after going t along a ray that starts at altitude a0 with zenith cosine mu.
+float altAt(float a0, float mu, float t) {
+  float r0 = uRadiusM + a0;
+  return a0 + t * (2.0 * r0 * mu + t) / (sqrt(r0 * r0 + 2.0 * r0 * t * mu + t * t) + r0);
+}
+float shellDist(float a0, float mu, float h) {
+  float r0 = uRadiusM + a0, b = r0 * mu;
+  return -b + sqrt(max(b * b + (h - a0) * (2.0 * uRadiusM + h + a0), 0.0));
+}
+float exitDist(float a0, float mu) { return shellDist(a0, mu, uThickM); }
+bool hitsPlanet(float a0, float mu) {
+  if (mu >= 0.0) return false;
+  float r0 = uRadiusM + a0;
+  float b  = r0 * mu;
+  return b * b - a0 * (2.0 * uRadiusM + a0) > 0.0;
+}
+// How much of the sun a point sees past the planet's edge. Soft: the edge of
+// the planet's shadow in the air is the terminator, and it is wide.
+float sunVis(float al, float ms) {
+  if (ms >= 0.0) return 1.0;
+  float hc = (uRadiusM + al) * sqrt(max(1.0 - ms * ms, 0.0)) - uRadiusM;
+  return smoothstep(-0.006 * uThickM, 0.014 * uThickM, hc);
+}
+float sunDepth(float a0, float mu) {
+  float len = exitDist(a0, mu);
+  float od = 0.0;
+  const int NL = 8;
+  for (int i = 0; i < NL; ++i) {
+    float t = len * (float(i) + 0.5) / float(NL);
+    od += dens(altAt(a0, mu, t));
+  }
+  return od * len / float(NL) / uThickM;
+}
+float hg(float c, float g) { float k = 1.0 + g * g - 2.0 * g * c; return (1.0 - g * g) / (12.566 * k * sqrt(k)); }
 
 float ch(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float cn(vec3 x) {
@@ -39,166 +84,257 @@ float cfbm(vec3 p, int oct) {
   for (int i = 0; i < oct; ++i) { s += a * cn(p); p = p * 2.03 + vec3(17.1, 3.3, 9.7); a *= 0.5; }
   return s;
 }
-// Cloud density at a point: xz metres on the site, alt metres above the sphere.
-// A slow weather field says where clouds are at all; billows shape them, and
-// fine noise eats at their edges. Flat bases, rounded tops.
-float cloudDensity(vec2 xz, float alt, int oct) {
-  float hgt = (alt - uCloudAlt.x) / (uCloudAlt.y - uCloudAlt.x);
-  if (hgt <= 0.0 || hgt >= 1.0) return 0.0;
-  vec2  w  = xz + vec2(uCloud.z * 4000.0, uCloud.z * 900.0);
-  float weather = cfbm(vec3(w / 26000.0, 3.7), 3);
-  float cover = uCloud.x * (0.55 + 0.9 * weather);
-  float prof = smoothstep(0.0, 0.12, hgt) * smoothstep(1.0, 0.35 + 0.5 * weather, hgt);
-  vec3  q = vec3(w.x, alt * 1.6, w.y) / 5200.0;
-  float base = cfbm(q, 4);
-  float d = base * prof - mix(0.74, 0.24, clamp(cover, 0.0, 1.0));
-  if (d <= 0.0) return 0.0;
-  if (oct > 4) d -= 0.22 * cfbm(q * 6.1 + 4.0, 3) * (1.0 - smoothstep(0.0, 0.25, d));
-  return clamp(d / max(uCloud.w, 0.04), 0.0, 1.0);
-}
-float shellDist(float a0, float mu, float h) {
-  float r0 = uRadiusM + a0, b = r0 * mu;
-  return -b + sqrt(max(b * b + (h - a0) * (2.0 * uRadiusM + h + a0), 0.0));
-}
-float hg(float c, float g) { float k = 1.0 + g * g - 2.0 * g * c; return (1.0 - g * g) / (12.566 * k * sqrt(k)); }
 
-float dens(float alt) {
-  float a = clamp(alt / uThickM, 0.0, 1.0);
-  return exp(-a * uFalloff) * (1.0 - a);
-}
-// Altitude after going t along a ray that starts at altitude a0 with zenith cosine mu.
-float altAt(float a0, float mu, float t) {
-  float r0 = uRadiusM + a0;
-  return a0 + t * (2.0 * r0 * mu + t) / (sqrt(r0 * r0 + 2.0 * r0 * t * mu + t * t) + r0);
-}
-float exitDist(float a0, float mu) {
-  float r0 = uRadiusM + a0;
-  float b  = r0 * mu;
-  float c  = (uThickM - a0) * (2.0 * uRadiusM + uThickM + a0);     // Ra^2 - r0^2
-  return -b + sqrt(max(b * b + c, 0.0));
-}
-bool hitsPlanet(float a0, float mu) {
-  if (mu >= 0.0) return false;
-  float r0 = uRadiusM + a0;
-  float b  = r0 * mu;
-  return b * b - a0 * (2.0 * uRadiusM + a0) > 0.0;
-}
-float sunDepth(float a0, float mu) {
-  float len = exitDist(a0, mu);
-  float od = 0.0;
-  const int NL = 8;
-  for (int i = 0; i < NL; ++i) {
-    float t = len * (float(i) + 0.5) / float(NL);
-    od += dens(altAt(a0, mu, t));
-  }
-  return od * len / float(NL) / uThickM;
-}
-
-void main() {
-  vec4  g    = texture(uColor, vUV);
-  float gd   = texture(uDistTex, vUV).r;
-  bool  land = g.a > 0.5;
-  if (uHasAir < 0.5) {
-    if (!land) discard;
-    FragColor = vec4(g.rgb, 1.0);
-    return;
-  }
-  vec2 ndc = vUV * 2.0 - 1.0;
-  vec3 rd  = normalize(uViewInv * vec3(ndc * uTanHalf, -1.0));
-  float mu = rd.y;
-  float a0 = max(uCamAlt, 0.0);
-  float t1 = exitDist(a0, mu);
-  if (hitsPlanet(a0, mu)) {
-    float r0 = uRadiusM + a0, b = r0 * mu;
-    t1 = min(t1, -b - sqrt(max(b * b - a0 * (2.0 * uRadiusM + a0), 0.0)));
-  }
-  if (land) t1 = min(t1, gd);
-
-  vec3  coeffs = uScatter * 1.35;
-  const int NV = 28;
-  float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+// ── Air ──
+// Light scattered once toward the eye along a ray of length t1, plus what has
+// already bounced around the sky (which is what keeps twilight from being a
+// bright patch in a black dome), plus low haze that throws the sun's own
+// reddened light forward: the glow round a low sun.
+vec3 airMarch(float a0, vec3 rd, float t1, float dither, int NV, out float odOut) {
+  float mu = rd.y, sd = dot(rd, uSunDir);
+  float phR = 0.75 * (1.0 + sd * sd);
+  float phM = (0.8 * hg(sd, 0.80) + 0.2 * hg(sd, 0.30)) * 12.566;
+  // the sky's own second-hand light: follows the sun well below the horizon
+  float f = max(uFalloff, 0.1);
+  float vert = (1.0 - exp(-f)) / f - (1.0 - (1.0 + f) * exp(-f)) / (f * f);
+  float twi = smoothstep(-0.32, 0.03, uSunDir.y);
+  float am  = 1.0 / (max(uSunDir.y, 0.0) + 0.16);
+  vec3  ms  = 0.34 * (gSca / max(max(gSca.r, gSca.g), max(gSca.b, 1e-4))) * exp(-gExt * vert * am) * twi * twi;
   vec3  inS = vec3(0.0);
-  float od  = 0.0;
-  float tp  = 0.0;
-  float sd  = dot(rd, uSunDir);
-  float phase = 0.75 * (1.0 + sd * sd) + 1.5 * pow(max(sd, 0.0), 8.0);
+  float od = 0.0, tp = 0.0;
   for (int i = 0; i < NV; ++i) {
-    // steps grow along the ray: the air near the eye matters most
     float f1 = (float(i) + 1.0) / float(NV);
-    float tn = t1 * f1 * f1;
+    float tn = t1 * f1 * f1;                       // steps grow: the air near the eye matters most
     float tm = mix(tp, tn, dither);
     float al = altAt(a0, mu, tm);
     float dn = dens(al);
     float seg = (tn - tp) / uThickM;
     od += dn * seg;
-    // the sun as seen from this point
-    float r0 = uRadiusM + a0;
-    float rr = uRadiusM + al;
-    float ms = (uSunDir.y * r0 + tm * sd) / rr;
-    if (!hitsPlanet(al, ms))
-      inS += exp(-(od + sunDepth(al, ms)) * coeffs) * dn * seg * phase;
+    vec3  Tv = exp(-od * gExt);
+    float msun = (uSunDir.y * (uRadiusM + a0) + tm * sd) / (uRadiusM + al);
+    float vis = sunVis(al, msun);
+    if (vis > 0.001)
+      inS += Tv * exp(-sunDepth(al, msun) * gExt) * vis * dn * seg * (gSca * phR + vec3(0.09) * phM * dn);
+    inS += Tv * dn * seg * gSca * ms;
     tp = tn;
   }
-  vec3  air   = uSunCol * inS * coeffs * uIntensity;
-  float alpha = clamp(1.0 - exp(-od * dot(coeffs, vec3(0.299, 0.587, 0.114))), 0.0, 1.0);
-  if (land) { FragColor = vec4(g.rgb * exp(-od * coeffs) + air, 1.0); return; }
+  odOut = od;
+  return uSunCol * inS * uIntensity;
+}
+vec3 sunAt(float a0, float mu, float sd, float t, float al) {
+  float msun = (uSunDir.y * (uRadiusM + a0) + t * sd) / (uRadiusM + al);
+  float vis = sunVis(al, msun);
+  return (vis > 0.001) ? uSunCol * exp(-sunDepth(al, msun) * gExt) * vis : vec3(0.0);
+}
+// what the air between the eye and a point t away lets through
+vec3 airTrans(float a0, float mu, float t) {
+  float od = 0.0;
+  for (int i = 0; i < 6; ++i) od += dens(altAt(a0, mu, t * (float(i) + 0.5) / 6.0));
+  return exp(-od * t / 6.0 / uThickM * gExt);
+}
 
-  // By day the sky outshines the stars; the sun itself stays.
-  float lumAir = dot(air, vec3(0.299, 0.587, 0.114));
-  float lumSun = max(dot(uSunCol, vec3(0.299, 0.587, 0.114)), 1e-20);
-  float day = smoothstep(0.003, 0.05, lumAir / lumSun) * (1.0 - smoothstep(0.99985, 0.99996, sd));
-  alpha = max(alpha, day);
-
-  // ── Clouds: a layer marched where the ray crosses it ──
-  vec3  rgb = air;
-  if (uCloud.x > 0.001 && a0 < uCloudAlt.x && mu > 0.004) {
-    float c0 = shellDist(a0, mu, uCloudAlt.x), c1 = shellDist(a0, mu, uCloudAlt.y);
-    c1 = min(c1, c0 + 60000.0);
-    const int NC = 56;
-    float dt = (c1 - c0) / float(NC);
-    float Tc = 1.0, tSum = 0.0, wSum = 0.0;
-    vec3  C = vec3(0.0);
-    float ph = mix(hg(sd, 0.72), hg(sd, -0.25), 0.35) * 12.566;
-    vec3  white = mix(uCloudTint, vec3(1.0), uCloud.y);
-    for (int i = 0; i < NC && Tc > 0.02; ++i) {
-      float t = c0 + (float(i) + dither) * dt;
-      float al = altAt(a0, mu, t);
-      vec2  xz = rd.xz * t;
-      float dn = cloudDensity(xz, al, 5);
-      if (dn <= 0.001) continue;
-      // toward the sun: how much cloud is in the way
-      float ld = 0.0;
-      float ls = (uCloudAlt.y - uCloudAlt.x) * 0.16;
-      for (int k = 1; k <= 5; ++k) {
-        float tt = ls * float(k) * (0.6 + 0.4 * float(k) / 5.0);
-        ld += cloudDensity(xz + uSunDir.xz * tt, al + uSunDir.y * tt, 3) * ls;
-      }
-      const float kExt = 0.012;                         // per metre at full density
-      float ms2 = (uSunDir.y * (uRadiusM + a0) + t * sd) / (uRadiusM + al);
-      vec3  sunHere = hitsPlanet(al, ms2) ? vec3(0.0) : uSunCol * exp(-sunDepth(al, ms2) * coeffs);
-      // Light inside a cloud is scattered many times: each bounce reaches
-      // deeper and forgets more of where the sun is.
-      float tau = ld * kExt;
-      float hgt = (al - uCloudAlt.x) / (uCloudAlt.y - uCloudAlt.x);
-      float e = 0.55 * exp(-tau) * ph + 0.30 * exp(-0.22 * tau) + 0.14 * exp(-0.04 * tau);
-      e *= mix(0.55, 1.0, 1.0 - exp(-dn * 4.0 - tau * 1.5));      // thin edges facing the eye are darker
-      vec3  L = sunHere * e + uSkyAmb * (0.55 + 0.45 * hgt) + sunHere * max(uSunDir.y, 0.0) * 0.05 * (1.0 - hgt);
-      float a = 1.0 - exp(-dn * kExt * dt);
-      C += Tc * a * L * white;
-      tSum += Tc * a * t; wSum += Tc * a;
-      Tc *= 1.0 - a;
-    }
-    if (wSum > 1e-4) {
-      // the air between here and the cloud: it fades toward the sky near the horizon
-      float tc = tSum / wSum;
-      float odc = 0.0;
-      for (int i = 0; i < 6; ++i) odc += dens(altAt(a0, mu, tc * (float(i) + 0.5) / 6.0));
-      odc *= tc / 6.0 / uThickM;
-      vec3  f = exp(-odc * coeffs);
-      float cov = 1.0 - Tc;
-      rgb = air * (1.0 - cov * dot(f, vec3(0.299, 0.587, 0.114))) + C * f;
-      alpha = 1.0 - (1.0 - alpha) * Tc;
-    }
+// ── Clouds ──
+// A slow weather field says where clouds are at all and how tall they grow;
+// billows shape them; finer, sharper noise eats at their edges so no two are
+// the same soft blob. Flat bases, uneven tops.
+float cloudDensity(vec2 xz, float alt, int oct) {
+  float hgt = (alt - uCloudAlt.x) / (uCloudAlt.y - uCloudAlt.x);
+  if (hgt <= 0.0 || hgt >= 1.0) return 0.0;
+  vec2  w  = xz + vec2(uCloud.z * 4000.0 + uTime * 18.0, uCloud.z * 900.0 + uTime * 5.0);
+  float weather = cfbm(vec3(w / 34000.0, 3.7), 3);
+  float cover = clamp(uCloud.x * (0.25 + 1.5 * weather), 0.0, 1.0);
+  float tall  = cn(vec3(w / 7000.0 + 40.0, 9.1));
+  float topH  = mix(0.28, 1.0, smoothstep(0.40, 0.80, tall) * smoothstep(0.35, 0.65, weather)) ;
+  float prof  = smoothstep(0.0, 0.06, hgt) * smoothstep(topH, topH * 0.40, hgt);
+  if (prof <= 0.0) return 0.0;
+  vec3  q = vec3(w.x, alt * 1.25, w.y) / 3800.0 + vec3(0.0, uTime * 0.004, 0.0);   // they also slowly change shape
+  float d = cfbm(q, 4) * prof - mix(0.74, 0.26, cover);
+  if (d <= 0.0) return 0.0;
+  if (oct > 3) {
+    float e1 = cfbm(q * 4.7 + 4.0, 3);
+    d -= 0.26 * abs(2.0 * e1 - 1.0) * (1.0 - smoothstep(0.0, 0.32, d));
+    float e2 = cfbm(q * 15.0 + 11.0, 2);
+    d -= 0.10 * e2 * (1.0 - smoothstep(0.0, 0.14, d));
   }
-  FragColor = vec4(rgb, alpha);
+  return clamp(d / max(uCloud.w * 0.55, 0.03), 0.0, 1.0);
+}
+
+void addCirrus(float a0, vec3 rd, inout vec3 rgb, inout float alpha) {
+  float mu = rd.y;
+  if (mu < 0.015) return;
+  float hC = uCloudAlt.y * 2.2;
+  if (a0 > hC) return;
+  float t  = shellDist(a0, mu, hC);
+  vec2  w  = uCamXZ + rd.xz * t + vec2(uCloud.z * 9000.0 + uTime * 22.0, uTime * 5.0);
+  // long streaks: noise stretched along the wind, bent by a slow warp
+  vec2  p  = vec2(w.x * 0.88 + w.y * 0.47, -w.x * 0.47 + w.y * 0.88);
+  vec2  wp = p + 9000.0 * vec2(cn(vec3(p / 60000.0, 1.0)), cn(vec3(p / 60000.0, 6.0)));
+  float n  = cfbm(vec3(wp / vec2(52000.0, 9000.0), 2.3), 5);
+  float m  = cfbm(vec3(p / 90000.0, 7.9), 2);
+  float d  = smoothstep(0.46, 0.78, n) * smoothstep(0.30, 0.62, m + (uCloud.x - 0.45) * 0.6);
+  d *= 0.6 + 0.4 * cfbm(vec3(wp / vec2(9000.0, 2500.0), 4.1), 3);
+  float a = clamp(d * 0.75, 0.0, 0.85) * smoothstep(0.015, 0.10, mu);
+  if (a < 0.003) return;
+  float sd = dot(rd, uSunDir);
+  vec3  L = sunAt(a0, mu, sd, t, hC) * (0.38 + 0.62 * (0.7 * hg(sd, 0.70) + 0.3 * hg(sd, -0.2)) * 12.566 * 0.35)
+          + uSkyAmb * 0.55;
+  vec3  f = airTrans(a0, mu, t);
+  rgb = rgb * (1.0 - a * dot(f, LUM)) + L * mix(uCloudTint, vec3(1.0), uCloud.y) * a * f;
+  alpha = 1.0 - (1.0 - alpha) * (1.0 - a);
+}
+
+void addClouds(float a0, vec3 rd, float dither, int NC, inout vec3 rgb, inout float alpha) {
+  float mu = rd.y;
+  if (a0 >= uCloudAlt.x || mu <= 0.004) return;
+  float c0 = shellDist(a0, mu, uCloudAlt.x), c1 = shellDist(a0, mu, uCloudAlt.y);
+  c1 = min(c1, c0 + 70000.0);
+  float dt = (c1 - c0) / float(NC);
+  float Tc = 1.0, tSum = 0.0, wSum = 0.0;
+  vec3  C = vec3(0.0);
+  float sd = dot(rd, uSunDir);
+  float ph = mix(hg(sd, 0.78), hg(sd, -0.25), 0.30) * 12.566;
+  vec3  white = mix(uCloudTint, vec3(1.0), uCloud.y);
+  const float kExt = 0.010;                           // per metre at full density, toward the eye
+  const float kSun = 0.0035;                          // toward the sun: softer, standing in for the light that goes round
+  for (int i = 0; i < NC && Tc > 0.02; ++i) {
+    float t = c0 + (float(i) + dither) * dt;
+    float al = altAt(a0, mu, t);
+    vec2  xz = uCamXZ + rd.xz * t;
+    float dn = cloudDensity(xz, al, 5);
+    if (dn <= 0.001) continue;
+    float ld = 0.0;
+    float ls = (uCloudAlt.y - uCloudAlt.x) * 0.10;
+    for (int k = 1; k <= 4; ++k) {
+      float tt = ls * float(k) * (0.5 + 0.5 * float(k) / 4.0);
+      ld += cloudDensity(xz + uSunDir.xz * tt, al + uSunDir.y * tt, 3) * ls * (0.5 + 0.25 * float(k));
+    }
+    float tau = ld * kSun;
+    float hgt = (al - uCloudAlt.x) / (uCloudAlt.y - uCloudAlt.x);
+    vec3  sunHere = sunAt(a0, mu, sd, t, al);
+    // Light inside a cloud is scattered many times: each bounce reaches
+    // deeper and forgets more of where the sun is.
+    float e = 0.50 * exp(-tau) * ph + 0.42 * exp(-0.30 * tau) + 0.22 * exp(-0.06 * tau);
+    e *= mix(0.60, 1.0, 1.0 - exp(-dn * 5.0 - tau * 2.0));        // thin edges toward the eye are a little darker
+    vec3  L = sunHere * e + uSkyAmb * (0.50 + 0.50 * hgt)
+            + sunHere * max(uSunDir.y, 0.0) * 0.06 * (1.0 - hgt);  // the lit ground below
+    float a = 1.0 - exp(-dn * kExt * dt);
+    C += Tc * a * L * white;
+    tSum += Tc * a * t; wSum += Tc * a;
+    Tc *= 1.0 - a;
+  }
+  if (wSum > 1e-4) {
+    vec3  f = airTrans(a0, mu, tSum / wSum);
+    rgb = rgb * (1.0 - (1.0 - Tc) * dot(f, LUM)) + C * f;
+    alpha = 1.0 - (1.0 - alpha) * Tc;
+  }
+}
+
+// The sky in a direction: rgb, and how much of the space scene it hides.
+vec4 sky(float a0, vec3 rd, float dither, int NV, int NC) {
+  float mu = rd.y;
+  float t1 = exitDist(a0, mu);
+  if (hitsPlanet(a0, mu)) {
+    float r0 = uRadiusM + a0, b = r0 * mu;
+    t1 = min(t1, -b - sqrt(max(b * b - a0 * (2.0 * uRadiusM + a0), 0.0)));
+  }
+  float od;
+  vec3  rgb = airMarch(a0, rd, t1, dither, NV, od);
+  float alpha = clamp(1.0 - exp(-od * dot(gExt, LUM)), 0.0, 1.0);
+  // By day the sky outshines the stars; the sun itself stays.
+  float lumSun = max(dot(uSunCol, LUM), 1e-20);
+  float day = smoothstep(0.0015, 0.03, dot(rgb, LUM) / lumSun) * (1.0 - smoothstep(0.99985, 0.99996, dot(rd, uSunDir)));
+  alpha = max(alpha, day);
+  if (uCloud.x > 0.001) {
+    addCirrus(a0, rd, rgb, alpha);
+    if (NC > 0) addClouds(a0, rd, dither, NC, rgb, alpha);
+  }
+  return vec4(rgb, alpha);
+}
+
+// ── Water ──
+// Slope of the sea at a point: a dozen wave trains from long swell to ripples,
+// each running its own way. Trains too fine for this pixel are left out of the
+// slope and counted in `rough` instead: far water is not flat, it is a blur of
+// facets, and that is what stretches a reflection into a path.
+vec2 waterSlope(vec2 xz, float fw, out float rough) {
+  vec2 s = vec2(0.0);
+  rough = 0.0006;
+  vec2 q = xz + 2.5 * (vec2(cn(vec3(xz / 19.0, 0.5)), cn(vec3(xz / 19.0, 5.5))) - 0.5)
+              + 14.0 * (vec2(cn(vec3(xz / 130.0, 2.5)), cn(vec3(xz / 130.0, 8.5))) - 0.5);
+  float L = 70.0;
+  for (int i = 0; i < 13; ++i) {
+    float fi = float(i);
+    float an = 0.6 + (fract(sin(fi * 12.9898) * 43758.5453) - 0.5) * (1.3 + 0.22 * fi);
+    vec2  d  = vec2(cos(an), sin(an));
+    float k  = 6.2831853 / L;
+    float st = 0.050 + 0.035 * fract(sin(fi * 78.233) * 9631.7);       // steepness
+    if (i < 2) st *= 0.5;
+    float keep = smoothstep(0.55, 0.14, fw / L);
+    float phs = dot(d, q) * k + uTime * sqrt(9.81 * k) + fi * 1.7;
+    s += d * st * cos(phs) * keep;
+    rough += 0.5 * st * st * (1.0 - keep * keep);
+    L *= 0.64;
+  }
+  return s;
+}
+vec3 shadeWater(float a0, vec3 rd, float gd, vec3 body, float dither) {
+  vec2  xz = uCamXZ + rd.xz * gd;
+  float px = 2.0 * uTanHalf.y / float(textureSize(uColor, 0).y);
+  float fw = gd * px * 1.5;
+  float rough;
+  vec2  sl = waterSlope(xz, fw, rough);
+  vec3  N  = normalize(vec3(-sl.x, 1.0, -sl.y));
+  vec3  V  = -rd;
+  float sg = sqrt(rough);
+  // The facets a grazing eye sees are the ones tilted toward it.
+  float nv = max(dot(N, V), 0.0) + 0.55 * sg;
+  float fres = 0.02 + 0.98 * pow(1.0 - min(nv, 1.0), 5.0);
+  vec3  R = reflect(rd, N);
+  R.y = abs(R.y) + 1.1 * sg + 0.012;
+  R = normalize(R);
+  vec3 refl = vec3(0.0);
+  vec3 sunT = uSunCol;
+  if (uHasAir > 0.5) {
+    refl = sky(a0, R, dither, 12, 22).rgb;
+    float msun = uSunDir.y;
+    sunT = uSunCol * exp(-sunDepth(a0, msun) * gExt) * sunVis(a0, msun);
+  }
+  // the sun's own reflection, spread over every facet that could send it here
+  vec3  H  = normalize(uSunDir + V);
+  float nh = max(dot(N, H), 1e-3);
+  float tan2 = (1.0 - nh * nh) / (nh * nh);
+  float s2 = rough + 0.004;
+  float glit = exp(-tan2 / (2.0 * s2)) / (25.13 * s2 * max(V.y + sg, 0.04));
+  float fh = 0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+  return mix(body, refl, fres) + sunT * glit * fh * step(0.0, uSunDir.y + 0.02);
+}
+
+void main() {
+  vec4  g     = texture(uColor, vUV);
+  float gd    = texture(uDistTex, vUV).r;
+  bool  land  = g.a > 0.5;
+  bool  water = g.a > 1.5;
+  bool  air   = uHasAir > 0.5;
+  if (!air && !land) discard;
+
+  gSca = uScatter * 1.35;
+  // Ozone: takes green and orange out of long paths. It is what makes the sky
+  // overhead stay blue at dusk and the low sun go red instead of yellow.
+  float blue = clamp((uScatter.b - uScatter.r) / max(uScatter.b, 1e-3), 0.0, 1.0);
+  gExt = gSca + vec3(0.085, 0.170, 0.016) * blue;
+
+  vec2  ndc = vUV * 2.0 - 1.0;
+  vec3  rd  = normalize(uViewInv * vec3(ndc * uTanHalf, -1.0));
+  float a0  = max(uCamAlt, 0.0);
+  float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+
+  if (!land) { FragColor = sky(a0, rd, dither, 28, 64); return; }
+  vec3 col = g.rgb;
+  if (water) col = shadeWater(a0, rd, gd, g.rgb, dither);
+  if (air) {
+    float od;
+    vec3 ins = airMarch(a0, rd, gd, dither, 20, od);
+    col = col * exp(-od * gExt) + ins;
+  }
+  FragColor = vec4(col, 1.0);
 }

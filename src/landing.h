@@ -37,6 +37,7 @@ struct LandFrame {
   int    debug{0};
   float cloudCover{0.0f}, cloudWhite{1.0f}, cloudDrift{0.0f}, cloudSoft{0.18f};   // 0 cover = no clouds
   vec3  cloudTint{1, 1, 1};
+  float timeS{0.0f};          // seconds, for waves and drifting cloud
 };
 
 class LandingSite {

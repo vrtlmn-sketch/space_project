@@ -794,6 +794,9 @@ void LandingSite::Render(const LandFrame& f) {
   // ── the sun, through the air ──
   const Air air{ in.radiusM, std::max((double)f.thickM, 1.0), (double)f.falloff };
   const double coef[3] = { f.scatter.x * 1.35, f.scatter.y * 1.35, f.scatter.z * 1.35 };
+  // Extinction is scattering plus ozone (the same numbers as the composite shader).
+  const double ozBlue = std::clamp((double)(f.scatter.z - f.scatter.x) / std::max((double)f.scatter.z, 1e-3), 0.0, 1.0);
+  const double ext[3] = { coef[0] + 0.085 * ozBlue, coef[1] + 0.170 * ozBlue, coef[2] + 0.016 * ozBlue };
   const double alt = std::max((double)f.camAltM, 0.0);
   vec3 sunRad = f.sunCol;
   vec3 skyAmb{0, 0, 0}, skyHor{0, 0, 0}, skyZen{0, 0, 0};
@@ -801,8 +804,8 @@ void LandingSite::Render(const LandFrame& f) {
     if (air.hitsPlanet(alt, f.sunDir.y)) sunRad = vec3{0, 0, 0};
     else {
       const double od = air.sunDepth(alt, f.sunDir.y);
-      sunRad = vec3{ (float)(f.sunCol.x * std::exp(-od * coef[0])), (float)(f.sunCol.y * std::exp(-od * coef[1])),
-                     (float)(f.sunCol.z * std::exp(-od * coef[2])) };
+      sunRad = vec3{ (float)(f.sunCol.x * std::exp(-od * ext[0])), (float)(f.sunCol.y * std::exp(-od * ext[1])),
+                     (float)(f.sunCol.z * std::exp(-od * ext[2])) };
     }
     // Sky brightness in a direction: the same single scattering the composite marches.
     auto sky = [&](double dx, double dy, double dz) {
@@ -820,7 +823,7 @@ void LandingSite::Render(const LandFrame& f) {
         const double ms = (f.sunDir.y * (air.R + alt) + tm * sd) / (air.R + al);
         if (!air.hitsPlanet(al, ms)) {
           const double so = air.sunDepth(al, ms);
-          for (int c = 0; c < 3; ++c) acc[c] += std::exp(-(od + so) * coef[c]) * dn * seg * phase;
+          for (int c = 0; c < 3; ++c) acc[c] += std::exp(-(od + so) * ext[c]) * dn * seg * phase;
         }
         tp = tn;
       }
@@ -1026,13 +1029,15 @@ void LandingSite::Render(const LandFrame& f) {
   c.f("uFalloff", f.falloff); c.f("uIntensity", f.intensity);
   c.v3("uScatter", f.scatter);
   c.f("uCamAlt", f.camAltM);
+  c.f2("uCamXZ", (float)cx, (float)cz);
+  c.f("uTime", f.timeS);
   c.v3("uSunDir", f.sunDir); c.v3("uSunCol", f.sunCol);
   c.v3("uSkyAmb", skyAmb);
   c.f4("uCloud", in.hasAir ? f.cloudCover : 0.0f, f.cloudWhite, f.cloudDrift, f.cloudSoft);
   c.v3("uCloudTint", f.cloudTint);
   {
     const float base = (float)std::max(1200.0, in.radiusM * 2.4e-4);
-    c.f2("uCloudAlt", base, base * 2.7f);
+    c.f2("uCloudAlt", base, base * 3.4f);
   }
   glBindVertexArray(m.vaoTri);
   glDrawArrays(GL_TRIANGLES, 0, 3);
