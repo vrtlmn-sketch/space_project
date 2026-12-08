@@ -288,6 +288,7 @@ struct SceneSettings {
   // nearStarStops: most a star particle right next to the camera may gain in
   // brightness once it can no longer grow, in stops.
   float glareLimit{6.0f};
+  float reflGlareLimit{1.5f};
   float nearStarStops{4.0f};
   bool  autoExposure{true};
   float aeLimit{0.18f};

@@ -1645,6 +1645,7 @@ int main(int argc, char** argv) {
     renderer.starFieldStops     = s.starFieldStops;
     renderer.pointObjectStops   = s.pointObjectStops;
     renderer.glareLimit         = s.glareLimit;
+    renderer.reflGlareLimit     = s.reflGlareLimit;
     renderer.nearStarStops      = s.nearStarStops;
     renderer.autoExposure       = s.autoExposure;
     renderer.aeLimit            = s.aeLimit;
@@ -1883,6 +1884,7 @@ int main(int argc, char** argv) {
     s.starFieldStops     = renderer.starFieldStops;
     s.pointObjectStops   = renderer.pointObjectStops;
     s.glareLimit         = renderer.glareLimit;
+    s.reflGlareLimit     = renderer.reflGlareLimit;
     s.nearStarStops      = renderer.nearStarStops;
     s.autoExposure       = renderer.autoExposure;
     s.aeLimit            = renderer.aeLimit;

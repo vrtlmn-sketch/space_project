@@ -16,18 +16,32 @@ uniform float     uGlareLimit;
 uniform int       uAutoExposure;
 uniform sampler2D uAeExposure;  // 1x1 R32F, written by aeExposureFrag
 uniform float     uExposure;    // manual exposure (used when auto is off)
+// Planets and moons reflect light, they do not make it: inside their screen
+// discs the limit is this lower one.
+uniform int       uReflCount;
+uniform vec4      uReflDiscs[16];   // xy = centre (pixels), z = radius
+uniform float     uReflGlare;
+uniform vec2      uSceneSize;
 
 void main() {
   vec3 c  = texture(uTexture, vUV).rgb;
   float br = max(c.r, max(c.g, c.b));
   // Keep only the energy above the threshold (soft, energy-preserving).
   float contrib = max(br - uThreshold, 0.0) / max(br, 1e-4);
-  if (uGlareLimit > 0.0) {
+  float limit = uGlareLimit;
+  if (uReflGlare > 0.0 && (limit <= 0.0 || uReflGlare < limit)) {
+    vec2 p = vUV * uSceneSize;
+    float inside = 0.0;
+    for (int i = 0; i < uReflCount; ++i)
+      inside = max(inside, 1.0 - smoothstep(uReflDiscs[i].z, uReflDiscs[i].z + 1.5, distance(p, uReflDiscs[i].xy)));
+    if (inside > 0.0) limit = (limit > 0.0) ? mix(limit, uReflGlare, inside) : mix(1e6, uReflGlare, inside);
+  }
+  if (limit > 0.0) {
     float exposure = (uAutoExposure != 0) ? texelFetch(uAeExposure, ivec2(0), 0).r : uExposure;
     float x    = br * contrib * exposure;            // what this pixel hands on, exposed
-    float knee = 0.75 * uGlareLimit;
+    float knee = 0.75 * limit;
     if (x > knee) {
-      float capped = knee + (uGlareLimit - knee) * (1.0 - exp(-(x - knee) / (uGlareLimit - knee)));
+      float capped = knee + (limit - knee) * (1.0 - exp(-(x - knee) / (limit - knee)));
       contrib *= capped / x;
     }
   }

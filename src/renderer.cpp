@@ -604,10 +604,10 @@ static void AppendRtRings(const RenderedObject& ro, const double camT[3],
 // term inside this body's screen disc. Free meshes are skipped: their bounding
 // sphere is far larger than the visible hull, so the disc would blank a circle
 // of legitimate rim light around a ship.
-void Renderer::AddRimOccluder(const RenderedObject& ro) {
+void Renderer::AddRimOccluder(const RenderedObject& ro, bool reflects) {
   if (!realisticRasterView) return;              // rim light only exists in the raster path
   if (ro.isFreeMesh() || ro.isNebulaVolume || ro.sphereRadius() <= 0.0f) return;
-  rimOccluders.push_back(RimOccluder{ CameraRelative(ro.coordinates), ro.sphereRadius() });
+  rimOccluders.push_back(RimOccluder{ CameraRelative(ro.coordinates), ro.sphereRadius(), reflects });
 }
 
 // The per-frame look settings a cloud draw reads off its RenderedObject.
@@ -1838,7 +1838,7 @@ void Renderer::DrawPhysicsObject(RenderedObject& ro, float mass, float temperatu
       ro.uploadPlanetColor(color);
       ro.realisticShading = realisticRasterView;
       ro.renderMesh(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight);
-      AddRimOccluder(ro);
+      AddRimOccluder(ro, objectType != 1.0f && objectType != 3.0f);
       if (objectType != 1.0f && objectType != 3.0f) NoteLitBodyForExposure(ro);   // RT type codes: not a star, not a black hole
     }
   }
@@ -5342,6 +5342,17 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
       ImGui::SetTooltip("How bright a far planet or star that is only a dot comes out, against\n"
                         "the star field. 0 = exactly star brightness; a little above 0 = barely\n"
                         "brighter than the stars. Resolved planets are unaffected.");
+    PropLabel("Reflected Glare");
+    {
+      char lbl[48];
+      if (reflGlareLimit > 0.0f) std::snprintf(lbl, sizeof(lbl), "%.1fx white", reflGlareLimit);
+      else                       std::snprintf(lbl, sizeof(lbl), "Same as Glare Limit");
+      ImGui::SliderFloat("##reflglare", &reflGlareLimit, 0.0f, 16.0f, lbl, ImGuiSliderFlags_NoRoundToFormat);
+    }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("The glare limit for planets and moons, which only reflect light.\n"
+                        "Lower = a moon in a dark sky is a bright disc with a small glow,\n"
+                        "not a second sun. Stars and far dots are not affected.");
     PropLabel("Glare Limit");
     {
       char lbl[48];
@@ -10383,6 +10394,31 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
     if ((l = glGetUniformLocation(bloomPrefilterProgram, "uAeExposure")) >= 0) glUniform1i(l, 5);
     glActiveTexture(GL_TEXTURE5); glBindTexture(GL_TEXTURE_2D, aeTex);
     glActiveTexture(GL_TEXTURE0);
+    // Planets and moons only reflect light: where one is on screen, less of it
+    // is handed to the glare. Same projection as the tonemap's discs below.
+    static const float envRefl = []{ const char* e = std::getenv("REFL_GLARE"); return e ? (float)std::atof(e) : -1.0f; }();
+    const float refl = envRefl >= 0.0f ? envRefl : reflGlareLimit;
+    constexpr int kMaxRefl = 16;
+    struct Disc { float x, y, r; };
+    std::vector<Disc> cand;
+    if (refl > 0.0f)
+      for (const RimOccluder& oc : rimOccluders) {
+        if (!oc.reflects) continue;
+        float sx, sy, esx, esy, pr = 2.0f;
+        if (!RelToScreen(oc.rel, sx, sy)) continue;
+        const float effR = oc.radius * 1.06f;
+        if (RelToScreen({oc.rel.x + camMatrix[0]*effR, oc.rel.y + camMatrix[1]*effR, oc.rel.z + camMatrix[2]*effR}, esx, esy))
+          pr = std::max(std::sqrt((esx - sx) * (esx - sx) + (esy - sy) * (esy - sy)) + 1.0f, 2.0f);
+        cand.push_back(Disc{ sx - sceneImageOffX, (float)sceneRenderH - (sy - sceneImageOffY), pr });
+      }
+    std::sort(cand.begin(), cand.end(), [](const Disc& a, const Disc& b) { return a.r > b.r; });
+    const int nd = std::min((int)cand.size(), kMaxRefl);
+    float discs[kMaxRefl * 4] = {0};
+    for (int i = 0; i < nd; i++) { discs[i*4] = cand[i].x; discs[i*4+1] = cand[i].y; discs[i*4+2] = cand[i].r; discs[i*4+3] = 1.0f; }
+    if ((l = glGetUniformLocation(bloomPrefilterProgram, "uReflCount")) >= 0) glUniform1i(l, nd);
+    if (nd > 0 && (l = glGetUniformLocation(bloomPrefilterProgram, "uReflDiscs")) >= 0) glUniform4fv(l, kMaxRefl, discs);
+    if ((l = glGetUniformLocation(bloomPrefilterProgram, "uReflGlare")) >= 0) glUniform1f(l, refl);
+    if ((l = glGetUniformLocation(bloomPrefilterProgram, "uSceneSize")) >= 0) glUniform2f(l, (float)sceneRenderW, (float)sceneRenderH);
   }
   glDrawArrays(GL_TRIANGLES, 0, 6);
 

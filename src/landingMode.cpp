@@ -471,11 +471,11 @@ void Renderer::StepLanding(std::vector<PhysicsObject>& physicsObjects) {
       glfwGetCursorPos(window, &x, &y);
       const double dx = x - flightLastX, dy = y - flightLastY;
       flightLastX = x; flightLastY = y;
-      const float sens = 0.0026f * std::clamp(zoom / 60.0f, 0.05f, 1.5f);
+      const float sens = 0.0026f * std::clamp(zoom / 60.0f, 1e-7f, 1.5f);
       landYaw   += (float)dx * sens;
       landPitch -= (float)dy * sens;
     }
-    const float rs = 1.4f * dt * std::clamp(zoom / 60.0f, 0.05f, 1.5f);
+    const float rs = 1.4f * dt * std::clamp(zoom / 60.0f, 1e-7f, 1.5f);
     if (glfwGetKey(window, GLFW_KEY_LEFT)  == GLFW_PRESS) landYaw   -= rs;
     if (glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) landYaw   += rs;
     if (glfwGetKey(window, GLFW_KEY_UP)    == GLFW_PRESS) landPitch += rs;
@@ -496,7 +496,7 @@ void Renderer::StepLanding(std::vector<PhysicsObject>& physicsObjects) {
     landPos[0] = std::clamp(landPos[0], -lim, lim);
     landPos[2] = std::clamp(landPos[2], -lim, lim);
     if (std::abs(zoomScrollAccum) > 1e-4) {
-      zoom = std::clamp(zoom * (float)std::exp(-zoomScrollAccum * 0.08), 4.0f, 100.0f);
+      zoom = std::clamp(zoom * (float)std::exp(-zoomScrollAccum * 0.08), 0.00001f, 120.0f);
       zoomScrollAccum = 0.0;
     }
   }

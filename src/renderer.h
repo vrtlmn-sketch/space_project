@@ -257,14 +257,14 @@ private:
   // Solid bodies drawn this frame, whose screen discs cancel the dust glow.
   // Camera-relative and in DOUBLE: an absolute world float quantises to ~1e8 AU
   // out in a universe, which would put the disc nowhere near the planet.
-  struct RimOccluder { dvec3 rel; float radius; };
+  struct RimOccluder { dvec3 rel; float radius; bool reflects{false}; };   // reflects: a body lit by a star, not a light itself
   std::vector<RimOccluder> rimOccluders;
   // Outer pass's lists, parked while a record/snap pass builds its own.
   std::vector<RenderedObject*> recSavedRimClouds;
   std::vector<RimOccluder>     recSavedRimOccluders;
   // ONE definition of what counts as an occluder — the push used to live only in
   // Renderer::Draw, which planets never reach, so it never actually ran.
-  void AddRimOccluder(const RenderedObject& ro);
+  void AddRimOccluder(const RenderedObject& ro, bool reflects = false);
   GLuint dustDensFBO{0}, dustDensTex{0};
   int    dustDensW{0}, dustDensH{0};
 
@@ -845,7 +845,8 @@ public:
   // dimming plus this many stops. 0 = exactly star scale. Applied only to the dot,
   // fading out by the mesh handover so resolving into a disc never pops. Not saved.
   float pointObjectStops{1.7f};
-  float glareLimit{6.0f};      // times over white a pixel may feed into bloom and spikes (0 = off)
+  float glareLimit{6.0f};
+  float reflGlareLimit{1.5f};  // the same limit for bodies that only reflect light: planets and moons (0 = same as Glare Limit)      // times over white a pixel may feed into bloom and spikes (0 = off)
   float nearStarStops{4.0f};   // cap on a near star particle's brightness gain, in stops
   // How far exposure rises to undo the star field dimming: what auto exposure
   // gives a frame of stars, and what manual Exposure always applies, so turning
