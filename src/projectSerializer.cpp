@@ -36,7 +36,8 @@ static vec3 jsonToVec3(const json& j) {
 // recipe saved before a dial existed loads with that dial at its default.
 static json surfaceToJson(const SurfaceRecipe& r) {
   return json{
-    {"seed", r.seed},
+    {"seed", r.seed}, {"enabled", r.enabled},
+    {"erosion", r.erosion}, {"sediment", r.sediment}, {"rocks", r.rocks},
     {"continents", r.continents}, {"continentScale", r.continentScale},
     {"mountains", r.mountains}, {"mountainScale", r.mountainScale},
     {"roughness", r.roughness}, {"relief", r.relief},
@@ -52,7 +53,8 @@ static json surfaceToJson(const SurfaceRecipe& r) {
 }
 static SurfaceRecipe jsonToSurface(const json& j) {
   SurfaceRecipe r, d;
-  r.enabled = true;
+  r.enabled = j.value("enabled", true);      // false: a pictured planet's ground, used only when landed
+  r.erosion = j.value("erosion", d.erosion); r.sediment = j.value("sediment", d.sediment); r.rocks = j.value("rocks", d.rocks);
   auto col = [&](const char* k, const vec3& def) { return j.contains(k) ? jsonToVec3(j[k]) : def; };
   r.seed = j.value("seed", d.seed);
   r.continents = j.value("continents", d.continents); r.continentScale = j.value("continentScale", d.continentScale);
@@ -235,7 +237,12 @@ bool ProjectSerializer::Save(const std::string& path,
     o["nightMapPath"]        = obj.nightMapPath;
     o["normalMapStrength"]   = obj.normalMapStrength;
     o["nightMapStrength"]    = obj.nightMapStrength;
-    if (obj.surface.enabled) o["surface"] = surfaceToJson(obj.surface);
+    {
+      SurfaceRecipe a = obj.surface, def; a.enabled = false;
+      const bool touched = SurfaceHash(a) != SurfaceHash(def) || a.erosion != def.erosion
+                        || a.sediment != def.sediment || a.rocks != def.rocks;
+      if (obj.surface.enabled || touched) o["surface"] = surfaceToJson(obj.surface);
+    }
     objsArr.push_back(o);
   }
   root["physicsObjects"] = objsArr;

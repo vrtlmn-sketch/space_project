@@ -624,6 +624,7 @@ void GenerateMeshGrid(float cellSize, int radius, bool showX = true, bool showY 
   // is protected by the lens's foreground-solid gate and pasted UN-lensed over
   // the front pass (the "dark puck" at the band waist).
   bool         lensSkipMesh{false};
+  bool      landedHide{false};         // the camera is standing on this body: its globe is not drawn
   float        lensMeshScale{1.0f};   // silhouette drawn at the SHADOW radius (2.598 rs), not the horizon
   // Splat density × LANE into the volume (lane evaluated per particle on the
   // CPU — the 5 AU lane field is hopelessly undersampled by any march, and the

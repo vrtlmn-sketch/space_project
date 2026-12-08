@@ -1186,17 +1186,24 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
   // The line under the highlighted object: what t would do, if anything, and
   // "Info [i]", which brings its description back whenever you want it.
   const bool showHint = centre >= 0 && atlasVisible && exploreFlying();
-  char travelHintBuf[96];
+  // l lands on it, if it has ground to stand on.
+  landHintObj = -1;
+  if (showHint && !landed && !(centreKey & (1LL << 40)) && centreKey >= 0 && centreKey < (long long)physicsObjects.size()
+      && CanLand(physicsObjects[(size_t)centreKey])) landHintObj = (int)centreKey;
+  char travelHintBuf[112];
   if (exploreTripActive())
     std::snprintf(travelHintBuf, sizeof(travelHintBuf), "Travelling  -  steer to stop");
   else
-    std::snprintf(travelHintBuf, sizeof(travelHintBuf), "%s%s",
-                  !canTravel ? "" : centreInside ? "Take in [t]   " : "Travel [t]   Fast travel [T]   ", "Info [i]");
+    std::snprintf(travelHintBuf, sizeof(travelHintBuf), "%s%s%s",
+                  !canTravel ? "" : centreInside ? "Take in [t]   " : "Travel [t]   Fast travel [T]   ", "Info [i]",
+                  landHintObj >= 0 ? "   Land [l]" : "");
   const char* travelHint = travelHintBuf;
   {
     const int infoReq = exploreInfoRequest;
     exploreInfoRequest = 0;
-    if (infoReq != 0 && showHint && !exploreTripActive()) {
+    if (infoReq != 0 && landed) {
+      ShowArrivalDescription(physicsObjects, clouds, landObj, -1);      // standing on it: i is about this body
+    } else if (infoReq != 0 && showHint && !exploreTripActive()) {
       const bool isCloud = (centreKey & (1LL << 40)) != 0;
       ShowArrivalDescription(physicsObjects, clouds,
                              isCloud ? -1 : (int)centreKey,

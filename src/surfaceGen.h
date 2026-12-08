@@ -44,6 +44,10 @@ struct SurfaceRecipe {
   float tintScale{2.5f};
   vec3  colHemi{0.10f, 0.08f, 0.07f};   // one hemisphere in another colour (Iapetus)
   float hemi{0.0f};
+  // Ground — what you find when you land (landing.cpp). Not part of the globe.
+  float erosion{0.50f};          // how much running water has carved the ground
+  float sediment{0.50f};         // loose cover: dust, sand, regolith
+  float rocks{0.50f};            // how much loose rock lies about
   // Shape — small bodies only
   vec3  axes{1.0f, 0.82f, 0.74f};       // relative lengths of the three axes
   float lumps{0.35f};

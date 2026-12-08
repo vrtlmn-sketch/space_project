@@ -42,7 +42,7 @@
       "enabled": true,
       "formationFile": "",
       "haloRCore": 172819264.0,
-      "haloVFlat": 67.07815551757813,
+      "haloVFlat": 67.07815551757812,
       "keyframes": [],
       "look": {
         "dustClumpScale": 1.5,
@@ -217,7 +217,17 @@
         -0.010697632824911643,
         10.09
       ],
-      "visualRadius": 1.630000042496249e-05
+      "visualRadius": 1.630000042496249e-05,
+      "surface": {
+        "enabled": false,
+        "seed": 2011,
+        "craters": 0.85,
+        "mountains": 0.35,
+        "roughness": 0.35,
+        "erosion": 0.0,
+        "sediment": 0.55,
+        "rocks": 0.5
+      }
     },
     {
       "atmosphereColor": [
@@ -277,7 +287,17 @@
         -0.010697632824911643,
         0.0
       ],
-      "visualRadius": 4.039999839733355e-05
+      "visualRadius": 4.039999839733355e-05,
+      "surface": {
+        "enabled": false,
+        "seed": 1982,
+        "craters": 0.05,
+        "mountains": 0.4,
+        "roughness": 0.5,
+        "erosion": 0.1,
+        "sediment": 0.25,
+        "rocks": 0.8
+      }
     },
     {
       "atmosphereColor": [
@@ -337,7 +357,17 @@
         -0.010697632824911643,
         -5.904
       ],
-      "visualRadius": 4.260000059730373e-05
+      "visualRadius": 4.260000059730373e-05,
+      "surface": {
+        "enabled": false,
+        "seed": 1492,
+        "craters": 0.0,
+        "mountains": 0.45,
+        "roughness": 0.4,
+        "erosion": 0.85,
+        "sediment": 0.5,
+        "rocks": 0.55
+      }
     },
     {
       "atmosphereColor": [
@@ -397,7 +427,17 @@
         -0.010697632824911643,
         2.545
       ],
-      "visualRadius": 2.2700000045006163e-05
+      "visualRadius": 2.2700000045006163e-05,
+      "surface": {
+        "enabled": false,
+        "seed": 4104,
+        "craters": 0.18,
+        "mountains": 0.35,
+        "roughness": 0.35,
+        "erosion": 0.55,
+        "sediment": 0.7,
+        "rocks": 0.6
+      }
     },
     {
       "atmosphereColor": [
@@ -680,7 +720,17 @@
         -0.010697632824911643,
         -6.091048317068552
       ],
-      "visualRadius": 1.1610000001383014e-05
+      "visualRadius": 1.1610000001383014e-05,
+      "surface": {
+        "enabled": false,
+        "seed": 1969,
+        "craters": 0.8,
+        "mountains": 0.3,
+        "roughness": 0.3,
+        "erosion": 0.0,
+        "sediment": 0.65,
+        "rocks": 0.4
+      }
     },
     {
       "atmosphereColor": [

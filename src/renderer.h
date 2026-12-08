@@ -983,6 +983,35 @@ public:
   // menu (cursor back; the same text menu as the opening screen, see
   // DrawLaunchMenu); Esc or Continue there returns to flying.
   // Search and the quit dialog also free the cursor while they are open.
+  // ── Landing: standing on a planet (landingMode.cpp) ──
+  bool   landed{false};
+  bool   landHeadless{false};      // set by the harness: stay landed outside exploration
+  int    landObj{-1};
+  int    landRequest{0};           // l was pressed
+  bool   landKeyPressed{false};
+  double landPos[3]{0.0, 0.0, 0.0};   // on the site: east, up, south, metres
+  float  landYaw{0.0f}, landPitch{0.0f};
+  double landDatumM{0.0};
+  double landEyeM{1.7};            // eye height above the ground, metres
+  dvec3  landP0{0, 1, 0}, landE{1, 0, 0}, landN{0, 0, 1};   // the site's frame in the planet's own space
+  double landSavedTranslate[3]{0.0, 0.0, 0.0};
+  float  landSavedMatrix[9]{1,0,0, 0,1,0, 0,0,1};
+  float  landSavedZoom{45.0f};
+  int    landDebug{0};
+  std::string landMessage, landName;
+  double landMessageAt{-1.0};
+  bool   Landed() const { return landed; }
+  int    landHintObj{-1};          // the highlighted body, if you could land on it
+  bool   CanLand(const PhysicsObject& o) const;
+  void   HandleLandRequest(std::vector<PhysicsObject>& physicsObjects);
+  bool   LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const dvec3& dirWorld);
+  void   LeaveLanding(std::vector<PhysicsObject>& physicsObjects, bool stayHere = false);
+  void   StepLanding(std::vector<PhysicsObject>& physicsObjects);
+  void   DrawLanding(std::vector<PhysicsObject>& physicsObjects);
+  void   DrawLandingHud();
+  int    LandingPick(std::vector<PhysicsObject>& physicsObjects, dvec3& dirWorld) const;
+  void   LandingAxes(const PhysicsObject& o, dvec3& up, dvec3& east, dvec3& south) const;
+  void   LandingView(float out[9]) const;
   bool   exploreMenuOpen{false};
   bool   flightCaptured{false};
   double flightLastX{0.0}, flightLastY{0.0};

@@ -2434,7 +2434,8 @@ int main(int argc, char** argv) {
     // the camera along with that body, and only then draw (below). Drawn as
     // they are stepped, bodies ahead of the locked one in the order would be
     // one step behind the camera and jitter at large time steps.
-    const bool lockPass = renderer.ExploreLockActive();
+    renderer.HandleLandRequest(physicsObjects);
+    const bool lockPass = renderer.ExploreLockActive() || renderer.Landed();
     for (int i : objectOrder) {
       physicsObjects[i].Update(physicsObjects, cloudSources, renderer, !lockPass);
       // Trails are an editor overlay: still grown below so none are missing on
@@ -2452,6 +2453,7 @@ int main(int argc, char** argv) {
 
     if (lockPass) {
       renderer.ApplyExploreLock(physicsObjects);
+      renderer.StepLanding(physicsObjects);
       for (int i : objectOrder) physicsObjects[i].DrawOnly(renderer);
     }
 
@@ -2551,6 +2553,7 @@ int main(int argc, char** argv) {
                           ok ? &clouds[sc]->rotationDeg : nullptr);
     }
     renderer.EndNebulaPass();
+    renderer.DrawLanding(physicsObjects);
 
     // ── Two-pass black-hole lensing (viewport): the back field is now in the cine
 
@@ -2657,6 +2660,7 @@ int main(int argc, char** argv) {
                               ok ? &clouds[sc]->rotationDeg : nullptr);
         }
         renderer.EndNebulaPass();
+        renderer.DrawLanding(physicsObjects);
         renderer.CaptureRecordRasterVideo(rw, rh);
         renderer.EndRecordRaster();
       } else {
@@ -2719,6 +2723,7 @@ int main(int argc, char** argv) {
                             ok ? &clouds[sc]->rotationDeg : nullptr);
       }
       renderer.EndNebulaPass();
+      renderer.DrawLanding(physicsObjects);
       renderer.CaptureRecordRasterImage(rw, rh);
       renderer.EndRecordRaster();
       renderer.rayTracerView = sRt; renderer.realisticRasterView = sRR;
@@ -2743,6 +2748,52 @@ int main(int argc, char** argv) {
       // between captures (pair COMPARE_FRAMES=n with n+1 to measure temporal
       // flicker: the per-pixel change between adjacent frames).
       if (std::getenv("PLAY") && cmpFrame == 1) { renderer.paused = false; renderer.playingForward = true; }
+      // Harness gate: LAND_TEST=<body name> lands on it at frame 3, at the point
+      // where the sun stands LAND_SUNELEV degrees up (default 25). LAND_YAW /
+      // LAND_PITCH (degrees) aim the view, LAND_POS=x,z walks there (metres),
+      // LAND_FOV sets the field of view, LAND_DEBUG=1..3 shows the material,
+      // shadow and normal maps.
+      if (const char* lt = std::getenv("LAND_TEST"); lt && cmpFrame == 3) {
+        for (int i = 0; i < (int)physicsObjects.size(); ++i) {
+          if (physicsObjects[i].name != lt) continue;
+          const RenderedObject& ro = physicsObjects[i].renderedObject;
+          dvec3 s{0.3, 0.8, 0.5};
+          if (!ro.litPositions.empty()) {
+            const dvec3 c{ (ro.coordinates.x - gCamAnchor[0]) + renderer.cameraTranslate[0] + ro.localOffset.x,
+                           (ro.coordinates.y - gCamAnchor[1]) + renderer.cameraTranslate[1] + ro.localOffset.y,
+                           (ro.coordinates.z - gCamAnchor[2]) + renderer.cameraTranslate[2] + ro.localOffset.z };
+            s = dvec3{ ro.litPositions[0].x - c.x, ro.litPositions[0].y - c.y, ro.litPositions[0].z - c.z };
+          }
+          const double sl = std::sqrt(s.x * s.x + s.y * s.y + s.z * s.z);
+          s = dvec3{ s.x / sl, s.y / sl, s.z / sl };
+          dvec3 perp{ s.z, 0.0, -s.x };
+          const double pl = std::sqrt(perp.x * perp.x + perp.z * perp.z);
+          perp = (pl > 1e-6) ? dvec3{ perp.x / pl, 0.0, perp.z / pl } : dvec3{1, 0, 0};
+          const double elev = (std::getenv("LAND_SUNELEV") ? std::atof(std::getenv("LAND_SUNELEV")) : 25.0) * M_PI / 180.0;
+          if (const char* e = std::getenv("LAND_AZ")) {       // turn the landing point about the sun's axis
+            const double az = std::atof(e) * M_PI / 180.0;
+            const dvec3 c2{ s.y * perp.z - s.z * perp.y, s.z * perp.x - s.x * perp.z, s.x * perp.y - s.y * perp.x };
+            perp = dvec3{ perp.x * std::cos(az) + c2.x * std::sin(az), perp.y * std::cos(az) + c2.y * std::sin(az),
+                          perp.z * std::cos(az) + c2.z * std::sin(az) };
+          }
+          const dvec3 dir{ s.x * std::sin(elev) + perp.x * std::cos(elev), s.y * std::sin(elev) + perp.y * std::cos(elev),
+                           s.z * std::sin(elev) + perp.z * std::cos(elev) };
+          renderer.landHeadless = true;
+          const auto t0 = std::chrono::steady_clock::now();
+          if (renderer.LandOn(physicsObjects, i, dir)) {
+            glFinish();
+            std::cout << "[land] on " << lt << ", built in "
+                      << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() << " s\n";
+            if (const char* e = std::getenv("LAND_YAW"))   renderer.landYaw   = (float)(std::atof(e) * M_PI / 180.0);
+            if (const char* e = std::getenv("LAND_PITCH")) renderer.landPitch = (float)(std::atof(e) * M_PI / 180.0);
+            if (const char* e = std::getenv("LAND_FOV"))   renderer.zoom = (float)std::atof(e);
+            if (const char* e = std::getenv("LAND_EYE"))   renderer.landEyeM = std::atof(e);
+            if (const char* e = std::getenv("LAND_DEBUG")) renderer.landDebug = std::atoi(e);
+            if (const char* e = std::getenv("LAND_POS")) { double x = 0, z = 0; if (std::sscanf(e, "%lf,%lf", &x, &z) == 2) { renderer.landPos[0] = x; renderer.landPos[2] = z; } }
+          }
+          break;
+        }
+      }
       // Harness gates for the time step, which PLAY alone cannot reach: the
       // step is a UI slider behind a Save modal, so a headless run was stuck at
       // the project's saved dt and nothing ever moved far enough to see.
@@ -2878,6 +2929,7 @@ int main(int argc, char** argv) {
                               ok ? &clouds[sc]->rotationDeg : nullptr);
         }
         renderer.EndNebulaPass();
+        renderer.DrawLanding(physicsObjects);
         renderer.SetImagePath("/tmp/cmp_raster.png");
         renderer.CaptureRecordRasterImage(RW, RH);
         renderer.EndRecordRaster();

@@ -1,0 +1,57 @@
+#pragma once
+#include <cstdint>
+#include <vector>
+#include "mathStructs.h"
+#include "surfaceGen.h"
+
+// A landing site: the ground around one point on a planet, generated from the
+// planet's surface recipe and drawn at walking height. See landing.cpp.
+struct LandInputs {
+  SurfaceRecipe recipe;
+  double   radiusM{1.0e6};
+  dvec3    p0{0, 1, 0}, east{1, 0, 0}, north{0, 0, 1};   // site frame in the planet's own space
+  bool     hasAir{false};
+  bool     ocean{false};          // the landing point is open water (textured planets)
+  float    ice{0.0f};
+  unsigned planetTex{0};
+  vec3     planetColor{0.5f, 0.45f, 0.4f};
+  uint32_t seed{1};
+};
+
+struct LandFrame {
+  double camSite[3]{0, 0, 0};     // x east, y up (metres above the landing point), z south
+  float  view[9]{1,0,0, 0,1,0, 0,0,1};   // local -> view, row-major
+  float  fovYRad{0.8f};
+  int    targetW{1}, targetH{1};
+  unsigned targetFbo{0};
+  float  camAltM{2.0f};           // above the planet's sphere, for the air
+  vec3   sunDir{0, 1, 0};         // local
+  vec3   sunCol{1, 1, 1};         // colour / d^2
+  float  sunSize{0.0093f};        // angular diameter, radians
+  vec3   fillDir[3];
+  vec3   fillCol[3];
+  int    fillCount{0};
+  // air
+  float  thickM{1.0f}, falloff{4.0f}, intensity{1.0f};
+  vec3   scatter{0.175f, 0.41f, 1.0f};
+  int    debug{0};
+  float cloudCover{0.0f}, cloudWhite{1.0f}, cloudDrift{0.0f}, cloudSoft{0.18f};   // 0 cover = no clouds
+  vec3  cloudTint{1, 1, 1};
+};
+
+class LandingSite {
+ public:
+  bool   Build(const LandInputs& in);
+  void   Destroy();
+  bool   Ready() const { return ready; }
+  float  Height(double x, double z) const;       // metres above the landing point
+  double WalkLimit() const;                      // how far from the centre the ground is worth walking
+  void   Render(const LandFrame& f);             // over whatever is bound in f.targetFbo
+  const LandInputs& Inputs() const { return in; }
+
+ private:
+  struct Impl;
+  Impl* impl{nullptr};
+  LandInputs in;
+  bool ready{false};
+};

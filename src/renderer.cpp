@@ -778,6 +778,7 @@ void Renderer::DrawAtmosphere(PhysicsObject& obj) {
   if (obj.inertSlot()) return;
   if (rayTracerView) return;
   if (!obj.atmosphereEnabled || obj.shaderType != ObjectType::Planet) return;
+  if (obj.renderedObject.landedHide) return;     // from the ground the air is drawn with the site
   obj.EnsureAtmosphere(activeSizeExag());
   obj.atmosphereObject.coordinates = obj.data.position;
   obj.atmosphereObject.localOffset = obj.localOffset;
@@ -1814,6 +1815,7 @@ void Renderer::NoteLitBodyForExposure(const RenderedObject& ro) {
 void Renderer::DrawPhysicsObject(RenderedObject& ro, float mass, float temperature, float objectType,
                                   vec3 velocity, vec3 color) {
   if (ro.inert) return;            // an unassigned universe-content slot
+  if (ro.landedHide && !rayTracerView) return;   // the ground is drawn instead (landingMode.cpp)
   // Far stand-in FIRST, and before the nebula early-out: a nebula that has
   // shrunk below a pixel needs one too, and DrawNebula runs in its own reduced
   // -resolution pass which a sub-pixel volume would never survive.
@@ -1984,6 +1986,8 @@ bool Renderer::UpdateInputs() {
       for (int k : {GLFW_KEY_W, GLFW_KEY_A, GLFW_KEY_S, GLFW_KEY_D, GLFW_KEY_SPACE, GLFW_KEY_LEFT_SHIFT})
         if (glfwGetKey(window, k) == GLFW_PRESS) { exploreLastMoveAt = ImGui::GetTime(); break; }
 
+    // Standing on a planet, the walker owns the camera (Renderer::StepLanding).
+    if (!landed) {
     // WASD = position movement (yaw-aware, horizontal plane)
     if (glfwGetKey(window, GLFW_KEY_W)          == GLFW_PRESS) move(vec3{0,  0,  moveStep});
     if (glfwGetKey(window, GLFW_KEY_S)          == GLFW_PRESS) move(vec3{0,  0, -moveStep});
@@ -2010,7 +2014,9 @@ bool Renderer::UpdateInputs() {
     // Drag left -> look left (== Left arrow); drag up -> look up (== Up arrow).
     // The first person convention: the mouse moves the view, not the world.
     // Only begins when the press starts over the viewport (not a panel).
-    if (flightCaptured) {
+    if (landed) {
+      rightLookActive = false;                  // the walker reads the mouse (StepLanding)
+    } else if (flightCaptured) {
       rightLookActive = false;
       double x, y;
       glfwGetCursorPos(window, &x, &y);
@@ -2056,6 +2062,7 @@ bool Renderer::UpdateInputs() {
     // Safety clamp only at the top — applyZoom owns the deep-zoom floor.
     if (zoom < 0.00001f) zoom = 0.00001f;
     if (zoom > 120.0f)   zoom = 120.0f;
+    }
 
     // E = switch between Creative and Exploration (fires on release, both modes).
     if (glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS)  modeKeyPressed = true;
@@ -2107,6 +2114,13 @@ bool Renderer::UpdateInputs() {
       if (rmb) { if (flying && !backClickHeld) { backClickPressed = true; backClickShift = shift; } }
       else { if (backClickPressed && flying) exploreBackRequest = backClickShift ? 2 : 1; backClickPressed = false; }
       travelClickHeld = lmb; backClickHeld = rmb;
+    }
+
+    // l = land on the body ahead, or leave it (exploration).
+    if (exploring() && glfwGetKey(window, GLFW_KEY_L) == GLFW_PRESS) landKeyPressed = true;
+    else {
+      if (landKeyPressed && exploreFlying() && !exploreTripActive()) landRequest = 1;
+      landKeyPressed = false;
     }
 
     // i = show the highlighted object's description (exploration).
@@ -4552,6 +4566,7 @@ void Renderer::DrawExplorationUI(std::vector<PhysicsObject>& physicsObjects,
     if (std::fabs(goal - atlasFade) < 0.002f) atlasFade = goal;
   }
   DrawExplorationLabels(physicsObjects, clouds);
+  DrawLandingHud();
   StepExplorePlay(physicsObjects, clouds);     // before travel: a trip may not start while playing
   StepExploreTravel(physicsObjects, clouds);   // after the labels: they say what is highlighted
   DrawExplorationMap(physicsObjects, clouds);
@@ -7200,6 +7215,13 @@ static void DrawSurfaceEditor(SurfaceRecipe& r, bool small) {
     ImGui::SameLine();
     if (ImGui::Button("Random", ImVec2(Em(64), 0))) r.seed = (uint32_t)(1 + std::rand() % 99991);
   }
+  // What you find standing on it (press l while exploring). Not part of the globe.
+  PropLabel("Ground: Erosion");
+  ImGui::SliderFloat("##gerosion", &r.erosion, 0.0f, 1.0f, "%.2f");
+  PropLabel("Ground: Sediment");
+  ImGui::SliderFloat("##gsediment", &r.sediment, 0.0f, 1.0f, "%.2f");
+  PropLabel("Ground: Rocks");
+  ImGui::SliderFloat("##grocks", &r.rocks, 0.0f, 1.0f, "%.2f");
   auto slider = [](const char* label, const char* id, float* v, float lo, float hi) {
     PropLabel(label);
     ImGui::SliderFloat(id, v, lo, hi, "%.2f");
@@ -7654,6 +7676,13 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
         PropLabel("Relief");
         ImGui::SliderFloat("##pprocnorm", &obj.normalMapStrength, 0.0f, 5.0f, "%.2f");
       } else {
+      // A pictured planet still has ground to land on; these shape it and
+      // leave the globe alone.
+      if (ImGui::TreeNode("Ground when landed##pland")) {
+        ImGui::TextDisabled("Used only when you land. The globe keeps its texture.");
+        DrawSurfaceEditor(obj.surface, false);
+        ImGui::TreePop();
+      }
       ImGui::Text("Texture");
       imagePicker("ptex", obj.texturePath, 0);
       ImGui::Text("Normal Map");
@@ -10144,7 +10173,8 @@ GLuint Renderer::RunAeMeter(GLuint srcHDR, int role) {
     glUniform1i(aeExLocMeter, 0);
     glUniform1f(aeExLocExposure, rtExposure);
     glUniform1f(aeExLocLimit,    std::max(aeLimit, 1e-4f));
-    glUniform1f(aeExLocHiLimit,  std::max(aeHiLimit, 1e-4f));
+    // On the ground the bright thing fills the frame: it is the scene, not a highlight to hold down.
+    glUniform1f(aeExLocHiLimit,  std::max(landed ? std::max(aeHiLimit, 0.14f) : aeHiLimit, 1e-4f));
     glUniform1f(aeExLocHiPower,  std::clamp(aeHiPower, 1.0f, 8.0f));
     glUniform1f(aeExLocFloor,    std::pow(2.0f, std::min(aeMaxDarkenStops, 0.0f)));
     // A frame of stars may rise exactly far enough to undo the star field

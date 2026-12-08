@@ -1,0 +1,33 @@
+#version 460 core
+// One ring of the ground mesh: a square grid centred near the camera, each
+// ring twice as coarse as the one inside it. Heights come from the site's
+// level stack (land_sample.glsl).
+layout (location = 0) in vec2 aGrid;       // cell coordinates, -N/2 .. N/2
+
+#include "land_sample.glsl"
+
+uniform float uRingStep;      // metres per cell
+uniform vec2  uRingCentre;    // site coords, snapped to this ring's grid
+uniform vec4  uInner;         // the finer ring's centre (xy) and half extent (z); w = 1 if there is one
+uniform vec3  uCamSite;       // camera in site coords: x east, y up, z south
+uniform mat3  uView;          // local -> view
+uniform mat4  uProj;
+
+out vec2  vSite;
+out vec3  vRel;               // camera-relative, local axes
+out float vHeight;
+
+void main() {
+  vec2 xz = uRingCentre + aGrid * uRingStep;
+  float h = siteHeight(xz, uRingStep);
+  // Under the finer ring this one only has to fill what the finer ring's
+  // coarser edge might leave open, so it sits a touch lower there.
+  if (uInner.w > 0.5) {
+    vec2 q = abs(xz - uInner.xy);
+    if (max(q.x, q.y) < uInner.z - uRingStep * 0.5) h -= uRingStep * 0.35 + 0.02;
+  }
+  vec2 dxz = xz - uCamSite.xz;
+  vec3 rel = vec3(dxz.x, h - uCamSite.y - curveDrop(length(dxz)), dxz.y);
+  vSite = xz; vRel = rel; vHeight = h;
+  gl_Position = uProj * vec4(uView * rel, 1.0);
+}
