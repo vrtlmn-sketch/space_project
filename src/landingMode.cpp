@@ -149,6 +149,7 @@ int Renderer::LandingPick(std::vector<PhysicsObject>& physicsObjects, dvec3& dir
     const double r = (double)o.renderRadius() * (double)activeSizeExag();
     const double b = Dot(c, fwd), disc = b * b - (Dot(c, c) - r * r);
     if (disc < 0.0 || b < 0.0) continue;
+    if (Dot(c, c) > (r * 5.7 * 1.1) * (r * 5.7 * 1.1)) continue;      // only somewhere you have travelled to (the atlas's "arrived")
     const double t = b - std::sqrt(disc);
     if (t > 0.0 && t < bestT) {
       bestT = t; best = i;

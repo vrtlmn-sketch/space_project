@@ -1195,7 +1195,7 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
   // l lands on it, if it has ground to stand on.
   landHintObj = -1;
   if (showHint && !landed && !(centreKey & (1LL << 40)) && centreKey >= 0 && centreKey < (long long)physicsObjects.size()
-      && CanLand(physicsObjects[(size_t)centreKey])) landHintObj = (int)centreKey;
+      && cands[(size_t)centre].arrived && CanLand(physicsObjects[(size_t)centreKey])) landHintObj = (int)centreKey;
   char travelHintBuf[144];
   if (exploreTripActive())
     std::snprintf(travelHintBuf, sizeof(travelHintBuf), "Travelling  -  steer to stop");
