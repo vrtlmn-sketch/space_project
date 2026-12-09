@@ -253,6 +253,29 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
   renderedObject.coordinates = data.position;
   renderedObject.localOffset = localOffset;
   renderedObject.rotationDeg = rotationDeg;
+  // Its own turning: about the pole, underneath the orientation above (which is
+  // then the tilt of the axis). Capped per frame like the cloud drift: past
+  // about a turn a second the true motion would only strobe.
+  if (rotationPeriodH != 0.0f) {
+    if (!renderer.paused && renderer.framesThisTick > 0) {
+      const double years = (double)renderer.framesThisTick * units::kDtYears * (double)renderer.simSpeed;
+      const double adv = std::min(6.283185307179586 * years * 8765.82 / std::fabs((double)rotationPeriodH), 0.12)
+                       * (rotationPeriodH < 0.0f ? 1.0 : -1.0);      // eastward on the texture is a turn about -Y
+      spinRad = std::fmod(spinRad + (renderer.playingForward ? adv : -adv), 6.283185307179586);
+    }
+    if (spinRad != 0.0) {
+      double T[9];
+      EulerDegToMat3d(rotationDeg, T);
+      const double c = std::cos(spinRad), s = std::sin(spinRad);
+      // T * Ry(spin), then back to the same Euler triple everything reads
+      const double m0 = T[0] * c - T[2] * s, m3 = T[3] * c - T[5] * s, m6 = T[6] * c - T[8] * s;
+      const double m7 = T[7], m8 = T[6] * s + T[8] * c;
+      const double r2d = 57.29577951308232;
+      renderedObject.rotationDeg = vec3{ (float)(std::atan2(m7, m8) * r2d),
+                                         (float)(-std::asin(std::clamp(m6, -1.0, 1.0)) * r2d),
+                                         (float)(std::atan2(m3, m0) * r2d) };
+    }
+  }
   renderedObject.normalStrength = normalMapStrength;
   renderedObject.nightStrength  = nightMapStrength;
 

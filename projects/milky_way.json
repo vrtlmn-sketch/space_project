@@ -198,10 +198,11 @@
         -3.0
       ],
       "rotation": [
-        0.0,
+        0.03,
         0.0,
         0.0
       ],
+      "rotationPeriodH": 1407.6,
       "schwarzschildRadius": 3.277172590509256e-15,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -268,10 +269,11 @@
         -2.277
       ],
       "rotation": [
-        0.0,
+        2.64,
         0.0,
         0.0
       ],
+      "rotationPeriodH": -5832.5,
       "schwarzschildRadius": 4.8367908934759604e-14,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -338,10 +340,11 @@
         -3.342
       ],
       "rotation": [
-        0.0,
+        23.44,
         0.0,
         0.0
       ],
+      "rotationPeriodH": 23.934,
       "schwarzschildRadius": 5.922600734495354e-14,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -409,10 +412,11 @@
         -4.3198
       ],
       "rotation": [
-        0.0,
+        25.19,
         0.0,
         0.0
       ],
+      "rotationPeriodH": 24.623,
       "schwarzschildRadius": 6.37666689132124e-15,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -479,10 +483,11 @@
         0.6789999999999998
       ],
       "rotation": [
-        0.0,
+        3.13,
         0.0,
         0.0
       ],
+      "rotationPeriodH": 9.925,
       "schwarzschildRadius": 1.88536131151551e-11,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -642,10 +647,11 @@
         }
       ],
       "rotation": [
-        0.0,
+        26.73,
         0.0,
         0.0
       ],
+      "rotationPeriodH": 10.656,
       "schwarzschildRadius": 5.6413376574304674e-12,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -702,10 +708,11 @@
         -3.340714952254064
       ],
       "rotation": [
-        0.0,
+        1.54,
         0.0,
         0.0
       ],
+      "rotationPeriodH": 655.72,
       "schwarzschildRadius": 7.284798866159835e-16,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -776,6 +783,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 14.44,
       "schwarzschildRadius": 6.551154078659241e-23,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -897,10 +905,11 @@
         -8.495312648901804
       ],
       "rotation": [
-        0.0,
+        26.73,
         0.0,
         0.0
       ],
+      "rotationPeriodH": 22.62,
       "schwarzschildRadius": 3.7222465820396203e-19,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -1022,10 +1031,11 @@
         -8.498848549331857
       ],
       "rotation": [
-        0.0,
+        26.73,
         0.0,
         0.0
       ],
+      "rotationPeriodH": 382.69,
       "schwarzschildRadius": 1.3352443150850763e-15,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -1147,10 +1157,11 @@
         -8.50466230910742
       ],
       "rotation": [
-        0.0,
+        26.73,
         0.0,
         0.0
       ],
+      "rotationPeriodH": 312.0,
       "schwarzschildRadius": 5.578407177125024e-20,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -1276,6 +1287,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 1903.9,
       "schwarzschildRadius": 1.7926340597893995e-17,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -1444,6 +1456,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 17.24,
       "schwarzschildRadius": 8.618703081948731e-13,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -1612,6 +1625,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 16.11,
       "schwarzschildRadius": 1.0167806267086243e-12,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -1737,6 +1751,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 153.29,
       "schwarzschildRadius": 1.2936493328420554e-16,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -1858,10 +1873,11 @@
         -5.808675269778115
       ],
       "rotation": [
-        0.0,
+        4.0,
         0.0,
         0.0
       ],
+      "rotationPeriodH": 9.074,
       "schwarzschildRadius": 9.312687194975154e-18,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -1983,10 +1999,11 @@
         -3.1940412261652034
       ],
       "rotation": [
-        0.0,
+        29.3,
         0.0,
         0.0
       ],
+      "rotationPeriodH": 5.342,
       "schwarzschildRadius": 2.5714135636468975e-18,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -2112,6 +2129,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 378.9,
       "schwarzschildRadius": 1.6347836467170483e-16,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -2237,6 +2255,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 3.915,
       "schwarzschildRadius": 3.977251806510938e-17,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -2362,6 +2381,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 22.83,
       "schwarzschildRadius": 3.077753770852604e-17,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -2487,6 +2507,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 7.654,
       "schwarzschildRadius": 1.0582508459022352e-22,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -2612,6 +2633,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 30.31,
       "schwarzschildRadius": 1.4656063742371167e-23,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -2737,6 +2759,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 42.46,
       "schwarzschildRadius": 8.867802330020044e-16,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -2862,6 +2885,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 85.23,
       "schwarzschildRadius": 4.765355480484674e-16,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -2987,6 +3011,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 171.71,
       "schwarzschildRadius": 1.4712655244363817e-15,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -3112,6 +3137,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 400.54,
       "schwarzschildRadius": 1.0681790619805316e-15,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -3237,6 +3263,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 11.96,
       "schwarzschildRadius": 2.0650733629035395e-20,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -3362,6 +3389,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 7.78,
       "schwarzschildRadius": 4.1698597962627205e-20,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -3487,6 +3515,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 32.89,
       "schwarzschildRadius": 1.0722496194292663e-18,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -3612,6 +3641,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 45.31,
       "schwarzschildRadius": 6.130190438287104e-18,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -3737,6 +3767,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 65.69,
       "schwarzschildRadius": 1.0876384461861722e-17,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -3862,6 +3893,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 108.42,
       "schwarzschildRadius": 2.2899479480738356e-17,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -3987,6 +4019,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 9.27,
       "schwarzschildRadius": 8.230509133448567e-20,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -4112,6 +4145,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 13.8,
       "schwarzschildRadius": 4.91447753732643e-23,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -4237,6 +4271,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 14.26,
       "schwarzschildRadius": 7.644743057160423e-25,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -4362,6 +4397,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 14.71,
       "schwarzschildRadius": 1.5835538780469843e-21,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -4487,6 +4523,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 16.67,
       "schwarzschildRadius": 1.8843794739417385e-20,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -4612,6 +4649,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 16.66,
       "schwarzschildRadius": 5.2282100058224e-21,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -4737,6 +4775,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 33.92,
       "schwarzschildRadius": 6.354072144350986e-19,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -4862,6 +4901,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 60.49,
       "schwarzschildRadius": 1.2420225258143955e-17,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -4987,6 +5027,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 99.46,
       "schwarzschildRadius": 1.265850290539598e-17,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -5112,6 +5153,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 208.94,
       "schwarzschildRadius": 3.375600664481513e-17,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -5237,6 +5279,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 323.12,
       "schwarzschildRadius": 3.0539260061274016e-17,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -5362,6 +5405,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 26.93,
       "schwarzschildRadius": 4.36842456692956e-19,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -5487,6 +5531,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 141.04,
       "schwarzschildRadius": 2.1236500357138478e-16,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -5612,6 +5657,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 11.52,
       "schwarzschildRadius": 3.077753719153816e-19,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -5737,6 +5783,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 153.29,
       "schwarzschildRadius": 1.5746185325141058e-17,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -5862,6 +5909,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 43.9,
       "schwarzschildRadius": 4.467706794743234e-22,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -5987,6 +6035,7 @@
         0.0,
         0.0
       ],
+      "rotationPeriodH": 10.3,
       "schwarzschildRadius": 4.765553914392783e-22,
       "shaderType": 5,
       "simulatePhysics": true,

@@ -1501,7 +1501,24 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
     const float  base  = (age < 3.0) ? 1.0f : 0.45f + 0.55f * (float)std::exp(-(age - 3.0) * 4.0);
     const float  flash = (age < 3.0) ? 0.0f : 0.55f * (float)std::exp(-std::fmod(age, 3.0) * 5.0);
     const float  a     = std::min(1.0f, base + flash) * A;
-    const char*  txt   = paused ? "Play [p]" : "Pause [p]";
+    // the pace, in whole numbers of the largest unit that still gives at least two
+    char rateTxt[64];
+    {
+      static const struct { double s; const char* one; const char* many; } units[] = {
+        { 3.15576e16, "billion years", "billion years" }, { 3.15576e13, "million years", "million years" },
+        { 3.15576e7, "year", "years" }, { 86400.0, "day", "days" }, { 3600.0, "hour", "hours" },
+        { 60.0, "minute", "minutes" }, { 1.0, "second", "seconds" } };
+      int u = 6;
+      for (int i = 0; i < 7; ++i) {
+        const double v = exploreRate / units[i].s;
+        if (v >= 1.95 || std::fabs(v - 1.0) < 0.01) { u = i; break; }      // 32 hours, not "1 day"
+      }
+      const long long n = std::max(1LL, (long long)std::llround(exploreRate / units[u].s));
+      std::snprintf(rateTxt, sizeof(rateTxt), "%lld %s per second", n, n == 1 ? units[u].one : units[u].many);
+    }
+    char playTxt[128];
+    std::snprintf(playTxt, sizeof(playTxt), "%s   [ <  %s  > ]", paused ? "Play [p]" : "Pause [p]", rateTxt);
+    const char*  txt   = playTxt;
     const float  sz    = fs * 1.05f;
     const ImVec2 ts    = font->CalcTextSizeA(sz, FLT_MAX, 0.0f, txt);
     const ImVec2 tp(std::floor(mid.x - ts.x * 0.5f), std::floor(oy + Em(40.0f)));   // under the key line

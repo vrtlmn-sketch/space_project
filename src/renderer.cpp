@@ -1985,8 +1985,7 @@ bool Renderer::UpdateInputs() {
 
     // Steering ends a trip where you are.
     if (exploreTripActive()) {
-      for (int k : {GLFW_KEY_W, GLFW_KEY_A, GLFW_KEY_S, GLFW_KEY_D, GLFW_KEY_SPACE,
-                    GLFW_KEY_LEFT, GLFW_KEY_RIGHT, GLFW_KEY_UP, GLFW_KEY_DOWN})
+      for (int k : {GLFW_KEY_W, GLFW_KEY_A, GLFW_KEY_S, GLFW_KEY_D, GLFW_KEY_SPACE})
         if (glfwGetKey(window, k) == GLFW_PRESS) { if (landDescentActive) std::cerr << "[land] descent dropped: steering key " << k << "\n"; exploreTravelActive = travelBackActive = landDescentActive = false; break; }
     }
 
@@ -2011,10 +2010,12 @@ bool Renderer::UpdateInputs() {
     // Yaw/pitch scale with zoom (panning a narrow view needs finesse);
     // roll spins around the view axis, so it always runs at full speed.
     float dyaw = 0, dpitch = 0, droll = 0;
+    if (!exploring()) {      // in exploration the mouse looks around; left and right set the pace of time there
     if (glfwGetKey(window, GLFW_KEY_LEFT)   == GLFW_PRESS) dyaw   -= rotStep;
     if (glfwGetKey(window, GLFW_KEY_RIGHT)  == GLFW_PRESS) dyaw   += rotStep;
     if (glfwGetKey(window, GLFW_KEY_UP)     == GLFW_PRESS) dpitch -= rotStep;
     if (glfwGetKey(window, GLFW_KEY_DOWN)   == GLFW_PRESS) dpitch += rotStep;
+    }
     if (glfwGetKey(window, GLFW_KEY_COMMA)  == GLFW_PRESS) droll  -= rollStep;
     if (glfwGetKey(window, GLFW_KEY_PERIOD) == GLFW_PRESS) droll  += rollStep;
     if (dyaw != 0 || dpitch != 0 || droll != 0)
@@ -2105,6 +2106,15 @@ bool Renderer::UpdateInputs() {
     if (exploring() && glfwGetKey(window, GLFW_KEY_P) == GLFW_PRESS) explorePlayKeyPressed = true;
     else {
       if (explorePlayKeyPressed && exploreFlying()) explorePlayRequest = 1;
+      {
+        static bool wasL = false, wasR = false;
+        const bool l = glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS, r = glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS;
+        if (exploreFlying() && !ImGui::GetIO().WantTextInput) {
+          if (l && !wasL) exploreRateRequest = -1;
+          if (r && !wasR) exploreRateRequest = 1;
+        }
+        wasL = l; wasR = r;
+      }
       explorePlayKeyPressed = false;
     }
 
@@ -2484,7 +2494,10 @@ void Renderer::ComputeFrameAdvance() {
   // Exploration always plays one step per frame, whatever the project's
   // Playback slider says: there is no speed control there, and every step
   // shown is what makes an orbit read as motion rather than a blur.
-  float framesPerTick = kBaseFramesPerTick * (exploring() ? minPlaybackSpeed() : playbackSpeed);
+  // Its step is a sixtieth of a second of the chosen pace, taken as often as
+  // real time asks, so the pace on screen does not depend on the frame rate.
+  float framesPerTick = exploring() ? std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f) * 60.0f
+                                    : kBaseFramesPerTick * playbackSpeed;
   framesPerTickExact = framesPerTick;   // exact rate for the continuous camera playhead
   accum += framesPerTick;
   framesThisTick = (int)accum;
@@ -7452,6 +7465,10 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
                           std::fmod(rot[2], 360.0f) };
     }
     if (gizmoDragging && gizmoDragKind == 1) ImGui::PopID();
+
+    PropLabel("Day length (h)");
+    ImGui::DragFloat("##iday", &obj.rotationPeriodH, 0.1f, 0.0f, 0.0f, "%.2f");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Hours for one turn about its own pole, in simulated time.\n0 = does not turn, negative = turns backwards.\nRotation above is then the tilt of the axis.");
 
     ImGui::Spacing();
     ImGui::SeparatorText("Appearance");

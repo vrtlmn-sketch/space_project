@@ -114,6 +114,8 @@ public:
 
   float temperature{0.0f}; // Kelvin — 0 for planets; e.g. 5778 for Sun
   vec3  rotationDeg{0.0f, 0.0f, 0.0f}; // object orientation (Euler X/Y/Z degrees)
+  float rotationPeriodH{0.0f};         // hours for one turn about its own pole (local Y); 0 = none, positive = eastward, negative = backwards
+  double spinRad{0.0};                 // how far it has turned; advances with simulated time, not saved
 
   // Exact offset inside this body's local frame; data.position is the frame
   // ORIGIN and the true position is their sum. Zero for user objects. See

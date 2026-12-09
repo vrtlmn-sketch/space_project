@@ -197,18 +197,32 @@ bool Renderer::SetExploreLock(std::vector<PhysicsObject>& physicsObjects,
   exploreLockLast = dvec3{ o.data.position.x + o.localOffset.x, o.data.position.y + o.localOffset.y,
                            o.data.position.z + o.localOffset.z };
   exploreLockHasLast = true;
-  // The Auto step, for this body's own orbit, applied without the popup.
-  const double dt = o.dynT / (double)std::max(autoStepsPerOrbit, 10);
-  simSpeed = (float)std::clamp(dt / units::kDtYears, (double)kSimSpeedMin, (double)kSimSpeedMax);
-  pendingSimSpeed = simSpeed;
+  // The pace for this body: a twentieth of the Auto step for its orbit, or one
+  // turn about its axis in 24 seconds if that is slower (an hour a second on
+  // Earth). Then onto the hour's ladder of doublings, which the arrows walk.
+  const double kYear = 3.15576e7;
+  double rate = o.dynT / (double)std::max(autoStepsPerOrbit, 10) * 60.0 * kYear / 20.0;
+  if (o.rotationPeriodH != 0.0f) rate = std::min(rate, std::fabs((double)o.rotationPeriodH) * 3600.0 / 24.0);
+  rate = 3600.0 * std::exp2(std::round(std::log2(std::max(rate, 1e-9) / 3600.0)));
   paused = true;
+  exploreRate = -1.0;      // always applied: the step may be the editor's
+  SetExploreRate(physicsObjects, clouds, rate);
+  explorePlayHintAt = ImGui::GetTime();
+  return true;
+}
+
+void Renderer::SetExploreRate(std::vector<PhysicsObject>& physicsObjects,
+                              std::vector<std::unique_ptr<CloudObject>>& clouds, double rate) {
+  rate = std::clamp(rate, kExploreRateMin, kExploreRateMax);
+  if (rate == exploreRate) return;
+  exploreRate = rate;
+  simSpeed = (float)(rate / 60.0 / 3.15576e7 / units::kDtYears);
+  pendingSimSpeed = simSpeed;
   // A new step makes the recorded frames meaningless, so they go — but the
   // world stays where it is. (The editor's reset rewinds every body to where
   // the recording began, which here would pull the scene out from under you.)
   for (auto& b : physicsObjects) b.clearRecording();
   for (auto& c : clouds) if (c) c->clearRecording();
-  explorePlayHintAt = ImGui::GetTime();
-  return true;
 }
 
 void Renderer::StepExplorePlay(std::vector<PhysicsObject>& physicsObjects,
@@ -252,6 +266,17 @@ void Renderer::StepExplorePlay(std::vector<PhysicsObject>& physicsObjects,
   if (exploreLockObj < 0 && cand >= 0 && paused && !exploreTripActive() && !LaunchBusy())
     SetExploreLock(physicsObjects, clouds, cand);
 
+  // The editor may have set a step of its own since: back to the pace shown here.
+  if (exploreLockObj >= 0 && exploreRate > 0.0 &&
+      simSpeed != (float)(exploreRate / 60.0 / 3.15576e7 / units::kDtYears)) {
+    const double r = exploreRate; exploreRate = -1.0;
+    SetExploreRate(physicsObjects, clouds, r);
+  }
+  if (exploreRateRequest != 0 && exploreLockObj >= 0 && exploreFlying()) {
+    SetExploreRate(physicsObjects, clouds, exploreRate * (exploreRateRequest > 0 ? 2.0 : 0.5));
+    explorePlayHintAt = ImGui::GetTime();
+  }
+  exploreRateRequest = 0;
   if (req != 0 && cand >= 0 && exploreFlying() && !exploreTripActive()) {
     if (exploreLockObj < 0 || (onGround && exploreLockObj != cand)) SetExploreLock(physicsObjects, clouds, cand);    // leaves it paused
     paused = !paused;

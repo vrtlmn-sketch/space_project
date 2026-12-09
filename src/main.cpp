@@ -137,6 +137,7 @@ static void buildScene(
                                          pod.starEvolve, pod.starSpots, pod.starWarp};
     physicsObjects.back().data.color = pod.color;
     physicsObjects.back().rotationDeg = pod.rotation;
+    physicsObjects.back().rotationPeriodH = pod.rotationPeriodH;
     physicsObjects.back().simulatePhysics = pod.simulatePhysics;
     physicsObjects.back().keyframes       = pod.keyframes;
     if (st == ObjectType::Nebula) {

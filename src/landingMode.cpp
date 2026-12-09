@@ -330,6 +330,7 @@ bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const
     std::memcpy(landSavedMatrix, camMatrix, sizeof(camMatrix));
     landSavedZoom = zoom;
   }
+  EulerDegToMat3d(o.renderedObject.rotationDeg, landSpinRef);
   gSite.MarkUsed();
   landP0 = in.p0; landE = in.east; landN = in.north;
   landObj = idx; landed = true;
@@ -438,6 +439,28 @@ void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
   if (landed && (landObj < 0 || landObj >= (int)physicsObjects.size() || !CanLandOn(physicsObjects[(size_t)landObj])))
     LeaveLanding(physicsObjects);
   if (landed && !exploring() && !landHeadless) LeaveLanding(physicsObjects);
+  // The world turned under you: where you came from in space turns with it, so
+  // leaving takes you up from the spot you stand on, not from where it was.
+  if (landed || landDescentActive || landAscentActive) {
+    const int bi = landed ? landObj : landDescentObj;
+    if (bi >= 0 && bi < (int)physicsObjects.size()) {
+      double R[9], D[9];
+      EulerDegToMat3d(physicsObjects[(size_t)bi].renderedObject.rotationDeg, R);
+      bool same = true;
+      for (int i = 0; i < 9; ++i) if (R[i] != landSpinRef[i]) same = false;
+      if (!same) {
+        for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c)      // D = R * ref^T
+          D[r * 3 + c] = R[r * 3] * landSpinRef[c * 3] + R[r * 3 + 1] * landSpinRef[c * 3 + 1] + R[r * 3 + 2] * landSpinRef[c * 3 + 2];
+        const dvec3 t = Mul(D, dvec3{ landSavedTranslate[0], landSavedTranslate[1], landSavedTranslate[2] });
+        landSavedTranslate[0] = t.x; landSavedTranslate[1] = t.y; landSavedTranslate[2] = t.z;
+        for (int r = 0; r < 3; ++r) {      // each camera axis turns too
+          const dvec3 a = Mul(D, dvec3{ landSavedMatrix[r * 3], landSavedMatrix[r * 3 + 1], landSavedMatrix[r * 3 + 2] });
+          landSavedMatrix[r * 3] = (float)a.x; landSavedMatrix[r * 3 + 1] = (float)a.y; landSavedMatrix[r * 3 + 2] = (float)a.z;
+        }
+        std::memcpy(landSpinRef, R, sizeof(R));
+      }
+    }
+  }
   if (!exploring() && (landDescentActive || landAscentActive)) { std::cerr << "[land] flight dropped: not exploring\n"; landDescentActive = landAscentActive = false; }
   const int req = landRequest;
   landRequest = 0;
@@ -550,6 +573,7 @@ void Renderer::StartLandDescent(std::vector<PhysicsObject>& physicsObjects, int 
   { const dvec3 r = CameraRelative(o.renderedObject.coordinates, o.renderedObject.localOffset); landSavedTranslate[0] = r.x; landSavedTranslate[1] = r.y; landSavedTranslate[2] = r.z; }
   std::memcpy(landSavedMatrix, camMatrix, sizeof(camMatrix));
   landSavedZoom = zoom;
+  EulerDegToMat3d(o.renderedObject.rotationDeg, landSpinRef);
   double R[9];
   EulerDegToMat3d(o.renderedObject.rotationDeg, R);
   const dvec3 c = CameraRelative(o.renderedObject.coordinates, o.renderedObject.localOffset);
@@ -804,11 +828,6 @@ void Renderer::StepLanding(std::vector<PhysicsObject>& physicsObjects) {
       landYaw   += (float)dx * sens;
       landPitch -= (float)dy * sens;
     }
-    const float rs = 1.4f * dt * std::clamp(zoom / 60.0f, 1e-7f, 1.5f);
-    if (glfwGetKey(window, GLFW_KEY_LEFT)  == GLFW_PRESS) landYaw   -= rs;
-    if (glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) landYaw   += rs;
-    if (glfwGetKey(window, GLFW_KEY_UP)    == GLFW_PRESS) landPitch += rs;
-    if (glfwGetKey(window, GLFW_KEY_DOWN)  == GLFW_PRESS) landPitch -= rs;
     landPitch = std::clamp(landPitch, -1.5f, 1.5f);
     double fwd = 0.0, side = 0.0;
     if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) fwd  += 1.0;

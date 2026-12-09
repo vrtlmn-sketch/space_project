@@ -165,6 +165,7 @@ bool ProjectSerializer::Save(const std::string& path,
     o["shaderType"]  = static_cast<int>(obj.shaderType);
     o["temperature"] = obj.temperature;
     o["rotation"]    = vec3ToJson(obj.rotationDeg);
+    if (obj.rotationPeriodH != 0.0f) o["rotationPeriodH"] = obj.rotationPeriodH;
     o["schwarzschildRadius"] = obj.schwarzschildRadius;
     {
       o["starContrast"] = obj.starSurface.contrast;
@@ -539,6 +540,7 @@ ProjectData ProjectSerializer::Load(const std::string& path)
       pod.shaderType  = o.value("shaderType",   0);
       pod.temperature = o.value("temperature",  0.0f);
       pod.rotation    = o.contains("rotation") ? jsonToVec3(o["rotation"]) : vec3{0,0,0};
+      pod.rotationPeriodH = o.value("rotationPeriodH", 0.0f);
       pod.schwarzschildRadius = o.value("schwarzschildRadius",
                                          (float)(units::kRsAUPerMsun * pod.mass));
       // Absent = off, so a project that predates the star surface is unchanged.

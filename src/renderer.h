@@ -1049,6 +1049,7 @@ public:
   int    landCandObj{-1};
   dvec3  landCandDir{0, 1, 0};
   double landCandAt{0.0}, landPreSeenAt{0.0}, landDescentWall{0.0}, landStillSince{0.0};
+  double landSpinRef[9]{1,0,0, 0,1,0, 0,0,1};   // the body's orientation the saved space camera belongs to
   int    landWarm{0};            // frames left of drawing a just-built site unseen, so its first-frame work is not a hitch later
   bool   landPrewarmed{false};
   float  landStillMat[9]{};
@@ -1182,6 +1183,10 @@ public:
   double explorePlayHintAt{-1e9};
   bool   explorePlayKeyPressed{false};
   int    explorePlayRequest{0};
+  int    exploreRateRequest{0};       // left / right arrow: halve / double the pace of time
+  double exploreRate{3600.0};         // simulated seconds per real second while playing in exploration
+  static constexpr double kExploreRateMin = 1.0, kExploreRateMax = 3.2e16;      // real time .. a billion years a second
+  void   SetExploreRate(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, double rate);
   bool   SetExploreLock(std::vector<PhysicsObject>& physicsObjects,
                         std::vector<std::unique_ptr<CloudObject>>& clouds, int obj);
   void   StepExplorePlay(std::vector<PhysicsObject>& physicsObjects,
