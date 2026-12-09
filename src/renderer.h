@@ -1010,6 +1010,7 @@ public:
   float  landAscentRot0[9]{1,0,0, 0,1,0, 0,0,1}, landAscentRot1[9]{1,0,0, 0,1,0, 0,0,1};
   float  landAscentZoom0{60.0f}, landAscentZoom1{45.0f};
   void   StartLandAscent(std::vector<PhysicsObject>& physicsObjects);
+  void   HarnessParkAt(std::vector<PhysicsObject>& physicsObjects, const std::string& name, double radii);
   void   StartLandDescent(std::vector<PhysicsObject>& physicsObjects, int idx, const dvec3& dir);
   void   StepLandAscent(std::vector<PhysicsObject>& physicsObjects);
   // The ring on the ground where l would put you: camera-relative points.

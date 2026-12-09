@@ -4463,7 +4463,7 @@ void Renderer::CloseExploreMenu() {
 // Captures or frees the cursor to match exploreFlying(). Losing window focus
 // while flying opens the menu, so alt-tab never leaves the cursor locked.
 void Renderer::SyncFlightCapture() {
-  static const bool harnessFlight = std::getenv("LAND_DESCEND") != nullptr;   // a headless run has no focus to lose
+  static const bool harnessFlight = std::getenv("LAND_DESCEND") != nullptr || std::getenv("LAND_HOVER") != nullptr;   // a headless run has no focus to lose
   if (exploreFlying() && !harnessFlight && !glfwGetWindowAttrib(window, GLFW_FOCUSED)) exploreMenuOpen = true;
   const bool want = exploreFlying();
   if (want == flightCaptured) return;

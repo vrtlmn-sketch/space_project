@@ -2752,6 +2752,10 @@ int main(int argc, char** argv) {
       if (std::getenv("PLAY") && cmpFrame == 1) { renderer.paused = false; renderer.playingForward = true; }
       // Harness gate: LAND_DESCEND=<body> presses l on it in exploration at frame 5
       // (the real fly-down, built on the way), LAND_LEAVE=<frame> presses l again.
+      // LAND_HOVER=1: exploration with the view resting on whatever the saved camera faces (the build-ahead path, no landing)
+      if (std::getenv("LAND_HOVER") && cmpFrame == 2) renderer.appMode = Renderer::AppMode::Exploration;
+      // LAND_HOVER=<body>: the same, parked three radii above that body's sunlit side (from frame 4, once its lights are known)
+      if (const char* hv = std::getenv("LAND_HOVER")) if (cmpFrame == 4 && std::strlen(hv) > 1) renderer.HarnessParkAt(physicsObjects, hv, 3.0);
       if (const char* ld = std::getenv("LAND_DESCEND")) {
         if (cmpFrame == 2) renderer.appMode = Renderer::AppMode::Exploration;
         if (cmpFrame == 5) {

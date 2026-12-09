@@ -315,7 +315,7 @@ bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const
     std::cerr << "[land] built in " << n << " slices of " << ms << " ms, longest " << worst << " ms\n";
   }
   if (std::getenv("LAND_CACHE_TEST")) {        // build, leave, come back: the second time is from memory
-    gSite.Build(in); gSite.Destroy();
+    gSite.Build(in); gSite.MarkUsed(); gSite.Destroy();
     const double t0 = glfwGetTime();
     gSite.Build(in); glFinish();
     std::cerr << "[land] back to a kept site in " << (glfwGetTime() - t0) * 1000.0 << " ms\n";
@@ -330,6 +330,7 @@ bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const
     std::memcpy(landSavedMatrix, camMatrix, sizeof(camMatrix));
     landSavedZoom = zoom;
   }
+  gSite.MarkUsed();
   landP0 = in.p0; landE = in.east; landN = in.north;
   landObj = idx; landed = true;
   landPos[0] = 0.0; landPos[2] = 0.0;
@@ -584,6 +585,33 @@ void Renderer::StartLandDescent(std::vector<PhysicsObject>& physicsObjects, int 
   invalidateZoomAnchor();
 }
 
+// Harness: put the camera that many radii above a body's sunlit side, looking at it.
+void Renderer::HarnessParkAt(std::vector<PhysicsObject>& physicsObjects, const std::string& name, double radii) {
+  for (PhysicsObject& o : physicsObjects) {
+    if (o.name != name) continue;
+    const RenderedObject& ro = o.renderedObject;
+    dvec3 n{0, 0, 1};
+    double best = 1e300;
+    for (const PhysicsObject& st : physicsObjects) {
+      if (st.shaderType != ObjectType::Star || st.inertSlot()) continue;
+      const dvec3 v{ st.renderedObject.coordinates.x - ro.coordinates.x, st.renderedObject.coordinates.y - ro.coordinates.y, st.renderedObject.coordinates.z - ro.coordinates.z };
+      const double d2 = Dot(v, v);
+      if (d2 > 0.0 && d2 < best) { best = d2; n = Norm(v); }
+    }
+    const double d = (double)o.renderRadius() * (double)activeSizeExag() * radii;
+    cameraTranslate[0] = -((ro.coordinates.x - gCamAnchor[0]) + ro.localOffset.x + n.x * d);
+    cameraTranslate[1] = -((ro.coordinates.y - gCamAnchor[1]) + ro.localOffset.y + n.y * d);
+    cameraTranslate[2] = -((ro.coordinates.z - gCamAnchor[2]) + ro.localOffset.z + n.z * d);
+    dvec3 right = Cross(std::fabs(n.y) < 0.9 ? dvec3{0, 1, 0} : dvec3{1, 0, 0}, n);
+    right = Norm(right);
+    const dvec3 up = Cross(n, right);
+    const double m[9] = { right.x, right.y, right.z, up.x, up.y, up.z, n.x, n.y, n.z };
+    SetCameraMatrixD(m);
+    invalidateZoomAnchor();
+    return;
+  }
+}
+
 void Renderer::StartLandAscent(std::vector<PhysicsObject>& physicsObjects) {
   if (!landed || landObj < 0 || landObj >= (int)physicsObjects.size()) { LeaveLanding(physicsObjects); return; }
   const int idx = landObj;
@@ -620,7 +648,7 @@ void Renderer::StepLandAscent(std::vector<PhysicsObject>& physicsObjects) {
   const double e = ease(t);
   const double h = std::exp(std::log(landAscentH0) + (std::log(std::max(landAscentH1, landAscentH0)) - std::log(landAscentH0)) * e);
   // straight up first, then across
-  double u = std::clamp((t - 0.4) / 0.6, 0.0, 1.0);
+  double u = std::clamp((t - 0.6) / 0.4, 0.0, 1.0);
   u = u * u * (3.0 - 2.0 * u);
   const double cosw = std::clamp(Dot(landAscentN0, landAscentN1), -1.0, 1.0), w = std::acos(cosw);
   dvec3 n = (u < 0.5) ? landAscentN0 : landAscentN1;
@@ -635,7 +663,7 @@ void Renderer::StepLandAscent(std::vector<PhysicsObject>& physicsObjects) {
   cameraTranslate[1] = -((C.y - gCamAnchor[1]) + Lo.y + n.y * d);
   cameraTranslate[2] = -((C.z - gCamAnchor[2]) + Lo.z + n.z * d);
 
-  double v = std::clamp((t - 0.86) / 0.14, 0.0, 1.0);      // turn back to the old view only as you arrive
+  double v = std::clamp(t / 0.14, 0.0, 1.0);               // the way down, backwards: turn to the old view first, then watch the ground fall away
   v = v * v * (3.0 - 2.0 * v);
   double m[9];
   for (int i = 0; i < 9; ++i) m[i] = (double)landAscentRot0[i] * (1.0 - v) + (double)landAscentRot1[i] * v;

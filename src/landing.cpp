@@ -310,6 +310,7 @@ struct LandingSite::Impl {
   struct Kept { uint64_t key{0}; GLuint arrH{0}, arrA{0}, arrN{0}, arrS{0}; std::vector<float> cpuH; std::vector<unsigned char> cpuA; int levels{0}; float hMin{0}, hMax{0}; };
   std::vector<Kept> kept;           // the last few sites left, still in memory
   int unitsDone{0}, unitsTotal{1};
+  bool used{false};            // landed on, not only built ahead
   GLuint progGen{0}, progErode{0}, progTerrain{0}, progRock{0}, progComp{0}, progGrass{0}, progTree{0};
   GLuint fbo{0}, vaoTri{0};
   GLuint texH[2]{0, 0}, texA[2]{0, 0}, parentH{0}, parentA{0}, texDelta{0}, texFlow{0};
@@ -865,8 +866,9 @@ void LandingSite::Destroy() {
   for (int i = 0; i < 3; ++i) { delTex(m.hH[i]); delTex(m.hA[i]); }
   for (int i = 0; i < 2; ++i) delTex(m.hS[i]);
   delTex(m.parentH); delTex(m.parentA); delTex(m.texDelta); delTex(m.texFlow);
-  if (ready && m.key != 0) {
-    // A finished site is kept for a while: coming back to it costs nothing.
+  if (ready && m.key != 0 && m.used) {
+    // A site you stood on is kept for a while: coming back to it costs nothing.
+    // One that was only built ahead and never landed on is not: each is about 150 MB.
     Impl::Kept k;
     k.key = m.key; k.arrH = m.arrH; k.arrA = m.arrA; k.arrN = m.arrN; k.arrS = m.arrS;
     k.cpuH = std::move(m.cpuH); k.cpuA = std::move(m.cpuA);
@@ -883,7 +885,7 @@ void LandingSite::Destroy() {
   m.cpuH.clear(); m.cpuH.shrink_to_fit(); m.cpuA.clear(); m.cpuA.shrink_to_fit();
   m.inst.clear();
   m.sunBaked = false; m.rockX = 1e30; for (auto& k : m.keep) k = {}; m.shadowFrame = 0;
-  m.key = 0;
+  m.key = 0; m.used = false;
   ready = false;
 }
 
@@ -1197,6 +1199,7 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
     co_yield 0; enter();
     if (bt) std::cerr << "[build] level " << l << " spacing " << sp << " m\n";
   }
+  glBindFramebuffer(GL_FRAMEBUFFER, m.fbo);      // a pause hands the frame its own target back: never detach from that one
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
   glDrawBuffers(1, two);
 
@@ -1268,7 +1271,80 @@ static uint64_t SiteKey(const LandInputs& in) {
 }
 
 // Start building a site, or pick up one already built or being built for this place.
+// The site builds and draws in the middle of a frame that is also drawing the
+// globe. Whatever it binds is put back, or the next thing drawn (the planet,
+// whose texture binding the renderer believes it still holds) comes out black.
+struct GlBindGuard {
+  GLint active{0}, tex2D[12]{}, texArr[12]{}, ssbo0{0}, arrayBuf{0}, scis[4]{}, pack{4}, depthFunc{0};
+  GLboolean depthMask{GL_TRUE}, colorMask[4]{};
+  bool on{std::getenv("LAND_NOGUARD") == nullptr};
+  GlBindGuard() {
+    if (!on) return;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+    for (int u = 0; u < 12; ++u) {
+      glActiveTexture(GL_TEXTURE0 + (GLenum)u);
+      glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex2D[u]);
+      glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &texArr[u]);
+    }
+    glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING, 0, &ssbo0);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &arrayBuf);
+    glGetIntegerv(GL_SCISSOR_BOX, scis);
+    glGetIntegerv(GL_PACK_ALIGNMENT, &pack);
+    glGetIntegerv(GL_DEPTH_FUNC, &depthFunc);
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+    glGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
+  }
+  ~GlBindGuard() {
+    if (!on) return;
+    for (int u = 0; u < 12; ++u) {
+      glActiveTexture(GL_TEXTURE0 + (GLenum)u);
+      glBindTexture(GL_TEXTURE_2D, (GLuint)tex2D[u]);
+      glBindTexture(GL_TEXTURE_2D_ARRAY, (GLuint)texArr[u]);
+    }
+    glActiveTexture((GLenum)active);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, (GLuint)ssbo0);
+    glBindBuffer(GL_ARRAY_BUFFER, (GLuint)arrayBuf);
+    glScissor(scis[0], scis[1], scis[2], scis[3]);
+    glPixelStorei(GL_PACK_ALIGNMENT, pack);
+    glDepthFunc((GLenum)depthFunc);
+    glDepthMask(depthMask);
+    glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
+    glDisable(GL_POLYGON_OFFSET_FILL);
+  }
+};
+
+// What the build had bound when it paused, put back when it goes on: between
+// two slices the frame has its own textures and target bound.
+struct GlBuildState {
+  bool valid{false};
+  GLint tex2D[12]{}, texArr[12]{}, fbo{0}, prog{0};
+  void save() {
+    for (int u = 0; u < 12; ++u) {
+      glActiveTexture(GL_TEXTURE0 + (GLenum)u);
+      glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex2D[u]);
+      glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &texArr[u]);
+    }
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
+    valid = true;
+  }
+  void load() const {
+    if (!valid) return;
+    for (int u = 0; u < 12; ++u) {
+      glActiveTexture(GL_TEXTURE0 + (GLenum)u);
+      glBindTexture(GL_TEXTURE_2D, (GLuint)tex2D[u]);
+      glBindTexture(GL_TEXTURE_2D_ARRAY, (GLuint)texArr[u]);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)fbo);
+    glUseProgram((GLuint)prog);
+  }
+};
+static GlBuildState gBuildState;
+
+void LandingSite::MarkUsed() { if (impl) impl->used = true; }
+
 void LandingSite::Prewarm() {
+  GlBindGuard guard;
   if (!impl) impl = new Impl;
   if (!impl->programs()) return;
   impl->meshes();
@@ -1276,6 +1352,7 @@ void LandingSite::Prewarm() {
 }
 
 bool LandingSite::Begin(const LandInputs& inp) {
+  GlBindGuard guard;
   if (!impl) impl = new Impl;
   Impl& m = *impl;
   if (!m.programs()) return false;
@@ -1293,12 +1370,13 @@ bool LandingSite::Begin(const LandInputs& inp) {
       m.cpuH = std::move(k.cpuH); m.cpuA = std::move(k.cpuA);
       m.levels = k.levels; m.hMin = k.hMin; m.hMax = k.hMax;
       m.buildForest(in);
-      ready = true;
+      ready = true; m.used = true;
       return true;
     }
   // Where the woods are, and (once) the tree models: now, while the flight is only starting, not as a hitch at the moment of landing.
   m.buildForest(in);
   m.unitsDone = 0; m.unitsTotal = 1;
+  gBuildState.valid = false;
   m.co = m.buildCo(in).h;
   return true;
 }
@@ -1307,6 +1385,7 @@ bool LandingSite::Begin(const LandInputs& inp) {
 bool LandingSite::Step(double budgetMs) {
   if (ready) return true;
   if (!impl || !impl->co) return false;
+  GlBindGuard guard;
   Impl& m = *impl;
   GLint prevFbo = 0, prevProg = 0, prevVao = 0, vp[4];
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
@@ -1319,6 +1398,7 @@ bool LandingSite::Step(double budgetMs) {
   if (!whole) glFinish();          // what the frame already queued is not this slice's cost
   const double t0 = glfwGetTime();
   bool done = false;
+  gBuildState.load();
   for (;;) {
     m.co.resume(); ++m.unitsDone;
     if (m.co.done()) { done = true; break; }
@@ -1326,6 +1406,7 @@ bool LandingSite::Step(double budgetMs) {
     glFinish();
     if ((glfwGetTime() - t0) * 1000.0 >= budgetMs) break;
   }
+  if (!done) gBuildState.save();
   glActiveTexture(GL_TEXTURE0);
   glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFbo);
   glViewport(vp[0], vp[1], vp[2], vp[3]);
@@ -1470,6 +1551,7 @@ void LandingSite::Impl::scatterRocks(const LandInputs& in, double cx, double cz,
 
 // ─── Drawing ─────────────────────────────────────────────────────────────────
 void LandingSite::Render(const LandFrame& f) {
+  GlBindGuard guard;
   if (!impl || !ready) return;
   Impl& m = *impl;
 
