@@ -1496,11 +1496,14 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
   // Full brightness for three seconds after it appears or is used, then it
   // settles to about half and flashes briefly every three seconds. It never
   // goes away while there is something to play.
-  if (exploreCanPlay && exploreFlying() && !exploreTripActive()) {
+  // Then, on the same line, "Record [r]" and the frame rate the video gets.
+  // The arrows inside the brackets are the keys that change the value.
+  if (exploreFlying() || ExploreRecording()) {
+    const bool   canPlay = exploreCanPlay && exploreFlying() && !exploreTripActive();
     const double age   = std::max(now - explorePlayHintAt, 0.0);
     const float  base  = (age < 3.0) ? 1.0f : 0.45f + 0.55f * (float)std::exp(-(age - 3.0) * 4.0);
     const float  flash = (age < 3.0) ? 0.0f : 0.55f * (float)std::exp(-std::fmod(age, 3.0) * 5.0);
-    const float  a     = std::min(1.0f, base + flash) * A;
+    const float  a     = (ExploreRecording() ? 1.0f : std::min(1.0f, base + flash)) * A;
     // the pace, in whole numbers of the largest unit that still gives at least two
     char rateTxt[64];
     {
@@ -1516,14 +1519,57 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
       const long long n = std::max(1LL, (long long)std::llround(exploreRate / units[u].s));
       std::snprintf(rateTxt, sizeof(rateTxt), "%lld %s per second", n, n == 1 ? units[u].one : units[u].many);
     }
-    char playTxt[128];
-    std::snprintf(playTxt, sizeof(playTxt), "%s   [ <  %s  > ]", paused ? "Play [p]" : "Pause [p]", rateTxt);
-    const char*  txt   = playTxt;
-    const float  sz    = fs * 1.05f;
-    const ImVec2 ts    = font->CalcTextSizeA(sz, FLT_MAX, 0.0f, txt);
-    const ImVec2 tp(std::floor(mid.x - ts.x * 0.5f), std::floor(oy + Em(40.0f)));   // under the key line
-    dl->AddText(font, sz, ImVec2(tp.x + 1.0f, tp.y + 1.0f), C(shadow, 0.55f * a), txt);
-    dl->AddText(font, sz, tp, C(RGB{0.90f, 0.93f, 0.98f}, 0.92f * a), txt);
+    // One line of pieces: text, or an arrow (1 left, 2 right, 3 up, 4 down), or the red dot (5).
+    struct Piece { std::string text; int glyph; };
+    std::vector<Piece> line;
+    auto T = [&](const std::string& t) { line.push_back({t, 0}); };
+    auto G = [&](int g) { line.push_back({"", g}); };
+    if (canPlay) {
+      T(paused ? "Play [p]  [ " : "Pause [p]  [ "); G(1); T(std::string(" ") + rateTxt + " "); G(2); T(" ]");
+    }
+    char buf[160];
+    if (ExploreRecording()) {
+      const double secs = xrecMode == 0 ? (double)xrecWritten / 60.0 : (double)xrecWritten / (double)ExploreRecordFps();
+      if (canPlay) T("      ");
+      G(5);
+      std::snprintf(buf, sizeof(buf), " Stop Recording [r]  %d:%02d recorded", (int)secs / 60, (int)secs % 60);
+      T(buf);
+    } else if (now - xrecSavedAt < 5.0) {
+      if (canPlay) T("      ");
+      T("Saved " + xrecSavedPath);
+    } else {
+      if (canPlay) T("      ");
+      if (xrecMode == 0) std::snprintf(buf, sizeof(buf), " current (%d fps) ", (int)std::lround(ImGui::GetIO().Framerate));      // as it runs
+      else               std::snprintf(buf, sizeof(buf), " %d fps ", ExploreRecordFps());
+      T("Record [r]  [ "); G(3); T(buf); G(4); T(" ]");
+    }
+    const float  sz = fs * 1.05f, gw = sz * 0.80f;
+    float total = 0.0f;
+    for (const Piece& p : line) total += p.glyph ? gw : font->CalcTextSizeA(sz, FLT_MAX, 0.0f, p.text.c_str()).x;
+    float x = std::floor(mid.x - total * 0.5f);
+    const float y = std::floor(oy + Em(40.0f));   // under the key line
+    const ImU32 colT = C(RGB{0.90f, 0.93f, 0.98f}, 0.92f * a), colS = C(shadow, 0.55f * a);
+    for (const Piece& p : line) {
+      if (!p.glyph) {
+        dl->AddText(font, sz, ImVec2(x + 1.0f, y + 1.0f), colS, p.text.c_str());
+        dl->AddText(font, sz, ImVec2(x, y), colT, p.text.c_str());
+        x += font->CalcTextSizeA(sz, FLT_MAX, 0.0f, p.text.c_str()).x;
+        continue;
+      }
+      const ImVec2 c(x + gw * 0.5f, y + sz * 0.52f);
+      if (p.glyph == 5) {
+        dl->AddCircleFilled(c, sz * 0.26f, C(RGB{0.95f, 0.22f, 0.20f}, a), 16);
+      } else {
+        const float h = sz * 0.30f, w = sz * 0.20f, th = std::max(1.2f, sz * 0.09f);
+        const ImVec2 d = p.glyph == 1 ? ImVec2(-1, 0) : p.glyph == 2 ? ImVec2(1, 0) : p.glyph == 3 ? ImVec2(0, -1) : ImVec2(0, 1);
+        const ImVec2 n(-d.y, d.x);
+        const ImVec2 tip(c.x + d.x * h, c.y + d.y * h), tail(c.x - d.x * h, c.y - d.y * h);
+        dl->AddLine(tail, tip, colT, th);
+        dl->AddLine(tip, ImVec2(tip.x - d.x * w + n.x * w, tip.y - d.y * w + n.y * w), colT, th);
+        dl->AddLine(tip, ImVec2(tip.x - d.x * w - n.x * w, tip.y - d.y * w - n.y * w), colT, th);
+      }
+      x += gw;
+    }
   }
 
   // ── Pointer, at the middle of the view ──

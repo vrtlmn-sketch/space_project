@@ -1183,6 +1183,24 @@ public:
   double explorePlayHintAt{-1e9};
   bool   explorePlayKeyPressed{false};
   int    explorePlayRequest{0};
+  // ── Recording what you see in exploration (r; up / down pick the frame rate) ──
+  // Gameplay keeps real time and fits the frames you got into a 60 fps video.
+  // A fixed rate makes every frame drawn one frame of video and advances the
+  // world by exactly that much, however long the frame took to draw.
+  FILE*  xrecPipe{nullptr};
+  int    xrecMode{1};                 // 0 gameplay, 1 = 24, 2 = 30, 3 = 60 fps
+  int    xrecW{0}, xrecH{0};
+  long long xrecWritten{0};
+  unsigned long long xrecLastFrame{~0ULL};
+  double xrecStartWall{0.0};
+  std::string xrecPath, xrecSavedPath;
+  double xrecSavedAt{-1e9};
+  std::vector<uint8_t> xrecPixels;
+  bool   ExploreRecording() const { return xrecPipe != nullptr; }
+  int    ExploreRecordFps() const { return xrecMode == 1 ? 24 : xrecMode == 2 ? 30 : 60; }
+  void   StartExploreRecording();
+  void   StopExploreRecording();
+  void   CaptureExploreRecording(int w, int h);
   int    exploreRateRequest{0};       // left / right arrow: halve / double the pace of time
   double exploreRate{3600.0};         // simulated seconds per real second while playing in exploration
   static constexpr double kExploreRateMin = 1.0, kExploreRateMax = 3.2e16;      // real time .. a billion years a second

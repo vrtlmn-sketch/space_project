@@ -530,6 +530,8 @@ bool Renderer::BeginFrame() {
   // Start ImGui frame
   ImGui_ImplOpenGL3_NewFrame();
   ImGui_ImplGlfw_NewFrame();
+  if (ExploreRecording() && !exploring()) StopExploreRecording();
+  if (ExploreRecording() && xrecMode != 0) ImGui::GetIO().DeltaTime = 1.0f / (float)ExploreRecordFps();     // video time, not render time
   ImGui::NewFrame();
 
   return true;
@@ -2106,6 +2108,20 @@ bool Renderer::UpdateInputs() {
     if (exploring() && glfwGetKey(window, GLFW_KEY_P) == GLFW_PRESS) explorePlayKeyPressed = true;
     else {
       if (explorePlayKeyPressed && exploreFlying()) explorePlayRequest = 1;
+      {
+        static bool wasR = false, wasU = false, wasD = false;
+        const bool typing = ImGui::GetIO().WantTextInput;
+        const bool r = glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS, u = glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS,
+                   d = glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS;
+        if (exploring() && !typing) {
+          if (r && !wasR && (ExploreRecording() || exploreFlying())) { if (ExploreRecording()) StopExploreRecording(); else StartExploreRecording(); }
+          if (!ExploreRecording() && exploreFlying()) {
+            if (u && !wasU) xrecMode = (xrecMode + 1) % 4;
+            if (d && !wasD) xrecMode = (xrecMode + 3) % 4;
+          }
+        }
+        wasR = r; wasU = u; wasD = d;
+      }
       {
         static bool wasL = false, wasR = false;
         const bool l = glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS, r = glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS;
@@ -9015,6 +9031,65 @@ void Renderer::CineBeginIfActive(GLuint realTargetFBO, int w, int h) {
 }
 
 // Composite the HDR buffer (bloom + ACES) into the real target bound for this pass.
+void Renderer::StartExploreRecording() {
+  if (xrecPipe) return;
+  xrecW = xrecH = 0;            // taken from the first frame
+  xrecWritten = 0; xrecLastFrame = ~0ULL;
+  const auto now = std::chrono::system_clock::now();
+  const std::time_t t = std::chrono::system_clock::to_time_t(now);
+  const int ms = (int)(std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000);
+  std::tm tm{};
+  localtime_r(&t, &tm);
+  char name[96];
+  std::snprintf(name, sizeof(name), "recordings/%04d-%02d-%02d_%02d-%02d-%02d-%03d.mp4",
+                tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, ms);
+  std::error_code ec;
+  std::filesystem::create_directories("recordings", ec);
+  xrecPath = name;
+  xrecStartWall = glfwGetTime();
+  xrecPipe = (FILE*)1;          // armed: the pipe opens once the picture's size is known
+}
+
+void Renderer::StopExploreRecording() {
+  if (!xrecPipe) return;
+  if (xrecPipe != (FILE*)1) {
+    pclose(xrecPipe);
+    xrecSavedPath = xrecPath; xrecSavedAt = ImGui::GetTime();
+    std::cout << "[REC] Saved: " << xrecPath << " (" << xrecW << "x" << xrecH << ", " << xrecWritten << " frames)\n";
+  }
+  xrecPipe = nullptr;
+}
+
+// The finished picture of this frame, as it is about to be shown (no labels, no menus).
+void Renderer::CaptureExploreRecording(int w, int h) {
+  if (!xrecPipe || xrecLastFrame == aeFrameCounter) return;      // once a frame
+  xrecLastFrame = aeFrameCounter;
+  w &= ~1; h &= ~1;
+  if (w < 16 || h < 16) return;
+  if (xrecPipe == (FILE*)1) {
+    xrecW = w; xrecH = h;
+    char cmd[640];
+    std::snprintf(cmd, sizeof(cmd),
+      "ffmpeg -y -f rawvideo -pix_fmt rgba -s %dx%d -r %d -i - -vf vflip "
+      "-c:v libx264 -pix_fmt yuv420p -preset veryfast -crf 17 \"%s\" 2>/dev/null",
+      w, h, xrecMode == 0 ? 60 : ExploreRecordFps(), xrecPath.c_str());
+    xrecPipe = popen(cmd, "w");
+    if (!xrecPipe) { std::cerr << "[REC] Failed to open ffmpeg pipe\n"; return; }
+    xrecStartWall = glfwGetTime();
+  }
+  if (w != xrecW || h != xrecH) { StopExploreRecording(); return; }      // the window changed size: the video ends here
+  // Gameplay: as many copies as real time has moved on by, so the video runs at the speed you played at.
+  long long copies = 1;
+  if (xrecMode == 0) copies = std::clamp((long long)((glfwGetTime() - xrecStartWall) * 60.0) + 1 - xrecWritten, 0LL, 30LL);
+  if (copies <= 0) return;
+  xrecPixels.resize((size_t)w * (size_t)h * 4);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, xrecPixels.data());
+  glPixelStorei(GL_PACK_ALIGNMENT, 4);
+  for (long long i = 0; i < copies; ++i) fwrite(xrecPixels.data(), 1, xrecPixels.size(), xrecPipe);
+  xrecWritten += copies;
+}
+
 void Renderer::CineResolveIfActive() {
   if (!cineActive) return;
   glBindFramebuffer(GL_FRAMEBUFFER, cineResolveTarget);
@@ -9027,6 +9102,7 @@ void Renderer::CineResolveIfActive() {
   // instantly and must not advance (or borrow) the live transition.
   aePostRole = explorePreviewPass ? AePostSnap : AePostLive;
   RunPostProcess(hdr, cinePostW, cinePostH);           // samples the larger HDR buffer → downsample
+  if (ExploreRecording() && !explorePreviewPass) CaptureExploreRecording(cineResolveW, cineResolveH);
   cineActive = false;
   currentPixelScale = 1.0f;
 }
@@ -10244,6 +10320,7 @@ GLuint Renderer::RunAeMeter(GLuint srcHDR, int role) {
       if (st.valid) dt = (float)std::chrono::duration<double>(now - aeLiveLastTime).count();
       aeLiveLastTime = now;
       dt = std::clamp(dt, 0.0f, 0.25f);                    // a long hitch is one bounded step
+      if (st.valid && ExploreRecording() && xrecMode != 0) dt = 1.0f / (float)ExploreRecordFps();
     }
     for (GLuint& t : st.tex) {
       if (t) continue;
