@@ -1055,6 +1055,7 @@ public:
   float  landStillMat[9]{};
   double landStillPos[3]{};
   double landCloudClock{0.0};         // seconds of wind on the ground (see DrawLanding)
+  double landGroundClock{0.0};        // seconds for waves and swaying plants
   double landBuildMs{0.0};            // what the last slice of site building cost
   bool   landPreValid{false};         // a site prepared at the start of a descent
   int    landPreObj{-1};
@@ -1249,6 +1250,7 @@ public:
     float  savedZoom{45.0f};
   };
   LandMemo landTakeoff;
+  LandMemo landEditorMemo;            // stood here when the editor was opened
   LandMemo CaptureLandMemo(const std::vector<PhysicsObject>& physicsObjects) const;
   void     RestoreLanding(std::vector<PhysicsObject>& physicsObjects, const LandMemo& m);
   struct TravelPose {

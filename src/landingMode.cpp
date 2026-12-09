@@ -439,7 +439,14 @@ void Renderer::RestoreLanding(std::vector<PhysicsObject>& physicsObjects, const 
 void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
   if (landed && (landObj < 0 || landObj >= (int)physicsObjects.size() || !CanLandOn(physicsObjects[(size_t)landObj])))
     LeaveLanding(physicsObjects);
-  if (landed && !exploring() && !landHeadless) LeaveLanding(physicsObjects);
+  // The editor works from space. Going there from the ground remembers where
+  // you stood, and coming back to exploration puts you there again.
+  if (landed && !exploring() && !landHeadless) { landEditorMemo = CaptureLandMemo(physicsObjects); LeaveLanding(physicsObjects); }
+  if (!landed && exploring() && landEditorMemo.valid) {
+    const LandMemo m = landEditorMemo;
+    landEditorMemo.valid = false;
+    RestoreLanding(physicsObjects, m);
+  }
   // The world turned under you: where you came from in space turns with it, so
   // leaving takes you up from the spot you stand on, not from where it was.
   if (landed || landDescentActive || landAscentActive) {
@@ -973,15 +980,17 @@ void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
     f.cloudDrift = o.cloudPhase;    f.cloudSoft  = o.cloudSoftness;
     f.cloudTint  = gSite.Inputs().planetColor;
   }
-  f.timeS = landHeadless ? 0.0f : (float)std::fmod(ImGui::GetTime(), 3600.0);
-  // The wind keeps real time while the world is paused or played slowly, and
-  // runs with the pace of time above that, up to a hundred times: past it the
-  // clouds would only flicker.
-  if (!landHeadless) {
-    const double pace = paused ? 1.0 : std::clamp(exploreRate, 1.0, 100.0);
-    landCloudClock = std::fmod(landCloudClock + (double)std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f) * pace * (playingForward || paused ? 1.0 : -1.0) + 86400.0, 86400.0);
-    f.cloudTimeS = (float)landCloudClock;
+  // Waves, plants and wind run on the world's own time: still while it is
+  // paused, backwards when it plays backwards, and faster with the pace of time
+  // up to what can still be read (waves four times, the wind a hundred: past
+  // that they would only flicker).
+  if (!landHeadless && !paused) {
+    const double dt = (double)std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f) * (playingForward ? 1.0 : -1.0);
+    landGroundClock = std::fmod(landGroundClock + dt * std::clamp(exploreRate, 1.0, 4.0) + 3600.0, 3600.0);
+    landCloudClock  = std::fmod(landCloudClock + dt * std::clamp(exploreRate, 1.0, 100.0) + 86400.0, 86400.0);
   }
+  f.timeS      = landHeadless ? 0.0f : (float)landGroundClock;
+  f.cloudTimeS = landHeadless ? 0.0f : (float)landCloudClock;
   // Moons and planets bright enough to lay a path of light on water: what each
   // sends here is its sunlit face times how much sky it covers.
   {
