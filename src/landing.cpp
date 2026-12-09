@@ -360,6 +360,7 @@ struct LandingSite::Impl {
   double weatherC[2]{0, 0}, weatherHalf{-1};
   GLuint lutFbo{0}, lutTex{0};      // air between a point and the sun, by height and sun height
   double lutKey[3]{-1, -1, -1};
+  GLuint spaceFbo{0}, spaceTex{0};  // what is behind the ground view, at half size, for the water to mirror
   GLuint skyFbo{0}, skyTex{0};      // the sky and clouds at half size: they are soft, and cost per pixel
   int    landW{0}, landH{0};
 
@@ -804,6 +805,17 @@ void LandingSite::Impl::target(int w, int h) {
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   glBindFramebuffer(GL_FRAMEBUFFER, skyFbo);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, skyTex, 0);
+  if (spaceTex) glDeleteTextures(1, &spaceTex);
+  if (!spaceFbo) glGenFramebuffers(1, &spaceFbo);
+  glGenTextures(1, &spaceTex);
+  glBindTexture(GL_TEXTURE_2D, spaceTex);
+  glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA16F, (w + 1) / 2, (h + 1) / 2);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glBindFramebuffer(GL_FRAMEBUFFER, spaceFbo);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, spaceTex, 0);
   landW = w; landH = h;
 }
 
@@ -2042,6 +2054,14 @@ void LandingSite::Render(const LandFrame& f) {
 
   mark(6);
   // ── over the sky ──
+  // First a copy of what is there now, for the water to mirror.
+  static const bool noMirror = std::getenv("LAND_NOMIRROR") != nullptr;
+  const bool mirror = m.spaceTex != 0 && !noMirror && f.fade > 0.0f;
+  if (mirror) {
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, f.targetFbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m.spaceFbo);
+    glBlitFramebuffer(0, 0, f.targetW, f.targetH, 0, 0, (f.targetW + 1) / 2, (f.targetH + 1) / 2, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+  }
   glBindFramebuffer(GL_FRAMEBUFFER, f.targetFbo);
   glViewport(0, 0, f.targetW, f.targetH);
   glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE);
@@ -2064,6 +2084,14 @@ void LandingSite::Render(const LandFrame& f) {
   c.f("uCamAlt", f.camAltM);
   c.f2("uCamXZ", (float)cx, (float)cz);
   c.f("uTime", f.timeS);
+  c.f("uCloudTime", f.cloudTimeS);
+  glActiveTexture(GL_TEXTURE5); glBindTexture(GL_TEXTURE_2D, m.spaceTex);
+  c.i("uSpaceTex", 5); c.f("uSpaceOn", mirror ? 1.0f : 0.0f);
+  c.i("uGlintCount", f.glintCount);
+  for (int i = 0; i < f.glintCount && i < 3; ++i) {
+    const std::string k = "[" + std::to_string(i) + "]";
+    c.v3(("uGlintDir" + k).c_str(), f.glintDir[i]); c.v3(("uGlintCol" + k).c_str(), f.glintCol[i]);
+  }
   c.f("uDebug", (float)f.debug);
   c.v3("uSunDir", f.sunDir); c.v3("uSunCol", f.sunCol);
   c.v3("uSkyAmb", skyAmb);
@@ -2118,8 +2146,8 @@ void LandingSite::Render(const LandFrame& f) {
     const int WN = 2048;
     const float base = (float)std::max(1200.0, in.radiusM * 2.4e-4);
     const double reach = (std::sqrt(2.0 * in.radiusM * (double)base * 3.4) + 70000.0) * 1.05;
-    const double wx = cx + (double)f.cloudDrift * 4000.0 + (double)f.timeS * 18.0;
-    const double wz = cz + (double)f.cloudDrift * 900.0 + (double)f.timeS * 5.0;
+    const double wx = cx + (double)f.cloudDrift * 4000.0 + (double)f.cloudTimeS * 18.0;
+    const double wz = cz + (double)f.cloudDrift * 900.0 + (double)f.cloudTimeS * 5.0;
     const double slack = 0.12 * reach, half = reach + slack;
     if (!m.weatherTex) {
       glGenTextures(1, &m.weatherTex);

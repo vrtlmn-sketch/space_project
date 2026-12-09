@@ -35,6 +35,12 @@ uniform vec4  uCloud;           // coverage (0 = none), whiteness, drift, softne
 uniform vec3  uCloudTint;
 uniform vec2  uCloudAlt;        // base and top of the layer, metres
 uniform float uTime;
+uniform float uCloudTime;       // the wind's clock: real seconds, running faster while time is played fast
+uniform sampler2D uSpaceTex;    // what is behind the ground view: stars, the galaxy, moons
+uniform float uSpaceOn;
+uniform vec3  uGlintDir[3];     // the brightest other worlds in the sky, and the light each sends here
+uniform vec3  uGlintCol[3];
+uniform int   uGlintCount;
 uniform float uDim;            // dusk and night: ground and air this much darker, so the exposure can rise for the stars
 uniform float uDebug;          // 4 = water's Fresnel weight, 5 = the sky it reflects, 6 = its slope
 
@@ -186,7 +192,7 @@ vec2 weatherAt(vec2 w) { return vec2(cfbm(vec3(w / 34000.0, 3.7), 3), cn(vec3(w 
 float cloudDensity(vec2 xz, float alt, int oct, float fine) {
   float hgt = (alt - uCloudAlt.x) / (uCloudAlt.y - uCloudAlt.x);
   if (hgt <= 0.0 || hgt >= 1.0) return 0.0;
-  vec2  w  = xz + vec2(uCloud.z * 4000.0 + uTime * 18.0, uCloud.z * 900.0 + uTime * 5.0);
+  vec2  w  = xz + vec2(uCloud.z * 4000.0 + uCloudTime * 18.0, uCloud.z * 900.0 + uCloudTime * 5.0);
   vec2  wt = (uWeatherMap.w > 0.5) ? texture(uWeather, (w - uWeatherMap.xy) * uWeatherMap.z + 0.5).rg : weatherAt(w);
   float weather = wt.x, tall = wt.y;
   float cover = clamp(uCloud.x * (0.25 + 1.5 * weather), 0.0, 1.0);
@@ -219,7 +225,7 @@ void addCirrus(float a0, vec3 rd, inout vec3 rgb, inout float alpha) {
   float hC = uCloudAlt.y * 2.2;
   if (a0 > hC) return;
   float t  = shellDist(a0, mu, hC);
-  vec2  w  = uCamXZ + rd.xz * t + vec2(uCloud.z * 9000.0 + uTime * 22.0, uTime * 5.0);
+  vec2  w  = uCamXZ + rd.xz * t + vec2(uCloud.z * 9000.0 + uCloudTime * 22.0, uCloudTime * 5.0);
   // long streaks: noise stretched along the wind, bent by a slow warp
   vec2  p  = vec2(w.x * 0.88 + w.y * 0.47, -w.x * 0.47 + w.y * 0.88);
   vec2  wp = p + 9000.0 * vec2(cn(vec3(p / 60000.0, 1.0)), cn(vec3(p / 60000.0, 6.0)));
@@ -367,6 +373,7 @@ vec3 shadeWater(float a0, vec3 rd, float gd, vec3 body, float dither) {
   R = normalize(R);
   vec3 refl = vec3(0.0);
   vec3 sunT = uSunCol;
+  float skyA = 0.0;              // how much of what is behind the air the air hides, the way the water sees it
   if (uHasAir > 0.5) {
     // Ripples below any train here smear what the sea mirrors. One sharp sample
     // draws each cloud as hard-edged islands along the wave contours.
@@ -376,9 +383,24 @@ vec3 shadeWater(float a0, vec3 rd, float gd, vec3 body, float dither) {
     vec3  jo = (jt * cos(ja) + jb * sin(ja)) * 0.10;
     vec3  Ra = normalize(R + jo), Rb = normalize(R - jo);
     Ra.y = abs(Ra.y) + 0.003; Rb.y = abs(Rb.y) + 0.003;
-    refl = 0.5 * (sky(a0, Ra, dither, 8, 20).rgb + sky(a0, Rb, 1.0 - dither, 8, 20).rgb);
+    vec4 sa = sky(a0, Ra, dither, 8, 20), sb = sky(a0, Rb, 1.0 - dither, 8, 20);
+    refl = 0.5 * (sa.rgb + sb.rgb);
+    skyA = 0.5 * (sa.a + sb.a);
     float msun = uSunDir.y;
     sunT = uSunCol * exp(-sunDepth(a0, msun) * gExt) * sunVis(a0, msun);
+  }
+  // The night sky in the water: the picture behind the ground view, looked up
+  // where the mirrored ray leaves the frame. Sky outside the frame cannot be
+  // mirrored, so it fades toward the edges. Not the sun: its path is drawn below.
+  if (uSpaceOn > 0.5 && skyA < 0.999) {
+    vec3 rv = transpose(uViewInv) * R;
+    if (rv.z < -1e-4) {
+      vec2 uv = 0.5 + 0.5 * (rv.xy / -rv.z) / uTanHalf;
+      vec2 e  = min(uv, 1.0 - uv);
+      float inside = smoothstep(0.0, 0.06, min(e.x, e.y));
+      float notSun = 1.0 - smoothstep(0.9990, 0.9998, dot(R, uSunDir));
+      if (inside > 0.0) refl += (1.0 - skyA) * inside * notSun * textureLod(uSpaceTex, uv, 0.0).rgb;
+    }
   }
   // the sun's own reflection, spread over every facet that could send it here
   vec3  H  = normalize(uSunDir + V);
@@ -388,7 +410,17 @@ vec3 shadeWater(float a0, vec3 rd, float gd, vec3 body, float dither) {
   float glit = exp(-tan2 / (2.0 * s2)) / (25.13 * s2 * max(V.y + sg, 0.04));
   float fh = 0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
   if (uDebug > 3.5) return (uDebug < 4.5) ? vec3(fres) * dot(uSunCol, LUM) : (uDebug < 5.5) ? refl : vec3(sl * 2.0 + 0.5, 0.5) * dot(uSunCol, LUM) * 0.2;
-  return mix(body, refl, fres) + sunT * glit * fh * step(0.0, uSunDir.y + 0.02);
+  // and the same path under a moon or a bright planet
+  vec3 glint = vec3(0.0);
+  for (int i = 0; i < uGlintCount; ++i) {
+    vec3  Hg = normalize(uGlintDir[i] + V);
+    float ng = max(dot(N, Hg), 1e-3);
+    float tg = (1.0 - ng * ng) / (ng * ng);
+    float gg = exp(-tg / (2.0 * s2)) / (25.13 * s2 * max(V.y + sg, 0.04));
+    float fg = 0.02 + 0.98 * pow(1.0 - max(dot(Hg, V), 0.0), 5.0);
+    glint += uGlintCol[i] * gg * fg * smoothstep(-0.01, 0.04, uGlintDir[i].y);
+  }
+  return mix(body, refl, fres) + sunT * glit * fh * step(0.0, uSunDir.y + 0.02) + glint;
 }
 
 void main() {

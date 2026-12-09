@@ -974,6 +974,47 @@ void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
     f.cloudTint  = gSite.Inputs().planetColor;
   }
   f.timeS = landHeadless ? 0.0f : (float)std::fmod(ImGui::GetTime(), 3600.0);
+  // The wind keeps real time while the world is paused or played slowly, and
+  // runs with the pace of time above that, up to a hundred times: past it the
+  // clouds would only flicker.
+  if (!landHeadless) {
+    const double pace = paused ? 1.0 : std::clamp(exploreRate, 1.0, 100.0);
+    landCloudClock = std::fmod(landCloudClock + (double)std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f) * pace * (playingForward || paused ? 1.0 : -1.0) + 86400.0, 86400.0);
+    f.cloudTimeS = (float)landCloudClock;
+  }
+  // Moons and planets bright enough to lay a path of light on water: what each
+  // sends here is its sunlit face times how much sky it covers.
+  {
+    struct G { vec3 dir, col; float e; };
+    G best[3]; int nb = 0;
+    for (int i = 0; i < (int)physicsObjects.size(); ++i) {
+      const PhysicsObject& b = physicsObjects[(size_t)i];
+      if (i == drawObj || b.inertSlot() || (b.shaderType != ObjectType::Planet && b.shaderType != ObjectType::SmallBody)) continue;
+      const RenderedObject& br = b.renderedObject;
+      if (br.litPositions.empty() || br.litColors.empty()) continue;
+      const dvec3 w = CameraRelative(br.coordinates, br.localOffset);
+      const double d2 = std::max(Dot(w, w), 1e-30), rr = (double)b.renderRadius() * (double)activeSizeExag();
+      const double cover = rr * rr / d2;                       // solid angle / pi
+      if (cover < 1e-9) continue;
+      const vec3& lp = br.litPositions[0]; const vec3& lc = br.litColors[0];
+      const dvec3 toSun = Norm(dvec3{ lp.x, lp.y, lp.z }), toEye = Norm(dvec3{ -w.x, -w.y, -w.z });
+      const double sd2 = std::max((double)lp.x * lp.x + (double)lp.y * lp.y + (double)lp.z * lp.z, 1e-12);
+      const double lit = 0.5 * (1.0 + Dot(toSun, toEye));       // how much of the face turned this way is in sunlight
+      const vec3 alb = br.hasMeanColor() ? br.meanColor : b.data.color;
+      const double k = cover * lit * (2.0 / 3.0) / sd2;
+      G g;
+      const dvec3 dw = Norm(w);
+      g.dir = vec3{ (float)Dot(dw, east), (float)Dot(dw, up), (float)Dot(dw, south) };
+      g.col = vec3{ (float)(lc.x * alb.x * k), (float)(lc.y * alb.y * k), (float)(lc.z * alb.z * k) };
+      g.e = std::max({ g.col.x, g.col.y, g.col.z });
+      if (g.dir.y < -0.02 || g.e <= 0.0f) continue;
+      int at = nb < 3 ? nb++ : -1;
+      if (at < 0) { int lo = 0; for (int q = 1; q < 3; ++q) if (best[q].e < best[lo].e) lo = q; if (best[lo].e < g.e) at = lo; }
+      if (at >= 0) best[at] = g;
+    }
+    f.glintCount = nb;
+    for (int q = 0; q < nb; ++q) { f.glintDir[q] = best[q].dir; f.glintCol[q] = best[q].col; }
+  }
   if (approach) landAeDim = 1.0f + (landAeDim - 1.0f) * landApproachFade;
   if (std::getenv("LAND_NOSITE")) return;      // everything but the ground, for timing
   gSite.Render(f);

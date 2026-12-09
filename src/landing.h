@@ -52,7 +52,11 @@ struct LandFrame {
   int    debug{0};
   float cloudCover{0.0f}, cloudWhite{1.0f}, cloudDrift{0.0f}, cloudSoft{0.18f};   // 0 cover = no clouds
   vec3  cloudTint{1, 1, 1};
-  float timeS{0.0f};          // seconds, for waves and drifting cloud
+  float timeS{0.0f};          // seconds, for waves and swaying plants
+  float cloudTimeS{0.0f};     // seconds of wind: runs faster while time is played fast
+  vec3  glintDir[3];          // other worlds bright enough to lay a path on water (local), and their light here
+  vec3  glintCol[3];
+  int   glintCount{0};
 };
 
 class LandingSite {

@@ -1054,6 +1054,7 @@ public:
   bool   landPrewarmed{false};
   float  landStillMat[9]{};
   double landStillPos[3]{};
+  double landCloudClock{0.0};         // seconds of wind on the ground (see DrawLanding)
   double landBuildMs{0.0};            // what the last slice of site building cost
   bool   landPreValid{false};         // a site prepared at the start of a descent
   int    landPreObj{-1};
