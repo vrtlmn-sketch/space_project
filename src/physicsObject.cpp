@@ -82,8 +82,10 @@ void PhysicsObject::setTimeframeAndRestore(unsigned int frame)
   timeframe = (frame <= maxFrame) ? frame : maxFrame;
   const void* p = frameStore.get(timeframe);
   if (p) {
-    std::memcpy(&data.position, p, sizeof(dvec3));
+    const dvec3 before = localOffset;
+    std::memcpy(&physPos(), p, sizeof(dvec3));
     renderedObject.coordinates = data.position;
+    physMoved(before);
   }
 }
 
@@ -100,9 +102,11 @@ void PhysicsObject::clearRecording()
 void PhysicsObject::resetToInitial()
 {
   if (initialCaptured) {
-    data.position = initialPosition;
+    const dvec3 before = localOffset;
+    physPos() = initialPosition;
     data.velocity = initialVelocity;
     renderedObject.coordinates = data.position;
+    physMoved(before);
   }
   clearRecording();
 }
@@ -121,6 +125,7 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
   // A free slot in the universe content pool: no physics, no trail, no draw.
   // One early-out here covers every site that calls Update.
   if (inertSlot()) return;
+  const dvec3 offsetBefore = localOffset;
   if(!simulatePhysics)
   {
     // Keyframe-driven: animate from the timeline instead of gravity. Only apply
@@ -130,7 +135,7 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
       Renderer::InterpolateKeyframeTransform(keyframes, renderer.timelinePlayhead,
                                              data.position, rotationDeg);
   }
-  else if(!renderer.paused)
+  else if(!renderer.paused && !playHold)
   {
     if(renderer.playingForward)
     {
@@ -142,7 +147,7 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
       {
         unsigned int jump = std::min((unsigned int)steps, total - timeframe);
         const void* p = frameStore.get(timeframe + jump - 1);
-        if (p) std::memcpy(&data.position, p, sizeof(dvec3));
+        if (p) std::memcpy(&physPos(), p, sizeof(dvec3));
         renderedObject.coordinates = data.position;
         timeframe += jump;
         steps -= (int)jump;
@@ -154,7 +159,7 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
       const int selfIdx = (int)(this - physicsObjetcs.data());
       for (int s = 0; s < steps; ++s) {
         if (frameStore.totalFrames() == 0) {
-          initialPosition = data.position;
+          initialPosition = physPos();
           initialVelocity = data.velocity;
           initialCaptured = true;
         }
@@ -166,22 +171,23 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
           if (dynParent >= 0 && dynParent < (int)physicsObjetcs.size()) {
             const PhysicsObject& par = physicsObjetcs[dynParent];
             const unsigned int want = par.timeframe - (unsigned int)(steps - s);
-            if (!par.positionAtFrame(want, ppos)) ppos = par.data.position;
+            if (!par.positionAtFrame(want, ppos)) ppos = par.physPos();
             pvel = par.data.velocity;
           }
           dynElapsed += dt;
           dvec3 rel, relv;
           if (dyn::KeplerPropagate(dynMu, dynRelPos0, dynRelVel0, dynElapsed, rel, relv)) {
-            data.position = ppos + rel;
+            physPos() = ppos + rel;
             data.velocity = pvel + relv;
           }
-          frameStore.push(&data.position);
+          frameStore.push(&physPos());
           timeframe++;
           continue;
         }
         for (size_t i = 0; i < physicsObjetcs.size(); ++i) {
           const auto& other = physicsObjetcs[i];
           if (&other == this) continue;
+          if (other.inertSlot() || other.physGroup() != physGroup()) continue;      // another system: another frame
           // A satellite whose orbit around us is unresolved contributes an
           // impulse that is pure garbage at this dt: skip it (its mass rides
           // with us; the barycentre wobble it would cause is not resolvable).
@@ -194,12 +200,12 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
           // steady sideways push on every planet (6% of the Sun's pull on
           // Mercury) and it flung the Moon off Earth. Its recorded frames hold
           // the position we need: after k steps, frame k-1.
-          dvec3 otherPos = other.data.position;
+          dvec3 otherPos = other.physPos();
           if (other.simulatePhysics && other.timeframe > timeframe) {
             if (timeframe == 0) { if (other.initialCaptured) otherPos = other.initialPosition; }
             else                other.positionAtFrame(timeframe - 1, otherPos);
           }
-          dvec3 r = otherPos - this->data.position;
+          dvec3 r = otherPos - this->physPos();
           double d2 = r.x*r.x + r.y*r.y + r.z*r.z;
           if (d2 == 0) continue;
           dvec3 dir = normalize(r);
@@ -209,8 +215,9 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
         // Reciprocal cloud gravity: each simulated cloud pulls on this body as a
         // single point mass at its centre of mass (clouds pull back on planets/
         // stars, mirroring the big-body pull on cloud particles).
+        if (!isUniverseSlot())      // a generated system does not feel its galaxy: it is simulated on its own
         for (const auto& src : cloudSources) {
-          dvec3 r = src.position - this->data.position;
+          dvec3 r = src.position - this->physPos();
           double d2 = r.x*r.x + r.y*r.y + r.z*r.z;
           if (d2 == 0) continue;
           // Plummer: G M d / (d^2 + eps^2)^(3/2) along r — the point-mass law far
@@ -222,7 +229,7 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
           // The cloud's halo, same term as its particles feel: this is what
           // lets a star orbit a galaxy at the galaxy's rotation speed.
           if (src.haloVFlat > 0.0f) {
-            const dvec3 rh = src.haloCenter - this->data.position;
+            const dvec3 rh = src.haloCenter - this->physPos();
             const double rr = std::sqrt(rh.x*rh.x + rh.y*rh.y + rh.z*rh.z);
             if (rr > 1e-9) {
               const double vc = (double)RenderedObject::HaloVCirc(src.haloVFlat, src.haloRCore, (float)rr);
@@ -230,8 +237,8 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
             }
           }
         }
-        data.position += data.velocity * dt;
-        frameStore.push(&data.position);
+        physPos() += data.velocity * dt;
+        frameStore.push(&physPos());
         timeframe++;
       }
       if (steps > 0) renderedObject.coordinates = data.position;
@@ -243,7 +250,7 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
         if (timeframe >= frameStore.totalFrames())
           timeframe = static_cast<unsigned int>(frameStore.totalFrames()) - 1;
         const void* p = frameStore.get(timeframe);
-        if (p) std::memcpy(&data.position, p, sizeof(dvec3));
+        if (p) std::memcpy(&physPos(), p, sizeof(dvec3));
         renderedObject.coordinates=data.position;
         unsigned int back = (unsigned int)renderer.framesThisTick;
         timeframe = (timeframe > back) ? timeframe - back : 0;
@@ -251,13 +258,14 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
     }
   }
   renderedObject.coordinates = data.position;
+  physMoved(offsetBefore);
   renderedObject.localOffset = localOffset;
   renderedObject.rotationDeg = rotationDeg;
   // Its own turning: about the pole, underneath the orientation above (which is
   // then the tilt of the axis). Capped per frame like the cloud drift: past
   // about a turn a second the true motion would only strobe.
   if (rotationPeriodH != 0.0f) {
-    if (!renderer.paused && renderer.framesThisTick > 0) {
+    if (!renderer.paused && !playHold && renderer.framesThisTick > 0) {
       const double years = (double)renderer.framesThisTick * units::kDtYears * (double)renderer.simSpeed;
       const double adv = std::min(6.283185307179586 * years * 8765.82 / std::fabs((double)rotationPeriodH), 0.12)
                        * (rotationPeriodH < 0.0f ? 1.0 : -1.0);      // eastward on the texture is a turn about -Y

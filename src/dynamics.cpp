@@ -106,6 +106,7 @@ struct Attractor {           // anything heavy enough to be somebody's parent
   float  haloVFlat{0.0f}, haloRCore{0.0f};   // clouds: their halo, centred on haloCenter
   dvec3  haloCenter{};
   double radius{0.0};        // clouds: RMS radius (0 for point bodies)
+  long long group{0};        // a generated system's bodies only see each other (PhysicsObject::physGroup)
   // Mass that would produce the pull actually felt at `at`: the particles'
   // Plummer-enclosed fraction (M d^3/(d^2+R^2)^1.5 — all of it far away, ~0 at
   // the centre) plus the halo's enclosed mass v_c(d)^2 d / G. This decides who
@@ -193,11 +194,11 @@ void refreshCloudDynamics(CloudObject& c) {
 // so a body sitting near a boundary cannot flip every frame.
 int pickParent(const std::vector<Attractor>& atts, double m, const dvec3& p,
                int selfId, int incumbent, double& outT, double& outMu,
-               dvec3& outPos, dvec3& outVel, double selfRadius = 0.0) {
+               dvec3& outPos, dvec3& outVel, double selfRadius = 0.0, long long group = 0) {
   int    best = -1; double bestA = 0.0; const Attractor* bestAt = nullptr;
   double incA = 0.0; const Attractor* incAt = nullptr;
   for (const auto& a : atts) {
-    if (a.id == selfId) continue;
+    if (a.id == selfId || a.group != group) continue;
     const double am = a.effectiveMass(p);
     if (!(am > m * 1.000001)) continue;              // strictly heavier: no cycles
     const double d = dist(a.pos, p);
@@ -239,8 +240,10 @@ void UpdateSceneDynamics(std::vector<PhysicsObject>& objects,
   std::vector<Attractor> atts;
   atts.reserve(objects.size() + clouds.size());
   for (int i = 0; i < (int)objects.size(); ++i)
-    if (objects[i].data.mass > 0.0)
-      atts.push_back({ i, objects[i].data.mass, objects[i].data.position, objects[i].data.velocity });
+    if (objects[i].data.mass > 0.0 && !objects[i].inertSlot()) {
+      atts.push_back({ i, objects[i].data.mass, objects[i].physPos(), objects[i].data.velocity });
+      atts.back().group = objects[i].physGroup();
+    }
   for (int k = 0; k < (int)clouds.size(); ++k)
     if (clouds[k] && clouds[k]->simulatePhysics && clouds[k]->dynMass > 0.0)
       atts.push_back({ -2 - k, clouds[k]->dynMass, clouds[k]->dynComWorld, dvec3{0,0,0},
@@ -250,20 +253,39 @@ void UpdateSceneDynamics(std::vector<PhysicsObject>& objects,
   double fastestT = 0.0;
   auto noteT = [&](double T) { if (T > 0.0 && (fastestT <= 0.0 || T < fastestT)) fastestT = T; };
 
+  // A body on the exact orbit no longer pulls on its parent (see
+  // PhysicsObject::Update), so the parent stops swinging round the point the
+  // two of them turn on. It has to be given that point's velocity as the
+  // satellite goes analytic (sign +1), and its swing back when it is integrated
+  // again (-1), or a close pair drifts off at the speed of the swing it lost.
+  // Generated systems only: the user's own bodies keep the arithmetic they had.
+  auto reflex = [&](PhysicsObject& o, int parent, double sign) {
+    if (!o.isUniverseSlot() || parent < 0 || parent >= (int)objects.size()) return;
+    PhysicsObject& par = objects[(size_t)parent];
+    if (par.physGroup() != o.physGroup()) return;
+    const double f = o.data.mass / std::max(par.data.mass + o.data.mass, 1e-300);
+    const dvec3 u = o.data.velocity - par.data.velocity;
+    par.data.velocity += u * (sign * f);
+    if (sign < 0.0) o.data.velocity = par.data.velocity + u;
+  };
+
   // Objects.
   for (int i = 0; i < (int)objects.size(); ++i) {
     PhysicsObject& o = objects[i];
-    if (!o.simulatePhysics) { o.dynParent = -1; o.dynAnalytic = false; o.dynT = 0.0; continue; }
+    if (!o.simulatePhysics || o.inertSlot()) { o.dynParent = -1; o.dynAnalytic = false; o.dynT = 0.0; continue; }
+    if (o.playHold) continue;                        // not stepping: it keeps what it had
     double T = 0.0, mu = 0.0; dvec3 ppos{}, pvel{};
-    const int parent = pickParent(atts, o.data.mass, o.data.position, i, o.dynParent, T, mu, ppos, pvel);
+    const int parent = pickParent(atts, o.data.mass, o.physPos(), i, o.dynParent, T, mu, ppos, pvel, 0.0, o.physGroup());
     const bool parentChanged = (parent != o.dynParent);
+    const int prevParent = o.dynParent;
     o.dynParent = parent; o.dynT = T; o.dynParentPos = ppos;
-    noteT(T);
+    if (!o.isUniverseSlot()) noteT(T);
     const double steps = (T > 0.0 && dt > 0.0) ? T / dt : 1e300;
     if (!o.dynAnalytic) {
       if (parent != -1 && steps < kResolvedSteps) {
         o.dynAnalytic = true;
-        o.dynMu = mu; o.dynRelPos0 = o.data.position - ppos; o.dynRelVel0 = o.data.velocity - pvel; o.dynElapsed = 0.0;
+        o.dynMu = mu; o.dynRelPos0 = o.physPos() - ppos; o.dynRelVel0 = o.data.velocity - pvel; o.dynElapsed = 0.0;
+        if (o.dynReflexParent < 0 && o.isUniverseSlot() && parent >= 0) { reflex(o, parent, +1.0); o.dynReflexParent = parent; }
         if (debug) std::cerr << "[dyn] " << o.name << " -> analytic around " << parent << "  (" << steps << " steps/orbit)\n";
       }
     } else {
@@ -271,9 +293,12 @@ void UpdateSceneDynamics(std::vector<PhysicsObject>& objects,
         o.dynAnalytic = false;
         if (debug) std::cerr << "[dyn] " << o.name << " -> numeric (" << steps << " steps/orbit)\n";
       } else if (parentChanged) {   // re-epoch relative to the new parent
-        o.dynMu = mu; o.dynRelPos0 = o.data.position - ppos; o.dynRelVel0 = o.data.velocity - pvel; o.dynElapsed = 0.0;
+        o.dynMu = mu; o.dynRelPos0 = o.physPos() - ppos; o.dynRelVel0 = o.data.velocity - pvel; o.dynElapsed = 0.0;
       }
     }
+    // Integrated again (or its regime was dropped with its recording): the
+    // parent gives back the swing it was holding for it.
+    if (!o.dynAnalytic && o.dynReflexParent >= 0) { reflex(o, o.dynReflexParent, -1.0); o.dynReflexParent = -1; }
   }
 
   // Clouds.
@@ -349,7 +374,7 @@ void UpdateSceneDynamics(std::vector<PhysicsObject>& objects,
   // Landmarks for the step slider: every simulated thing with a dynamical time.
   renderer.dynLandmarks.clear();
   for (int i = 0; i < n; ++i)
-    if (objects[i].simulatePhysics && objects[i].dynT > 0.0)
+    if (objects[i].simulatePhysics && objects[i].dynT > 0.0 && !objects[i].isUniverseSlot())
       renderer.dynLandmarks.push_back({ objects[i].name, objects[i].dynT });
   for (int k = 0; k < (int)clouds.size(); ++k)
     if (clouds[k] && clouds[k]->simulatePhysics && clouds[k]->dynT > 0.0)
@@ -382,7 +407,7 @@ void TransportRigidClouds(std::vector<PhysicsObject>& objects,
   for (int k = 0; k < (int)clouds.size(); ++k) {
     if (!clouds[k]) continue;
     CloudObject& c = *clouds[k];
-    if (!c.simulatePhysics) continue;
+    if (!c.simulatePhysics || renderer.CloudHeld(&c)) continue;
     if (!c.dynStill && !c.dynRigid) continue;
     // These clouds record no frames, so their frame count is the only clock
     // they have: it has to run backward too, or the playhead (which follows

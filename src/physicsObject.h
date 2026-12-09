@@ -145,6 +145,24 @@ public:
   dvec3 uniPlacedOrigin{};
   dvec3 uniPlacedOffset{};
   bool  uniActive{false};
+  // Generated bodies are simulated in their OWN system's frame: data.position
+  // is the frame's origin (out at 1e15 AU a double steps by half an AU) and the
+  // exact place inside it, localOffset, is what the physics moves. Bodies only
+  // feel others of the same group: one generated system, or 0 = the user's own.
+  long long uniGroup{0};
+  int       dynReflexParent{-1};   // the parent holding this body's share of their common motion while it is analytic (dynamics.cpp)
+  dvec3&       physPos()       { return isUniverseSlot() ? localOffset : data.position; }
+  const dvec3& physPos() const { return isUniverseSlot() ? localOffset : data.position; }
+  long long    physGroup() const { return isUniverseSlot() ? uniGroup : 0; }
+  // The physics moved it inside its frame, not the user: the pool's "was this
+  // dragged" check must not take that for an edit.
+  void physMoved(const dvec3& before) {
+    if (!isUniverseSlot()) return;
+    if (uniPlacedOffset.x == before.x && uniPlacedOffset.y == before.y && uniPlacedOffset.z == before.z) uniPlacedOffset = localOffset;
+    renderedObject.localOffset = localOffset;
+  }
+  bool   playHold{false};     // not stepped this frame: play is about a galaxy this body is not in
+  double uniPaceYears{0.0};   // a generated body's own time scale (its orbit), for the pace of play; 0 = none
   bool  isUniverseSlot() const { return uniRecord >= 0; }
   bool  inertSlot()      const { return uniRecord >= 0 && !uniActive; }
 

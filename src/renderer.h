@@ -1165,6 +1165,13 @@ public:
   // with nothing locked, p locks the nearest simulated body first.
   int    exploreLockObj{-1};
   std::string exploreLockName;                        // a slot handed to another body is not the same thing
+  dvec3  exploreLockLastOff{0.0, 0.0, 0.0};          // and inside its own frame, kept apart: out at 1e15 AU their sum loses the motion
+  // Clouds that wait this frame: all of them while play is about a generated
+  // system, all but one while it is about a galaxy.
+  bool   playHoldClouds{false};
+  const void* playOnlyCloud{nullptr};
+  bool   CloudHeld(const void* c) const { return playHoldClouds || (playOnlyCloud && playOnlyCloud != c); }
+  void   UpdatePlayHolds(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds);
   dvec3  exploreLockLast{0.0, 0.0, 0.0};              // where the locked body was last frame
   bool   exploreLockHasLast{false};
   bool   exploreCanPlay{false};                       // something to play: drives the hint
@@ -1203,6 +1210,12 @@ public:
   void   StartExploreRecording();
   void   StopExploreRecording();
   void   CaptureExploreRecording(int w, int h);
+  // Play in the take-in view of a galaxy: that galaxy alone is simulated.
+  int    explorePlayCloud{-1};        // the galaxy p plays, or -1
+  std::string explorePlayCloudName;
+  int    explorePromotedCloud{-1};    // a universe galaxy given real stars for it; handed back when play moves on
+  void   SetExplorePlayCloud(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, int cloud);
+  bool   ExploreGalaxyPlay() const { return exploring() && exploreGalaxyView && explorePlayCloud >= 0; }
   int    exploreRateRequest{0};       // left / right arrow: halve / double the pace of time
   double exploreRate{3600.0};         // simulated seconds per real second while playing in exploration
   static constexpr double kExploreRateMin = 1.0, kExploreRateMax = 3.2e16;      // real time .. a billion years a second
@@ -1263,6 +1276,8 @@ public:
     int    lockObj{-1};                                // what was locked there: going back locks it again
     std::string lockName;
     bool   galaxyView{false};                          // whether that place was a galaxy seen from outside
+    int    playCloud{-1};                              // the galaxy play was about there
+    std::string playCloudName;
   };
   TravelPose CaptureTravelPose() const;
   void       ApplyTravelPose(const TravelPose& p);

@@ -801,3 +801,72 @@ void GenerateStarSystem(const GalaxyDesc& g, int starIndex, const dvec3& starLoc
     sa *= (double)vr.uni(1.15f, 1.6f);
   }
 }
+
+void SetSystemMotion(std::vector<GalaxyContent>& sys, size_t first) {
+  if (first >= sys.size()) return;
+  const double G = 39.47841760435743;                  // AU^3 / (Msun yr^2)
+  // A circular orbit round a centre at cpos moving at cvel, holding mass cm.
+  auto ride = [&](size_t i, const dvec3& cpos, const dvec3& cvel, double cm) {
+    GalaxyContent& b = sys[i];
+    const dvec3 r0{ b.offset.x - cpos.x, b.offset.y - cpos.y, b.offset.z - cpos.z };
+    const double a2 = r0.x * r0.x + r0.y * r0.y + r0.z * r0.z, a = std::sqrt(a2);
+    if (a <= 0.0) return;
+    const double m = std::max(cm + b.mass, 1e-12);
+    b.orbitYears = std::sqrt(a * a2 / m);              // Kepler: T^2 = a^3 / M in years, AU and solar masses
+    b.paceYears  = b.orbitYears;
+    // the plane holds r0 and is as close to the system's own (normal +Y) as that allows
+    const double ry = r0.y / a;
+    dvec3 n{ -ry * r0.x / a, 1.0 - ry * ry, -ry * r0.z / a };
+    const double nl = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+    if (nl < 1e-9) n = dvec3{1, 0, 0}; else n = dvec3{ n.x / nl, n.y / nl, n.z / nl };
+    // turning about -n: the same sense as the planets of the hand-made solar system
+    const double v = std::sqrt(G * m / a);
+    const dvec3 q{ (n.y * r0.z - n.z * r0.y) / a, (n.z * r0.x - n.x * r0.z) / a, (n.x * r0.y - n.y * r0.x) / a };
+    b.velocity = dvec3{ cvel.x - q.x * v, cvel.y - q.y * v, cvel.z - q.z * v };
+  };
+  for (size_t i = first; i < sys.size(); ++i) sys[i].velocity = dvec3{0, 0, 0};
+  const GalaxyContent& pr = sys[first];
+  // The companion first: what lies outside its orbit goes round the PAIR, about
+  // the point the two of them turn on, not round a primary that is itself swinging.
+  double compA = 0.0, pairM = pr.mass;
+  dvec3 pairPos = pr.offset, pairVel{0, 0, 0};
+  for (size_t i = first + 1; i < sys.size(); ++i) {
+    if (!sys[i].companion) continue;
+    ride(i, pr.offset, dvec3{0, 0, 0}, pr.mass);
+    const GalaxyContent& c = sys[i];
+    const dvec3 d{ c.offset.x - pr.offset.x, c.offset.y - pr.offset.y, c.offset.z - pr.offset.z };
+    compA = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+    pairM = pr.mass + c.mass;
+    const double f = (pairM > 0.0) ? c.mass / pairM : 0.0;
+    pairPos = dvec3{ pr.offset.x + d.x * f, pr.offset.y + d.y * f, pr.offset.z + d.z * f };
+    pairVel = dvec3{ c.velocity.x * f, c.velocity.y * f, c.velocity.z * f };
+    break;
+  }
+  double nearest = 0.0;
+  for (size_t i = first + 1; i < sys.size(); ++i) {
+    if (sys[i].moonOf >= 0) continue;
+    if (!sys[i].companion) {
+      const dvec3& o = sys[i].offset;
+      const double a = std::sqrt((o.x - pr.offset.x) * (o.x - pr.offset.x) + (o.y - pr.offset.y) * (o.y - pr.offset.y) + (o.z - pr.offset.z) * (o.z - pr.offset.z));
+      if (compA > 0.0 && a > compA) ride(i, pairPos, pairVel, pairM);
+      else                          ride(i, pr.offset, dvec3{0, 0, 0}, pr.mass);
+    }
+    if (sys[i].orbitYears > 0.0 && (nearest <= 0.0 || sys[i].orbitYears < nearest)) nearest = sys[i].orbitYears;
+  }
+  for (size_t i = first + 1; i < sys.size(); ++i) {
+    if (sys[i].moonOf < 0) continue;
+    for (size_t p = first + 1; p < sys.size(); ++p)
+      if (sys[p].kind == GalaxyContent::Kind::Planet && sys[p].moonOf < 0 && sys[p].slot < 0 &&
+          sys[p].orbitIndex == sys[i].moonOf) { ride(i, sys[p].offset, sys[p].velocity, sys[p].mass); break; }
+  }
+  sys[first].paceYears = nearest;
+  // at rest as a whole: the primary takes up what its worlds carry
+  dvec3 mom{0, 0, 0}; double mass = 0.0;
+  for (size_t i = first; i < sys.size(); ++i) {
+    mom = dvec3{ mom.x + sys[i].velocity.x * sys[i].mass, mom.y + sys[i].velocity.y * sys[i].mass, mom.z + sys[i].velocity.z * sys[i].mass };
+    mass += sys[i].mass;
+  }
+  if (mass > 0.0)
+    for (size_t i = first; i < sys.size(); ++i)
+      sys[i].velocity = dvec3{ sys[i].velocity.x - mom.x / mass, sys[i].velocity.y - mom.y / mass, sys[i].velocity.z - mom.z / mass };
+}

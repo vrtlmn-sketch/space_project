@@ -132,7 +132,19 @@ struct GalaxyContent {
   bool     companion{false};  // the system's second sun (or hole)
   int      moonOf{-1};        // orbitIndex of the planet this is a moon of, -1 = none
   int      slot{-1};          // position in the star's key block for bodies that are not plain planets
+  // ── Motion (filled by SetSystemMotion) ──
+  dvec3    velocity{};        // AU/yr, in the system's own frame
+  double   orbitYears{0.0};   // period of its orbit round its parent; 0 = it does not orbit (the system's primary)
+  double   paceYears{0.0};    // the time scale worth watching it at: its own orbit, or for the primary its nearest planet's
 };
+
+// The speeds that put a generated system in orbit: every body on a circular
+// orbit round its parent (a moon round its planet, everything else round the
+// primary, counting the companion's mass for what lies outside it), in the
+// plane its generated position already lies in, and the whole system at rest
+// as a whole. From there it is simulated like any other bodies. `sys` from
+// `first` on must be ONE system, as GenerateStarSystem appends it.
+void SetSystemMotion(std::vector<GalaxyContent>& sys, size_t first);
 
 // Key layout. A galaxy has at most a few thousand recipe contents and up to
 // millions of stars, so systems start well above the recipe range and each

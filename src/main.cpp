@@ -370,18 +370,27 @@ static void ConfigureUniverseSlot(PhysicsObject& o, int rec, int gal,
   o.uniContent = gc.key;
   o.uniActive  = true;
   o.renderedObject.inert = false;
-  o.simulatePhysics = false;          // a universe never simulates what it generates
+  // A system's bodies are simulated like any others, in the system's own
+  // frame; a galaxy's central hole and its nebulae stay where they are.
+  o.simulatePhysics = gc.starIndex >= 0 && gc.kind != GalaxyContent::Kind::Nebula;
+  o.dynReflexParent = -1;
+  o.uniGroup = ((long long)(rec + 1) << 44) | ((long long)gal << 22) | (long long)(gc.starIndex + 1);
+  o.playHold = false;
   // The frame: data.position is the ORIGIN and localOffset the exact position
   // inside it. A star and its planets share the origin, so their separations
   // are exact however far away the system is.
   o.data.position   = gc.origin;
   o.localOffset     = gc.offset;
-  o.data.velocity   = dvec3{0,0,0};
+  o.data.velocity   = gc.velocity;
   o.rings.clear();
   o.atmosphereEnabled = false;
   o.cloudsEnabled     = false;
   o.keyframes.clear();
   o.clearRecording();
+  o.rotationDeg = vec3{0.0f, 0.0f, 0.0f};
+  o.rotationPeriodH = 0.0f;
+  o.spinRad = 0.0;
+  o.uniPaceYears = gc.paceYears;
   // The slot is being handed to another body: whatever was baked for the last
   // one goes. A planet gets its own recipe below.
   o.renderedObject.clearTexture();
@@ -434,6 +443,19 @@ static void ConfigureUniverseSlot(PhysicsObject& o, int rec, int gal,
                                 (float)std::sqrt(gc.offset.x * gc.offset.x + gc.offset.y * gc.offset.y + gc.offset.z * gc.offset.z));
     if (gc.variety > 0.0f) DressGeneratedBody(o, gc);
     o.data.color = o.surface.colMid;
+    // Its day and the lean of its axis, from its own seed. A moon, or a world
+    // close enough to its star, keeps one face to what it circles. Rings lie
+    // in the equator, so a ringed world leans the way its rings do.
+    {
+      uint32_t h = gc.seed * 2246822519u + 3266489917u;
+      auto r01 = [&]() { h ^= h >> 15; h *= 2654435761u; h ^= h >> 13; return (float)(h & 0xFFFFFFu) / 16777216.0f; };
+      const bool giant  = gc.radius > 1.5e-4f;
+      const bool locked = gc.orbitYears > 0.0 && (gc.moonOf >= 0 || gc.orbitYears < 0.06);
+      const float day = giant ? 9.0f + 9.0f * r01() : gc.irregular ? 4.0f + 16.0f * r01() : 10.0f + 30.0f * r01();
+      o.rotationPeriodH = locked ? (float)(gc.orbitYears * 8765.82) : day;
+      const float lean = locked ? 3.0f * r01() : 45.0f * r01() * r01();
+      o.rotationDeg = !o.rings.empty() ? o.rings[0].orientation : vec3{ lean, 360.0f * r01(), 0.0f };
+    }
     o.renderedObject.isNebulaVolume = false;
   } else {
     snprintf(nm, sizeof(nm), "Nebula %d", gc.key);
@@ -712,6 +734,7 @@ static void UpdateUniverseContents(std::vector<PhysicsObject>& objects,
       GenerateStarSystem(gro.galaxyDesc, starIdx,
                          dvec3{(double)sp.x, (double)sp.y, (double)sp.z},
                          rec.planetsPerSystem, cbuf, rec.variety);
+      SetSystemMotion(cbuf, 0);
       for (auto& gc : cbuf) { gc.origin = toWorld(gc.origin); want.push_back({cd.rec, cd.gal, gc, cd.c}); }
     };
     for (int i : chosenStars) emitSystem(i, headStars[i]);
@@ -830,9 +853,11 @@ static void UpdateUniverseContents(std::vector<PhysicsObject>& objects,
         if (const UniBodyEdit* e = FindUniEdit(o.uniRecord, o.uniGalaxy, o.uniContent);
             !(e && e->moved)) {
           o.data.position = want[w].content.origin;
-          o.localOffset   = want[w].content.offset;
           o.uniPlacedOrigin = o.data.position;
-          o.uniPlacedOffset = o.localOffset;
+          if (!o.simulatePhysics) {                 // a simulated body is wherever its physics has taken it
+            o.localOffset   = want[w].content.offset;
+            o.uniPlacedOffset = o.localOffset;
+          }
         }
         o.renderedObject.coordinates = o.data.position;
         o.renderedObject.localOffset = o.localOffset;
@@ -2424,6 +2449,7 @@ int main(int argc, char** argv) {
     // Multi-scale regimes (dynamics.h): who orbits whom, what the current step
     // can resolve, and the parents-first update order the analytic bodies need.
     static std::vector<int> objectOrder;
+    renderer.UpdatePlayHolds(physicsObjects, clouds);
     dyn::UpdateSceneDynamics(physicsObjects, clouds, renderer, objectOrder);
 
     // Scene scale (near/far clip planes, focus distance, deep-zoom target) with
@@ -2446,7 +2472,7 @@ int main(int argc, char** argv) {
       if (!renderer.exploring()) lineObjects[i].Update(renderer);
       // Only grow trails when simulating new frames forward
       if (!renderer.paused && renderer.playingForward) {
-        lineObjects[i].AddPoint(physicsObjects[i].data.position);
+        lineObjects[i].AddPoint(physicsObjects[i].truePosition());
       }
       // Propagate black hole Schwarzschild radius to the renderer
       if (physicsObjects[i].shaderType == ObjectType::BlackHole) {
@@ -2791,6 +2817,25 @@ int main(int argc, char** argv) {
           std::cerr << "[descend] f " << cmpFrame << " descending " << renderer.landDescentActive << " t " << renderer.landDescentT
                     << " landed " << renderer.Landed() << " ascending " << renderer.landAscentActive << " msg " << renderer.landMessage << "\n";
       }
+      // Harness gate: EXPLORE_GALAXY=1 takes in the last cloud (the galaxy the
+      // camera was parked at) and presses p at frame 8.
+      if (std::getenv("EXPLORE_GALAXY") && !clouds.empty()) {
+        const int gi = (int)clouds.size() - 1;
+        if (cmpFrame == 3) {
+          renderer.appMode = Renderer::AppMode::Exploration;
+          renderer.exploreGalaxyView = true; renderer.exploreLockObj = -1;
+          renderer.SetExplorePlayCloud(physicsObjects, clouds, gi);
+        }
+        if (cmpFrame == 8) renderer.explorePlayRequest = 1;
+        if (cmpFrame >= 3) renderer.StepExplorePlay(physicsObjects, clouds);
+        if (cmpFrame == 4 || cmpFrame % 20 == 0) {
+          const CloudObject& c = *clouds[(size_t)gi];
+          std::cerr << "[gplay] f " << cmpFrame << " cloud " << c.name << " playCloud " << renderer.explorePlayCloud << " rate " << renderer.exploreRate
+                    << " paused " << renderer.paused << " sim " << c.simulatePhysics << " starfield " << c.renderedObject.isStarfield
+                    << " tf " << c.timeframe << " T " << c.dynT << " rigid " << c.dynRigid << " still " << c.dynStill << " sub " << c.dynSubsteps
+                    << " ftick " << renderer.framesThisTick << " simSpeed " << renderer.simSpeed << "\n";
+        }
+      }
       // Harness gate: EXPLORE_PLAY=<body> plays from that body as exploration's p
       // does, and logs where it and a few others are, each frame.
       if (const char* ep = std::getenv("EXPLORE_PLAY")) {
@@ -2800,6 +2845,18 @@ int main(int argc, char** argv) {
           for (int i = 0; i < (int)physicsObjects.size(); ++i) if (physicsObjects[(size_t)i].name == ep) lockIdx = i;
           std::cerr << "[xplay] lock " << lockIdx << " ok " << renderer.SetExploreLock(physicsObjects, clouds, lockIdx)
                     << " simSpeed " << renderer.simSpeed << "\n";
+        }
+        if (cmpFrame == 6 && ep[0] == '@') {      // @: the generated planet nearest the camera
+          double best = 1e300;
+          for (int i = 0; i < (int)physicsObjects.size(); ++i) {
+            const PhysicsObject& o = physicsObjects[(size_t)i];
+            if (o.inertSlot() || !o.isUniverseSlot() || o.shaderType != ObjectType::Planet) continue;
+            const dvec3 rel{ (o.renderedObject.coordinates.x - gCamAnchor[0]) + renderer.cameraTranslate[0] + o.renderedObject.localOffset.x,
+                             (o.renderedObject.coordinates.y - gCamAnchor[1]) + renderer.cameraTranslate[1] + o.renderedObject.localOffset.y,
+                             (o.renderedObject.coordinates.z - gCamAnchor[2]) + renderer.cameraTranslate[2] + o.renderedObject.localOffset.z };
+            const double d = rel.x * rel.x + rel.y * rel.y + rel.z * rel.z;
+            if (d < best) { best = d; lockIdx = i; }
+          }
         }
         if (cmpFrame == 8) {       // as p with nothing locked: lock and play in one go
           renderer.exploreLockObj = -1;
@@ -2812,7 +2869,13 @@ int main(int argc, char** argv) {
           const dvec3 rel{ (L.renderedObject.coordinates.x - gCamAnchor[0]) + renderer.cameraTranslate[0] + L.renderedObject.localOffset.x,
                            (L.renderedObject.coordinates.y - gCamAnchor[1]) + renderer.cameraTranslate[1] + L.renderedObject.localOffset.y,
                            (L.renderedObject.coordinates.z - gCamAnchor[2]) + renderer.cameraTranslate[2] + L.renderedObject.localOffset.z };
-          std::cerr << "[xplay] f " << cmpFrame << " cam-rel " << rel.x << " " << rel.y << " " << rel.z << " landed " << renderer.Landed();
+          std::cerr << "[xplay] f " << cmpFrame << " " << L.name << " rate " << renderer.exploreRate << " cam-rel " << rel.x << " " << rel.y << " " << rel.z << " landed " << renderer.Landed();
+          if (L.isUniverseSlot()) {
+            const PhysicsObject* pr = nullptr;
+            for (const auto& o : physicsObjects) if (!o.inertSlot() && o.physGroup() == L.physGroup() && (!pr || o.data.mass > pr->data.mass)) pr = &o;
+            const dvec3 d{ L.localOffset.x - pr->localOffset.x, L.localOffset.y - pr->localOffset.y, L.localOffset.z - pr->localOffset.z };
+            std::cerr << " | from " << pr->name << " " << std::sqrt(d.x*d.x + d.y*d.y + d.z*d.z) << " ang " << std::atan2(d.z, d.x) << " spin " << L.spinRad << " T " << L.uniPaceYears << " day " << L.rotationPeriodH;
+          }
           for (const auto& o : physicsObjects) {
             if (o.inertSlot() || &o == &L) continue;
             if (o.name == "Sol" || o.name == "Sun" || o.name == "Moon" || o.name == "Earth" || o.name == "Saturn") {
@@ -2895,6 +2958,22 @@ int main(int argc, char** argv) {
       }
       // Harness gate: drop physics again at frame 2 so the full promote->demote
       // round-trip (chunks -> particles -> chunks-from-data) runs headlessly.
+      // UNI_ORBIT=<every>: the generated system that is stepping, each body's
+      // distance from its primary and its regime, every that many frames.
+      if (const char* uo = std::getenv("UNI_ORBIT"); uo && cmpFrame % std::max(1, std::atoi(uo)) == 0) {
+        const PhysicsObject* prim = nullptr;
+        for (const auto& o : physicsObjects)
+          if (!o.inertSlot() && o.physGroup() != 0 && !o.playHold && o.simulatePhysics && (!prim || o.data.mass > prim->data.mass)) prim = &o;
+        if (prim) for (const auto& o : physicsObjects) {
+          if (o.inertSlot() || o.physGroup() != prim->physGroup()) continue;
+          const dvec3 r{ o.localOffset.x - prim->localOffset.x, o.localOffset.y - prim->localOffset.y, o.localOffset.z - prim->localOffset.z };
+          std::cerr << "[orbit] f" << cmpFrame << " " << o.name << " r " << std::sqrt(r.x*r.x + r.y*r.y + r.z*r.z)
+                    << " ang " << std::atan2(r.z, r.x) << " T " << o.uniPaceYears << (o.dynAnalytic ? " analytic" : " numeric")
+                    << " parent " << o.dynParent << " tf " << o.timeframe << " m " << o.data.mass << " v "
+                    << std::sqrt(std::pow(o.data.velocity.x - prim->data.velocity.x, 2) + std::pow(o.data.velocity.y - prim->data.velocity.y, 2) + std::pow(o.data.velocity.z - prim->data.velocity.z, 2))
+                    << " y " << r.y << "\n";
+        }
+      }
       if (std::getenv("UNIVERSE_DEMOTE") && cmpFrame == 2)
         for (auto& c : clouds) if (c && c->demoteToChunks) c->simulatePhysics = false;
       // Harness gate: "Bring to me" on the first cloud at frame 2, and report

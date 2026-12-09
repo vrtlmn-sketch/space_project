@@ -179,14 +179,50 @@ void Renderer::ShowArrivalDescription(std::vector<PhysicsObject>& physicsObjects
 }
 
 // ── Play from a body's point of view ──
-static bool CanPlayFrom(const PhysicsObject& o) {
-  return !o.inertSlot() && o.simulatePhysics && o.dynT > 0.0;
+// A simulated body, or a generated one: those ride their orbits by the clock.
+static double PlayPeriod(const PhysicsObject& o) {
+  if (o.inertSlot()) return 0.0;
+  if (o.isUniverseSlot()) return o.uniPaceYears;
+  return o.simulatePhysics ? o.dynT : 0.0;
+}
+static bool CanPlayFrom(const PhysicsObject& o) { return PlayPeriod(o) > 0.0; }
+
+// One turn of a galaxy at the radius most of its stars are at; 0 = nothing to play.
+static double CloudPlayPeriod(const CloudObject& c) {
+  if (c.uniRecord >= 0 && c.uniIndex < 0) return 0.0;                  // a cluster inside a galaxy
+  const RenderedObject& ro = c.renderedObject;
+  double r = 0.0, v = 0.0;
+  if (ro.isGalaxy && ro.galaxyDesc.radius > 0.0f) {
+    r = 0.4 * (double)ro.galaxyDesc.radius;
+    v = (double)RenderedObject::HaloVCirc(ro.galaxyDesc.shape.vFlat, ro.galaxyDesc.shape.rCoreFrac * ro.galaxyDesc.radius, (float)r);
+  } else if (c.simulatePhysics && c.dynT > 0.0) {
+    return c.dynT;
+  } else if (c.simulatePhysics && ro.haloVFlat > 0.0f && ro.rmsRadius() > 0.0f) {
+    r = (double)ro.rmsRadius();
+    v = (double)RenderedObject::HaloVCirc(ro.haloVFlat, ro.haloRCore, (float)r);
+  }
+  return (r > 0.0 && v > 0.0) ? 6.283185307179586 * r / v : 0.0;
+}
+
+void Renderer::SetExplorePlayCloud(std::vector<PhysicsObject>& physicsObjects,
+                                   std::vector<std::unique_ptr<CloudObject>>& clouds, int cloud) {
+  const bool ok = cloud >= 0 && cloud < (int)clouds.size() && clouds[(size_t)cloud] && CloudPlayPeriod(*clouds[(size_t)cloud]) > 0.0;
+  if (!ok) { explorePlayCloud = -1; return; }
+  if (cloud == explorePlayCloud && clouds[(size_t)cloud]->name == explorePlayCloudName) return;
+  explorePlayCloud = cloud;
+  explorePlayCloudName = clouds[(size_t)cloud]->name;
+  // One turn in about a minute: slow enough to follow, quick enough to see it wind.
+  double rate = CloudPlayPeriod(*clouds[(size_t)cloud]) * 3.15576e7 / 60.0;
+  rate = 3600.0 * std::exp2(std::round(std::log2(std::max(rate, 1e-9) / 3600.0)));
+  paused = true;
+  exploreRate = -1.0;
+  SetExploreRate(physicsObjects, clouds, rate);
+  explorePlayHintAt = ImGui::GetTime();
 }
 
 bool Renderer::SetExploreLock(std::vector<PhysicsObject>& physicsObjects,
                               std::vector<std::unique_ptr<CloudObject>>& clouds, int obj) {
-  // Something that cannot play (a galaxy, a generated universe body) leaves
-  // the lock where it was.
+  // Something that cannot play (a nebula, a lone star) leaves the lock where it was.
   if (obj < 0 || obj >= (int)physicsObjects.size() || !CanPlayFrom(physicsObjects[(size_t)obj])) return false;
   const PhysicsObject& o = physicsObjects[(size_t)obj];
   if (obj == exploreLockObj && o.name == exploreLockName) return true;      // same body: keep the frames
@@ -194,14 +230,13 @@ bool Renderer::SetExploreLock(std::vector<PhysicsObject>& physicsObjects,
   exploreLockName = o.name;
   // From where it is now: p can start playing on this same frame, and the first
   // step must carry the camera too, or the body leaves you a whole step behind.
-  exploreLockLast = dvec3{ o.data.position.x + o.localOffset.x, o.data.position.y + o.localOffset.y,
-                           o.data.position.z + o.localOffset.z };
+  exploreLockLast = o.data.position; exploreLockLastOff = o.localOffset;
   exploreLockHasLast = true;
   // The pace for this body: a twentieth of the Auto step for its orbit, or one
   // turn about its axis in 24 seconds if that is slower (an hour a second on
   // Earth). Then onto the hour's ladder of doublings, which the arrows walk.
   const double kYear = 3.15576e7;
-  double rate = o.dynT / (double)std::max(autoStepsPerOrbit, 10) * 60.0 * kYear / 20.0;
+  double rate = PlayPeriod(o) / (double)std::max(autoStepsPerOrbit, 10) * 60.0 * kYear / 20.0;
   if (o.rotationPeriodH != 0.0f) rate = std::min(rate, std::fabs((double)o.rotationPeriodH) * 3600.0 / 24.0);
   rate = 3600.0 * std::exp2(std::round(std::log2(std::max(rate, 1e-9) / 3600.0)));
   paused = true;
@@ -235,7 +270,55 @@ void Renderer::StepExplorePlay(std::vector<PhysicsObject>& physicsObjects,
   const bool onGround = landed && landObj >= 0 && landObj < (int)physicsObjects.size() &&
                         CanPlayFrom(physicsObjects[(size_t)landObj]);
   if (onGround) exploreGalaxyView = false;
-  if (exploreGalaxyView) { paused = true; return; }   // nothing to play from out here
+  // The pace: back to the one shown if the editor set a step of its own, then the arrows.
+  auto paceKeys = [&]() {
+    if (exploreRate > 0.0 && simSpeed != (float)(exploreRate / 60.0 / 3.15576e7 / units::kDtYears)) {
+      const double r = exploreRate; exploreRate = -1.0;
+      SetExploreRate(physicsObjects, clouds, r);
+    }
+    if (exploreRateRequest != 0 && exploreFlying()) {
+      SetExploreRate(physicsObjects, clouds, exploreRate * (exploreRateRequest > 0 ? 2.0 : 0.5));
+      explorePlayHintAt = ImGui::GetTime();
+    }
+    exploreRateRequest = 0;
+  };
+  // A universe galaxy that was given real stars to play: back to its cheap form
+  // (it keeps the shape it reached) once play is about something else.
+  auto handBack = [&](int keep) {
+    if (explorePromotedCloud >= 0 && explorePromotedCloud != keep) {
+      if (explorePromotedCloud < (int)clouds.size() && clouds[(size_t)explorePromotedCloud])
+        clouds[(size_t)explorePromotedCloud]->simulatePhysics = false;
+      explorePromotedCloud = -1;
+    }
+  };
+  if (exploreGalaxyView) {
+    // Seen from outside, a galaxy is what plays: that galaxy alone.
+    CloudObject* pc = (explorePlayCloud >= 0 && explorePlayCloud < (int)clouds.size()) ? clouds[(size_t)explorePlayCloud].get() : nullptr;
+    if (!pc || pc->name != explorePlayCloudName || CloudPlayPeriod(*pc) <= 0.0) {
+      explorePlayCloud = -1; paused = true; exploreRateRequest = 0;
+      handBack(-1);
+      return;
+    }
+    exploreCanPlay = true;
+    paceKeys();
+    if (req != 0 && exploreFlying() && !exploreTripActive()) {
+      if (paused) {
+        handBack(explorePlayCloud);
+        if (!pc->simulatePhysics) { pc->simulatePhysics = true; explorePromotedCloud = explorePlayCloud; }
+        paused = false; playingForward = true;
+      } else paused = true;
+      explorePlayHintAt = ImGui::GetTime();
+    }
+    // Every star's place is recorded each step, which nothing here ever plays
+    // back: left alone a galaxy fills the disk at tens of MB a second. Drop the
+    // recording now and then; the galaxy stays exactly as it is.
+    if (!paused && pc->timeframe > 1800) {
+      for (auto& b : physicsObjects) b.clearRecording();
+      for (auto& c : clouds) if (c) c->clearRecording();
+    }
+    return;
+  }
+  handBack(-1);
 
   // The locked body is gone, or no longer something that moves.
   if (exploreLockObj >= 0 &&
@@ -257,6 +340,7 @@ void Renderer::StepExplorePlay(std::vector<PhysicsObject>& physicsObjects,
       const dvec3 rel = CameraRelative(o.renderedObject.coordinates, o.renderedObject.localOffset);
       const double d = std::sqrt(rel.x * rel.x + rel.y * rel.y + rel.z * rel.z)
                      - (double)o.renderedObject.sphereRadius();
+      if (d > 2.0e5) continue;                          // further than any system reaches: not where you are
       if (d < best) { best = d; cand = i; }
     }
   }
@@ -266,17 +350,7 @@ void Renderer::StepExplorePlay(std::vector<PhysicsObject>& physicsObjects,
   if (exploreLockObj < 0 && cand >= 0 && paused && !exploreTripActive() && !LaunchBusy())
     SetExploreLock(physicsObjects, clouds, cand);
 
-  // The editor may have set a step of its own since: back to the pace shown here.
-  if (exploreLockObj >= 0 && exploreRate > 0.0 &&
-      simSpeed != (float)(exploreRate / 60.0 / 3.15576e7 / units::kDtYears)) {
-    const double r = exploreRate; exploreRate = -1.0;
-    SetExploreRate(physicsObjects, clouds, r);
-  }
-  if (exploreRateRequest != 0 && exploreLockObj >= 0 && exploreFlying()) {
-    SetExploreRate(physicsObjects, clouds, exploreRate * (exploreRateRequest > 0 ? 2.0 : 0.5));
-    explorePlayHintAt = ImGui::GetTime();
-  }
-  exploreRateRequest = 0;
+  if (exploreLockObj >= 0) paceKeys(); else exploreRateRequest = 0;
   if (req != 0 && cand >= 0 && exploreFlying() && !exploreTripActive()) {
     if (exploreLockObj < 0 || (onGround && exploreLockObj != cand)) SetExploreLock(physicsObjects, clouds, cand);    // leaves it paused
     paused = !paused;
@@ -285,21 +359,71 @@ void Renderer::StepExplorePlay(std::vector<PhysicsObject>& physicsObjects,
   }
 }
 
+// What steps this frame. Play is about ONE thing: the system of the body it is
+// locked to, or the galaxy being taken in. Everything else waits.
+void Renderer::UpdatePlayHolds(std::vector<PhysicsObject>& physicsObjects,
+                               std::vector<std::unique_ptr<CloudObject>>& clouds) {
+  playHoldClouds = false; playOnlyCloud = nullptr;
+  if (!exploring() && explorePromotedCloud >= 0) {
+    // Back in the editor: a galaxy that was only simulating for take-in play stops.
+    if (explorePromotedCloud < (int)clouds.size() && clouds[(size_t)explorePromotedCloud])
+      clouds[(size_t)explorePromotedCloud]->simulatePhysics = false;
+    explorePromotedCloud = -1;
+  }
+  if (ExploreGalaxyPlay() && explorePlayCloud < (int)clouds.size() && clouds[(size_t)explorePlayCloud]) {
+    // Bodies inside this galaxy go with it; a generated system does not (it is
+    // not carried by the galaxy's stars), and nothing further away moves.
+    const CloudObject& pc = *clouds[(size_t)explorePlayCloud];
+    playOnlyCloud = &pc;
+    const RenderedObject& gro = pc.renderedObject;
+    const double reach = 1.5 * (gro.isGalaxy && gro.galaxyDesc.radius > 0.0f ? (double)gro.galaxyDesc.radius : 3.0 * (double)gro.rmsRadius());
+    for (PhysicsObject& o : physicsObjects) {
+      const double dx = o.data.position.x - pc.position.x, dy = o.data.position.y - pc.position.y, dz = o.data.position.z - pc.position.z;
+      o.playHold = o.isUniverseSlot() || dx * dx + dy * dy + dz * dz > reach * reach;
+    }
+    return;
+  }
+  long long active = 0;
+  bool holdOwn = false;
+  if (exploring()) {
+    if (exploreLockObj >= 0 && exploreLockObj < (int)physicsObjects.size()) active = physicsObjects[(size_t)exploreLockObj].physGroup();
+    holdOwn = active != 0;
+  } else {
+    // The editor: the user's own bodies always, and of the generated systems the
+    // selected one, else the one the camera is nearest.
+    const int sel = SelectedObjectIndex();
+    if (sel >= 0 && sel < (int)physicsObjects.size() && physicsObjects[(size_t)sel].physGroup() != 0)
+      active = physicsObjects[(size_t)sel].physGroup();
+    else {
+      double best = 1e300;
+      for (const PhysicsObject& o : physicsObjects) {
+        if (o.inertSlot() || o.physGroup() == 0 || !o.simulatePhysics) continue;
+        const dvec3 rel = CameraRelative(o.renderedObject.coordinates, o.renderedObject.localOffset);
+        const double d = rel.x * rel.x + rel.y * rel.y + rel.z * rel.z;
+        if (d < best) { best = d; active = o.physGroup(); }
+      }
+    }
+  }
+  for (PhysicsObject& o : physicsObjects) {
+    const long long g = o.physGroup();
+    o.playHold = (g == 0) ? holdOwn : (g != active);
+  }
+  playHoldClouds = holdOwn;
+}
+
 // Carry the camera along with the locked body. Called once every body has been
 // stepped and before any is drawn (main.cpp), so nothing is a frame behind.
 void Renderer::ApplyExploreLock(std::vector<PhysicsObject>& physicsObjects) {
   if (exploreLockObj < 0 || exploreLockObj >= (int)physicsObjects.size()) return;
   const PhysicsObject& o = physicsObjects[(size_t)exploreLockObj];
   if (o.name != exploreLockName || o.inertSlot()) return;                    // StepExplorePlay drops it
-  const dvec3 cur{ o.data.position.x + o.localOffset.x, o.data.position.y + o.localOffset.y,
-                   o.data.position.z + o.localOffset.z };
   if (exploreLockHasLast) {
     // position = anchor - translate, so moving the camera by +d is translate -= d.
-    cameraTranslate[0] -= cur.x - exploreLockLast.x;
-    cameraTranslate[1] -= cur.y - exploreLockLast.y;
-    cameraTranslate[2] -= cur.z - exploreLockLast.z;
+    cameraTranslate[0] -= (o.data.position.x - exploreLockLast.x) + (o.localOffset.x - exploreLockLastOff.x);
+    cameraTranslate[1] -= (o.data.position.y - exploreLockLast.y) + (o.localOffset.y - exploreLockLastOff.y);
+    cameraTranslate[2] -= (o.data.position.z - exploreLockLast.z) + (o.localOffset.z - exploreLockLastOff.z);
   }
-  exploreLockLast = cur;
+  exploreLockLast = o.data.position; exploreLockLastOff = o.localOffset;
   exploreLockHasLast = true;
 }
 
@@ -313,6 +437,7 @@ Renderer::TravelPose Renderer::CaptureTravelPose() const {
   p.lockObj  = exploreLockObj;
   p.lockName = exploreLockName;
   p.galaxyView = exploreGalaxyView;
+  p.playCloud = explorePlayCloud; p.playCloudName = explorePlayCloudName;
   return p;
 }
 
@@ -365,7 +490,11 @@ void Renderer::StepExploreTravel(std::vector<PhysicsObject>& physicsObjects,
       SetExploreLock(physicsObjects, clouds, dest.lockObj);
     else if (dest.lockObj < 0)
       exploreLockObj = -1;
-    exploreGalaxyView = dest.galaxyView;              // home again: Play is back; forth again: it is not
+    exploreGalaxyView = dest.galaxyView;
+    if (exploreGalaxyView)
+      SetExplorePlayCloud(physicsObjects, clouds,
+                          (dest.playCloud >= 0 && dest.playCloud < (int)clouds.size() && clouds[(size_t)dest.playCloud] &&
+                           clouds[(size_t)dest.playCloud]->name == dest.playCloudName) ? dest.playCloud : -1);
     exploreTravelActive = false;
     if (backReq == 2) {
       travelBackActive = false;
@@ -459,12 +588,17 @@ void Renderer::StepExploreTravel(std::vector<PhysicsObject>& physicsObjects,
       ExploreTarget(physicsObjects, clouds, wantObj, wantCloud, origin, offset, effR)) {
     travelBackActive = false;
     PushTravelBack();                                 // b comes back here
-    SetExploreLock(physicsObjects, clouds, wantObj);  // play is now from this body, at its own pace
+    // Play is now from this body, at its own pace. Something that cannot play
+    // (a nebula, a star with nothing round it) leaves nothing locked: play must
+    // not stay about a world left behind in another galaxy.
+    if (!SetExploreLock(physicsObjects, clouds, wantObj) && wantObj >= 0) { exploreLockObj = -1; paused = true; }
     exploreGalaxyView = (wantObj < 0);
     if (exploreGalaxyView) {
-      // A galaxy has nothing to play from. Getting back is the same as after
-      // any trip, Take in included: b returns you to where you were.
+      // Out here there is no body to play from: play is the galaxy itself.
+      // Getting back is the same as after any trip, Take in included: b
+      // returns you to where you were.
       exploreLockObj = -1;
+      SetExplorePlayCloud(physicsObjects, clouds, wantCloud);
     }
     if (req == 2) {                                   // fast travel: the search's own jump
       exploreTravelActive = false;
@@ -809,9 +943,9 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
       travelBackActive = exploreTravelActive = false;
       PushTravelBack();                               // b comes back here
       travelBackHintAt = ImGui::GetTime();
-      SetExploreLock(physicsObjects, clouds, exploreSelObj);
+      if (!SetExploreLock(physicsObjects, clouds, exploreSelObj) && exploreSelObj >= 0) { exploreLockObj = -1; paused = true; }
       exploreGalaxyView = (exploreSelObj < 0);
-      if (exploreGalaxyView) exploreLockObj = -1;     // as in StepExploreTravel
+      if (exploreGalaxyView) { exploreLockObj = -1; SetExplorePlayCloud(physicsObjects, clouds, exploreSelCloud); }     // as in StepExploreTravel
       ShowArrivalDescription(physicsObjects, clouds, exploreSelObj, exploreSelCloud);
       LocateCameraOn(origin, offset, effR);
       CloseExploreSearch();

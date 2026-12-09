@@ -2518,7 +2518,10 @@ void Renderer::ComputeFrameAdvance() {
   accum += framesPerTick;
   framesThisTick = (int)accum;
 
-  constexpr int kMaxSteps = 64;   // cap physics catch-up per tick
+  // A galaxy's step costs real time, and catching up on a slow frame makes the
+  // next one slower still: two steps a frame at most there, so below 30 fps the
+  // galaxy turns a little slower than the pace says instead of stalling.
+  const int kMaxSteps = ExploreGalaxyPlay() ? 2 : 64;   // cap physics catch-up per tick
   if (framesThisTick > kMaxSteps) {
     framesThisTick = kMaxSteps;
     accum = 0.0f;                 // drop the backlog instead of spiralling

@@ -428,6 +428,9 @@ void CloudObject::SimulateSharedForward(
     CloudObject* c = up.get();
     if (c->computeMethod != CloudComputeMethod::BarnesHutGPU) continue;
     if (!c->simulatePhysics) continue;
+    // Play in a galaxy's take-in view is about that galaxy alone. (It also keeps
+    // one cloud in this shared frame: two far apart do not fit in it.)
+    if (renderer.CloudHeld(c)) continue;
     if (c->dynRigid) continue;   // unresolved at this step: transported as one body instead
     if (c->dynStill) continue;   // far too slow to see at this step: left alone
     // Dark matter is the ANALYTIC halo (see dispatch + the halo list), not
@@ -811,7 +814,7 @@ void CloudObject::Update(Renderer& renderer, const std::vector<PhysicsObjectStru
   renderedObject.rotationDeg = rotationDeg;
   ensureFrameStore();
 
-  if(!renderer.paused)
+  if(!renderer.paused && !renderer.CloudHeld(this))
   {
     // GPU Barnes-Hut clouds are advanced once per frame, in lockstep across all
     // formations, by CloudObject::SimulateSharedForward (shared octree). Skip
