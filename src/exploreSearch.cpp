@@ -900,6 +900,9 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
   bool scrollToSel = false;
   bool travel = false;
   bool travelSlow = false;      // fly there instead of jumping
+  // Left and right step through All, Galaxies, Black holes... as up and down step through the list.
+  if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) exploreFilter = std::min(exploreFilter + 1, 5);
+  if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow))  exploreFilter = std::max(exploreFilter - 1, 0);
   if (!list.empty()) {
     if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) { sel = std::min(sel + 1, (int)list.size() - 1); scrollToSel = true; }
     if (ImGui::IsKeyPressed(ImGuiKey_UpArrow))   { sel = std::max(sel - 1, 0);                    scrollToSel = true; }
@@ -907,112 +910,146 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
       travel = true;
   }
 
-  // ── Window: under the top bar, in the space left of the maps ──
+  // ── Window: one column in the space left of the maps. The list, and under
+  //    it what is chosen with its picture. Black glass: no borders anywhere. ──
   ImGuiViewport* vp = ImGui::GetMainViewport();
   const float barH = ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y * 2.0f;
-  const float mapSide = std::clamp((vp->WorkSize.y - barH - 12.0f * 4.0f) / 3.0f, 140.0f, 380.0f);
-  const float availW = vp->WorkSize.x - mapSide - 12.0f * 3.0f;
-  const float w = std::clamp(availW, 420.0f, 1000.0f);
-  const float h = std::clamp(vp->WorkSize.y * 0.62f, 300.0f, 660.0f);
-  ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + 12.0f + std::max(0.0f, (availW - w) * 0.5f),
-                                 vp->WorkPos.y + barH + 8.0f));
+  const float w = std::clamp(vp->WorkSize.x * 0.62f, 560.0f, 1040.0f);
+  const float h = std::clamp(vp->WorkSize.y - barH - 28.0f, 360.0f, 900.0f);
+  ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + (vp->WorkSize.x - w) * 0.5f, vp->WorkPos.y + barH + 8.0f));   // the middle of the screen
   ImGui::SetNextWindowSize(ImVec2(w, h));
   ImGui::SetNextWindowViewport(vp->ID);
-  ImGui::SetNextWindowBgAlpha(0.92f);
+  ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.5f, 0.5f));
+  ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 10.0f);
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+  ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize,  0.0f);
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize,  0.0f);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,   10.0f);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,    ImVec2(18.0f, 16.0f));
+  ImGui::PushStyleColor(ImGuiCol_WindowBg,       ImVec4(0.0f, 0.0f, 0.0f, 0.0f));       // only the list has a background
+  ImGui::PushStyleColor(ImGuiCol_ChildBg,        ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+  ImGui::PushStyleColor(ImGuiCol_Border,         ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+  ImGui::PushStyleColor(ImGuiCol_FrameBg,        ImVec4(0.0f, 0.0f, 0.0f, 0.0f));        // the search box is bare: a line under it
+  ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+  ImGui::PushStyleColor(ImGuiCol_FrameBgActive,  ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+  ImGui::PushStyleColor(ImGuiCol_Button,         ImVec4(0.0f, 0.0f, 0.0f, 0.74f));
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered,  ImVec4(0.22f, 0.22f, 0.24f, 0.85f));
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive,   ImVec4(0.32f, 0.32f, 0.35f, 0.90f));
+  ImGui::PushStyleColor(ImGuiCol_Header,         ImVec4(1.0f, 1.0f, 1.0f, 0.14f));
+  ImGui::PushStyleColor(ImGuiCol_HeaderHovered,  ImVec4(1.0f, 1.0f, 1.0f, 0.08f));
+  ImGui::PushStyleColor(ImGuiCol_HeaderActive,   ImVec4(1.0f, 1.0f, 1.0f, 0.18f));
+  ImGui::PushStyleColor(ImGuiCol_ScrollbarBg,    ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
   ImGui::Begin("##ExploreSearch", nullptr,
                ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking);
+  ImGui::SetWindowFontScale(1.3f);                 // everything in it, the list and what is under it included
+  // The whole screen dims behind the search, so it reads over any scene.
+  {
+    ImDrawList* dim = ImGui::GetWindowDrawList();
+    dim->PushClipRectFullScreen();
+    dim->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), IM_COL32(0, 0, 0, 189));
+    dim->PopClipRect();
+  }
 
   // Input — keeps the keyboard, so typing always goes here and the arrows work.
   if (exploreSearchWantFocus) { ImGui::SetKeyboardFocusHere(); exploreSearchWantFocus = false; }
-  ImGui::SetNextItemWidth(-1);
-  ImGui::InputTextWithHint("##exploreQuery", "Explore  -  type a name  (Esc to close)",
-                           exploreQuery, sizeof(exploreQuery));
+  // What is typed sits in the middle of the box: the padding is what centres it.
+  {
+    static const char* kHint = "Explore  -  type a name  (Esc to close)";
+    const float boxW = ImGui::GetContentRegionAvail().x;
+    const float tw   = ImGui::CalcTextSize(exploreQuery[0] ? exploreQuery : kHint).x;
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(std::max(8.0f, (boxW - tw) * 0.5f), 8.0f));
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##exploreQuery", kHint, exploreQuery, sizeof(exploreQuery));
+    ImGui::PopStyleVar();
+    const ImVec2 r0 = ImGui::GetItemRectMin(), r1 = ImGui::GetItemRectMax();
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(r0.x, r1.y), ImVec2(r1.x, r1.y), IM_COL32(255, 255, 255, 110), 1.5f);
+  }
   if (!ImGui::IsItemActive() && !ImGui::IsAnyItemActive() && !ImGui::GetIO().MouseDown[0] &&
       ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
     exploreSearchWantFocus = true;
 
-  // Filter row.
+  // Filter row, in the middle, each word in the middle of its own button.
+  ImVec2 textMin{1e9f, 1e9f}, textMax{-1e9f, -1e9f};        // what centreText has covered since it was last reset
+  auto centreText = [&](const char* t, bool dim) {
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, (ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(t).x) * 0.5f));
+    if (dim) ImGui::TextDisabled("%s", t); else ImGui::TextUnformatted(t);
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    textMin.x = std::min(textMin.x, a.x); textMin.y = std::min(textMin.y, a.y);
+    textMax.x = std::max(textMax.x, b.x); textMax.y = std::max(textMax.y, b.y);
+  };
   {
     static const char* names[] = {"All", "Galaxies", "Black holes", "Stars", "Planets", "Nebulae"};
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    float total = gap * 5.0f;
+    for (int i = 0; i < 6; ++i) total += ImGui::CalcTextSize(names[i]).x + 18.0f;
+    ImGui::Spacing();
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, (ImGui::GetContentRegionAvail().x - total) * 0.5f));
     for (int i = 0; i < 6; ++i) {
       if (i) ImGui::SameLine();
       const ImVec2 ts = ImGui::CalcTextSize(names[i]);
-      if (ImGui::Selectable(names[i], exploreFilter == i, 0, ImVec2(ts.x + 10.0f, 0.0f))) {
+      // The chosen one is underlined, not boxed; a fainter line follows the mouse.
+      ImGui::PushStyleColor(ImGuiCol_Header,        ImVec4(0, 0, 0, 0));
+      ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
+      ImGui::PushStyleColor(ImGuiCol_HeaderActive,  ImVec4(0, 0, 0, 0));
+      // The word is drawn here, not by the button, so the chosen one can be
+      // bold: there is one weight of the font, so it is struck twice.
+      ImGui::PushID(i);
+      if (ImGui::Selectable("##filter", exploreFilter == i, 0, ImVec2(ts.x + 18.0f, 0.0f))) {
         exploreFilter = i;
         exploreSearchWantFocus = true;
       }
+      ImGui::PopID();
+      ImGui::PopStyleColor(3);
+      {
+        const ImVec2 r0 = ImGui::GetItemRectMin(), r1 = ImGui::GetItemRectMax();
+        const ImVec2 tp((r0.x + r1.x - ts.x) * 0.5f, (r0.y + r1.y - ts.y) * 0.5f);
+        ImDrawList* fdl = ImGui::GetWindowDrawList();
+        const bool on = exploreFilter == i;
+        const ImU32 col = on ? IM_COL32(255, 255, 255, 255) : ImGui::GetColorU32(ImGuiCol_Text, 0.80f);
+        fdl->AddText(tp, col, names[i]);
+        if (on) fdl->AddText(ImVec2(tp.x + 0.9f, tp.y), col, names[i]);
+      }
+      if (exploreFilter == i || ImGui::IsItemHovered()) {
+        const ImVec2 r0 = ImGui::GetItemRectMin(), r1 = ImGui::GetItemRectMax();
+        const float cx = (r0.x + r1.x) * 0.5f, y = r1.y + 1.0f;
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(cx - ts.x * 0.5f, y), ImVec2(cx + ts.x * 0.5f, y),
+                                            exploreFilter == i ? IM_COL32(255, 255, 255, 235) : IM_COL32(255, 255, 255, 90), 2.0f);
+      }
     }
-    ImGui::SameLine();
-    ImGui::TextDisabled("   %zu result%s", list.size(), list.size() == 1 ? "" : "s");
+    char cnt[48];
+    std::snprintf(cnt, sizeof(cnt), "%zu result%s", list.size(), list.size() == 1 ? "" : "s");
+    centreText(cnt, true);
   }
-  ImGui::Separator();
+  ImGui::Spacing();
 
-  // ── Left: the selection ──
-  const float detailsW = std::clamp(w * 0.36f, 260.0f, 360.0f);
-  ImGui::BeginChild("##exploreDetails", ImVec2(detailsW, 0.0f), true);
-  if (sel >= 0) {
-    const Entry& e = list[(size_t)sel];
-    ImGui::SetWindowFontScale(1.35f);
-    ImGui::TextWrapped("%s", nameOf(e).c_str());
-    ImGui::SetWindowFontScale(1.0f);
-    ImGui::TextDisabled("%s  -  %s away", KindName(e.kind), units::FormatDistanceAU(e.dist).c_str());
-    ImGui::Spacing();
-    {
-      const std::string& desc = (e.ghost >= 0) ? G(e.ghost).description
-                              : (e.obj >= 0)   ? physicsObjects[(size_t)e.obj].description
-                                               : clouds[(size_t)e.cloud]->description;
-      if (!desc.empty()) ImGui::TextWrapped("%s", desc.c_str());
-      else               ImGui::TextDisabled("No description yet.");
-    }
-    ImGui::Spacing();
+  // The picture is as wide as the column, up to a share of its height; the
+  // list takes what is left above it.
+  const float lineH  = ImGui::GetTextLineHeightWithSpacing();
+  const float colW   = ImGui::GetContentRegionAvail().x;
+  const float aspect = (explorePreviewW > 0 && explorePreviewH > 0)
+                       ? (float)explorePreviewH / (float)explorePreviewW : 9.0f / 16.0f;
+  const float ih = std::min(colW * aspect, h * 0.46f);
+  const float iw = ih / aspect;
+  const float detailH = ih + lineH * 6.5f + ImGui::GetFrameHeightWithSpacing();
+  const float listH = std::max(lineH * 5.0f, ImGui::GetContentRegionAvail().y - detailH);
 
-    // What Travel would show.
-    const float iw = ImGui::GetContentRegionAvail().x;
-    const float aspect = (explorePreviewW > 0 && explorePreviewH > 0)
-                         ? (float)explorePreviewH / (float)explorePreviewW : 9.0f / 16.0f;
-    const float ih = iw * aspect;
-    const bool previewIsThis = e.ghost < 0 && (explorePreviewObj == e.obj && explorePreviewCloud == e.cloud);
-    if (explorePreviewReady && explorePreviewTex && previewIsThis) {
-      ImGui::Image((ImTextureID)(uintptr_t)explorePreviewTex, ImVec2(iw, ih), ImVec2(0, 1), ImVec2(1, 0));
-    } else {
-      const ImVec2 a = ImGui::GetCursorScreenPos();
-      ImGui::Dummy(ImVec2(iw, ih));
-      ImDrawList* dl = ImGui::GetWindowDrawList();
-      dl->AddRectFilled(a, ImVec2(a.x + iw, a.y + ih), e.ghost >= 0 ? IM_COL32(0, 0, 0, 255) : IM_COL32(12, 14, 20, 255));
-      const char* t = e.ghost >= 0 ? "Unknown" : "Rendering preview...";
-      const ImVec2 ts = ImGui::CalcTextSize(t);
-      dl->AddText(ImVec2(a.x + (iw - ts.x) * 0.5f, a.y + (ih - ts.y) * 0.5f), IM_COL32(150, 160, 180, 200), t);
-    }
-    ImGui::Spacing();
-    {
-      const float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
-      if (!paused) ImGui::BeginDisabled();          // no travelling while the simulation plays
-      if (ImGui::Button("Travel", ImVec2(bw, 0))) travelSlow = true;
-      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Fly there, at the Travel Speed set in Camera & Movement.");
-      ImGui::SameLine();
-      if (ImGui::Button("Fast travel", ImVec2(bw, 0))) travel = true;
-      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Jump straight there.");
-      if (!paused) ImGui::EndDisabled();
-    }
-    ImGui::TextDisabled(paused ? "Enter or double-click fast travels."
-                               : "Pause the simulation (p) to travel.");
-  } else {
-    ImGui::TextDisabled("Nothing selected.");
-    ImGui::TextWrapped("Type a name, or use the arrow keys to pick something from the list.");
-  }
-  ImGui::EndChild();
-  ImGui::SameLine();
-
-  // ── Right: the list ──
-  ImGui::BeginChild("##exploreList", ImVec2(0.0f, 0.0f), true);
+  // ── The list ──
+  ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));      // rows read from the left
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f, 10.0f));
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));          // one darkness for the whole screen: no panel of its own
+  ImGui::BeginChild("##exploreList", ImVec2(0.0f, listH), ImGuiChildFlags_AlwaysUseWindowPadding);
   if (list.empty()) ImGui::TextDisabled(q.empty() ? "Nothing of that kind in the scene."
                                                   : "No matches.");
   // Only the rows in view are made, so a search can match tens of thousands.
+  ImGui::SetWindowFontScale(1.15f);                // the rows are bigger again than the rest
+  const float rowH = ImGui::GetTextLineHeight() * 1.7f;
+  const float rowStep = rowH + ImGui::GetStyle().ItemSpacing.y;
   if (scrollToSel && sel >= 0)
-    ImGui::SetScrollY(std::max(0.0f, ImGui::GetTextLineHeightWithSpacing() * (float)sel - ImGui::GetWindowHeight() * 0.5f));
+    ImGui::SetScrollY(std::max(0.0f, rowStep * (float)sel - ImGui::GetWindowHeight() * 0.5f));
   ImGuiListClipper clip;
-  clip.Begin((int)list.size(), ImGui::GetTextLineHeightWithSpacing());
+  clip.Begin((int)list.size(), rowStep);
   while (clip.Step())
   for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i) {
     const Entry& e = list[(size_t)i];
@@ -1026,22 +1063,115 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
       ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.62f, 0.64f, 0.68f, 0.50f));
       ImGui::PushStyleColor(ImGuiCol_HeaderActive,  ImVec4(0.62f, 0.64f, 0.68f, 0.60f));
     }
-    const bool rowClicked = ImGui::Selectable(lbl, isSel, ImGuiSelectableFlags_AllowDoubleClick);
+    const bool rowClicked = ImGui::Selectable(lbl, isSel, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0.0f, rowH));
     if (isSel) ImGui::PopStyleColor(3);
     if (rowClicked) {
       sel = i;
       exploreSearchWantFocus = true;
       if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) travel = true;
     }
-    const std::string d = units::FormatDistanceAU(e.dist);
-    const float dw = ImGui::CalcTextSize(d.c_str()).x;
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - dw - 4.0f));
-    ImGui::TextDisabled("%s", d.c_str());
+    {
+      const std::string d = units::FormatDistanceAU(e.dist);
+      const ImVec2 ds = ImGui::CalcTextSize(d.c_str());
+      const ImVec2 r0 = ImGui::GetItemRectMin(), r1 = ImGui::GetItemRectMax();
+      ImGui::GetWindowDrawList()->AddText(ImVec2(r1.x - ds.x - 6.0f, r0.y + (r1.y - r0.y - ds.y) * 0.5f),
+                                          ImGui::GetColorU32(ImGuiCol_TextDisabled), d.c_str());
+    }
     if (e.depth > 0) ImGui::Unindent(16.0f);
     ImGui::PopID();
   }
   ImGui::EndChild();
+  ImGui::PopStyleColor();
+  ImGui::PopStyleVar(2);
+
+  // ── Under it: what is chosen, in the middle, with nothing behind it ──
+  ImGui::BeginChild("##exploreDetails", ImVec2(0.0f, 0.0f), false);
+  if (sel >= 0) {
+    const Entry& e = list[(size_t)sel];
+    textMin = ImVec2(1e9f, 1e9f); textMax = ImVec2(-1e9f, -1e9f);
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+    ImGui::SetWindowFontScale(1.35f);
+    centreText(nameOf(e).c_str(), false);
+    ImGui::SetWindowFontScale(1.0f);
+    {
+      char meta[160];
+      std::snprintf(meta, sizeof(meta), "%s  -  %s away", KindName(e.kind), units::FormatDistanceAU(e.dist).c_str());
+      centreText(meta, true);
+    }
+    {
+      const std::string& desc = (e.ghost >= 0) ? G(e.ghost).description
+                              : (e.obj >= 0)   ? physicsObjects[(size_t)e.obj].description
+                                               : clouds[(size_t)e.cloud]->description;
+      if (desc.empty()) centreText(e.ghost >= 0 ? "Unknown" : "No description yet.", true);
+      else {
+        // Wrapped by hand, a line at a time, so each line can sit in the middle.
+        const float maxW = ImGui::GetContentRegionAvail().x;
+        std::string line;
+        size_t p0 = 0;
+        auto flush = [&]() { if (!line.empty()) { centreText(line.c_str(), false); line.clear(); } };
+        while (p0 <= desc.size()) {
+          size_t p1 = desc.find_first_of(" \n", p0);
+          if (p1 == std::string::npos) p1 = desc.size();
+          const std::string word = desc.substr(p0, p1 - p0);
+          const std::string tryLine = line.empty() ? word : line + " " + word;
+          if (!line.empty() && ImGui::CalcTextSize(tryLine.c_str()).x > maxW) { flush(); line = word; }
+          else line = tryLine;
+          if (p1 < desc.size() && desc[p1] == '\n') flush();
+          p0 = p1 + 1;
+        }
+        flush();
+      }
+    }
+    ImGui::PopStyleColor();
+    ImGui::Spacing();
+
+    // What Travel would show.
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, (ImGui::GetContentRegionAvail().x - iw) * 0.5f));
+    const bool previewIsThis = e.ghost < 0 && (explorePreviewObj == e.obj && explorePreviewCloud == e.cloud);
+    if (explorePreviewReady && explorePreviewTex && previewIsThis) {
+      ImGui::Image((ImTextureID)(uintptr_t)explorePreviewTex, ImVec2(iw, ih), ImVec2(0, 1), ImVec2(1, 0));
+    } else {
+      const ImVec2 a = ImGui::GetCursorScreenPos();
+      ImGui::Dummy(ImVec2(iw, ih));
+      ImDrawList* dl = ImGui::GetWindowDrawList();
+      dl->AddRectFilled(a, ImVec2(a.x + iw, a.y + ih), IM_COL32(0, 0, 0, 255));
+      const char* t = e.ghost >= 0 ? "Unknown" : "Rendering preview...";
+      const ImVec2 ts = ImGui::CalcTextSize(t);
+      dl->AddText(ImVec2(a.x + (iw - ts.x) * 0.5f, a.y + (ih - ts.y) * 0.5f), IM_COL32(150, 160, 180, 200), t);
+    }
+    ImGui::Spacing();
+    {
+      // Travel and Fast travel: words with a line under them, side by side in the middle.
+      const char* names[2] = { "Travel", "Fast travel" };
+      const char* tips[2]  = { "Fly there, at the Travel Speed set in Camera & Movement.", "Jump straight there." };
+      const float gap = ImGui::GetFontSize() * 2.5f;
+      const ImVec2 t0 = ImGui::CalcTextSize(names[0]), t1 = ImGui::CalcTextSize(names[1]);
+      ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, (ImGui::GetContentRegionAvail().x - (t0.x + gap + t1.x)) * 0.5f));
+      for (int k = 0; k < 2; ++k) {
+        if (k) ImGui::SameLine(0.0f, gap);
+        const ImVec2 ts = k ? t1 : t0;
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        const bool hit = ImGui::InvisibleButton(names[k], ImVec2(ts.x, ts.y + 6.0f));
+        const bool hot = paused && ImGui::IsItemHovered();
+        const ImU32 col = !paused ? IM_COL32(255, 255, 255, 90) : hot ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 255, 255, 215);
+        ImDrawList* bdl = ImGui::GetWindowDrawList();
+        bdl->AddText(p, col, names[k]);
+        if (hot) bdl->AddText(ImVec2(p.x + 0.9f, p.y), col, names[k]);
+        bdl->AddLine(ImVec2(p.x, p.y + ts.y + 3.0f), ImVec2(p.x + ts.x, p.y + ts.y + 3.0f), col, hot ? 2.0f : 1.5f);
+        if (hit && paused) { if (k == 0) travelSlow = true; else travel = true; }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", paused ? tips[k] : "Pause the simulation (p) to travel.");
+      }
+    }
+    centreText(paused ? "Enter or double-click fast travels."
+                      : "Pause the simulation (p) to travel.", true);
+  } else {
+    centreText("Nothing selected.", true);
+    centreText("Type a name, or use the arrow keys to pick something from the list.", true);
+  }
+  ImGui::EndChild();
   ImGui::End();
+  ImGui::PopStyleColor(13);
+  ImGui::PopStyleVar(8);
 
   // ── Commit the selection: preview, map focus, travel ──
   exploreSelObj   = (sel >= 0) ? list[(size_t)sel].obj : -1;
