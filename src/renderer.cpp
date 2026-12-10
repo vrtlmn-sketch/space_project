@@ -18,6 +18,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include <unordered_set>
+#include <unordered_map>
 #include "uiScale.h"
 #include "uiRows.h"
 #include "kindPalette.h"
@@ -7172,11 +7173,13 @@ void Renderer::GhostBring(UniListed u) {
   u.origin = dvec3{gCamAnchor[0], gCamAnchor[1], gCamAnchor[2]};
   u.offset = CameraFramingPosition(effR);
   if (uniEdit) uniEdit(u, 0, u.origin, u.offset);
+  ++uniListStamp;
   ClampNearPlaneFor(effR);
   ghostSel = u; ghostSelActive = true; selectedIdx = -1; highlightMode = 0; focusInspectorNext = true;
 }
 void Renderer::GhostDelete(const UniListed& u) {
   if (uniEdit) uniEdit(u, 1, u.origin, u.offset);
+  ++uniListStamp;
   if (ghostSelActive && ghostSel.rec == u.rec && ghostSel.gal == u.gal && ghostSel.key == u.key) ghostSelActive = false;
 }
 
@@ -7203,6 +7206,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
   const bool searchKeys  = sceneSearchActive || ImGui::IsItemDeactivated();
   const bool searchEnter = searchKeys && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter));
   static std::vector<int> rowIds; rowIds.clear();          // every row drawn this frame, top to bottom
+  const int selAtStart = selectedIdx;
   static std::vector<std::pair<int, UniListed>> ghostRows; ghostRows.clear();   // the not-loaded ones among them, by row id
   // Called straight after a row: remembers it, and keeps the cursor's row in view.
   auto noteRow = [&](int id) {
@@ -7275,6 +7279,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
          (selectedIdx <= -2 && selectedIdx > -kCameraSelBase && -(selectedIdx + 2) < (int)clouds.size() &&
           clouds[-(selectedIdx + 2)] && clouds[-(selectedIdx + 2)]->universeMember)))
       ImGui::SetNextItemOpen(true);                       // what was clicked is in here
+    if (searching) ImGui::SetNextItemOpen(true);          // a search looks inside it too
     universeOpen = ImGui::TreeNodeEx("##universeNode",
                        ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth,
                        "Universe   %d galaxies, %d bodies", universeCount, universeBodies);
@@ -7418,6 +7423,22 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     constexpr int kGalaxiesSearched = 32;      // nearest in the list's order, plus any that are unfolded
     int rowN = 0;
     static std::vector<UniListed> ghostsHere;
+    // Every other galaxy's contents, listed from the seed once per search, a
+    // few galaxies a frame, so a search reaches the whole universe without a
+    // pause. Names are kept lowered; what is loaded is checked fresh.
+    struct SeedList { std::vector<UniListed> items; std::vector<std::string> lower; };
+    static std::unordered_map<int, SeedList> seedCache;
+    static std::unordered_set<uint64_t> loadedKeys;
+    auto bodyId = [](int rec, int gal, int key) { return ((uint64_t)(uint32_t)rec << 52) ^ ((uint64_t)(uint32_t)gal << 28) ^ (uint64_t)(uint32_t)key; };
+    static int seenStamp = 0;
+    if (!searching || seenStamp != uniListStamp) { seedCache.clear(); seenStamp = uniListStamp; }
+    loadedKeys.clear();
+    if (searching)
+      for (const auto& o : physicsObjects)
+        if (o.isUniverseSlot() && o.uniActive) loadedKeys.insert(bodyId(o.uniRecord, o.uniGalaxy, o.uniContent));
+    int seedBudget = 48;
+    constexpr int kGhostRowsShown = 400;
+    int ghostRowsDrawn = 0;
     if (searching && uniListNamed) uniListNamed(named);
     auto ghostRow = [&](const UniListed& u) {
       const uint32_t h = (uint32_t)u.rec * 73856093u ^ (uint32_t)u.gal * 19349663u ^ (uint32_t)u.key * 83492791u;
@@ -7430,7 +7451,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
       const bool hit = SceneRow(lbl, rowLit(id, sel), KindRGBf{0.42f, 0.44f, 0.50f}, u.name.c_str(), "");
       ImGui::PopStyleColor();
-      if (hit) { ghostSel = u; ghostSelActive = true; selectedIdx = -1; highlightMode = 0; focusInspectorNext = true; }
+      (void)hit;                                  // a click does not select what is not loaded: its menu and Enter do
       noteRow(id);
       ghostRows.push_back({id, u});
       if (ImGui::IsItemHovered()) {
@@ -7454,9 +7475,27 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       if (seeded) {
         uniListGalaxy(r.cloud, listed, searching ? qStar : -1);
         for (const auto& u : listed) if (u.obj < 0 && passes(u.kind) && nameOk(u.name)) ghostsHere.push_back(u);
-      } else if (searching) {
-        for (const auto& u : named)
-          if (u.obj < 0 && u.rec == gc.uniRecord && u.gal == gc.uniIndex && passes(u.kind) && nameOk(u.name)) ghostsHere.push_back(u);
+      } else if (searching && uniListGalaxy) {
+        auto it = seedCache.find(r.cloud);
+        if (it == seedCache.end() && seedBudget > 0) {
+          --seedBudget;
+          it = seedCache.emplace(r.cloud, SeedList{}).first;
+          uniListGalaxy(r.cloud, it->second.items, -1);
+          for (const auto& u : it->second.items) {
+            std::string l; l.reserve(u.name.size());
+            for (char c : u.name) l += (char)std::tolower((unsigned char)c);
+            it->second.lower.push_back(std::move(l));
+          }
+        }
+        if (it != seedCache.end()) {
+          const SeedList& sl = it->second;
+          for (size_t k = 0; k < sl.items.size(); ++k)
+            if (passes(sl.items[k].kind) && sl.lower[k].find(sceneQ) != std::string::npos &&
+                !loadedKeys.count(bodyId(sl.items[k].rec, sl.items[k].gal, sl.items[k].key))) ghostsHere.push_back(sl.items[k]);
+        } else {
+          for (const auto& u : named)
+            if (u.obj < 0 && u.rec == gc.uniRecord && u.gal == gc.uniIndex && passes(u.kind) && nameOk(u.name)) ghostsHere.push_back(u);
+        }
       }
       const bool showGhosts = !ghostsHere.empty() && (galOpen || searching);
       if ((bodiesOnly || (searching && !nameOk(cloudLabel(r.cloud)))) && r.bodies.empty() && !showGhosts) continue;
@@ -7471,7 +7510,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
         ImGui::PopID();
         ImGui::RenderArrow(ImGui::GetWindowDrawList(), ImVec2(ap.x + 1.0f, ap.y + ah * 0.15f),
                            ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_TextDisabled),
-                           galOpen ? ImGuiDir_Down : ImGuiDir_Right, 0.7f);
+                           (galOpen || (searching && (showGhosts || !r.bodies.empty()))) ? ImGuiDir_Down : ImGuiDir_Right, 0.7f);
         ImGui::SameLine(0.0f, 0.0f);
       }
       drawCloudRow(r.cloud);
@@ -7492,7 +7531,12 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
         });
         for (int i : r.bodies) bodyRow(i);
       }
-      if (showGhosts) for (const auto& u : ghostsHere) ghostRow(u);
+      if (showGhosts) for (const auto& u : ghostsHere) if (ghostRowsDrawn++ < kGhostRowsShown) ghostRow(u);
+    }
+    if (ghostRowsDrawn > kGhostRowsShown) {
+      ImGui::Indent(28.0f);
+      ImGui::TextDisabled("and %d more that are not loaded: keep typing", ghostRowsDrawn - kGhostRowsShown);
+      ImGui::Unindent(28.0f);
     }
     if (shownGal == 0) {
       ImGui::Indent(14.0f);
@@ -7626,6 +7670,9 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) { at = std::min(at + 1, (int)rowIds.size() - 1); sceneCursorScroll = true; }
       if (ImGui::IsKeyPressed(ImGuiKey_UpArrow))   { at = std::max(at - 1, 0);                      sceneCursorScroll = true; }
     }
+    // A row clicked with the mouse is selected, and the highlight goes with it.
+    if (selectedIdx != selAtStart && selectedIdx != -1)
+      for (int i = 0; i < (int)rowIds.size(); ++i) if (rowIds[(size_t)i] == selectedIdx) { at = i; break; }
     sceneCursor = at >= 0 ? rowIds[(size_t)at] : -1;
     if (searchEnter && at >= 0) {
       selectedIdx = sceneCursor;

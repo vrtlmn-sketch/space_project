@@ -1541,6 +1541,7 @@ public:
   // extraStar >= 0 also lists that star's system, wherever it is in the field.
   std::function<void(int cloudIdx, std::vector<UniListed>&, int extraStar)> uniListGalaxy;
   std::function<void(const UniListed&, int op, const dvec3& origin, const dvec3& offset)> uniEdit;   // op 0 move, 1 delete
+  int  uniListStamp{0};          // bumped when a generated body is moved or deleted, so lists are made again
   void GhostLocate(const UniListed& u);
   void GhostBring(UniListed u);
   void GhostDelete(const UniListed& u);
