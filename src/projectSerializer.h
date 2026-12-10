@@ -142,6 +142,13 @@ struct UniverseBodyEdit {
   int   key{-1};
   dvec3 origin{};
   dvec3 offset{};
+  bool  moved{true};           // origin/offset are where the user put it (false: only renamed)
+  bool  renamed{false};        // has a name or description of its own
+  bool  deleted{false};        // the user removed it
+  std::string name, description;
+  int   kind{0};               // what it is and where it was when named, so it can be
+  float radius{0.0f};          // listed and found while it is not loaded
+  dvec3 seenOrigin{}, seenOffset{};
 };
 
 struct UniverseRecord {

@@ -297,10 +297,19 @@ bool ProjectSerializer::Save(const std::string& path,
     json uniArr = json::array();
     for (const auto& u : universes) {
       json beArr = json::array();
-      for (const auto& be : u.bodyEdits)
-        beArr.push_back({{"galaxy", be.galaxy}, {"key", be.key},
-                         {"origin", dvec3ToJson(be.origin)},
-                         {"offset", dvec3ToJson(be.offset)}});
+      for (const auto& be : u.bodyEdits) {
+        json b = {{"galaxy", be.galaxy}, {"key", be.key},
+                  {"origin", dvec3ToJson(be.origin)},
+                  {"offset", dvec3ToJson(be.offset)}};
+        if (!be.moved) b["moved"] = false;
+        if (be.deleted) b["deleted"] = true;
+        if (be.renamed) {
+          b["name"] = be.name; b["description"] = be.description;
+          b["kind"] = be.kind; b["radius"] = be.radius;
+          b["seenOrigin"] = dvec3ToJson(be.seenOrigin); b["seenOffset"] = dvec3ToJson(be.seenOffset);
+        }
+        beArr.push_back(b);
+      }
       json ovArr = json::array();
       for (const auto& ov : u.overrides) {
         json o = {
@@ -720,6 +729,15 @@ ProjectData ProjectSerializer::Load(const std::string& path)
           be.key    = b.value("key",    -1);
           if (b.contains("origin")) be.origin = jsonToDVec3(b["origin"]);
           if (b.contains("offset")) be.offset = jsonToDVec3(b["offset"]);
+          be.moved = b.value("moved", true);
+          be.deleted = b.value("deleted", false);
+          if (b.contains("name")) {
+            be.renamed = true;
+            be.name = b.value("name", std::string()); be.description = b.value("description", std::string());
+            be.kind = b.value("kind", 0); be.radius = b.value("radius", 0.0f);
+            if (b.contains("seenOrigin")) be.seenOrigin = jsonToDVec3(b["seenOrigin"]);
+            if (b.contains("seenOffset")) be.seenOffset = jsonToDVec3(b["seenOffset"]);
+          }
           if (be.galaxy >= 0 && be.key >= 0) rec.bodyEdits.push_back(be);
         }
       }

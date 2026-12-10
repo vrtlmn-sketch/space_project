@@ -17,6 +17,7 @@
 
 #include "imgui.h"
 #include "imgui_internal.h"
+#include <unordered_set>
 #include "uiScale.h"
 #include "uiRows.h"
 #include "kindPalette.h"
@@ -4375,7 +4376,7 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
     if      (bestIdx   >= 0) { selectedIdx = bestIdx;           highlightMode = 0; focusInspectorNext = true; }
     else if (bestCloud >= 0) { selectedIdx = -(bestCloud + 2);  highlightMode = 0; focusInspectorNext = true; }
     if (bestIdx >= 0 || bestCloud >= 0) gSceneScrollFrame = ImGui::GetFrameCount();
-    else                     { selectedIdx = -1;                highlightMode = 0; }
+    else                     { selectedIdx = -1;                highlightMode = 0; ghostSelActive = false; }
   }
 }
 
@@ -7153,8 +7154,30 @@ static std::string GroupedCount(long long n) {
 
 static std::string BodyDetail(const PhysicsObject& o) {
   if (o.shaderType == ObjectType::Nebula)    return units::FormatDistanceAU((double)o.visualRadius);
-  if (o.shaderType == ObjectType::FreeModel) return "";
-  return units::FormatMassMsun(o.data.mass);
+  return "";
+}
+
+// The quick-menu actions for a generated body that is not loaded. It is fully
+// described by the seed, so it can be gone to, brought here or deleted as it is.
+void Renderer::GhostLocate(const UniListed& u) {
+  float effR = u.radius * activeSizeExag();
+  if (u.kind == 1) effR *= 2.6f;
+  LocateCameraOn(u.origin, u.offset, std::max(effR, 1e-9f));
+  ghostSel = u; ghostSelActive = true; selectedIdx = -1; highlightMode = 0; focusInspectorNext = true;
+}
+void Renderer::GhostBring(UniListed u) {
+  float effR = u.radius * activeSizeExag();
+  if (u.kind == 1) effR *= 2.6f;
+  effR = std::max(effR, 1e-9f);
+  u.origin = dvec3{gCamAnchor[0], gCamAnchor[1], gCamAnchor[2]};
+  u.offset = CameraFramingPosition(effR);
+  if (uniEdit) uniEdit(u, 0, u.origin, u.offset);
+  ClampNearPlaneFor(effR);
+  ghostSel = u; ghostSelActive = true; selectedIdx = -1; highlightMode = 0; focusInspectorNext = true;
+}
+void Renderer::GhostDelete(const UniListed& u) {
+  if (uniEdit) uniEdit(u, 1, u.origin, u.offset);
+  if (ghostSelActive && ghostSel.rec == u.rec && ghostSel.gal == u.gal && ghostSel.key == u.key) ghostSelActive = false;
 }
 
 void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, const SceneCallbacks& /*cb*/) {
@@ -7180,6 +7203,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
   const bool searchKeys  = sceneSearchActive || ImGui::IsItemDeactivated();
   const bool searchEnter = searchKeys && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter));
   static std::vector<int> rowIds; rowIds.clear();          // every row drawn this frame, top to bottom
+  static std::vector<std::pair<int, UniListed>> ghostRows; ghostRows.clear();   // the not-loaded ones among them, by row id
   // Called straight after a row: remembers it, and keeps the cursor's row in view.
   auto noteRow = [&](int id) {
     rowIds.push_back(id);
@@ -7382,31 +7406,131 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       ImGui::Unindent(28.0f);
     };
 
+    // Bodies that are not loaded: a galaxy's notable contents when it is
+    // unfolded, and anything named when it is searched for. Dim rows; choosing
+    // one shows what is known of it in the inspector.
+    static std::vector<UniListed> named; named.clear();
+    static UniListed ghostHover; static double ghostHoverSeen = -1.0, ghostHoverStart = 0.0; static float ghostHoverY = 0.0f;
+    // A number in the search is a star's number: "planet 7421c" lists star
+    // 7421's system in the galaxies searched, though nothing offers it yet.
+    int qGal = -1, qStar = -1;
+    if (searching) ParseUniQuery(sceneQuery, qGal, qStar);
+    constexpr int kGalaxiesSearched = 32;      // nearest in the list's order, plus any that are unfolded
+    int rowN = 0;
+    static std::vector<UniListed> ghostsHere;
+    if (searching && uniListNamed) uniListNamed(named);
+    auto ghostRow = [&](const UniListed& u) {
+      const uint32_t h = (uint32_t)u.rec * 73856093u ^ (uint32_t)u.gal * 19349663u ^ (uint32_t)u.key * 83492791u;
+      const int id = (int)(0x40000000u | (h & 0x3FFFFFFFu));
+      const bool sel = ghostSelActive && selectedIdx == -1 &&
+                       ghostSel.rec == u.rec && ghostSel.gal == u.gal && ghostSel.key == u.key;
+      ImGui::Indent(28.0f);
+      char lbl[64];
+      snprintf(lbl, sizeof(lbl), "##gh%d_%d_%d", u.rec, u.gal, u.key);
+      ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+      const bool hit = SceneRow(lbl, rowLit(id, sel), KindRGBf{0.42f, 0.44f, 0.50f}, u.name.c_str(), "");
+      ImGui::PopStyleColor();
+      if (hit) { ghostSel = u; ghostSelActive = true; selectedIdx = -1; highlightMode = 0; focusInspectorNext = true; }
+      noteRow(id);
+      ghostRows.push_back({id, u});
+      if (ImGui::IsItemHovered()) {
+        if (!(ghostHover.rec == u.rec && ghostHover.gal == u.gal && ghostHover.key == u.key)) ghostHoverStart = ImGui::GetTime();
+        ghostHover = u; ghostHoverSeen = ImGui::GetTime(); ghostHoverY = ImGui::GetItemRectMin().y;
+      }
+      ImGui::Unindent(28.0f);
+    };
+
     int shownGal = 0;
+    static std::unordered_set<int> openGal;        // galaxies are folded until you open them
+    static std::vector<UniListed> listed;
     for (auto& r : rows) {
-      if ((bodiesOnly || (searching && !nameOk(cloudLabel(r.cloud)))) && r.bodies.empty()) continue;
+      const CloudObject& gc = *clouds[r.cloud];
+      const bool galOpen = openGal.count(r.cloud) != 0;
+      // Not loaded, from the seed: everything notable when unfolded, and what
+      // a search matches in the galaxies near the top of the list.
+      ghostsHere.clear();
+      const bool seeded = uniListGalaxy && (galOpen || (searching && (rowN < kGalaxiesSearched || gc.uniIndex + 1 == qGal)));
+      ++rowN;
+      if (seeded) {
+        uniListGalaxy(r.cloud, listed, searching ? qStar : -1);
+        for (const auto& u : listed) if (u.obj < 0 && passes(u.kind) && nameOk(u.name)) ghostsHere.push_back(u);
+      } else if (searching) {
+        for (const auto& u : named)
+          if (u.obj < 0 && u.rec == gc.uniRecord && u.gal == gc.uniIndex && passes(u.kind) && nameOk(u.name)) ghostsHere.push_back(u);
+      }
+      const bool showGhosts = !ghostsHere.empty() && (galOpen || searching);
+      if ((bodiesOnly || (searching && !nameOk(cloudLabel(r.cloud)))) && r.bodies.empty() && !showGhosts) continue;
       ++shownGal;
-      drawCloudRow(r.cloud);
-      if (r.bodies.empty()) continue;
-      std::stable_sort(r.bodies.begin(), r.bodies.end(), [&](int a, int b) {
-        const PhysicsObject& oa = physicsObjects[a];
-        const PhysicsObject& ob = physicsObjects[b];
-        switch (uniSortMode) {
-          case 1:  return bodyKind(oa) != bodyKind(ob) ? bodyKind(oa) < bodyKind(ob)
-                          : camDist2(oa.data.position, oa.localOffset) <
-                            camDist2(ob.data.position, ob.localOffset);
-          case 2:  return oa.name < ob.name;
-          case 3:  return oa.visualRadius > ob.visualRadius;
-          default: return camDist2(oa.data.position, oa.localOffset) <
-                          camDist2(ob.data.position, ob.localOffset);
+      {
+        const ImVec2 ap = ImGui::GetCursorScreenPos();
+        const float  ah = ImGui::GetTextLineHeight();
+        ImGui::PushID(r.cloud);
+        if (ImGui::InvisibleButton("##galfold", ImVec2(14.0f, ah))) {
+          if (galOpen) openGal.erase(r.cloud); else openGal.insert(r.cloud);
         }
-      });
-      for (int i : r.bodies) bodyRow(i);
+        ImGui::PopID();
+        ImGui::RenderArrow(ImGui::GetWindowDrawList(), ImVec2(ap.x + 1.0f, ap.y + ah * 0.15f),
+                           ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_TextDisabled),
+                           galOpen ? ImGuiDir_Down : ImGuiDir_Right, 0.7f);
+        ImGui::SameLine(0.0f, 0.0f);
+      }
+      drawCloudRow(r.cloud);
+      // Folded, a galaxy shows what is under it only to a search or a kind filter.
+      if ((galOpen || searching || bodiesOnly) && !r.bodies.empty()) {
+        std::stable_sort(r.bodies.begin(), r.bodies.end(), [&](int a, int b) {
+          const PhysicsObject& oa = physicsObjects[a];
+          const PhysicsObject& ob = physicsObjects[b];
+          switch (uniSortMode) {
+            case 1:  return bodyKind(oa) != bodyKind(ob) ? bodyKind(oa) < bodyKind(ob)
+                            : camDist2(oa.data.position, oa.localOffset) <
+                              camDist2(ob.data.position, ob.localOffset);
+            case 2:  return oa.name < ob.name;
+            case 3:  return oa.visualRadius > ob.visualRadius;
+            default: return camDist2(oa.data.position, oa.localOffset) <
+                            camDist2(ob.data.position, ob.localOffset);
+          }
+        });
+        for (int i : r.bodies) bodyRow(i);
+      }
+      if (showGhosts) for (const auto& u : ghostsHere) ghostRow(u);
     }
     if (shownGal == 0) {
       ImGui::Indent(14.0f);
       ImGui::TextDisabled("nothing of that kind nearby");
       ImGui::Unindent(14.0f);
+    }
+    // The same quick menu a loaded row gets, beside the row.
+    {
+      static bool menuHot = false;
+      const double nowT = ImGui::GetTime();
+      if (menuHot) ghostHoverSeen = nowT;
+      const bool show = ghostHoverSeen >= 0.0 && nowT - ghostHoverSeen < 0.25 && nowT - ghostHoverStart > 0.15;
+      menuHot = false;
+      if (show) {
+        ImGui::SetNextWindowPos({scenePanelPos[0] + scenePanelSize[0] + 8.0f, ghostHoverY - 4.0f}, ImGuiCond_Always);
+        ImGui::SetNextWindowBgAlpha(0.88f);
+        if (ImGui::Begin("##ghostQuickMenu", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize |
+                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing)) {
+          ImGui::TextUnformatted(ghostHover.name.c_str());
+          ImGui::TextDisabled("not loaded");
+          ImGui::Separator();
+          bool done = false;
+          if (ImGui::Button("Locate", ImVec2(Em(96), 0)))      { GhostLocate(ghostHover); done = true; }
+          if (ImGui::Button("Bring to me", ImVec2(Em(96), 0))) { GhostBring(ghostHover);  done = true; }
+          if (ImGui::IsItemHovered()) ImGui::SetTooltip("Move it in front of the camera. It loads here.");
+          if (ImGui::Button("Inspector", ImVec2(Em(96), 0))) {
+            ghostSel = ghostHover; ghostSelActive = true; selectedIdx = -1; highlightMode = 0; focusInspectorNext = true; done = true;
+          }
+          ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.55f, 0.10f, 0.10f, 1.00f)));
+          ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(0.75f, 0.20f, 0.20f, 1.00f)));
+          ImGui::PushStyleColor(ImGuiCol_ButtonActive,  SemBtn(ImVec4(0.90f, 0.15f, 0.15f, 1.00f)));
+          if (ImGui::Button("Delete", ImVec2(Em(96), 0)))      { GhostDelete(ghostHover); done = true; }
+          ImGui::PopStyleColor(3);
+          menuHot = !done && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+          if (done) ghostHoverSeen = -1.0;
+        }
+        ImGui::End();
+      }
     }
     ImGui::TreePop();
   }
@@ -7505,6 +7629,8 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     sceneCursor = at >= 0 ? rowIds[(size_t)at] : -1;
     if (searchEnter && at >= 0) {
       selectedIdx = sceneCursor;
+      for (const auto& g : ghostRows)
+        if (g.first == sceneCursor) { ghostSel = g.second; ghostSelActive = true; selectedIdx = -1; break; }
       highlightMode = 0;
       focusInspectorNext = true;
       sceneQuery[0] = '\0';                                 // the full list again, at the chosen row
@@ -7623,6 +7749,45 @@ static void DrawSurfaceEditor(SurfaceRecipe& r, bool small) {
 void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, const SceneCallbacks& cb) {
   ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse;
   ImGui::Begin("Inspector", nullptr, flags);
+
+  // ── A generated body that is not loaded ──
+  // Chosen from the Scene list or a search. There is no object to edit, only
+  // what is known of it; once you are near enough for it to load, it becomes
+  // the selection.
+  if (selectedIdx != -1) ghostSelActive = false;
+  if (ghostSelActive) {
+    for (int i = 0; i < (int)physicsObjects.size(); ++i) {
+      const PhysicsObject& o = physicsObjects[(size_t)i];
+      if (o.isUniverseSlot() && o.uniActive && o.uniRecord == ghostSel.rec && o.uniGalaxy == ghostSel.gal && o.uniContent == ghostSel.key) {
+        selectedIdx = i; ghostSelActive = false; break;
+      }
+    }
+  }
+  if (ghostSelActive) {
+    static const char* kKind[] = { "Body", "Black hole", "Star", "Planet", "Nebula" };
+    ImGui::TextColored(ImVec4(0.20f, 0.70f, 1.00f, 1.00f), "%s", ghostSel.name.c_str());
+    ImGui::Separator();
+    const dvec3 rel = CameraRelative(ghostSel.origin, ghostSel.offset);
+    ImGui::TextDisabled("%s  -  %s away", kKind[std::clamp(ghostSel.kind, 0, 4)],
+                        units::FormatDistanceAU(std::sqrt(rel.x * rel.x + rel.y * rel.y + rel.z * rel.z)).c_str());
+    ImGui::Spacing();
+    ImGui::TextWrapped("This is not loaded. A universe only makes real the bodies near you; go to it or bring it here and it loads, and then it can be edited.");
+    ImGui::Spacing();
+    ImGui::TextDisabled("Description");
+    ImGui::TextWrapped("%s", ghostSel.description.empty() ? "Unknown" : ghostSel.description.c_str());
+    ImGui::Spacing();
+    if (ImGui::Button("Locate", ImVec2(-1, 0))) GhostLocate(ghostSel);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Move the camera to it. It loads when you arrive.");
+    if (ImGui::Button("Bring to me", ImVec2(-1, 0))) GhostBring(ghostSel);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Move it in front of the camera. It loads here.");
+    ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.55f, 0.10f, 0.10f, 1.00f)));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(0.75f, 0.20f, 0.20f, 1.00f)));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive,  SemBtn(ImVec4(0.90f, 0.15f, 0.15f, 1.00f)));
+    if (ImGui::Button("Delete", ImVec2(-1, 0))) GhostDelete(ghostSel);
+    ImGui::PopStyleColor(3);
+    ImGui::End();
+    return;
+  }
 
   // ── Physics Object ──
   if (selectedIdx >= 0 && selectedIdx < (int)physicsObjects.size()) {

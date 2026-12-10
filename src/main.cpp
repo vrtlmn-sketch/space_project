@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstring>
 #include <vector>
+#include <unordered_map>
 #include <filesystem>
 #include <optional>
 #include <glad/gl.h>
@@ -246,8 +247,43 @@ struct UniBodyEdit {
   dvec3 origin{};      // where the user put it (frame origin)
   dvec3 offset{};
   bool  moved{false};
+  // Renamed or described. The body's kind, size and place are kept with it, so
+  // it can be listed, searched for and flown to while it is not loaded.
+  bool  renamed{false};
+  bool  deleted{false};   // removed by the user: never loaded or listed again
+  std::string name, description;
+  int   kind{0};       // 1 hole, 2 star, 3 planet, 4 nebula
+  float radius{0.0f};
+  dvec3 seenOrigin{}, seenOffset{};
 };
 static std::vector<UniBodyEdit>* gUniEdits = nullptr;   // owned by main()
+
+static int UniKindOf(GalaxyContent::Kind k) {
+  return k == GalaxyContent::Kind::BlackHole ? 1 : k == GalaxyContent::Kind::Star ? 2 : k == GalaxyContent::Kind::Planet ? 3 : 4;
+}
+// The name a generated body has until someone gives it another.
+// It carries its galaxy's number, so a full name is one body in the whole
+// universe: "Planet 812-7421c" is galaxy 812, star 7421, third orbit.
+static std::string UniBodyName(const GalaxyContent& gc, int gal) {
+  char nm[128];
+  const int g = gal + 1;
+  if (gc.kind == GalaxyContent::Kind::BlackHole) {
+    if (gc.starIndex >= 0) snprintf(nm, sizeof(nm), "Black Hole %d-%d%s", g, gc.starIndex, gc.companion ? "B" : "");
+    else                   snprintf(nm, sizeof(nm), "Black Hole %d", g);
+  } else if (gc.kind == GalaxyContent::Kind::Star) {
+    snprintf(nm, sizeof(nm), "Star %d-%d%s", g, gc.starIndex, gc.companion ? "B" : "");
+  } else if (gc.kind == GalaxyContent::Kind::Planet) {
+    if (gc.moonOf >= 0)
+      snprintf(nm, sizeof(nm), "Moon %d-%d%c-%d", g, gc.starIndex, (char)('b' + std::min(gc.moonOf, 23)), gc.orbitIndex + 1);
+    else if (gc.slot >= 0)
+      snprintf(nm, sizeof(nm), "%s %d-%d-%d", gc.irregular ? "Asteroid" : "Dwarf Planet", g, gc.starIndex, gc.orbitIndex + 1);
+    else
+      snprintf(nm, sizeof(nm), "Planet %d-%d%c", g, gc.starIndex, (char)('b' + std::min(gc.orbitIndex, 23)));
+  } else {
+    snprintf(nm, sizeof(nm), "Nebula %d-%d", g, gc.key);
+  }
+  return nm;
+}
 
 static UniBodyEdit* FindUniEdit(int rec, int gal, int key) {
   if (!gUniEdits) return nullptr;
@@ -479,6 +515,13 @@ static void ConfigureUniverseSlot(PhysicsObject& o, int rec, int gal,
   // Remember where it was PUT, so a later difference is the user having moved it.
   o.uniPlacedOrigin = o.data.position;
   o.uniPlacedOffset = o.localOffset;
+  // Its name and description: the seed's, unless it has been given others.
+  // Same rule as its place, and the last tenant's must not linger.
+  o.name = UniBodyName(gc, gal);
+  o.description.clear();
+  if (const UniBodyEdit* e = FindUniEdit(rec, gal, gc.key); e && e->renamed) { o.name = e->name; o.description = e->description; }
+  o.uniPlacedName = o.name;
+  o.uniPlacedDesc = o.description;
 }
 
 // ── Clusters: the small clouds a galaxy contains ─────────────────────────────
@@ -494,6 +537,64 @@ static void ConfigureUniverseSlot(PhysicsObject& o, int rec, int gal,
 // from the seed. One is built per frame, so arriving at a galaxy never stalls.
 // These are placed before the clouds are stepped this frame, so what rides a
 // galaxy is placed where the galaxy is about to be: the time it steps by now.
+// Galaxy-local to world, through the galaxy's own rotation.
+static dvec3 UniToWorld(const CloudObject& c, dvec3 l) {
+  if (c.rotationDeg.x != 0.0f || c.rotationDeg.y != 0.0f || c.rotationDeg.z != 0.0f) {
+    double rot[9]; EulerDegToMat3d(c.rotationDeg, rot);
+    l = dvec3{ rot[0]*l.x + rot[1]*l.y + rot[2]*l.z,
+               rot[3]*l.x + rot[4]*l.y + rot[5]*l.z,
+               rot[6]*l.x + rot[7]*l.y + rot[8]*l.z };
+  }
+  return dvec3{ c.position.x + l.x, c.position.y + l.y, c.position.z + l.z };
+}
+// Where star `starIdx` of a galaxy is, in the galaxy's frame. Star i is the
+// same star at any count, so a prefix is enough; kept, since the prefix for a
+// late star is thousands of stars long.
+static bool UniStarPos(const CloudObject& c, int starIdx, vec3& out) {
+  if (starIdx < 0 || starIdx >= c.renderedObject.galaxyFullStars) return false;
+  static std::unordered_map<uint64_t, vec3> cache;
+  const uint64_t k = ((uint64_t)c.renderedObject.galaxyDesc.seed << 32) ^ ((uint64_t)(uint32_t)c.uniIndex << 40) ^ (uint64_t)(uint32_t)starIdx;
+  if (auto it = cache.find(k); it != cache.end()) { out = it->second; return true; }
+  static std::vector<vec3> pre;
+  GenerateGalaxyStars(c.renderedObject.galaxyDesc, starIdx + 1, pre, nullptr);
+  if (starIdx >= (int)pre.size()) return false;
+  if (cache.size() > 8192) cache.clear();
+  out = cache[k] = pre[(size_t)starIdx];
+  return true;
+}
+// The whole system of one star, from the seed, in world coordinates.
+static bool UniSystemOf(const CloudObject& c, const UniverseRecord& rec, int starIdx, std::vector<GalaxyContent>& out) {
+  out.clear();
+  vec3 sp;
+  if (rec.planetsPerSystem < 0 || !UniStarPos(c, starIdx, sp)) return false;
+  GenerateStarSystem(c.renderedObject.galaxyDesc, starIdx, dvec3{(double)sp.x, (double)sp.y, (double)sp.z},
+                     rec.planetsPerSystem, out, rec.variety);
+  SetSystemMotion(out, 0);
+  for (auto& gc : out) gc.origin = UniToWorld(c, gc.origin);
+  return !out.empty();
+}
+// Any one body of a galaxy from its key alone, loaded or not.
+static bool UniContentFor(const CloudObject& c, const UniverseRecord& rec, int key, GalaxyContent& out) {
+  static std::vector<GalaxyContent> buf;
+  if (key < kUniRecipeKeys) {
+    UniverseParams up;
+    up.centralBlackHoles = rec.centralBlackHoles;
+    up.nebulaePerGalaxy  = rec.nebulaePerGalaxy;
+    up.planetsPerSystem  = rec.planetsPerSystem;
+    up.variety           = rec.variety;
+    GenerateGalaxyContents(c.renderedObject.galaxyDesc, up, buf);
+    for (auto& gc : buf) if (gc.key == key) {
+      out = gc;
+      out.origin = UniToWorld(c, GalaxyOrbitAt(c.renderedObject.galaxyDesc, gc.origin, c.playedYears()));
+      return true;
+    }
+    return false;
+  }
+  if (!UniSystemOf(c, rec, (key - kUniRecipeKeys) / kUniOrbitsPerStar, buf)) return false;
+  for (const auto& gc : buf) if (gc.key == key) { out = gc; return true; }
+  return false;
+}
+
 static double GalaxyLeadYears(const Renderer& r, const CloudObject& g) {
   if (r.paused || !r.playingForward || !g.simulatePhysics || r.CloudHeld(&g) || g.dynRigid || g.dynStill) return 0.0;
   return (double)r.framesThisTick * units::kDtYears * (double)r.simSpeed;
@@ -671,6 +772,19 @@ static void UpdateUniverseContents(std::vector<PhysicsObject>& objects,
   }
   if (pool == 0) return;
 
+  // ── Record a new name or description the same way ──
+  for (auto& o : objects) {
+    if (!o.isUniverseSlot() || !o.uniActive || !gUniEdits) continue;
+    if (o.name == o.uniPlacedName && o.description == o.uniPlacedDesc) continue;
+    UniBodyEdit* e = FindUniEdit(o.uniRecord, o.uniGalaxy, o.uniContent);
+    if (!e) { gUniEdits->push_back({o.uniRecord, o.uniGalaxy, o.uniContent}); e = &gUniEdits->back(); }
+    e->renamed = true; e->name = o.name; e->description = o.description;
+    e->kind = o.shaderType == ObjectType::BlackHole ? 1 : o.shaderType == ObjectType::Star ? 2 : o.shaderType == ObjectType::Nebula ? 4 : 3;
+    e->radius = o.visualRadius;
+    e->seenOrigin = o.data.position; e->seenOffset = o.localOffset;
+    o.uniPlacedName = o.name; o.uniPlacedDesc = o.description;
+  }
+
   // ── Record anything the user moved, before the pool can overwrite it ──
   for (auto& o : objects) {
     if (!o.isUniverseSlot() || !o.uniActive) continue;
@@ -817,6 +931,11 @@ static void UpdateUniverseContents(std::vector<PhysicsObject>& objects,
     }
   }
 
+  // What the user deleted is never offered again.
+  want.erase(std::remove_if(want.begin(), want.end(), [](const Want& t) {
+    const UniBodyEdit* e = FindUniEdit(t.rec, t.gal, t.content.key);
+    return e && e->deleted; }), want.end());
+
   auto dist2 = [&](const Want& t) {
     const double x = (t.content.origin.x - gCamAnchor[0]) + camT[0] + t.content.offset.x;
     const double y = (t.content.origin.y - gCamAnchor[1]) + camT[1] + t.content.offset.y;
@@ -879,6 +998,29 @@ static void UpdateUniverseContents(std::vector<PhysicsObject>& objects,
     for (size_t i : g.members) chosen.push_back(want[i]);
   }
   want.swap(chosen);
+
+  // A body the user has put somewhere is real wherever that is, whatever the
+  // rules above made of the place the seed gave it. That is what lets one be
+  // brought here from a galaxy that is nowhere near.
+  if (gUniEdits) {
+    int pins = 0;
+    for (const UniBodyEdit& e : *gUniEdits) {
+      if (!e.moved || e.deleted || e.rec < 0 || e.rec >= (int)records.size()) continue;
+      bool have = false;
+      for (const Want& t : want) if (t.rec == e.rec && t.gal == e.gal && t.content.key == e.key) { have = true; break; }
+      if (have) continue;
+      if (++pins > 32) break;
+      for (const Cand& cd : near) {
+        if (cd.rec != e.rec || cd.gal != e.gal) continue;
+        GalaxyContent gc;
+        if (UniContentFor(*cd.c, records[(size_t)e.rec], e.key, gc)) {
+          if ((int)want.size() >= pool && !want.empty()) want.pop_back();
+          want.push_back({e.rec, e.gal, gc, cd.c});
+        }
+        break;
+      }
+    }
+  }
 
   // ── Keep what is already correct; reconfigure only a slot whose identity
   //    changed, since that means a mesh rebuild (and a nebula rebake).
@@ -1643,6 +1785,16 @@ int main(int argc, char** argv) {
 
   cb.deleteObject = [&](int index) {
     if (index < 0 || index >= (int)physicsObjects.size()) return;
+    // A generated body's slot belongs to the pool and is never erased: the
+    // body is written down as deleted and the slot goes back.
+    if (PhysicsObject& o = physicsObjects[(size_t)index]; o.isUniverseSlot()) {
+      if (!o.uniActive) return;
+      UniBodyEdit* e = FindUniEdit(o.uniRecord, o.uniGalaxy, o.uniContent);
+      if (!e) { universeBodyEdits.push_back({o.uniRecord, o.uniGalaxy, o.uniContent}); e = &universeBodyEdits.back(); }
+      e->deleted = true;
+      o.uniActive = false; o.renderedObject.inert = true;
+      return;
+    }
     physicsObjects.erase(physicsObjects.begin() + index);
     if (index < (int)lineObjects.size())
       lineObjects.erase(lineObjects.begin() + index);
@@ -1756,6 +1908,134 @@ int main(int argc, char** argv) {
     renderer.SetRecordRes(s.recordResPreset, s.recordWidth, s.recordHeight);
     renderer.SetRecordFps(s.recordFps);
     renderer.SetRecordPath(s.recordPath);
+  };
+
+  // ── What a galaxy contains, loaded or not (Scene list, searches, inspector) ──
+  auto uniLoadedIndex = [&](int rec, int gal, int key) {
+    for (int i = 0; i < (int)physicsObjects.size(); ++i) {
+      const PhysicsObject& o = physicsObjects[(size_t)i];
+      if (o.isUniverseSlot() && o.uniActive && o.uniRecord == rec && o.uniGalaxy == gal && o.uniContent == key) return i;
+    }
+    return -1;
+  };
+  auto uniFromEdit = [&](const UniBodyEdit& e) {
+    UniListed u;
+    u.rec = e.rec; u.gal = e.gal; u.key = e.key; u.kind = e.kind;
+    u.name = e.name; u.description = e.description; u.named = true;
+    u.origin = e.moved ? e.origin : e.seenOrigin;
+    u.offset = e.moved ? e.offset : e.seenOffset;
+    u.radius = e.radius;
+    u.obj = uniLoadedIndex(e.rec, e.gal, e.key);
+    return u;
+  };
+  renderer.uniListNamed = [&](std::vector<UniListed>& out) {
+    out.clear();
+    for (const auto& e : universeBodyEdits) if (e.renamed && !e.deleted) out.push_back(uniFromEdit(e));
+  };
+  // The same contents the pool offers from anywhere: the central hole, the
+  // nebulae and the systems of the galaxy's first few stars, plus anything in
+  // it that has been named.
+  renderer.uniListGalaxy = [&](int ci, std::vector<UniListed>& out, int extraStar) {
+    out.clear();
+    if (ci < 0 || ci >= (int)clouds.size() || !clouds[(size_t)ci]) return;
+    const CloudObject& c = *clouds[(size_t)ci];
+    if (c.uniRecord < 0 || c.uniRecord >= (int)universeRecords.size() || c.uniIndex < 0) return;
+    const UniverseRecord& rec = universeRecords[(size_t)c.uniRecord];
+    const GalaxyDesc& desc = c.renderedObject.galaxyDesc;
+    UniverseParams up;
+    up.centralBlackHoles = rec.centralBlackHoles;
+    up.nebulaePerGalaxy  = rec.nebulaePerGalaxy;
+    up.planetsPerSystem  = rec.planetsPerSystem;
+    up.variety           = rec.variety;
+    double rot[9]; const bool hasRot = (c.rotationDeg.x != 0.0f || c.rotationDeg.y != 0.0f || c.rotationDeg.z != 0.0f);
+    if (hasRot) EulerDegToMat3d(c.rotationDeg, rot);
+    auto toWorld = [&](dvec3 l) {
+      if (hasRot)
+        l = dvec3{ rot[0]*l.x + rot[1]*l.y + rot[2]*l.z,
+                   rot[3]*l.x + rot[4]*l.y + rot[5]*l.z,
+                   rot[6]*l.x + rot[7]*l.y + rot[8]*l.z };
+      return dvec3{ c.position.x + l.x, c.position.y + l.y, c.position.z + l.z };
+    };
+    const double played = c.playedYears();
+    auto add = [&](const GalaxyContent& gc, bool recipe) {
+      UniListed u;
+      u.rec = c.uniRecord; u.gal = c.uniIndex; u.key = gc.key; u.kind = UniKindOf(gc.kind);
+      u.name = UniBodyName(gc, c.uniIndex);
+      u.origin = toWorld(recipe ? GalaxyOrbitAt(desc, gc.origin, played) : gc.origin);
+      u.offset = gc.offset; u.radius = gc.radius;
+      if (const UniBodyEdit* e = FindUniEdit(u.rec, u.gal, u.key)) {
+        if (e->deleted) return;
+        if (e->renamed) { u.name = e->name; u.description = e->description; u.named = true; }
+        if (e->moved)   { u.origin = e->origin; u.offset = e->offset; }
+      }
+      u.obj = uniLoadedIndex(u.rec, u.gal, u.key);
+      out.push_back(u);
+    };
+    static std::vector<GalaxyContent> buf;
+    GenerateGalaxyContents(desc, up, buf);
+    for (const auto& gc : buf) add(gc, true);
+    if (rec.planetsPerSystem >= 0 && desc.radius > 0.0) {
+      static std::vector<vec3> head;
+      const int nHead = std::min(4, std::max(c.renderedObject.galaxyFullStars, 0));
+      if (nHead > 0) {
+        GenerateGalaxyStars(desc, nHead, head, nullptr);
+        for (int i = 0; i < (int)head.size(); ++i) {
+          buf.clear();
+          GenerateStarSystem(desc, i, dvec3{(double)head[(size_t)i].x, (double)head[(size_t)i].y, (double)head[(size_t)i].z},
+                             rec.planetsPerSystem, buf, rec.variety);
+          for (const auto& gc : buf) add(gc, false);
+        }
+      }
+    }
+    // A star asked for by its number: its whole system, from the seed.
+    if (extraStar >= 4 && UniSystemOf(c, rec, extraStar, buf))
+      for (const auto& gc : buf) {
+        GalaxyContent w = gc;
+        UniListed u;
+        u.rec = c.uniRecord; u.gal = c.uniIndex; u.key = w.key; u.kind = UniKindOf(w.kind);
+        u.name = UniBodyName(w, c.uniIndex); u.origin = w.origin; u.offset = w.offset; u.radius = w.radius;
+        const UniBodyEdit* e = FindUniEdit(u.rec, u.gal, u.key);
+        if (e && e->deleted) continue;
+        if (e && e->renamed) { u.name = e->name; u.description = e->description; u.named = true; }
+        if (e && e->moved)   { u.origin = e->origin; u.offset = e->offset; }
+        u.obj = uniLoadedIndex(u.rec, u.gal, u.key);
+        out.push_back(u);
+      }
+    // And whatever in it has been named or moved, wherever its star is in the field.
+    for (const auto& e : universeBodyEdits) {
+      if (e.deleted || (!e.renamed && !e.moved) || e.rec != c.uniRecord || e.gal != c.uniIndex) continue;
+      bool have = false;
+      for (const auto& u : out) if (u.key == e.key) { have = true; break; }
+      if (have) continue;
+      if (e.renamed) { out.push_back(uniFromEdit(e)); continue; }
+      GalaxyContent gc;
+      if (!UniContentFor(c, rec, e.key, gc)) continue;
+      UniListed u;
+      u.rec = e.rec; u.gal = e.gal; u.key = e.key; u.kind = UniKindOf(gc.kind);
+      u.name = UniBodyName(gc, c.uniIndex); u.origin = e.origin; u.offset = e.offset; u.radius = gc.radius;
+      u.obj = uniLoadedIndex(u.rec, u.gal, u.key);
+      out.push_back(u);
+    }
+  };
+
+  // Move (0) or delete (1) a generated body, loaded or not: it is written
+  // against the body's key, and the pool follows.
+  renderer.uniEdit = [&](const UniListed& u, int op, const dvec3& origin, const dvec3& offset) {
+    UniBodyEdit* e = FindUniEdit(u.rec, u.gal, u.key);
+    if (!e) { universeBodyEdits.push_back({u.rec, u.gal, u.key}); e = &universeBodyEdits.back(); }
+    const int li = uniLoadedIndex(u.rec, u.gal, u.key);
+    if (op == 1) {
+      e->deleted = true;
+      if (li >= 0) { physicsObjects[(size_t)li].uniActive = false; physicsObjects[(size_t)li].renderedObject.inert = true; }
+      return;
+    }
+    e->origin = origin; e->offset = offset; e->moved = true;
+    if (li >= 0) {
+      PhysicsObject& o = physicsObjects[(size_t)li];
+      o.data.position = origin; o.localOffset = offset;
+      o.renderedObject.coordinates = origin; o.renderedObject.localOffset = offset;
+      o.uniPlacedOrigin = origin; o.uniPlacedOffset = offset;
+    }
   };
 
   cb.saveProject = [&]() {
@@ -2003,8 +2283,13 @@ int main(int argc, char** argv) {
     // moved planet is still where the user put it next time.
     for (auto& r : universeRecords) r.bodyEdits.clear();
     for (const auto& e : universeBodyEdits) {
-      if (e.rec < 0 || e.rec >= (int)universeRecords.size() || !e.moved) continue;
-      universeRecords[e.rec].bodyEdits.push_back({e.gal, e.key, e.origin, e.offset});
+      if (e.rec < 0 || e.rec >= (int)universeRecords.size() || (!e.moved && !e.renamed && !e.deleted)) continue;
+      UniverseBodyEdit be;
+      be.galaxy = e.gal; be.key = e.key; be.origin = e.origin; be.offset = e.offset; be.moved = e.moved;
+      be.deleted = e.deleted;
+      be.renamed = e.renamed; be.name = e.name; be.description = e.description;
+      be.kind = e.kind; be.radius = e.radius; be.seenOrigin = e.seenOrigin; be.seenOffset = e.seenOffset;
+      universeRecords[e.rec].bodyEdits.push_back(be);
     }
     ProjectSerializer::Save(path, physicsObjects, currentGrid, cloudDatas, s,
                             std::string(renderer.projectNameBuf),
@@ -2041,7 +2326,13 @@ int main(int argc, char** argv) {
     universeBodyEdits.clear();
     for (int r = 0; r < (int)universeRecords.size(); ++r)
       for (const auto& be : universeRecords[r].bodyEdits)
-        universeBodyEdits.push_back({r, be.galaxy, be.key, be.origin, be.offset, true});
+      {
+        UniBodyEdit e{r, be.galaxy, be.key, be.origin, be.offset, be.moved};
+        e.deleted = be.deleted;
+        e.renamed = be.renamed; e.name = be.name; e.description = be.description;
+        e.kind = be.kind; e.radius = be.radius; e.seenOrigin = be.seenOrigin; e.seenOffset = be.seenOffset;
+        universeBodyEdits.push_back(e);
+      }
     std::string baseDir = std::filesystem::path(projPath).parent_path().string();
     for (int r = 0; r < (int)universeRecords.size(); ++r)
       spawnUniverseRecord(universeRecords[r], r, baseDir);

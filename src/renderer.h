@@ -171,6 +171,37 @@ struct CloudFormState {
 };
 
 // ---- Callbacks from Renderer back to main ----
+// One thing a universe galaxy contains, whether or not it is loaded as a real
+// object right now. Generated bodies are described by the seed and only a few
+// are ever real (the pool), so the Scene list, the searches and the inspector
+// speak of them through this.
+struct UniListed {
+  int   rec{-1}, gal{-1}, key{-1};
+  int   kind{0};                 // 1 hole, 2 star, 3 planet, 4 nebula
+  std::string name, description;
+  bool  named{false};            // someone gave it its name or description
+  dvec3 origin{}, offset{};      // where it is (frame origin + exact offset)
+  float radius{0.0f};
+  int   obj{-1};                 // its index in the objects while it is loaded, else -1
+};
+
+// What a search means for generated bodies: "812-7421" is galaxy 812, star
+// 7421; a lone number is a galaxy's; "-7421" is that star in any galaxy.
+inline void ParseUniQuery(const char* q, int& gal, int& star) {
+  gal = star = -1;
+  auto num = [](const char* d, const char** end) {
+    long v = 0; while (*d >= '0' && *d <= '9' && v < 100000000L) v = v * 10 + (*d++ - '0');
+    *end = d; return (int)v; };
+  const char* d = q;
+  while (*d && !(*d >= '0' && *d <= '9')) ++d;
+  if (!*d) return;
+  const bool lead = d > q && d[-1] == '-';
+  const char* e; const int a = num(d, &e);
+  if (lead) { star = a; return; }
+  gal = a;
+  if (*e == '-' && e[1] >= '0' && e[1] <= '9') star = num(e + 1, &e);
+}
+
 struct SceneCallbacks {
   std::function<void(const SpawnFormState&)>              spawnPhysicsObject;
   std::function<void(const GridFormState&)>               applyGrid;
@@ -1505,6 +1536,19 @@ public:
   // thing you are next to is the thing you want to click.
   char  sceneQuery[64]{0};          // the Scene panel's search box
   bool  sceneSearchFocus{false};    // k was pressed: put the cursor in it
+  // A galaxy's notable contents, and every generated body that has been given
+  // a name. Set once by main(), which owns the universe records.
+  // extraStar >= 0 also lists that star's system, wherever it is in the field.
+  std::function<void(int cloudIdx, std::vector<UniListed>&, int extraStar)> uniListGalaxy;
+  std::function<void(const UniListed&, int op, const dvec3& origin, const dvec3& offset)> uniEdit;   // op 0 move, 1 delete
+  void GhostLocate(const UniListed& u);
+  void GhostBring(UniListed u);
+  void GhostDelete(const UniListed& u);
+  std::function<void(std::vector<UniListed>&)>               uniListNamed;
+  // A generated body chosen while it is not loaded: there is no object to
+  // select, so the inspector shows this until it is (then it becomes the selection).
+  UniListed ghostSel;
+  bool      ghostSelActive{false};
   int   sceneCursor{-1};            // the row the search's arrows are on (same ids as selectedIdx)
   bool  sceneCursorScroll{false};
   bool  sceneSearchActive{false};   // it has the keyboard (so Esc clears it, not quits)
