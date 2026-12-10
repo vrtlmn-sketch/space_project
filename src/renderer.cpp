@@ -2198,7 +2198,8 @@ bool Renderer::UpdateInputs() {
       backKeyPressed = backKeyShift = false;
     }
 
-    // M = show / hide the atlas: the map card and the in-world labels.
+    // M = show / hide everything drawn over the view: the maps, the labels,
+    // the key hints, the date, and the landing marker and its lines.
     if (glfwGetKey(window, GLFW_KEY_M) == GLFW_PRESS)  atlasKeyPressed = true;
     else {
       if (atlasKeyPressed && exploring()) {
@@ -4595,10 +4596,12 @@ void Renderer::DrawExplorationUI(std::vector<PhysicsObject>& physicsObjects,
   // No bar: the view runs edge to edge. What the bar's buttons did is on three
   // keys, named in one quiet line at the top (Project and Settings live in the
   // Esc menu; the atlas is on M). The line steps aside whenever a menu is up.
-  if (exploreFlying()) {
+  // M puts all of it away with the atlas: these lines fade with it.
+  if (exploreFlying() && atlasFade > 0.001f) {
     ImGuiViewport* vp = ImGui::GetMainViewport();
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     ImFont* font = ImGui::GetFont();
+    const int aShadow = (int)(130.0f * atlasFade), aText = (int)(150.0f * atlasFade);
     const float sz = ImGui::GetFontSize() * 1.08f, gap = Em(56.0f);
     const char* items[3] = { "Search [k]", "Editor [e]", "Menu [esc]" };
     float widths[3], total = 0.0f;
@@ -4607,8 +4610,8 @@ void Renderer::DrawExplorationUI(std::vector<PhysicsObject>& physicsObjects,
     float x = std::floor(vp->WorkPos.x + (vp->WorkSize.x - total) * 0.5f);
     const float y = std::floor(vp->WorkPos.y + Em(12.0f));
     for (int i = 0; i < 3; ++i) {
-      dl->AddText(font, sz, ImVec2(x + 1.0f, y + 1.0f), IM_COL32(0, 0, 0, 130), items[i]);
-      dl->AddText(font, sz, ImVec2(x, y), IM_COL32(220, 228, 240, 150), items[i]);
+      dl->AddText(font, sz, ImVec2(x + 1.0f, y + 1.0f), IM_COL32(0, 0, 0, aShadow), items[i]);
+      dl->AddText(font, sz, ImVec2(x, y), IM_COL32(220, 228, 240, aText), items[i]);
       x += widths[i] + gap;
     }
 
@@ -4644,8 +4647,8 @@ void Renderer::DrawExplorationUI(std::vector<PhysicsObject>& physicsObjects,
       const ImVec2 tp(std::floor(vp->WorkPos.x + (vp->WorkSize.x - dw) * 0.5f),
                       std::floor(vp->WorkPos.y + vp->WorkSize.y - Em(30.0f)));
       (void)ts;
-      dl->AddText(font, sz, ImVec2(tp.x + 1.0f, tp.y + 1.0f), IM_COL32(0, 0, 0, 130), line);
-      dl->AddText(font, sz, tp, IM_COL32(220, 228, 240, 150), line);
+      dl->AddText(font, sz, ImVec2(tp.x + 1.0f, tp.y + 1.0f), IM_COL32(0, 0, 0, aShadow), line);
+      dl->AddText(font, sz, tp, IM_COL32(220, 228, 240, aText), line);
     }
   }
 

@@ -1033,11 +1033,13 @@ void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
 }
 
 void Renderer::DrawLandingHud() {
+  const float A = atlasFade;                 // M hides this with everything else over the view
+  if (A <= 0.001f) return;
   ImDrawList* dl = ImGui::GetForegroundDrawList();
   const ImVec2 ds = ImGui::GetIO().DisplaySize;
   auto line = [&](const std::string& t, float a) {
     const ImVec2 ts = ImGui::CalcTextSize(t.c_str());
-    dl->AddText(ImVec2((ds.x - ts.x) * 0.5f, ds.y * 0.82f), IM_COL32(235, 235, 235, (int)(a * 235.0f)), t.c_str());
+    dl->AddText(ImVec2((ds.x - ts.x) * 0.5f, ds.y * 0.82f), IM_COL32(235, 235, 235, (int)(a * A * 235.0f)), t.c_str());
   };
   // Where l would set you down.
   if (landMarkCount > 1 && !landed) {
@@ -1045,7 +1047,7 @@ void Renderer::DrawLandingHud() {
     for (int i = 0; i < landMarkCount; ++i) {
       float sx, sy;
       const bool ok = RelToScreen(landMark[i], sx, sy);
-      if (ok && havePrev) dl->AddLine(prev, ImVec2(sx, sy), IM_COL32(255, 255, 255, 210), 1.6f);
+      if (ok && havePrev) dl->AddLine(prev, ImVec2(sx, sy), IM_COL32(255, 255, 255, (int)(210.0f * A)), 1.6f);
       prev = ImVec2(sx, sy); havePrev = ok;
     }
   }
