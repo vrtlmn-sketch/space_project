@@ -846,6 +846,15 @@ public:
   // fading out by the mesh handover so resolving into a disc never pops. Not saved.
   float pointObjectStops{1.7f};
   float glareLimit{6.0f};
+  // Star streaks: in exploration, galaxy stars are drawn as the line they
+  // crossed on screen over this long (seconds), so flying fast through a galaxy
+  // streaks the near ones. 0 = off.
+  float starStreak{0.02f};
+  double streakLastAnchor[3]{0, 0, 0}, streakLastTranslate[3]{0, 0, 0}, streakLastLen{0.0};
+  bool   streakHasLast{false};
+  double streakVel[3]{0, 0, 0};      // the eased travel, AU a second
+  void   UpdateStarStreak();
+  void   NoteStreakCamera();
   float reflGlareLimit{1.5f};  // the same limit for bodies that only reflect light: planets and moons (0 = same as Glare Limit)      // times over white a pixel may feed into bloom and spikes (0 = off)
   float nearStarStops{0.5f};   // cap on a near star particle's brightness gain, in stops
   // How far exposure rises to undo the star field dimming: what auto exposure

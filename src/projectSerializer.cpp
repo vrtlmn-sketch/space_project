@@ -427,6 +427,7 @@ bool ProjectSerializer::Save(const std::string& path,
     s["starFieldStops"]    = settings.starFieldStops;
     s["pointObjectStops"]  = settings.pointObjectStops;
     s["glareLimit"]        = settings.glareLimit;
+    s["starStreak"]        = settings.starStreak;
     s["reflGlareLimit"]    = settings.reflGlareLimit;
     s["nearStarStops"]     = settings.nearStarStops;
     s["autoExposure"]      = settings.autoExposure;
@@ -837,6 +838,7 @@ ProjectData ProjectSerializer::Load(const std::string& path)
     st.starFieldStops     = s.value("starFieldStops",     SceneSettings{}.starFieldStops);
     st.pointObjectStops   = s.value("pointObjectStops",   SceneSettings{}.pointObjectStops);
     st.glareLimit         = s.value("glareLimit",         SceneSettings{}.glareLimit);
+    st.starStreak         = s.value("starStreak",         SceneSettings{}.starStreak);
     st.reflGlareLimit     = s.value("reflGlareLimit",     SceneSettings{}.reflGlareLimit);
     st.nearStarStops      = s.value("nearStarStops",      SceneSettings{}.nearStarStops);
     st.autoExposure       = s.value("autoExposure",       SceneSettings{}.autoExposure);

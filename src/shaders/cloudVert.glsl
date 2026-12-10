@@ -164,6 +164,12 @@ out float vDistGain;  // flux the size cap could not fit into area (1 = none)
 // Lens frame handed to the fragment shader so it can run the map's EXPLICIT
 // direction (image angle -> source angle) once per pixel. All flat: a point
 // sprite is one vertex, so interpolating them would be pure cost.
+// Motion streak (star cores only): the camera's travel over the shutter time,
+// in view space. A star is drawn as the line it crossed in that time.
+uniform vec3  uStreakView;   // AU; zero = off
+uniform float uStreakMaxPx;  // longest sprite the driver will draw, buffer pixels
+flat out vec4  vStreak;      // xy = direction on screen (y up), z = half length, w = core radius; buffer pixels. z = 0: a plain sprite
+flat out float vStreakSize;  // the drawn sprite's side, buffer pixels
 flat out float vLfSrcRad;  // the source's UNLENSED half-size, screen space; 0 = not lensed
 flat out vec2  vLfSrcS;    // where the source would be WITHOUT the lens, screen space
 flat out vec2  vLfCenterS; // where this sprite is actually drawn, screen space
@@ -198,6 +204,7 @@ vec3 blackbody(float T) {
 }
 
 void main() {
+  vStreak = vec4(0.0); vStreakSize = 0.0;
   loadPerObject();
   vPointDim = bPointDim;
   vLfSrcRad = 0.0; vLfSrcS = vec2(0.0); vLfCenterS = vec2(0.0); vLfHalfS = 0.0;
@@ -473,6 +480,49 @@ void main() {
     // further away it got and ended up outshining nearby stars.
     if (uChunkScreenPx > 0.0) sz = min(sz, max(uChunkScreenPx, 1.0));
     gl_PointSize = sz;
+  }
+
+  // ── Motion streak ──
+  // Where this star was on screen a shutter ago, and a sprite big enough to
+  // hold the line between there and here; the fragment shader draws the line.
+  // Near stars cross a long way and far ones nowhere, so the streaks fan out
+  // from the point being flown at with nothing to say so here.
+  if (uCloudPass == 1 && !gLfActive && gl_PointSize > 0.0 && gl_Position.w > 0.0 &&
+      dot(uStreakView, uStreakView) > 0.0) {
+    vec3 vNow  = viewCentre + viewOffset;
+    vec4 cPrev = uProj * vec4(vNow + uStreakView, 1.0);
+    // one that was behind the camera a shutter ago: only as far back as still in front
+    if (cPrev.w < 0.1 * gl_Position.w) {
+      float t = 0.9 * gl_Position.w / max(gl_Position.w - cPrev.w, 1e-30);
+      cPrev = mix(gl_Position, cPrev, t);
+    }
+    vec2 nNow  = gl_Position.xy / gl_Position.w;
+    vec2 nPrev = cPrev.xy / cPrev.w;
+    float hBuf = uViewportH * ps;
+    vec2  toPx = 0.5 * vec2(hBuf * uProj[1][1] / uProj[0][0], hBuf);
+    vec2  d    = (nPrev - nNow) * toPx;
+    // Measured as a 60 degree view would see it. Zoomed in, a star's travel is
+    // magnified with everything else, and far stars that are hardly being
+    // passed at all would streak across the frame.
+    float len  = length(d) * min(1.0, 1.7320508 / uProj[1][1]);
+    d = (len > 0.0) ? d * (len / max(length(d), 1e-30)) : d;
+    // Only what is being PASSED streaks. Flying at the speed a galaxy takes,
+    // every star in it drifts a few pixels, and streaking that smears the whole
+    // field the moment you move. So the first 2% of the frame's height of a
+    // star's travel does not count, and the streak grows from nothing past it.
+    float dead = 0.02 * hBuf;
+    if (len > dead + 0.75) {
+      float room = max(min(0.25 * hBuf, uStreakMaxPx) - gl_PointSize, 0.0);
+      // Long ones are eased toward the limit, not cut at it: a faster star is
+      // always the longer streak, so the field never turns into equal bars.
+      float use  = room * (1.0 - exp(-(len - dead) / max(room, 1.0)));
+      vec2  dir  = d / len;
+      vec2  mid  = nNow + dir * (0.5 * use) / toPx;
+      vStreak     = vec4(dir, 0.5 * use, 0.5 * gl_PointSize);
+      gl_PointSize = gl_PointSize + use;
+      vStreakSize  = gl_PointSize;
+      gl_Position.xy = mid * gl_Position.w;
+    }
   }
 
   // ── Lensed sprite footprint ──────────────────────────────────────────────

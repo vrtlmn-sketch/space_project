@@ -411,6 +411,52 @@ void Renderer::UpdatePlayHolds(std::vector<PhysicsObject>& physicsObjects,
   playHoldClouds = holdOwn;
 }
 
+// The camera's travel over the shutter time, in view space, for the star
+// streaks (cloudVert). From where the camera actually went this frame, so it
+// covers free flight and trips alike. One frame's jump (a search jump, b) is
+// not travel: the shorter of this frame's and last frame's is used.
+void Renderer::UpdateStarStreak() {
+  const float dt = ImGui::GetIO().DeltaTime;
+  double d[3];
+  for (int i = 0; i < 3; ++i)
+    d[i] = (gCamAnchor[i] - streakLastAnchor[i]) - (cameraTranslate[i] - streakLastTranslate[i]);
+  const bool had = streakHasLast;
+  gStreakView[0] = gStreakView[1] = gStreakView[2] = 0.0f;
+  const double len = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+  const double prevLen = streakLastLen;
+  streakLastLen = (dt > 0.0f) ? len / (double)dt : 0.0;
+  // The travel that counts, AU a second, eased: streaks grow as you get going
+  // and die away as you stop instead of switching with the first step.
+  double want[3] = {0.0, 0.0, 0.0};
+  if (had && exploring() && !landed && starStreak > 0.0f && dt > 0.0f && len > 0.0) {
+    const double k = std::min(streakLastLen, prevLen) / len;
+    for (int i = 0; i < 3; ++i) want[i] = d[i] * k;
+  }
+  const double ease = (dt > 0.0f) ? 1.0 - std::exp(-(double)dt / 0.45) : 1.0;
+  for (int i = 0; i < 3; ++i) streakVel[i] += (want[i] - streakVel[i]) * ease;
+  // Only the build-up is eased. Slowing down, the streaks follow the real speed
+  // at once: a trip between galaxies arrives a million times faster than
+  // anything near it could be passed, and an eased fall from there left the
+  // whole galaxy streaked for seconds after you had stopped.
+  {
+    const double w2 = want[0] * want[0] + want[1] * want[1] + want[2] * want[2];
+    const double s2 = streakVel[0] * streakVel[0] + streakVel[1] * streakVel[1] + streakVel[2] * streakVel[2];
+    if (s2 > w2) for (int i = 0; i < 3; ++i) streakVel[i] = want[i];
+  }
+  if (!exploring() || starStreak <= 0.0f) { streakVel[0] = streakVel[1] = streakVel[2] = 0.0; return; }
+  for (int r = 0; r < 3; ++r)
+    gStreakView[r] = (float)((gViewRotD[r * 3] * streakVel[0] + gViewRotD[r * 3 + 1] * streakVel[1] + gViewRotD[r * 3 + 2] * streakVel[2]) * (double)starStreak);
+}
+
+// Where the camera ended up this frame, once everything that carries it (the
+// body it is locked to, a landing) has had its turn. The streak is measured
+// from here to where your own flying takes it next frame, so being carried by
+// a world in play is not travel: you are not passing anything.
+void Renderer::NoteStreakCamera() {
+  for (int i = 0; i < 3; ++i) { streakLastAnchor[i] = gCamAnchor[i]; streakLastTranslate[i] = cameraTranslate[i]; }
+  streakHasLast = true;
+}
+
 // Carry the camera along with the locked body. Called once every body has been
 // stepped and before any is drawn (main.cpp), so nothing is a frame behind.
 void Renderer::ApplyExploreLock(std::vector<PhysicsObject>& physicsObjects) {
@@ -960,6 +1006,7 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
 bool Renderer::BeginExplorePreviewPass(std::vector<PhysicsObject>& physicsObjects,
                                        std::vector<std::unique_ptr<CloudObject>>& clouds) {
   if (!ExplorePreviewWanted()) return false;
+  gStreakView[0] = gStreakView[1] = gStreakView[2] = 0.0f;      // a still picture: no travel in it
   dvec3 origin, offset; float effR = 0.0f;
   if (!ExploreTarget(physicsObjects, clouds, explorePreviewObj, explorePreviewCloud, origin, offset, effR)) {
     explorePreviewFrames = 0;
@@ -1028,6 +1075,7 @@ bool Renderer::BeginExplorePreviewPass(std::vector<PhysicsObject>& physicsObject
 // is forced on for the duration (the editor may be in the plain view or the
 // raytracer), and the result is tonemapped with its own exposure.
 bool Renderer::BeginCloudPreviewPass(const double camPos[3], float fovDeg) {
+  gStreakView[0] = gStreakView[1] = gStreakView[2] = 0.0f;
   const double dist = std::sqrt(camPos[0] * camPos[0] + camPos[1] * camPos[1] + camPos[2] * camPos[2]);
   if (!(dist > 0.0)) return false;
   // The live cinematic pass's size when there is one, so its buffers are

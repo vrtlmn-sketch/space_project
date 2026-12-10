@@ -54,6 +54,8 @@ in float vSlabW;            // depth-slab cross-fade weight (1 = full)
 in float vUnresGain;        // carries an unresolved star's core flux into its haze
 
 // Lens frame from cloudVert (see lens_forward.glsl).
+flat in vec4  vStreak;     // motion streak: direction, half length, core radius (buffer pixels); z = 0 = a plain sprite
+flat in float vStreakSize;
 flat in float vLfSrcRad;   // the source's UNLENSED half-size, screen space; 0 = not lensed
 flat in vec2  vLfSrcS;     // where the source would sit WITHOUT the lens, screen space
 flat in vec2  vLfCenterS;  // where this sprite is drawn, screen space
@@ -206,6 +208,14 @@ void main() {
     if (uRealistic != 0) {
         vec2  pc = lfCoord * 2.0 - 1.0; // [-1,1]
         float r2 = dot(pc, pc);
+        if (vStreak.z > 0.0) {
+            // A streak: the same core profile, measured from the nearest point of the line.
+            vec2  p  = (gl_PointCoord * 2.0 - 1.0) * (0.5 * vStreakSize);
+            p.y = -p.y;                                  // gl_PointCoord runs down, the screen runs up
+            float al = max(abs(dot(p, vStreak.xy)) - vStreak.z, 0.0);
+            float ac = dot(p, vec2(-vStreak.y, vStreak.x));
+            r2 = (al * al + ac * ac) / (vStreak.w * vStreak.w);
+        }
         if (r2 > 1.0) discard;
 
         if (uCloudPass == 3) {

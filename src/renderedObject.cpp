@@ -52,6 +52,7 @@ float    gLfMaxSprite       = 0.35f;
 float    gLfTuneScale       = 0.0f;      // 0 = off: size lensed sprites from the live ratio, as before
 float    gLfHazeArc         = 1.0f;
 float    gSpriteRefHeight   = 1080.0f;
+float    gStreakView[3]     = {0.0f, 0.0f, 0.0f};
 unsigned gLfLutTex          = 0;
 
 void uploadLensForwardUniforms(unsigned program, double cx, double cy, double cz)
@@ -3094,6 +3095,14 @@ void RenderedObject::uploadCloudFrameUniforms(const double cameraTranslate[3], i
     if (rcLoc >= 0) glUniform1f(rcLoc, cineResolvedCut);
     GLint bzLoc = ulocCached(program, "uBlazeMax");
     if (bzLoc >= 0) glUniform1f(bzLoc, cineBlazeMax);
+    {
+      static float maxPoint = 0.0f;
+      if (maxPoint <= 0.0f) { GLfloat r[2] = {1.0f, 64.0f}; glGetFloatv(GL_POINT_SIZE_RANGE, r); maxPoint = r[1]; }
+      GLint sv = ulocCached(program, "uStreakView");
+      if (sv >= 0) glUniform3f(sv, gStreakView[0], gStreakView[1], gStreakView[2]);
+      GLint sm = ulocCached(program, "uStreakMaxPx");
+      if (sm >= 0) glUniform1f(sm, maxPoint);
+    }
     GLint sfLoc = ulocCached(program, "uStarfield");
     if (sfLoc >= 0) glUniform1i(sfLoc, 0);
     GLint ssLoc = ulocCached(program, "uStarSize");

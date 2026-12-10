@@ -1714,6 +1714,7 @@ int main(int argc, char** argv) {
     renderer.starFieldStops     = s.starFieldStops;
     renderer.pointObjectStops   = s.pointObjectStops;
     renderer.glareLimit         = s.glareLimit;
+    renderer.starStreak         = s.starStreak;
     renderer.reflGlareLimit     = s.reflGlareLimit;
     renderer.nearStarStops      = s.nearStarStops;
     renderer.autoExposure       = s.autoExposure;
@@ -1953,6 +1954,7 @@ int main(int argc, char** argv) {
     s.starFieldStops     = renderer.starFieldStops;
     s.pointObjectStops   = renderer.pointObjectStops;
     s.glareLimit         = renderer.glareLimit;
+    s.starStreak         = renderer.starStreak;
     s.reflGlareLimit     = renderer.reflGlareLimit;
     s.nearStarStops      = renderer.nearStarStops;
     s.autoExposure       = renderer.autoExposure;
@@ -2506,6 +2508,9 @@ int main(int argc, char** argv) {
     // the camera along with that body, and only then draw (below). Drawn as
     // they are stepped, bodies ahead of the locked one in the order would be
     // one step behind the camera and jitter at large time steps.
+    // Star streaks: how far your own flying took the camera since last frame,
+    // before anything carries it along.
+    renderer.UpdateStarStreak();
     renderer.HandleLandRequest(physicsObjects);
     const bool lockPass = renderer.ExploreLockActive() || renderer.Landed();
     for (int i : objectOrder) {
@@ -2528,6 +2533,9 @@ int main(int argc, char** argv) {
       renderer.StepLanding(physicsObjects);
       for (int i : objectOrder) physicsObjects[i].DrawOnly(renderer);
     }
+
+    renderer.NoteStreakCamera();
+    if (const char* st = std::getenv("STREAK_TEST")) std::sscanf(st, "%f,%f,%f", &gStreakView[0], &gStreakView[1], &gStreakView[2]);   // harness: a fixed streak, view space AU
 
     // Gather physics data for grid/cloud
     std::vector<PhysicsObjectStructure> physData;

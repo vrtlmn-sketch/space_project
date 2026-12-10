@@ -5386,6 +5386,18 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
       ImGui::SetTooltip("The glare limit for planets and moons, which only reflect light.\n"
                         "Lower = a moon in a dark sky is a bright disc with a small glow,\n"
                         "not a second sun. Stars and far dots are not affected.");
+    PropLabel("Star Streaks");
+    {
+      char lbl[48];
+      if (starStreak > 0.0f) std::snprintf(lbl, sizeof(lbl), "%.3f s", starStreak);
+      else                   std::snprintf(lbl, sizeof(lbl), "Off");
+      ImGui::SliderFloat("##starstreak", &starStreak, 0.0f, 0.5f, lbl, ImGuiSliderFlags_NoRoundToFormat);
+    }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("In exploration, a galaxy's stars are drawn as the line they crossed\n"
+                        "on screen in this long, so flying fast streaks the near ones past you.\n"
+                        "Longer = longer streaks at the same speed. Planets, star objects, haze\n"
+                        "and dust are not streaked.");
     PropLabel("Glare Limit");
     {
       char lbl[48];

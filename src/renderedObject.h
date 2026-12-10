@@ -80,6 +80,7 @@ extern float  gLfTuneScale;      // the buffer-to-view pixel ratio the lens look
 // old behaviour). Global for the same reason gLf* are: every cloud draw needs
 // it and it is a property of the FRAME, not of an object.
 extern float  gSpriteRefHeight;
+extern float  gStreakView[3];      // star streaks: the camera's travel over the shutter, view space, AU (zero = off)
 extern float  gLfHazeArc;        // haze pass's share of the arc budget
 extern unsigned gLfLutTex;       // RG32F deflection table, built by lensfwd::DeflectionLutRG()
 
