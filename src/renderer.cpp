@@ -4200,15 +4200,20 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
     if (hoverIdx != -1 && nowT - hoverLastSeen > 1.0) hoverIdx = -1;
     menuWasHovered = false;
 
-    bool showMenu = (hoverIdx != -1) && (nowT - hoverStartTime > 0.15);
+    // A right click on something in the viewport pins the same menu at the
+    // cursor; it stays until a left click anywhere outside it.
+    const bool pinned  = ctxMenuIdx != -1;
+    const int  menuIdx = pinned ? ctxMenuIdx : hoverIdx;
+    bool showMenu = pinned || ((hoverIdx != -1) && (nowT - hoverStartTime > 0.15));
     if (showMenu) {
-      PhysicsObject* hObj   = (hoverIdx >= 0 && hoverIdx < (int)physicsObjects.size())
-                              ? &physicsObjects[hoverIdx] : nullptr;
+      PhysicsObject* hObj   = (menuIdx >= 0 && menuIdx < (int)physicsObjects.size())
+                              ? &physicsObjects[menuIdx] : nullptr;
       CloudObject*   hCloud = nullptr;
-      int hci = -(hoverIdx + 2);
-      if (hoverIdx <= -2 && hoverIdx > -kCameraSelBase && hci >= 0 && hci < (int)clouds.size())
+      int hci = -(menuIdx + 2);
+      if (menuIdx <= -2 && menuIdx > -kCameraSelBase && hci >= 0 && hci < (int)clouds.size())
         hCloud = clouds[hci].get();
 
+      if (!hObj && !hCloud) ctxMenuIdx = -1;
       if (hObj || hCloud) {
         // Viewport feedback: ring the object this row refers to (find-my-thing).
         if (hObj) {
@@ -4235,6 +4240,8 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
         float ax = scenePanelPos[0] + scenePanelSize[0] + 8.0f;
         float ay = hoverRowY - 4.0f;
         if (scenePanelSize[0] <= 0.0f) { ax = 12.0f; ay = 80.0f; }
+        if (pinned) { ax = ctxMenuPos[0]; ay = ctxMenuPos[1]; }
+        if (pinned && ctxMenuFresh) { ImGui::SetNextWindowFocus(); ctxMenuFresh = false; }
         ImGui::SetNextWindowPos({ax, ay}, ImGuiCond_Always);
         ImGui::SetNextWindowBgAlpha(0.88f);
         ImGuiWindowFlags mf = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize |
@@ -4247,9 +4254,10 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
           ImGui::Separator();
 
           if (ImGui::Button("Locate", ImVec2(Em(96), 0))) {
-            selectedIdx = hoverIdx;
+            selectedIdx = menuIdx;
             highlightMode = 0;
             focusInspectorNext = true;
+            ctxMenuIdx = -1;
             if (hObj) {
               float effR = hObj->renderRadius() * activeSizeExag();
               if (hObj->shaderType == ObjectType::BlackHole)
@@ -4264,9 +4272,10 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
           // Reverse of Locate: move the OBJECT to the camera instead.
           if (ImGui::Button("Bring to me", ImVec2(Em(96), 0))) {
             BringToCamera(hObj, hCloud);
-            selectedIdx = hoverIdx;
+            selectedIdx = menuIdx;
             highlightMode = 0;
             focusInspectorNext = true;
+            ctxMenuIdx = -1;
           }
           if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Move it in front of the camera, framed by its size");
@@ -4278,22 +4287,25 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
           ImGui::Checkbox("Physics", phys);
           ImGui::EndDisabled();
           if (ImGui::Button("Inspector", ImVec2(Em(96), 0))) {
-            selectedIdx = hoverIdx;
+            selectedIdx = menuIdx;
             highlightMode = 0;
             focusInspectorNext = true;
+            ctxMenuIdx = -1;
           }
           ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.55f, 0.10f, 0.10f, 1.00f)));
           ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(0.75f, 0.20f, 0.20f, 1.00f)));
           ImGui::PushStyleColor(ImGuiCol_ButtonActive,  SemBtn(ImVec4(0.90f, 0.15f, 0.15f, 1.00f)));
           if (ImGui::Button("Delete", ImVec2(Em(96), 0))) {
-            quickDeleteIdx     = hoverIdx;
+            quickDeleteIdx     = menuIdx;
             quickDeletePending = true;
+            ctxMenuIdx = -1;
           }
           ImGui::PopStyleColor(3);
           menuWasHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
         }
         ImGui::End();
         menuHovered = menuWasHovered;
+        if (pinned && !menuHovered && ImGui::IsMouseClicked(0)) { ctxMenuIdx = -1; ctxMenuClosedByClick = true; }
       }
     }
   }
@@ -4304,8 +4316,12 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
   // viewport mode the scene is an ImGui window (WantCaptureMouse is true over
   // it), so use the viewport-hover flag instead of !WantCaptureMouse there.
   bool sceneClickable = (editorViewport ? viewportHovered : !io.WantCaptureMouse) && !menuHovered;
-  if (!ghostDragActive && !gizmoConsumedClick && !gizmoDragging &&
-      sceneClickable && ImGui::IsMouseClicked(0)) {
+  // The left click that put a pinned menu away does nothing else.
+  const bool closingClick = ctxMenuClosedByClick;
+  ctxMenuClosedByClick = false;
+  const bool rightPick = ImGui::IsMouseClicked(1);
+  if (!ghostDragActive && !gizmoConsumedClick && !gizmoDragging && !closingClick &&
+      sceneClickable && (ImGui::IsMouseClicked(0) || rightPick)) {
     float mx = io.MousePos.x, my = io.MousePos.y;
     int   bestIdx  = -1;
     float bestDist = 30.0f * 30.0f;  // 30 px pick radius
@@ -4343,6 +4359,11 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
     }
     // Hit → select; empty space → deselect (inspector falls back to blank,
     // leaving only Rendering Settings with content in the right dock)
+    if (rightPick) {
+      ctxMenuIdx = bestIdx >= 0 ? bestIdx : bestCloud >= 0 ? -(bestCloud + 2) : -1;
+      ctxMenuPos[0] = mx + 10.0f; ctxMenuPos[1] = my + 6.0f;
+      ctxMenuFresh = true;
+    }
     if      (bestIdx   >= 0) { selectedIdx = bestIdx;           highlightMode = 0; focusInspectorNext = true; }
     else if (bestCloud >= 0) { selectedIdx = -(bestCloud + 2);  highlightMode = 0; focusInspectorNext = true; }
     else                     { selectedIdx = -1;                highlightMode = 0; }
@@ -4461,6 +4482,7 @@ void Renderer::EnterExploration() {
   // highlighted (or still dragging) on the way back.
   selectedIdx     = -1;
   hoverIdx        = -1;
+  ctxMenuIdx      = -1;
   ghostDragActive = false;
   rightLookActive = false;
   exploreMenuOpen = false;

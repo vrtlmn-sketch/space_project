@@ -231,6 +231,9 @@ private:
   double hoverStartTime{0.0}; // when the current target began being hovered
   double hoverLastSeen{0.0};  // grace timer: menu survives the trip to its fixed spot
   float  hoverRowY{0.0f};     // hovered hierarchy row's screen Y (menu tracks it)
+  int    ctxMenuIdx{-1};      // the menu pinned by a right click in the viewport (same ids as hoverIdx)
+  float  ctxMenuPos[2]{0.0f, 0.0f};
+  bool   ctxMenuFresh{false}, ctxMenuClosedByClick{false};
   float  scenePanelPos[2]{0, 0};   // hierarchy panel rect (menu anchors beside it)
   float  scenePanelSize[2]{0, 0};
 
