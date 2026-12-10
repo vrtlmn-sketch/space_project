@@ -4363,8 +4363,8 @@ const char* Renderer::MainSlotLabel() const {
 
 // The step slider's landmarks: where on the axis each simulated thing in the
 // scene starts to MOVE (its dynamical time / autoStepsPerOrbit), plus a few
-// generic reference points, drawn under the slider while it or the strip is
-// hovered. Click a mark to set the pending step (nothing is applied — the
+// generic reference points, drawn above the slider while it is hovered (and
+// while the mouse then stays in the strip). Click a mark to set the pending step (nothing is applied — the
 // usual Save gate still stands). Foreground draw list: the panel is one row
 // and the strip hangs below it.
 void Renderer::DrawStepLandmarks(float x0, float y0, float x1, float y1, bool sliderHovered) {
@@ -4381,11 +4381,15 @@ void Renderer::DrawStepLandmarks(float x0, float y0, float x1, float y1, bool sl
   marks.push_back({ "galaxies",  2.4e8 / N,         false });
 
   const float stripH = 46.0f;
-  const ImVec2 stripMin(sMin.x - 4.0f, sMax.y);
-  const ImVec2 stripMax(sMax.x + 4.0f, sMax.y + stripH);
+  // Above the slider, so it never covers the timeline's ruler; and it opens
+  // only from the slider itself, staying while the mouse moves up into it.
+  const ImVec2 stripMin(sMin.x - 4.0f, sMin.y - stripH);
+  const ImVec2 stripMax(sMax.x + 4.0f, sMin.y);
   const ImVec2 mp = ImGui::GetMousePos();
-  const bool stripHovered = mp.x >= stripMin.x && mp.x <= stripMax.x && mp.y >= stripMin.y && mp.y <= stripMax.y;
-  if (!sliderHovered && !stripHovered) return;
+  static bool stripOpen = false;
+  const bool stripHovered = stripOpen && mp.x >= stripMin.x && mp.x <= stripMax.x && mp.y >= stripMin.y && mp.y <= stripMax.y;
+  stripOpen = sliderHovered || stripHovered;
+  if (!stripOpen) return;
 
   const double lo = std::log10((double)kSimSpeedMin), hi = std::log10((double)kSimSpeedMax);
   auto xOf = [&](double stepYears) {
@@ -4403,13 +4407,13 @@ void Renderer::DrawStepLandmarks(float x0, float y0, float x1, float y1, bool sl
   for (int i = 0; i < (int)marks.size(); i++) {
     const float x = xOf(marks[i].stepYears);
     const ImU32 col = marks[i].scene ? IM_COL32(255, 205, 90, 240) : IM_COL32(150, 170, 210, 200);
-    fg->AddLine(ImVec2(x, stripMin.y), ImVec2(x, stripMin.y + 7.0f), col, marks[i].scene ? 2.0f : 1.0f);
+    fg->AddLine(ImVec2(x, stripMax.y - 7.0f), ImVec2(x, stripMax.y), col, marks[i].scene ? 2.0f : 1.0f);
     bool room = true;
     for (float ux : usedX) if (std::fabs(ux - x) < 46.0f) { room = false; break; }
     if (room) {
       const ImVec2 ts = ImGui::CalcTextSize(marks[i].label.c_str());
       float tx = std::clamp(x - ts.x * 0.5f, stripMin.x + 2.0f, stripMax.x - ts.x - 2.0f);
-      fg->AddText(ImVec2(tx, stripMin.y + 9.0f), col, marks[i].label.c_str());
+      fg->AddText(ImVec2(tx, stripMax.y - 9.0f - ts.y), col, marks[i].label.c_str());
       usedX.push_back(x);
     }
     if (stripHovered && std::fabs(mp.x - x) < 8.0f && (hovered < 0 || std::fabs(mp.x - xOf(marks[hovered].stepYears)) > std::fabs(mp.x - x)))
@@ -4425,7 +4429,7 @@ void Renderer::DrawStepLandmarks(float x0, float y0, float x1, float y1, bool sl
                     dynFastestT / dt < dyn::kResolvedSteps ? " (carried analytically)" : "");
     else
       std::snprintf(line, sizeof(line), "step %s", units::FormatTimeYears(dt).c_str());
-    fg->AddText(ImVec2(stripMin.x + 6.0f, stripMax.y - 16.0f), IM_COL32(190, 190, 200, 230), line);
+    fg->AddText(ImVec2(stripMin.x + 6.0f, stripMin.y + 3.0f), IM_COL32(190, 190, 200, 230), line);
   }
   if (hovered >= 0) {
     const Mark& m = marks[hovered];
@@ -5898,13 +5902,6 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
   ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
   ImGui::Begin("Timeline", nullptr, flags);
 
-  // Stats line
-  ImGui::TextDisabled("FPS: %.0f  |  Objects: %zu  |  %s  |  %s",
-    ImGui::GetIO().Framerate,
-    physicsObjects.size(),
-    paused ? "PAUSED" : (playingForward ? "FWD" : "REV"),
-    MainSlotLabel());
-  DrawSimulationRow(cb);
 
   // Compute current / max frame. curFrame tracks the simulated bodies (all
   // advance in lockstep); anySimulated decides whether the playhead follows
@@ -5987,9 +5984,59 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
     timelineStart = std::min(timelinePlayhead, domain - timelineFrames);
 
   // Keypoint markers
+  // Stats line, with where the playhead is
+  {
+    char where[96];
+    if (maxBuf > 0)
+      std::snprintf(where, sizeof(where), "frame %u / %u  (sim %u, t = %s)", timelinePlayhead, domain - 1, maxBuf - 1,
+                    units::FormatTimeYears((double)timelinePlayhead * units::kDtYears * (double)simSpeed).c_str());
+    else
+      std::snprintf(where, sizeof(where), "frame %u / %u  (no sim yet)", timelinePlayhead, domain - 1);
+    ImGui::TextDisabled("FPS: %.0f  |  Objects: %zu  |  %s  |  %s  |  %s",
+      ImGui::GetIO().Framerate, physicsObjects.size(),
+      paused ? "PAUSED" : (playingForward ? "FWD" : "REV"), MainSlotLabel(), where);
+  }
+  DrawSimulationRow(cb);
+
+  // Names down the left, the ruler and every lane to the right of them.
+  const float tlNameW = Em(210);
   ImVec2 sliderPos = ImGui::GetCursorScreenPos();
-  float sliderW = ImGui::GetContentRegionAvail().x - 100.f;
+  sliderPos.x += tlNameW;
+  float sliderW = std::max(ImGui::GetContentRegionAvail().x - tlNameW - ImGui::GetStyle().ScrollbarSize - 2.0f, 50.0f);
   ImDrawList* dl = ImGui::GetWindowDrawList();
+  const float tlRulerH = ImGui::GetFrameHeight() + 2.0f;
+  const ImU32 tlPlayCol = IM_COL32(235, 85, 75, 255);
+
+  // Tick spacing: labelled ticks at a round number of frames about 90 px
+  // apart, with unlabelled ones between.
+  unsigned long long tlMajor = 1, tlMinor = 0;
+  {
+    const double raw = std::max(90.0 * (double)denom / (double)sliderW, 1.0);
+    const double p10 = std::pow(10.0, std::floor(std::log10(raw)));
+    const double m = raw / p10;
+    tlMajor = (unsigned long long)std::llround((m <= 1.0 ? 1.0 : m <= 2.0 ? 2.0 : m <= 5.0 ? 5.0 : 10.0) * p10);
+    if (tlMajor < 1) tlMajor = 1;
+    tlMinor = (tlMajor % 5 == 0) ? tlMajor / 5 : (tlMajor % 2 == 0 ? tlMajor / 2 : 0);
+  }
+  // Ruler
+  {
+    const ImVec2 r0 = sliderPos, r1(sliderPos.x + sliderW, sliderPos.y + tlRulerH);
+    dl->AddRectFilled(r0, r1, themeModern ? ImGui::GetColorU32(ImGuiCol_FrameBg) : IM_COL32(30, 30, 40, 200));
+    const unsigned long long stepT = tlMinor ? tlMinor : tlMajor;
+    const unsigned long long last = (unsigned long long)timelineStart + timelineFrames - 1;
+    dl->PushClipRect(r0, r1, true);
+    for (unsigned long long f = ((unsigned long long)timelineStart + stepT - 1) / stepT * stepT; f <= last; f += stepT) {
+      const float x = std::floor(sliderPos.x + rulerT((double)f) * sliderW) + 0.5f;
+      const bool major = (f % tlMajor) == 0;
+      dl->AddLine(ImVec2(x, major ? r0.y + tlRulerH * 0.45f : r1.y - 5.0f), ImVec2(x, r1.y),
+                  major ? IM_COL32(150, 155, 170, 200) : IM_COL32(110, 115, 130, 130));
+      if (major) {
+        char lb[24]; std::snprintf(lb, sizeof(lb), "%llu", f);
+        dl->AddText(ImVec2(x + 4.0f, r0.y + 1.0f), ImGui::GetColorU32(ImGuiCol_TextDisabled), lb);
+      }
+    }
+    dl->PopClipRect();
+  }
 
   for (auto& kp : keypoints) {
     float t = rulerT(kp.frame);
@@ -6017,8 +6064,14 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
 
   // Slider
   int frameInt = (int)timelinePlayhead;
-  ImGui::SetNextItemWidth(sliderW);
-  if (ImGui::SliderInt("##tl", &frameInt, (int)timelineStart, (int)(timelineStart + timelineFrames - 1))) {
+  ImGui::SetCursorScreenPos(sliderPos);
+  ImGui::InvisibleButton("##tl", ImVec2(sliderW, tlRulerH));
+  const bool rulerHovered = ImGui::IsItemHovered();
+  if (ImGui::IsItemActive()) {
+    const float mt = std::clamp((ImGui::GetMousePos().x - sliderPos.x) / sliderW, 0.0f, 1.0f);
+    frameInt = (int)std::min<unsigned int>(timelineStart + (unsigned int)(mt * denom + 0.5f), domain - 1);
+  }
+  if (frameInt != (int)timelinePlayhead) {
     paused = true;
     timelinePlayhead = (unsigned int)frameInt;
     continuousPlayhead = (double)frameInt;                  // scrub → resync camera playhead
@@ -6046,15 +6099,10 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
     }
   }
 
-  ImGui::SameLine();
-  if (maxBuf > 0)
-    ImGui::Text("%d/%u  · sim %u  (t = %s)", frameInt, domain - 1, maxBuf - 1,
-                units::FormatTimeYears((double)frameInt * units::kDtYears * (double)simSpeed).c_str());
-  else
-    ImGui::Text("%d/%u  · no sim yet", frameInt, domain - 1);
+  ImGui::Dummy(ImVec2(0.0f, 3.0f));                      // room for the footage strip
 
-  // Right-click → add keypoint
-  if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(1)) {
+  // Right-click the ruler → add keypoint
+  if (rulerHovered && ImGui::IsMouseClicked(1)) {
     ImGui::OpenPopup("AddKeypoint");
     keypointLabelBuf[0] = '\0';
   }
@@ -6078,19 +6126,50 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
   ImGui::BeginChild("##tllanes", ImVec2(0.0f, std::max(ImGui::GetContentRegionAvail().y - tlBottomRowH, ImGui::GetFrameHeight() * 2.0f)));
   dl = ImGui::GetWindowDrawList();
   const bool lanesHovered = ImGui::IsWindowHovered();
+  const float tlLanesTop = ImGui::GetCursorScreenPos().y;
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 2.0f));
+  int tlRow = 0;
 
-  // ── Camera keyframe lane ──
-  ImGui::Separator();
-  ImGui::AlignTextToFramePadding();
-  ImGui::Text("Camera");
-  ImGui::SameLine();
-  if (ImGui::Button("Capture [C]")) {
-    captureRequested = true;
-  }
-  ImGui::SameLine();
-  if (ImGui::Button("Clear [Shift+C]")) {
-    clearCaptureRequested = true;
-  }
+  // One lane's band: flat, alternating, with the ruler's labelled ticks
+  // carried down through it.
+  auto laneBand = [&](const ImVec2& laneP, float laneH, bool selected) {
+    const ImU32 base = themeModern ? ImGui::GetColorU32(ImGuiCol_FrameBg) : IM_COL32(30, 30, 40, 170);
+    dl->AddRectFilled(laneP, ImVec2(laneP.x + sliderW, laneP.y + laneH), base);
+    if (tlRow++ & 1) dl->AddRectFilled(laneP, ImVec2(laneP.x + sliderW, laneP.y + laneH), IM_COL32(255, 255, 255, 7));
+    const unsigned long long last = (unsigned long long)timelineStart + timelineFrames - 1;
+    for (unsigned long long f = ((unsigned long long)timelineStart + tlMajor - 1) / tlMajor * tlMajor; f <= last; f += tlMajor) {
+      const float x = std::floor(laneP.x + rulerT((double)f) * sliderW) + 0.5f;
+      dl->AddLine(ImVec2(x, laneP.y), ImVec2(x, laneP.y + laneH), IM_COL32(255, 255, 255, 16));
+    }
+    if (selected) dl->AddRect(laneP, ImVec2(laneP.x + sliderW, laneP.y + laneH), IM_COL32(150, 130, 70, 200));
+  };
+  auto laneName = [&](const ImVec2& rowP, float laneH, const char* name, bool selected) {
+    dl->PushClipRect(rowP, ImVec2(sliderPos.x - 6.0f, rowP.y + laneH), true);
+    dl->AddText(ImVec2(rowP.x + 4.0f, rowP.y + (laneH - ImGui::GetFontSize()) * 0.5f),
+                selected ? IM_COL32(255, 219, 128, 255) : IM_COL32(158, 163, 178, 255), name);
+    dl->PopClipRect();
+  };
+  // Small buttons at the right of the name column, on the row about to be drawn.
+  auto nameButtons = [&](std::initializer_list<const char*> labels, std::initializer_list<const char*> tips) -> int {
+    const ImGuiStyle& st = ImGui::GetStyle();
+    const ImVec2 cur = ImGui::GetCursorScreenPos();
+    float total = 0.0f;
+    for (const char* l : labels) total += ImGui::CalcTextSize(l, nullptr, true).x + st.FramePadding.x * 2.0f + 4.0f;
+    float x = sliderPos.x - 2.0f - total;
+    int hit = -1, i = 0;
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(st.FramePadding.x, 1.0f));
+    const float by = cur.y + (ImGui::GetFrameHeight() + st.FramePadding.y * 2.0f - 2.0f - ImGui::GetFrameHeight()) * 0.5f;
+    for (const char* l : labels) {
+      ImGui::SetCursorScreenPos(ImVec2(x, by));
+      if (ImGui::Button(l)) hit = i;
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", *(tips.begin() + i));
+      x += ImGui::GetItemRectSize().x + 4.0f;
+      ++i;
+    }
+    ImGui::PopStyleVar();
+    ImGui::SetCursorScreenPos(cur);
+    return hit;
+  };
 
 
   // ── Timeline keyframe lanes — one per camera, all identical in style ──
@@ -6102,19 +6181,14 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
                               std::vector<CameraKeyframe>& kfs,
                               bool selected,
                               const std::function<void(const CameraKeyframe&)>& onJump) -> int {
-    ImGui::TextColored(selected ? ImVec4(1.0f, 0.86f, 0.5f, 1.0f)
-                                : ImVec4(0.62f, 0.64f, 0.70f, 1.0f), "%s", name);
-    ImVec2 laneP = ImGui::GetCursorScreenPos();
+    const ImVec2 rowP = ImGui::GetCursorScreenPos();
+    ImVec2 laneP(sliderPos.x, rowP.y);
     const float laneH = ImGui::GetFrameHeight();
+    ImGui::SetCursorScreenPos(laneP);
     ImGui::Dummy(ImVec2(sliderW, laneH));
-    if (!ImGui::IsItemVisible() && !(kfDragLane == laneId && kfDragIndex >= 0)) return -1;   // scrolled out of sight
-    dl->AddRectFilled(laneP, ImVec2(laneP.x + sliderW, laneP.y + laneH),
-                      themeModern ? ImGui::GetColorU32(ImGuiCol_FrameBg) : IM_COL32(30, 30, 40, 170),
-                      ImGui::GetStyle().FrameRounding);
-    dl->AddRect(laneP, ImVec2(laneP.x + sliderW, laneP.y + laneH),
-                selected ? IM_COL32(150, 130, 70, 200)
-                         : themeModern ? ImGui::GetColorU32(ImGuiCol_Border) : IM_COL32(60, 60, 72, 200),
-                ImGui::GetStyle().FrameRounding);
+    if (!ImGui::IsItemVisible() && !(kfDragLane == laneId && kfDragIndex >= 0)) { ++tlRow; return -1; }   // scrolled out of sight
+    laneName(rowP, laneH, name, selected);
+    laneBand(laneP, laneH, selected);
     float yMid = laneP.y + laneH * 0.5f;
     int delK = -1;
 
@@ -6303,8 +6377,94 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
     return delK;
   };
 
+  // ── Recording lane ──
+  {
+    const bool anyRec = recStartFrame >= 0 || recStopFrame >= 0;
+    const int b = anyRec
+      ? nameButtons({"Start##tlr", "Stop##tlr", "Clear##tlr"}, {"Recording starts at the playhead [1]", "Recording stops at the playhead [2]", "Remove both marks"})
+      : nameButtons({"Start##tlr", "Stop##tlr"}, {"Recording starts at the playhead [1]", "Recording stops at the playhead [2]"});
+    if (b == 0) recStartRequested = true;
+    if (b == 1) recStopRequested  = true;
+    if (b == 2) { recStartFrame = -1; recStopFrame = -1; }
+
+    const ImVec2 rowP = ImGui::GetCursorScreenPos();
+    ImVec2 recPos(sliderPos.x, rowP.y);
+    float recBarH = ImGui::GetFrameHeight();
+    ImGui::SetCursorScreenPos(recPos);
+    ImGui::Dummy(ImVec2(sliderW, recBarH));
+    // Not a keyframe lane: a thin track of its own at the top, the take
+    // marked on it as a yellow bar, with a record dot beside the name.
+    const float recMid = recPos.y + recBarH * 0.5f;
+    const ImU32 recCol = IM_COL32(255, 205, 90, 255);
+    dl->AddCircleFilled(ImVec2(rowP.x + 9.0f, recMid), 3.5f, recCol);
+    dl->AddText(ImVec2(rowP.x + 18.0f, rowP.y + (recBarH - ImGui::GetFontSize()) * 0.5f), IM_COL32(215, 195, 140, 255), "Recording");
+    dl->AddRectFilled(ImVec2(recPos.x, recMid - 3.0f), ImVec2(recPos.x + sliderW, recMid + 3.0f), IM_COL32(255, 255, 255, 14), 3.0f);
+
+    // Shaded region between start and stop
+    if (recStartFrame >= 0 && recStopFrame >= 0 && recStartFrame < recStopFrame) {
+      float tS = std::clamp(rulerT(recStartFrame), 0.0f, 1.0f);
+      float tE = std::clamp(rulerT(recStopFrame),  0.0f, 1.0f);
+      dl->AddRectFilled(
+        ImVec2(recPos.x + tS * sliderW, recMid - 3.0f),
+        ImVec2(recPos.x + tE * sliderW, recMid + 3.0f),
+        IM_COL32(255, 205, 90, 220), 3.0f);
+    }
+
+    float yMid = recPos.y + recBarH * 0.5f;
+
+    // Start marker (green triangle)
+    if (recStartFrame >= 0 && rulerT(recStartFrame) >= 0.0f && rulerT(recStartFrame) <= 1.0f) {
+      float t = rulerT(recStartFrame);
+      float xPos = recPos.x + t * sliderW;
+      dl->AddTriangleFilled(
+        ImVec2(xPos - 5, yMid - 5),
+        ImVec2(xPos + 5, yMid - 5),
+        ImVec2(xPos,     yMid + 5),
+        IM_COL32(50, 220, 50, 220));
+      if (lanesHovered && std::abs(ImGui::GetMousePos().x - xPos) < 8 &&
+          std::abs(ImGui::GetMousePos().y - yMid) < 8) {
+        ImGui::BeginTooltip();
+        ImGui::Text("Rec Start @ frame %d", recStartFrame);
+        ImGui::EndTooltip();
+        if (ImGui::IsMouseClicked(0)) {
+          paused = true;
+          for (auto& obj : physicsObjects) obj.setTimeframeAndRestore((unsigned int)recStartFrame);
+          for (auto& c : clouds) c->setTimeframeAndRestore((unsigned int)recStartFrame);
+        }
+        if (ImGui::IsMouseClicked(1)) recStartFrame = -1;
+      }
+    }
+
+    // Stop marker (red triangle)
+    if (recStopFrame >= 0 && rulerT(recStopFrame) >= 0.0f && rulerT(recStopFrame) <= 1.0f) {
+      float t = rulerT(recStopFrame);
+      float xPos = recPos.x + t * sliderW;
+      dl->AddTriangleFilled(
+        ImVec2(xPos - 5, yMid - 5),
+        ImVec2(xPos + 5, yMid - 5),
+        ImVec2(xPos,     yMid + 5),
+        IM_COL32(220, 50, 50, 220));
+      if (lanesHovered && std::abs(ImGui::GetMousePos().x - xPos) < 8 &&
+          std::abs(ImGui::GetMousePos().y - yMid) < 8) {
+        ImGui::BeginTooltip();
+        ImGui::Text("Rec Stop @ frame %d", recStopFrame);
+        ImGui::EndTooltip();
+        if (ImGui::IsMouseClicked(0)) {
+          paused = true;
+          for (auto& obj : physicsObjects) obj.setTimeframeAndRestore((unsigned int)recStopFrame);
+          for (auto& c : clouds) c->setTimeframeAndRestore((unsigned int)recStopFrame);
+        }
+        if (ImGui::IsMouseClicked(1)) recStopFrame = -1;
+      }
+    }
+    ImGui::Dummy(ImVec2(0.0f, 2.0f));                   // set apart from the keyframe lanes
+  }
+
   // Freecam lane (highlighted when no camera object is selected — that's who C targets)
   {
+    const int b = nameButtons({"Capture##tlc", "Clear##tlc"}, {"Capture a camera keyframe here [C]", "Clear the camera keyframes [Shift+C]"});
+    if (b == 0) captureRequested = true;
+    if (b == 1) clearCaptureRequested = true;
     int d = drawKeyframeLane("Freecam", -1, cameraKeyframes, SelectedCameraIndex() < 0,
       [&](const CameraKeyframe& ck) {
         cameraTranslate[0] = ck.pos[0] + gCamAnchor[0];
@@ -6367,98 +6527,21 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
     if (d >= 0) clouds[ci]->keyframes.erase(clouds[ci]->keyframes.begin() + d);
   }
 
-  // ── Recording keyframe lane ──
-  ImGui::Spacing();
-  ImGui::Separator();
-  ImGui::AlignTextToFramePadding();
-  ImGui::Text("Recording");
-  ImGui::SameLine();
-  if (ImGui::Button("Set Start [1]")) {
-    recStartRequested = true;
-  }
-  ImGui::SameLine();
-  if (ImGui::Button("Set Stop [2]")) {
-    recStopRequested = true;
-  }
-  if (recStartFrame >= 0 || recStopFrame >= 0) {
-    ImGui::SameLine();
-    if (ImGui::Button("Clear Rec")) {
-      recStartFrame = -1;
-      recStopFrame  = -1;
-    }
-  }
-
-  if (recStartFrame >= 0 || recStopFrame >= 0) {
-    ImVec2 recPos = ImGui::GetCursorScreenPos();
-    float recBarH = ImGui::GetFrameHeight();
-    ImGui::Dummy(ImVec2(sliderW, recBarH));
-
-    // Background bar
-    dl->AddRectFilled(recPos, ImVec2(recPos.x + sliderW, recPos.y + recBarH),
-                      themeModern ? ImGui::GetColorU32(ImGuiCol_FrameBg) : IM_COL32(30, 30, 40, 180),
-                      ImGui::GetStyle().FrameRounding);
-
-    // Shaded region between start and stop
-    if (recStartFrame >= 0 && recStopFrame >= 0 && recStartFrame < recStopFrame) {
-      float tS = std::clamp(rulerT(recStartFrame), 0.0f, 1.0f);
-      float tE = std::clamp(rulerT(recStopFrame),  0.0f, 1.0f);
-      dl->AddRectFilled(
-        ImVec2(recPos.x + tS * sliderW, recPos.y),
-        ImVec2(recPos.x + tE * sliderW, recPos.y + recBarH),
-        IM_COL32(60, 120, 60, 100));
-    }
-
-    float yMid = recPos.y + recBarH * 0.5f;
-
-    // Start marker (green triangle)
-    if (recStartFrame >= 0 && rulerT(recStartFrame) >= 0.0f && rulerT(recStartFrame) <= 1.0f) {
-      float t = rulerT(recStartFrame);
-      float xPos = recPos.x + t * sliderW;
-      dl->AddTriangleFilled(
-        ImVec2(xPos - 5, yMid - 5),
-        ImVec2(xPos + 5, yMid - 5),
-        ImVec2(xPos,     yMid + 5),
-        IM_COL32(50, 220, 50, 220));
-      if (lanesHovered && std::abs(ImGui::GetMousePos().x - xPos) < 8 &&
-          std::abs(ImGui::GetMousePos().y - yMid) < 8) {
-        ImGui::BeginTooltip();
-        ImGui::Text("Rec Start @ frame %d", recStartFrame);
-        ImGui::EndTooltip();
-        if (ImGui::IsMouseClicked(0)) {
-          paused = true;
-          for (auto& obj : physicsObjects) obj.setTimeframeAndRestore((unsigned int)recStartFrame);
-          for (auto& c : clouds) c->setTimeframeAndRestore((unsigned int)recStartFrame);
-        }
-        if (ImGui::IsMouseClicked(1)) recStartFrame = -1;
-      }
-    }
-
-    // Stop marker (red triangle)
-    if (recStopFrame >= 0 && rulerT(recStopFrame) >= 0.0f && rulerT(recStopFrame) <= 1.0f) {
-      float t = rulerT(recStopFrame);
-      float xPos = recPos.x + t * sliderW;
-      dl->AddTriangleFilled(
-        ImVec2(xPos - 5, yMid - 5),
-        ImVec2(xPos + 5, yMid - 5),
-        ImVec2(xPos,     yMid + 5),
-        IM_COL32(220, 50, 50, 220));
-      if (lanesHovered && std::abs(ImGui::GetMousePos().x - xPos) < 8 &&
-          std::abs(ImGui::GetMousePos().y - yMid) < 8) {
-        ImGui::BeginTooltip();
-        ImGui::Text("Rec Stop @ frame %d", recStopFrame);
-        ImGui::EndTooltip();
-        if (ImGui::IsMouseClicked(0)) {
-          paused = true;
-          for (auto& obj : physicsObjects) obj.setTimeframeAndRestore((unsigned int)recStopFrame);
-          for (auto& c : clouds) c->setTimeframeAndRestore((unsigned int)recStopFrame);
-        }
-        if (ImGui::IsMouseClicked(1)) recStopFrame = -1;
-      }
-    }
-  }
-
+  ImGui::PopStyleVar();
+  // The playhead: one line down through every lane, and its handle on the ruler.
+  const float tlPlayT = rulerT((double)timelinePlayhead);
+  const float tlPlayX = std::floor(sliderPos.x + tlPlayT * sliderW) + 0.5f;
+  const float tlLanesBottom = ImGui::GetWindowPos().y + ImGui::GetWindowSize().y;
+  if (tlPlayT >= 0.0f && tlPlayT <= 1.0f)
+    dl->AddLine(ImVec2(tlPlayX, std::max(tlLanesTop, ImGui::GetWindowPos().y)), ImVec2(tlPlayX, tlLanesBottom), tlPlayCol, 1.5f);
   ImGui::EndChild();
   dl = ImGui::GetWindowDrawList();
+  if (tlPlayT >= 0.0f && tlPlayT <= 1.0f) {
+    dl->AddLine(ImVec2(tlPlayX, sliderPos.y + 4.0f), ImVec2(tlPlayX, tlLanesBottom), tlPlayCol, 1.5f);
+    dl->AddRectFilled(ImVec2(tlPlayX - 5.0f, sliderPos.y), ImVec2(tlPlayX + 5.0f, sliderPos.y + 8.0f), tlPlayCol, 2.0f);
+    dl->AddTriangleFilled(ImVec2(tlPlayX - 5.0f, sliderPos.y + 8.0f), ImVec2(tlPlayX + 5.0f, sliderPos.y + 8.0f),
+                          ImVec2(tlPlayX, sliderPos.y + 13.0f), tlPlayCol);
+  }
 
   // ── Bottom row, as in a video editor: a bar to move along the timeline under
   // the ruler, then  -  [====o====]  +  to zoom. Right / + zooms in (fewer
