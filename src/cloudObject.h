@@ -139,6 +139,12 @@ public:
   // clean promote->demote round-trip (nothing ever simulated) returns to the
   // recipe instead of freezing the galaxy as data.
   bool simDirty{false};
+  // How long this cloud has been simulated, for what rides round it by formula
+  // (a galaxy's nebulae and clusters). Follows the playhead back and forth.
+  double playedBase{0.0}, playedStepYears{0.0};
+  double playedYears() const { return playedBase + (double)timeframe * playedStepYears; }
+  dvec3  uniClusterLocal{};      // a cluster's generated place in its galaxy
+  int    uniClusterHost{-1};     // and where that galaxy is in the cloud list (checked before use)
   // ── Multi-scale regime (see dynamics.h) — derived every frame, never saved ──
   // Rigid = the cloud's own dynamical time is unresolved at the current step
   // (thousands of internal orbits per frame: phase-mixed), so its particles

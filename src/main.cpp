@@ -492,11 +492,39 @@ static void ConfigureUniverseSlot(PhysicsObject& o, int rec, int gal,
 // camera that belongs to another galaxy is rebuilt as the one that is needed.
 // Nothing about them is saved (uniRecord set, uniIndex -1): they come back
 // from the seed. One is built per frame, so arriving at a galaxy never stalls.
-static void UpdateUniverseClusters(std::vector<std::unique_ptr<CloudObject>>& clouds,
+// These are placed before the clouds are stepped this frame, so what rides a
+// galaxy is placed where the galaxy is about to be: the time it steps by now.
+static double GalaxyLeadYears(const Renderer& r, const CloudObject& g) {
+  if (r.paused || !r.playingForward || !g.simulatePhysics || r.CloudHeld(&g) || g.dynRigid || g.dynStill) return 0.0;
+  return (double)r.framesThisTick * units::kDtYears * (double)r.simSpeed;
+}
+
+static void UpdateUniverseClusters(const Renderer& renderer, std::vector<std::unique_ptr<CloudObject>>& clouds,
                                    const std::vector<UniverseRecord>& records,
                                    const double camT[3])
 {
   constexpr int kMaxClusters = 24;
+  // Clusters that exist go round with their galaxy once it has been simulated.
+  for (auto& up : clouds) {
+    CloudObject* cl = up.get();
+    if (!cl || cl->uniClusterKey < 0) continue;
+    int h = cl->uniClusterHost;
+    auto isHost = [&](int i) { return i >= 0 && i < (int)clouds.size() && clouds[(size_t)i] &&
+                                      clouds[(size_t)i]->uniRecord == cl->uniRecord && clouds[(size_t)i]->uniIndex == cl->uniClusterGal &&
+                                      clouds[(size_t)i]->uniClusterKey < 0; };
+    if (!isHost(h)) { h = -1; for (int i = 0; i < (int)clouds.size(); ++i) if (isHost(i)) { h = i; break; } cl->uniClusterHost = h; }
+    if (h < 0) continue;
+    const CloudObject& g = *clouds[(size_t)h];
+    const double played = g.playedYears() + GalaxyLeadYears(renderer, g);
+    if (played == 0.0) continue;
+    dvec3 l = GalaxyOrbitAt(g.renderedObject.galaxyDesc, cl->uniClusterLocal, played);
+    if (g.rotationDeg.x != 0.0f || g.rotationDeg.y != 0.0f || g.rotationDeg.z != 0.0f) {
+      double R[9]; EulerDegToMat3d(g.rotationDeg, R);
+      l = dvec3{ R[0]*l.x + R[1]*l.y + R[2]*l.z, R[3]*l.x + R[4]*l.y + R[5]*l.z, R[6]*l.x + R[7]*l.y + R[8]*l.z };
+    }
+    cl->position = dvec3{ g.position.x + l.x, g.position.y + l.y, g.position.z + l.z };
+    cl->renderedObject.coordinates = cl->position;
+  }
   const CloudObject* host = nullptr;
   double bestRel = 1e300;
   for (const auto& c : clouds) {
@@ -556,7 +584,7 @@ static void UpdateUniverseClusters(std::vector<std::unique_ptr<CloudObject>>& cl
     std::vector<CloudParticle> pts;
     GenerateClusterParticles(gd, d, pts);
     auto cl = std::make_unique<CloudObject>(vec3{0, 0, 0}, std::move(pts));
-    dvec3 l = d.origin;
+    dvec3 l = GalaxyOrbitAt(gd, d.origin, host->playedYears());
     if (hasRot)
       l = dvec3{ rot[0]*l.x + rot[1]*l.y + rot[2]*l.z,
                  rot[3]*l.x + rot[4]*l.y + rot[5]*l.z,
@@ -572,6 +600,7 @@ static void UpdateUniverseClusters(std::vector<std::unique_ptr<CloudObject>>& cl
     cl->uniIndex         = -1;
     cl->uniClusterGal    = host->uniIndex;
     cl->uniClusterKey    = d.key;
+    cl->uniClusterLocal  = d.origin;
     switch (d.kind) {
       case GalaxyCluster::Kind::Ring:         cl->name = "Accretion Ring"; break;
       case GalaxyCluster::Kind::Stars:        cl->name = "Star Cluster " + std::to_string(d.key); break;
@@ -619,7 +648,7 @@ static void UpdateUniverseContents(std::vector<PhysicsObject>& objects,
                                    std::vector<LineObject>& lines,
                                    const std::vector<std::unique_ptr<CloudObject>>& clouds,
                                    const std::vector<UniverseRecord>& records,
-                                   const double camT[3], float sizeExag)
+                                   const double camT[3], float sizeExag, const Renderer& renderer)
 {
   int budget = 0;
   for (const auto& r : records)
@@ -703,7 +732,21 @@ static void UpdateUniverseContents(std::vector<PhysicsObject>& objects,
                    rot[6]*l.x + rot[7]*l.y + rot[8]*l.z };
       return dvec3{ cd.c->position.x + l.x, cd.c->position.y + l.y, cd.c->position.z + l.z };
     };
-    for (auto& gc : cbuf) { gc.origin = toWorld(gc.origin); want.push_back({cd.rec, cd.gal, gc, cd.c}); }
+    // A galaxy that has been simulated has moved on: its nebulae have gone
+    // round with it, and a system is wherever its own star now is.
+    const double lead   = GalaxyLeadYears(renderer, *cd.c);
+    const double played = cd.c->playedYears() + lead;
+    const auto& parts = cd.c->renderedObject.particles();
+    const bool liveStars = (cd.c->simDirty || lead > 0.0) && !parts.empty();
+    auto starAt = [&](int i, const vec3& seedPos) {
+      if (!liveStars || i >= (int)parts.size()) return seedPos;
+      const CloudParticle& p = parts[(size_t)i];
+      return vec3{ p.position.x + p.velocity.x * (float)lead, p.position.y + p.velocity.y * (float)lead, p.position.z + p.velocity.z * (float)lead };
+    };
+    for (auto& gc : cbuf) {
+      gc.origin = toWorld(GalaxyOrbitAt(cd.c->renderedObject.galaxyDesc, gc.origin, played));
+      want.push_back({cd.rec, cd.gal, gc, cd.c});
+    }
 
     // ── Systems on this galaxy's OWN stars ────────────────────────────────
     // EVERY galaxy always offers its first few stars, wherever you are. That
@@ -737,7 +780,7 @@ static void UpdateUniverseContents(std::vector<PhysicsObject>& objects,
       SetSystemMotion(cbuf, 0);
       for (auto& gc : cbuf) { gc.origin = toWorld(gc.origin); want.push_back({cd.rec, cd.gal, gc, cd.c}); }
     };
-    for (int i : chosenStars) emitSystem(i, headStars[i]);
+    for (int i : chosenStars) emitSystem(i, starAt(i, headStars[i]));
 
     // Near enough to be flying through it: also offer the stars nearest the
     // camera, so any star you can actually SEE can be flown at.
@@ -757,7 +800,7 @@ static void UpdateUniverseContents(std::vector<PhysicsObject>& objects,
     int best[kSystemsNearby]; double bestD[kSystemsNearby];
     int nBest = 0;
     for (int i = 0; i < (int)stars->size(); ++i) {
-      const vec3& sp = (*stars)[i];
+      const vec3 sp = starAt(i, (*stars)[i]);
       const double dx = (double)sp.x - camLocal.x, dy = (double)sp.y - camLocal.y,
                    dz = (double)sp.z - camLocal.z;
       const double d2 = dx*dx + dy*dy + dz*dz;
@@ -770,7 +813,7 @@ static void UpdateUniverseContents(std::vector<PhysicsObject>& objects,
     }
     for (int k = 0; k < nBest; ++k) {
       if (best[k] < nHead) continue;             // already offered as a notable star
-      emitSystem(best[k], (*stars)[best[k]]);
+      emitSystem(best[k], starAt(best[k], (*stars)[best[k]]));
     }
   }
 
@@ -2443,8 +2486,8 @@ int main(int argc, char** argv) {
     // assigned this frame gets a parent, can drive the clip planes, and is
     // drawn the same frame instead of a frame late.
     UpdateUniverseContents(physicsObjects, lineObjects, clouds, universeRecords,
-                           renderer.cameraTranslate, renderer.activeSizeExag());
-    UpdateUniverseClusters(clouds, universeRecords, renderer.cameraTranslate);
+                           renderer.cameraTranslate, renderer.activeSizeExag(), renderer);
+    UpdateUniverseClusters(renderer, clouds, universeRecords, renderer.cameraTranslate);
 
     // Multi-scale regimes (dynamics.h): who orbits whom, what the current step
     // can resolve, and the parents-first update order the analytic bodies need.
@@ -2820,20 +2863,53 @@ int main(int argc, char** argv) {
       // Harness gate: EXPLORE_GALAXY=1 takes in the last cloud (the galaxy the
       // camera was parked at) and presses p at frame 8.
       if (std::getenv("EXPLORE_GALAXY") && !clouds.empty()) {
-        const int gi = (int)clouds.size() - 1;
-        if (cmpFrame == 3) {
+        static int gi = -1;
+        if (gi < 0 && cmpFrame >= 6) {            // the galaxy the pool's first star belongs to: the one the camera is at
+          for (const auto& o : physicsObjects) {
+            if (o.inertSlot() || !o.isUniverseSlot() || o.shaderType != ObjectType::Star) continue;
+            for (int i = 0; i < (int)clouds.size(); ++i)
+              if (clouds[(size_t)i] && clouds[(size_t)i]->uniRecord == o.uniRecord && clouds[(size_t)i]->uniIndex == o.uniGalaxy) { gi = i; break; }
+            break;
+          }
+          if (gi < 0) gi = (int)clouds.size() - 1;
           renderer.appMode = Renderer::AppMode::Exploration;
           renderer.exploreGalaxyView = true; renderer.exploreLockObj = -1;
           renderer.SetExplorePlayCloud(physicsObjects, clouds, gi);
         }
-        if (cmpFrame == 8) renderer.explorePlayRequest = 1;
-        if (cmpFrame >= 3) renderer.StepExplorePlay(physicsObjects, clouds);
+        if (gi >= 0) {
+        if (cmpFrame == 10) renderer.explorePlayRequest = 1;
+        renderer.StepExplorePlay(physicsObjects, clouds);
         if (cmpFrame == 4 || cmpFrame % 20 == 0) {
           const CloudObject& c = *clouds[(size_t)gi];
           std::cerr << "[gplay] f " << cmpFrame << " cloud " << c.name << " playCloud " << renderer.explorePlayCloud << " rate " << renderer.exploreRate
                     << " paused " << renderer.paused << " sim " << c.simulatePhysics << " starfield " << c.renderedObject.isStarfield
                     << " tf " << c.timeframe << " T " << c.dynT << " rigid " << c.dynRigid << " still " << c.dynStill << " sub " << c.dynSubsteps
                     << " ftick " << renderer.framesThisTick << " simSpeed " << renderer.simSpeed << "\n";
+          bool st = false, nb = false;
+          { int nS = 0, nG = 0; int g0 = -9, r0 = -9;
+            for (const auto& o : physicsObjects) { if (o.inertSlot() || !o.isUniverseSlot()) continue; ++nS; if (g0 == -9) { g0 = o.uniGalaxy; r0 = o.uniRecord; } if (o.uniRecord == c.uniRecord && o.uniGalaxy == c.uniIndex) ++nG; }
+            std::cerr << "[gplay]   slots " << nS << " in this galaxy " << nG << " cloud rec/idx " << c.uniRecord << "/" << c.uniIndex << " first slot rec/gal " << r0 << "/" << g0 << "\n"; }
+          for (const auto& o : physicsObjects) {
+            if (o.inertSlot() || !o.isUniverseSlot() || o.uniRecord != c.uniRecord || o.uniGalaxy != c.uniIndex) continue;
+            const bool isStar = o.shaderType == ObjectType::Star && o.name.rfind("Star ", 0) == 0 && o.name.back() != 'B';
+            const bool isNeb  = o.shaderType == ObjectType::Nebula;
+            if ((isStar && st) || (isNeb && nb) || (!isStar && !isNeb)) continue;
+            (isStar ? st : nb) = true;
+            const dvec3 d{ o.data.position.x - c.position.x, o.data.position.y - c.position.y, o.data.position.z - c.position.z };
+            std::cerr << "[gplay]   " << o.name << " r " << std::sqrt(d.x*d.x + d.y*d.y + d.z*d.z) << " at " << d.x << " " << d.y << " " << d.z;
+            if (isStar) {
+              const int si = std::atoi(o.name.c_str() + 5);
+              const auto& ps = c.renderedObject.particles();
+              if (si < (int)ps.size()) std::cerr << " | particle " << ps[(size_t)si].position.x << " " << ps[(size_t)si].position.y << " " << ps[(size_t)si].position.z;
+            }
+            std::cerr << "\n";
+          }
+          for (const auto& k : clouds) if (k && k->uniClusterKey > 0 && k->uniRecord == c.uniRecord && k->uniClusterGal == c.uniIndex) {
+            const dvec3 d{ k->position.x - c.position.x, k->position.y - c.position.y, k->position.z - c.position.z };
+            std::cerr << "[gplay]   " << k->name << " r " << std::sqrt(d.x*d.x + d.y*d.y + d.z*d.z) << " at " << d.x << " " << d.y << " " << d.z << "\n";
+            break;
+          }
+        }
         }
       }
       // Harness gate: EXPLORE_PLAY=<body> plays from that body as exploration's p

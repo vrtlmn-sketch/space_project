@@ -870,3 +870,20 @@ void SetSystemMotion(std::vector<GalaxyContent>& sys, size_t first) {
     for (size_t i = first; i < sys.size(); ++i)
       sys[i].velocity = dvec3{ sys[i].velocity.x - mom.x / mass, sys[i].velocity.y - mom.y / mass, sys[i].velocity.z - mom.z / mass };
 }
+
+dvec3 GalaxyOrbitAt(const GalaxyDesc& g, const dvec3& local, double years) {
+  const double r2 = local.x * local.x + local.y * local.y + local.z * local.z, r = std::sqrt(r2);
+  if (years == 0.0 || r <= 0.0 || g.radius <= 0.0f) return local;
+  // the stars turn about -N, N the disc's normal in this frame
+  const dvec3 N = ToGalaxyFrame(g, 0.0, 0.0, 1.0);
+  const double rn = (local.x * N.x + local.y * N.y + local.z * N.z) / r;
+  dvec3 a{ -(N.x - rn * local.x / r), -(N.y - rn * local.y / r), -(N.z - rn * local.z / r) };   // the part of -N square to the place
+  const double al = std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
+  if (al < 1e-9) return local;                                   // straight above the centre: nothing to turn in
+  a = dvec3{ a.x / al, a.y / al, a.z / al };
+  const double rc = (double)g.shape.rCoreFrac * (double)g.radius;
+  const double th = std::fmod((double)g.shape.vFlat / (r + rc) * years, 6.283185307179586);
+  const double c = std::cos(th), s = std::sin(th);
+  const dvec3 q{ a.y * local.z - a.z * local.y, a.z * local.x - a.x * local.z, a.x * local.y - a.y * local.x };
+  return dvec3{ local.x * c + q.x * s, local.y * c + q.y * s, local.z * c + q.z * s };
+}

@@ -225,6 +225,13 @@ void GenerateStarSystem(const GalaxyDesc& g, int starIndex, const dvec3& starLoc
 // The clusters ONE galaxy contains, and the particles of one of them (in the
 // cluster's own frame, already turned to the galaxy's plane). Both pure and
 // cheap; nothing is kept.
+// Where something that goes round a galaxy on its own (a nebula, a cluster) is
+// after the galaxy has been simulated for `years`: a circular orbit at the
+// galaxy's rotation speed for its radius, turning the way the stars do, in the
+// plane its generated place lies in. `local` and the result are galaxy-local.
+// years = 0, or a place at the centre, returns it unchanged.
+dvec3 GalaxyOrbitAt(const GalaxyDesc& g, const dvec3& local, double years);
+
 void GenerateGalaxyClusters(const GalaxyDesc& g, const UniverseParams& p,
                             std::vector<GalaxyCluster>& out);
 void GenerateClusterParticles(const GalaxyDesc& g, const GalaxyCluster& c,

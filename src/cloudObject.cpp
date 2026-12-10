@@ -673,6 +673,7 @@ void CloudObject::SimulateSharedForward(
         if (!snaps.empty()) sim[k]->frameStore->push(snaps.data());
       }
       sim[k]->simDirty = true;
+      sim[k]->playedStepYears = units::kDtYears * (double)renderer.simSpeed;
       sim[k]->timeframe++;
     }
   }
@@ -939,6 +940,8 @@ void CloudObject::setTimeframeAndRestore(unsigned int frame)
 void CloudObject::clearRecording()
 {
   if (frameStore) frameStore->clear();
+  playedBase += (double)timeframe * playedStepYears;
+  playedStepYears = 0.0;
   timeframe = 0;
   coastHead = 0;
   dynRigid   = false;   // same as PhysicsObject::clearRecording: re-enter from the current state
@@ -957,6 +960,7 @@ void CloudObject::resetToInitial()
     simDirty = false;   // back at the pre-simulation state: recipe is truth again
   }
   clearRecording();
+  playedBase = 0.0;
 }
 
 CloudObject::CloudObject(const vec3& position, int objectCount, float (*distributionFunction)(float x, float y, float z), const vec3& size){
