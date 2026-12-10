@@ -3,6 +3,7 @@
 #include <vector>
 #include <string>
 #include <cmath>
+#include <algorithm>
 #include "renderedObject.h"
 #include "mathStructs.h"
 #include "renderer.h"
@@ -160,6 +161,23 @@ public:
     if (!isUniverseSlot()) return;
     if (uniPlacedOffset.x == before.x && uniPlacedOffset.y == before.y && uniPlacedOffset.z == before.z) uniPlacedOffset = localOffset;
     renderedObject.localOffset = localOffset;
+  }
+  // One of the user's bodies whose place is split into origin + offset ("Bring
+  // to me" does that, for exactness far out). Gravity only knows origins, so
+  // the offset is folded back in whenever the body is simulated, and for any
+  // body where doing so loses nothing it could show: rounding under a
+  // thousandth of its own radius. Returns true if it folded.
+  bool foldUserOffset() {
+    if (isUniverseSlot()) return false;
+    if (localOffset.x == 0.0 && localOffset.y == 0.0 && localOffset.z == 0.0) return false;
+    const dvec3 t = truePosition();
+    const double big = std::max(std::fabs(t.x), std::max(std::fabs(t.y), std::fabs(t.z)));
+    if (!simulatePhysics && big * 2.3e-16 > 1e-3 * (double)visualRadius) return false;
+    data.position = t;
+    localOffset = dvec3{0.0, 0.0, 0.0};
+    renderedObject.coordinates = data.position;
+    renderedObject.localOffset = localOffset;
+    return true;
   }
   bool   playHold{false};     // not stepped this frame: play is about a galaxy this body is not in
   double uniPaceYears{0.0};   // a generated body's own time scale (its orbit), for the pace of play; 0 = none

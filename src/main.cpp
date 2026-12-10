@@ -2499,6 +2499,7 @@ int main(int argc, char** argv) {
     // Multi-scale regimes (dynamics.h): who orbits whom, what the current step
     // can resolve, and the parents-first update order the analytic bodies need.
     static std::vector<int> objectOrder;
+    for (auto& o : physicsObjects) o.foldUserOffset();   // gravity reads origins: see foldUserOffset
     renderer.UpdatePlayHolds(physicsObjects, clouds);
     dyn::UpdateSceneDynamics(physicsObjects, clouds, renderer, objectOrder);
 
