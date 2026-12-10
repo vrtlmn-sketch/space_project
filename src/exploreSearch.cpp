@@ -938,7 +938,14 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
     char lbl[200];
     std::snprintf(lbl, sizeof(lbl), "%s %s", KindIcon(e.kind), nameOf(e).c_str());
     const bool isSel = (i == sel);
-    if (ImGui::Selectable(lbl, isSel, ImGuiSelectableFlags_AllowDoubleClick)) {
+    if (isSel) {                       // the search cursor is light gray; blue is for a selected object
+      ImGui::PushStyleColor(ImGuiCol_Header,        ImVec4(0.62f, 0.64f, 0.68f, 0.40f));
+      ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.62f, 0.64f, 0.68f, 0.50f));
+      ImGui::PushStyleColor(ImGuiCol_HeaderActive,  ImVec4(0.62f, 0.64f, 0.68f, 0.60f));
+    }
+    const bool rowClicked = ImGui::Selectable(lbl, isSel, ImGuiSelectableFlags_AllowDoubleClick);
+    if (isSel) ImGui::PopStyleColor(3);
+    if (rowClicked) {
       sel = i;
       exploreSearchWantFocus = true;
       if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) travel = true;

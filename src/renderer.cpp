@@ -26,6 +26,7 @@
 // The frame a viewport click last chose something: the Scene list scrolls to
 // the chosen row on that frame and the next.
 static int gSceneScrollFrame = -10;
+static bool gSceneRowGray = false;   // the Scene list is showing a search cursor, not the selection: light gray
 static bool SceneScrollWanted() { return ImGui::GetFrameCount() - gSceneScrollFrame <= 1; }
 
 // File-level pointer so the C-style GLFW scroll callback can reach the Renderer.
@@ -1910,11 +1911,11 @@ bool Renderer::UpdateInputs() {
   // While the Explore search is open, Esc closes it instead. Decided at the
   // PRESS, so the release that follows closing it cannot open the quit dialog.
   if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
-    if (!escKeyPressed) escStartedInSearch = exploreSearchOpen;
+    if (!escKeyPressed) escStartedInSearch = exploreSearchOpen || sceneSearchActive;
     escKeyPressed = true;
   } else {
     if (escKeyPressed) {
-      if (escStartedInSearch)       CloseExploreSearch();
+      if (escStartedInSearch)       { CloseExploreSearch(); sceneQuery[0] = '\0'; }
       else if (menuSaveAs && (launchMenu || exploreMenuOpen)) menuSaveAs = false;   // Esc backs out of the name field
       else if (launchMenu) {
         if (showSettingsPanel && !showQuitDialog) showSettingsPanel = false;   // Esc closes Settings first
@@ -2089,11 +2090,15 @@ bool Renderer::UpdateInputs() {
       modeKeyPressed = false;
     }
 
-    // K = open the Explore search (exploration only, fires on release). Not
+    // K = search (exploration: the Explore window; editor: the Scene panel's
+    // box; fires on release). Not
     // reachable while typing, so Esc is the way out of it.
     if (glfwGetKey(window, GLFW_KEY_K) == GLFW_PRESS)  exploreKeyPressed = true;
     else {
-      if (exploreKeyPressed && exploring() && !exploreSearchOpen) OpenExploreSearch();
+      if (exploreKeyPressed) {
+        if (!exploring())            sceneSearchFocus = true;      // the editor: the Scene panel's search box
+        else if (!exploreSearchOpen) OpenExploreSearch();
+      }
       exploreKeyPressed = false;
     }
 
@@ -7106,7 +7111,14 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
 // menus attached after it work as with a plain Selectable.
 // ─────────────────────────────────────────────────────────────────────────────
 static bool SceneRow(const char* id, bool selected, KindRGBf dot, const char* name, const char* detail) {
+  const bool gray = selected && gSceneRowGray;
+  if (gray) {
+    ImGui::PushStyleColor(ImGuiCol_Header,        ImVec4(0.62f, 0.64f, 0.68f, 0.40f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.62f, 0.64f, 0.68f, 0.50f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive,  ImVec4(0.62f, 0.64f, 0.68f, 0.60f));
+  }
   const bool clicked = ImGui::Selectable(id, selected, ImGuiSelectableFlags_SpanAvailWidth);
+  if (gray) ImGui::PopStyleColor(3);
   if (selected && SceneScrollWanted()) ImGui::SetScrollHereY(0.5f);
   const ImVec2 r0 = ImGui::GetItemRectMin(), r1 = ImGui::GetItemRectMax();
   ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -7156,6 +7168,40 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
   if (ImGui::Button("Spawn New", ImVec2(-1.0f, ImGui::GetFrameHeight() * 1.5f))) { showSpawnPopup = !showSpawnPopup; spawnPage = 0; }
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("Add a universe, an object, a cloud or a camera");
   ImGui::TextDisabled("%s (%zu objects)", projectNameBuf, physicsObjects.size());
+
+  // Search: type and the list below narrows to the names that contain it.
+  // k puts the cursor here; Esc clears it.
+  if (sceneSearchFocus) { ImGui::SetKeyboardFocusHere(); sceneSearchFocus = false; }
+  ImGui::SetNextItemWidth(-1.0f);
+  ImGui::InputTextWithHint("##scenesearch", "Search [k]", sceneQuery, sizeof(sceneQuery));
+  sceneSearchActive = ImGui::IsItemActive();
+  // As in exploration's search: the arrows move a cursor through what is
+  // listed, the list follows it, and Enter selects it.
+  const bool searchKeys  = sceneSearchActive || ImGui::IsItemDeactivated();
+  const bool searchEnter = searchKeys && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter));
+  static std::vector<int> rowIds; rowIds.clear();          // every row drawn this frame, top to bottom
+  // Called straight after a row: remembers it, and keeps the cursor's row in view.
+  auto noteRow = [&](int id) {
+    rowIds.push_back(id);
+    if (sceneQuery[0] == '\0' || id != sceneCursor) return;
+    if (sceneCursorScroll) { ImGui::SetScrollHereY(0.5f); sceneCursorScroll = false; }
+  };
+  std::string sceneQ;
+  for (const char* c = sceneQuery; *c; ++c) sceneQ += (char)std::tolower((unsigned char)*c);
+  while (!sceneQ.empty() && sceneQ.back() == ' ') sceneQ.pop_back();
+  sceneQ.erase(0, sceneQ.find_first_not_of(' ') == std::string::npos ? sceneQ.size() : sceneQ.find_first_not_of(' '));
+  const bool searching = !sceneQ.empty();
+  auto nameOk = [&](const std::string& name) {
+    if (!searching) return true;
+    std::string l; l.reserve(name.size());
+    for (char c : name) l += (char)std::tolower((unsigned char)c);
+    return l.find(sceneQ) != std::string::npos;
+  };
+  // While searching, the row highlight shows the cursor, as in exploration's
+  // search; otherwise it shows the selection.
+  gSceneRowGray = searching;
+  auto rowLit = [&](int id, bool sel) { return searching ? id == sceneCursor : sel; };
+  auto cloudLabel = [&](int i) { return clouds[i]->name.empty() ? "Cloud " + std::to_string(i) : clouds[i]->name; };
 
   // Show and sort apply to the whole list, and stay put with Spawn New while
   // the list scrolls under them.
@@ -7243,11 +7289,12 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     if (!clouds[i]->name.empty()) snprintf(cloudName, sizeof(cloudName), "%s", clouds[i]->name.c_str());
     else                          snprintf(cloudName, sizeof(cloudName), "Cloud %d", i);
     const std::string cloudDetail = GroupedCount(shownCount) + (cro.isGalaxy ? " stars" : " particles");
-    if (SceneRow(cloudId, cloudSel, KindRGB(cro.isGalaxy ? kAkGalaxy : kAkCloud), cloudName, cloudDetail.c_str())) {
+    if (SceneRow(cloudId, rowLit(sentinel, cloudSel), KindRGB(cro.isGalaxy ? kAkGalaxy : kAkCloud), cloudName, cloudDetail.c_str())) {
       selectedIdx   = cloudSel ? -1 : sentinel;
       if (!cloudSel) focusInspectorNext = true;
       highlightMode = 0;
     }
+    noteRow(sentinel);
     if (ImGui::IsItemHovered()) {
       if (hoverIdx != sentinel) { hoverIdx = sentinel; hoverStartTime = ImGui::GetTime(); }
       hoverLastSeen = ImGui::GetTime();
@@ -7299,7 +7346,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     for (int i = 0; i < (int)physicsObjects.size(); i++) {
       const PhysicsObject& o = physicsObjects[i];
       if (!o.isUniverseSlot() || !o.uniActive) continue;
-      if (!passes(bodyKind(o))) continue;
+      if (!passes(bodyKind(o)) || !nameOk(o.name)) continue;
       for (auto& r : rows)
         if (clouds[r.cloud]->uniIndex == o.uniGalaxy &&
             clouds[r.cloud]->uniRecord == o.uniRecord) { r.bodies.push_back(i); break; }
@@ -7321,9 +7368,10 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       ImGui::Indent(28.0f);
       char lbl[32];
       snprintf(lbl, sizeof(lbl), "##ub%d", i);
-      if (SceneRow(lbl, selectedIdx == i, BodyRGB(o), o.name.c_str(), BodyDetail(o).c_str())) {
+      if (SceneRow(lbl, rowLit(i, selectedIdx == i), BodyRGB(o), o.name.c_str(), BodyDetail(o).c_str())) {
         selectedIdx = i; focusInspectorNext = true;
       }
+      noteRow(i);
       if (ImGui::IsItemHovered()) {
         if (hoverIdx != i) { hoverIdx = i; hoverStartTime = ImGui::GetTime(); }
         hoverLastSeen = ImGui::GetTime();
@@ -7336,7 +7384,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
 
     int shownGal = 0;
     for (auto& r : rows) {
-      if (bodiesOnly && r.bodies.empty()) continue;
+      if ((bodiesOnly || (searching && !nameOk(cloudLabel(r.cloud)))) && r.bodies.empty()) continue;
       ++shownGal;
       drawCloudRow(r.cloud);
       if (r.bodies.empty()) continue;
@@ -7366,7 +7414,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
   if (uniFilterMode <= 1) {
     static std::vector<int> own; own.clear();
     for (int i = 0; i < (int)clouds.size(); i++)
-      if (clouds[i] && !clouds[i]->universeMember) own.push_back(i);
+      if (clouds[i] && !clouds[i]->universeMember && nameOk(cloudLabel(i))) own.push_back(i);
     auto cloudR = [&](int i) { dvec3 c; double r = 1.0; clouds[i]->boundsEstimate(c, r); return r; };
     if (uniSortMode != 1)
       std::stable_sort(own.begin(), own.end(), [&](int a, int b) {
@@ -7381,15 +7429,17 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
 
   // Camera list
   for (int i = 0; i < (int)sceneCameras.size() && uniFilterMode == 0; i++) {
+    if (!nameOk(sceneCameras[i].name)) continue;
     int sentinel = CameraSentinel(i);
     bool camSel = (selectedIdx == sentinel);
     char camId[32];
     snprintf(camId, sizeof(camId), "##scam%d", i);
-    if (SceneRow(camId, camSel, KindRGBf{0.85f, 0.85f, 0.85f}, sceneCameras[i].name.c_str(), "camera")) {
+    if (SceneRow(camId, rowLit(sentinel, camSel), KindRGBf{0.85f, 0.85f, 0.85f}, sceneCameras[i].name.c_str(), "camera")) {
       selectedIdx   = camSel ? -1 : sentinel;
       if (!camSel) focusInspectorNext = true;
       highlightMode = 0;
     }
+    noteRow(sentinel);
   }
 
   // Object list
@@ -7399,7 +7449,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     // that made them — never loose among the user's own objects. (They are
     // still ordinary objects: selectable, flyable, inspectable.)
     if (physicsObjects[i].isUniverseSlot()) continue;
-    if (!passes(bodyKind(physicsObjects[i]))) continue;
+    if (!passes(bodyKind(physicsObjects[i])) || !nameOk(physicsObjects[i].name)) continue;
     ownObjs.push_back(i);
   }
   std::stable_sort(ownObjs.begin(), ownObjs.end(), [&](int a, int b) {
@@ -7418,11 +7468,12 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     char label[32];
     snprintf(label, sizeof(label), "##o%d", i);
     bool sel = (selectedIdx == i);
-    if (SceneRow(label, sel, BodyRGB(obj), obj.name.c_str(), BodyDetail(obj).c_str())) {
+    if (SceneRow(label, rowLit(i, sel), BodyRGB(obj), obj.name.c_str(), BodyDetail(obj).c_str())) {
       selectedIdx   = sel ? -1 : i;
       if (!sel) focusInspectorNext = true;
       highlightMode = 0;
     }
+    noteRow(i);
     if (ImGui::IsItemHovered()) {
       if (hoverIdx != i) { hoverIdx = i; hoverStartTime = ImGui::GetTime(); }
       hoverLastSeen = ImGui::GetTime();
@@ -7439,6 +7490,27 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
   }
 
   ImGui::EndChild();
+
+  // The search cursor, from the rows just listed. Typing puts it on the first
+  // match; the arrows move it; Enter selects what it is on and ends the search.
+  if (searching) {
+    static std::string lastQ;
+    int at = -1;
+    for (int i = 0; i < (int)rowIds.size(); ++i) if (rowIds[(size_t)i] == sceneCursor) { at = i; break; }
+    if (sceneQ != lastQ || at < 0) { at = rowIds.empty() ? -1 : 0; sceneCursorScroll = true; lastQ = sceneQ; }
+    if (searchKeys && at >= 0) {
+      if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) { at = std::min(at + 1, (int)rowIds.size() - 1); sceneCursorScroll = true; }
+      if (ImGui::IsKeyPressed(ImGuiKey_UpArrow))   { at = std::max(at - 1, 0);                      sceneCursorScroll = true; }
+    }
+    sceneCursor = at >= 0 ? rowIds[(size_t)at] : -1;
+    if (searchEnter && at >= 0) {
+      selectedIdx = sceneCursor;
+      highlightMode = 0;
+      focusInspectorNext = true;
+      sceneQuery[0] = '\0';                                 // the full list again, at the chosen row
+      gSceneScrollFrame = ImGui::GetFrameCount();
+    }
+  }
 
   // Whole-window drop target: dragging a member row anywhere outside the [U]
   // node takes it OUT of the universe. ImGui gives overlapping targets to the

@@ -1503,6 +1503,11 @@ public:
   // How the universe's generated bodies are ordered in the hierarchy.
   // Distance is the default because the list changes as you fly and the
   // thing you are next to is the thing you want to click.
+  char  sceneQuery[64]{0};          // the Scene panel's search box
+  bool  sceneSearchFocus{false};    // k was pressed: put the cursor in it
+  int   sceneCursor{-1};            // the row the search's arrows are on (same ids as selectedIdx)
+  bool  sceneCursorScroll{false};
+  bool  sceneSearchActive{false};   // it has the keyboard (so Esc clears it, not quits)
   int   uniSortMode{0};     // 0 = nearest, 1 = kind, 2 = name, 3 = size
   int   uniFilterMode{0};   // 0 = everything, then galaxies/holes/stars/planets/nebulae
   bool showLegacyUnitsWarning{false};
