@@ -3696,16 +3696,12 @@ void Renderer::DrawUI(std::vector<PhysicsObject>& physicsObjects, std::vector<st
     ImGui::DockBuilderDockWindow("Inspector",          dock_right);
     ImGui::DockBuilderDockWindow("Rendering",          dock_right);
     ImGui::DockBuilderDockWindow("Camera",             dock_right);
-    // Bottom strip: timeline on the left, CLI on the right
-    ImGuiID dock_cli;
-    ImGui::DockBuilderSplitNode(dock_center_bottom, ImGuiDir_Right, 0.30f,
-                                &dock_cli, &dock_center_bottom);
-
+    // Bottom strip: the timeline, full width
     ImGui::DockBuilderDockWindow("Timeline",           dock_center_bottom);
-    ImGui::DockBuilderDockWindow("CLI",                dock_cli);
 
-    // Text editor lives in the central node, behind the viewport tab
+    // Text editor and CLI live in the central node, behind the viewport tab
     ImGui::DockBuilderDockWindow("Text Editor", dock_main);
+    ImGui::DockBuilderDockWindow("CLI",         dock_main);
     if (editorViewport)
       ImGui::DockBuilderDockWindow("Viewport", dock_main);
 
