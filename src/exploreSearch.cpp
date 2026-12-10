@@ -749,6 +749,8 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
   // Generated bodies that have been named but are not loaded: found by name
   // like anything else, with what is known of them and no picture.
   static std::vector<UniListed> ghosts; ghosts.clear();
+  static std::vector<const UniListed*> gp; gp.clear();      // every unloaded match, wherever it is kept
+  auto G = [&](int i) -> const UniListed& { return *gp[(size_t)i]; };
   static int selGhost[3] = {-1, -1, -1};          // rec, gal, key of the one selected
   std::vector<Entry> list;
   list.reserve(64);
@@ -808,18 +810,21 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
       const int s = MatchScore(Lower(o.name), q);
       if (s >= 0) list.push_back({i, -1, KindOf(o), objDist(o), s, 0});
     }
+    static std::vector<std::pair<double, int>> gals; gals.clear();
+    size_t seededGals = 0;
     if (uniListNamed) uniListNamed(ghosts);
     // Everything else comes from the seed: the galaxy the search names, and
     // the nearest ones for anything looser.
     if (uniListGalaxy) {
       int qGal = -1, qStar = -1;
       ParseUniQuery(q.c_str(), qGal, qStar);
-      static std::vector<std::pair<double, int>> gals; gals.clear();
+      gals.clear();
       for (int i = 0; i < (int)clouds.size(); ++i) {
         if (!clouds[i] || clouds[i]->uniRecord < 0 || clouds[i]->uniIndex < 0) continue;
         gals.push_back({clouds[i]->uniIndex + 1 == qGal ? -1.0 : cloudDist(*clouds[i]), i});
       }
       const size_t take = std::min(gals.size(), (size_t)32);
+      seededGals = take;
       std::partial_sort(gals.begin(), gals.begin() + (long)take, gals.end());
       static std::vector<UniListed> tmp;
       const size_t nNamed = ghosts.size();
@@ -834,13 +839,29 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
         }
       }
     }
-    for (int i = 0; i < (int)ghosts.size(); ++i) {
-      const UniListed& u = ghosts[(size_t)i];
-      if (u.obj >= 0) continue;                       // loaded: it is in the list as itself
-      const int kind = u.kind == 1 ? kHole : u.kind == 2 ? kStar : u.kind == 4 ? kNebula : kPlanet;
-      if (!Passes(exploreFilter, kind)) continue;
+    auto kindOf = [](const UniListed& u) { return u.kind == 1 ? kHole : u.kind == 2 ? kStar : u.kind == 4 ? kNebula : kPlanet; };
+    for (const UniListed& u : ghosts) {
+      if (u.obj >= 0 || !Passes(exploreFilter, kindOf(u))) continue;      // loaded: it is in the list as itself
       const int sc = MatchScore(Lower(u.name), q);
-      if (sc >= 0) list.push_back({-1, -1, kind, Len(CameraRelative(u.origin, u.offset)), sc, 0, i});
+      if (sc < 0) continue;
+      gp.push_back(&u);
+      list.push_back({-1, -1, kindOf(u), Len(CameraRelative(u.origin, u.offset)), sc, 0, (int)gp.size() - 1});
+    }
+    // And the rest of the universe, from the lists kept for searching.
+    if (uniListGalaxy) {
+      UniNoteLoaded(physicsObjects);
+      for (size_t g = seededGals; g < gals.size(); ++g) {
+        const UniSeedList* sl = UniSeedListFor(gals[g].second);
+        if (!sl) continue;
+        for (size_t k = 0; k < sl->items.size(); ++k) {
+          const UniListed& u = sl->items[k];
+          if (u.named || !Passes(exploreFilter, kindOf(u))) continue;       // a named one is above already
+          const int sc = MatchScore(sl->lower[k], q);
+          if (sc < 0 || uniLoadedKeys.count(UniBodyId(u.rec, u.gal, u.key))) continue;
+          gp.push_back(&u);
+          list.push_back({-1, -1, kindOf(u), Len(CameraRelative(u.origin, u.offset)), sc, 0, (int)gp.size() - 1});
+        }
+      }
     }
     std::stable_sort(list.begin(), list.end(), [](const Entry& a, const Entry& b) {
       return a.score != b.score ? a.score < b.score : a.dist < b.dist; });
@@ -848,7 +869,7 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
 
   auto nameOf = [&](const Entry& e) -> const std::string& {
     static const std::string unnamed = "Unnamed";
-    if (e.ghost >= 0) return ghosts[(size_t)e.ghost].name;
+    if (e.ghost >= 0) return G(e.ghost).name;
     const std::string& n = (e.obj >= 0) ? physicsObjects[(size_t)e.obj].name : clouds[(size_t)e.cloud]->name;
     return n.empty() ? unnamed : n;
   };
@@ -858,8 +879,8 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
   for (int i = 0; i < (int)list.size(); ++i)
     if ((list[(size_t)i].obj >= 0 && list[(size_t)i].obj == exploreSelObj) ||
         (list[(size_t)i].cloud >= 0 && list[(size_t)i].cloud == exploreSelCloud) ||
-        (list[(size_t)i].ghost >= 0 && ghosts[(size_t)list[(size_t)i].ghost].rec == selGhost[0] &&
-         ghosts[(size_t)list[(size_t)i].ghost].gal == selGhost[1] && ghosts[(size_t)list[(size_t)i].ghost].key == selGhost[2])) { sel = i; break; }
+        (list[(size_t)i].ghost >= 0 && G(list[(size_t)i].ghost).rec == selGhost[0] &&
+         G(list[(size_t)i].ghost).gal == selGhost[1] && G(list[(size_t)i].ghost).key == selGhost[2])) { sel = i; break; }
   static std::string lastQuery;
   if (q != lastQuery) { if (!list.empty() && !q.empty()) sel = 0; lastQuery = q; }
   bool scrollToSel = false;
@@ -924,7 +945,7 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
     ImGui::TextDisabled("%s  -  %s away", KindName(e.kind), units::FormatDistanceAU(e.dist).c_str());
     ImGui::Spacing();
     {
-      const std::string& desc = (e.ghost >= 0) ? ghosts[(size_t)e.ghost].description
+      const std::string& desc = (e.ghost >= 0) ? G(e.ghost).description
                               : (e.obj >= 0)   ? physicsObjects[(size_t)e.obj].description
                                                : clouds[(size_t)e.cloud]->description;
       if (!desc.empty()) ImGui::TextWrapped("%s", desc.c_str());
@@ -973,7 +994,13 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
   ImGui::BeginChild("##exploreList", ImVec2(0.0f, 0.0f), true);
   if (list.empty()) ImGui::TextDisabled(q.empty() ? "Nothing of that kind in the scene."
                                                   : "No matches.");
-  for (int i = 0; i < (int)list.size(); ++i) {
+  // Only the rows in view are made, so a search can match tens of thousands.
+  if (scrollToSel && sel >= 0)
+    ImGui::SetScrollY(std::max(0.0f, ImGui::GetTextLineHeightWithSpacing() * (float)sel - ImGui::GetWindowHeight() * 0.5f));
+  ImGuiListClipper clip;
+  clip.Begin((int)list.size(), ImGui::GetTextLineHeightWithSpacing());
+  while (clip.Step())
+  for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i) {
     const Entry& e = list[(size_t)i];
     ImGui::PushID(i);
     if (e.depth > 0) ImGui::Indent(16.0f);
@@ -992,7 +1019,6 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
       exploreSearchWantFocus = true;
       if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) travel = true;
     }
-    if (isSel && scrollToSel) ImGui::SetScrollHereY(0.5f);
     const std::string d = units::FormatDistanceAU(e.dist);
     const float dw = ImGui::CalcTextSize(d.c_str()).x;
     ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - dw - 4.0f));
@@ -1007,13 +1033,13 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
   exploreSelObj   = (sel >= 0) ? list[(size_t)sel].obj : -1;
   exploreSelCloud = (sel >= 0) ? list[(size_t)sel].cloud : -1;
   const int selG = (sel >= 0) ? list[(size_t)sel].ghost : -1;
-  selGhost[0] = selG >= 0 ? ghosts[(size_t)selG].rec : -1;
-  selGhost[1] = selG >= 0 ? ghosts[(size_t)selG].gal : -1;
-  selGhost[2] = selG >= 0 ? ghosts[(size_t)selG].key : -1;
+  selGhost[0] = selG >= 0 ? G(selG).rec : -1;
+  selGhost[1] = selG >= 0 ? G(selG).gal : -1;
+  selGhost[2] = selG >= 0 ? G(selG).key : -1;
   if (selG >= 0) {
     // Not loaded: nothing to preview, lock to or fly a path at. Either travel
     // jumps there, and it loads on arrival.
-    const UniListed& u = ghosts[(size_t)selG];
+    const UniListed& u = G(selG);
     mapFocusActive = true;
     mapFocusName   = u.name;
     mapFocusOrigin = u.origin;

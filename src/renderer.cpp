@@ -7160,6 +7160,32 @@ static std::string BodyDetail(const PhysicsObject& o) {
 
 // The quick-menu actions for a generated body that is not loaded. It is fully
 // described by the seed, so it can be gone to, brought here or deleted as it is.
+const Renderer::UniSeedList* Renderer::UniSeedListFor(int cloudIdx) {
+  const int f = ImGui::GetFrameCount();
+  if (f != uniSeedFrame) {
+    if (f - uniSeedFrame > 1 || uniSeedStamp != uniListStamp) { uniSeedCache.clear(); uniSeedStamp = uniListStamp; }
+    uniSeedFrame = f; uniSeedBudget = 48;
+  }
+  auto it = uniSeedCache.find(cloudIdx);
+  if (it == uniSeedCache.end()) {
+    if (uniSeedBudget <= 0 || !uniListGalaxy) return nullptr;
+    --uniSeedBudget;
+    it = uniSeedCache.emplace(cloudIdx, UniSeedList{}).first;
+    uniListGalaxy(cloudIdx, it->second.items, -1);
+    for (const auto& u : it->second.items) {
+      std::string l; l.reserve(u.name.size());
+      for (char c : u.name) l += (char)std::tolower((unsigned char)c);
+      it->second.lower.push_back(std::move(l));
+    }
+  }
+  return &it->second;
+}
+void Renderer::UniNoteLoaded(const std::vector<PhysicsObject>& objects) {
+  uniLoadedKeys.clear();
+  for (const auto& o : objects)
+    if (o.isUniverseSlot() && o.uniActive) uniLoadedKeys.insert(UniBodyId(o.uniRecord, o.uniGalaxy, o.uniContent));
+}
+
 void Renderer::GhostLocate(const UniListed& u) {
   float effR = u.radius * activeSizeExag();
   if (u.kind == 1) effR *= 2.6f;
@@ -7423,26 +7449,14 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     constexpr int kGalaxiesSearched = 32;      // nearest in the list's order, plus any that are unfolded
     int rowN = 0;
     static std::vector<UniListed> ghostsHere;
-    // Every other galaxy's contents, listed from the seed once per search, a
-    // few galaxies a frame, so a search reaches the whole universe without a
-    // pause. Names are kept lowered; what is loaded is checked fresh.
-    struct SeedList { std::vector<UniListed> items; std::vector<std::string> lower; };
-    static std::unordered_map<int, SeedList> seedCache;
-    static std::unordered_set<uint64_t> loadedKeys;
-    auto bodyId = [](int rec, int gal, int key) { return ((uint64_t)(uint32_t)rec << 52) ^ ((uint64_t)(uint32_t)gal << 28) ^ (uint64_t)(uint32_t)key; };
-    static int seenStamp = 0;
-    if (!searching || seenStamp != uniListStamp) { seedCache.clear(); seenStamp = uniListStamp; }
-    loadedKeys.clear();
-    if (searching)
-      for (const auto& o : physicsObjects)
-        if (o.isUniverseSlot() && o.uniActive) loadedKeys.insert(bodyId(o.uniRecord, o.uniGalaxy, o.uniContent));
-    int seedBudget = 48;
-    constexpr int kGhostRowsShown = 400;
-    int ghostRowsDrawn = 0;
+    if (searching) UniNoteLoaded(physicsObjects);
     if (searching && uniListNamed) uniListNamed(named);
-    auto ghostRow = [&](const UniListed& u) {
+    auto ghostId = [](const UniListed& u) {
       const uint32_t h = (uint32_t)u.rec * 73856093u ^ (uint32_t)u.gal * 19349663u ^ (uint32_t)u.key * 83492791u;
-      const int id = (int)(0x40000000u | (h & 0x3FFFFFFFu));
+      return (int)(0x40000000u | (h & 0x3FFFFFFFu));
+    };
+    auto ghostRow = [&](const UniListed& u) {
+      const int id = ghostId(u);
       const bool sel = ghostSelActive && selectedIdx == -1 &&
                        ghostSel.rec == u.rec && ghostSel.gal == u.gal && ghostSel.key == u.key;
       ImGui::Indent(28.0f);
@@ -7476,22 +7490,10 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
         uniListGalaxy(r.cloud, listed, searching ? qStar : -1);
         for (const auto& u : listed) if (u.obj < 0 && passes(u.kind) && nameOk(u.name)) ghostsHere.push_back(u);
       } else if (searching && uniListGalaxy) {
-        auto it = seedCache.find(r.cloud);
-        if (it == seedCache.end() && seedBudget > 0) {
-          --seedBudget;
-          it = seedCache.emplace(r.cloud, SeedList{}).first;
-          uniListGalaxy(r.cloud, it->second.items, -1);
-          for (const auto& u : it->second.items) {
-            std::string l; l.reserve(u.name.size());
-            for (char c : u.name) l += (char)std::tolower((unsigned char)c);
-            it->second.lower.push_back(std::move(l));
-          }
-        }
-        if (it != seedCache.end()) {
-          const SeedList& sl = it->second;
-          for (size_t k = 0; k < sl.items.size(); ++k)
-            if (passes(sl.items[k].kind) && sl.lower[k].find(sceneQ) != std::string::npos &&
-                !loadedKeys.count(bodyId(sl.items[k].rec, sl.items[k].gal, sl.items[k].key))) ghostsHere.push_back(sl.items[k]);
+        if (const UniSeedList* sl = UniSeedListFor(r.cloud)) {
+          for (size_t k = 0; k < sl->items.size(); ++k)
+            if (passes(sl->items[k].kind) && sl->lower[k].find(sceneQ) != std::string::npos &&
+                !uniLoadedKeys.count(UniBodyId(sl->items[k].rec, sl->items[k].gal, sl->items[k].key))) ghostsHere.push_back(sl->items[k]);
         } else {
           for (const auto& u : named)
             if (u.obj < 0 && u.rec == gc.uniRecord && u.gal == gc.uniIndex && passes(u.kind) && nameOk(u.name)) ghostsHere.push_back(u);
@@ -7531,12 +7533,25 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
         });
         for (int i : r.bodies) bodyRow(i);
       }
-      if (showGhosts) for (const auto& u : ghostsHere) if (ghostRowsDrawn++ < kGhostRowsShown) ghostRow(u);
-    }
-    if (ghostRowsDrawn > kGhostRowsShown) {
-      ImGui::Indent(28.0f);
-      ImGui::TextDisabled("and %d more that are not loaded: keep typing", ghostRowsDrawn - kGhostRowsShown);
-      ImGui::Unindent(28.0f);
+      // Every match is in the list, but only the rows in view are made: a
+      // galaxy's block that is scrolled out of sight is one gap of its height.
+      if (showGhosts) {
+        static float ghostRowH = 0.0f;
+        const float  rh = ghostRowH > 1.0f ? ghostRowH : ImGui::GetTextLineHeightWithSpacing();
+        const ImVec2 p0 = ImGui::GetCursorScreenPos();
+        const float  bh = rh * (float)ghostsHere.size();
+        if (ImGui::IsRectVisible(p0, ImVec2(p0.x + 8.0f, p0.y + bh))) {
+          for (const auto& u : ghostsHere) { const float y0 = ImGui::GetCursorPosY(); ghostRow(u); ghostRowH = ImGui::GetCursorPosY() - y0; }
+        } else {
+          for (size_t k = 0; k < ghostsHere.size(); ++k) {
+            const int id = ghostId(ghostsHere[k]);
+            rowIds.push_back(id);
+            if (id == sceneCursor && sceneCursorScroll)       // the cursor went here: bring it into view, where it is made
+              ImGui::SetScrollFromPosY(p0.y - ImGui::GetWindowPos().y + rh * (float)k, 0.5f);
+          }
+          ImGui::Dummy(ImVec2(1.0f, std::max(bh - ImGui::GetStyle().ItemSpacing.y, 0.0f)));
+        }
+      }
     }
     if (shownGal == 0) {
       ImGui::Indent(14.0f);
@@ -7676,6 +7691,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     sceneCursor = at >= 0 ? rowIds[(size_t)at] : -1;
     if (searchEnter && at >= 0) {
       selectedIdx = sceneCursor;
+      if (sceneCursor >= 0x40000000) selectedIdx = selAtStart;      // an unloaded row: only the one found below
       for (const auto& g : ghostRows)
         if (g.first == sceneCursor) { ghostSel = g.second; ghostSelActive = true; selectedIdx = -1; break; }
       highlightMode = 0;

@@ -12,6 +12,8 @@
 #include <fstream>
 #include <string>
 #include <functional>
+#include <unordered_set>
+#include <unordered_map>
 #include <cstring>
 
 #include "renderedObject.h"
@@ -1541,6 +1543,15 @@ public:
   // extraStar >= 0 also lists that star's system, wherever it is in the field.
   std::function<void(int cloudIdx, std::vector<UniListed>&, int extraStar)> uniListGalaxy;
   std::function<void(const UniListed&, int op, const dvec3& origin, const dvec3& offset)> uniEdit;   // op 0 move, 1 delete
+  // Every galaxy's notable contents from the seed, for the searches: made a
+  // few galaxies a frame while a search is using them, dropped when none is.
+  struct UniSeedList { std::vector<UniListed> items; std::vector<std::string> lower; };
+  std::unordered_map<int, UniSeedList> uniSeedCache;
+  std::unordered_set<uint64_t> uniLoadedKeys;        // what is loaded this frame (UniNoteLoaded)
+  int  uniSeedFrame{-1}, uniSeedBudget{0}, uniSeedStamp{0};
+  const UniSeedList* UniSeedListFor(int cloudIdx);   // null until its turn has come
+  void UniNoteLoaded(const std::vector<PhysicsObject>& objects);
+  static uint64_t UniBodyId(int rec, int gal, int key) { return ((uint64_t)(uint32_t)rec << 52) ^ ((uint64_t)(uint32_t)gal << 28) ^ (uint64_t)(uint32_t)key; }
   int  uniListStamp{0};          // bumped when a generated body is moved or deleted, so lists are made again
   void GhostLocate(const UniListed& u);
   void GhostBring(UniListed u);
