@@ -23,6 +23,11 @@
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 
+// The frame a viewport click last chose something: the Scene list scrolls to
+// the chosen row on that frame and the next.
+static int gSceneScrollFrame = -10;
+static bool SceneScrollWanted() { return ImGui::GetFrameCount() - gSceneScrollFrame <= 1; }
+
 // File-level pointer so the C-style GLFW scroll callback can reach the Renderer.
 static Renderer* g_scrollReceiver = nullptr;
 
@@ -4366,6 +4371,7 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
     }
     if      (bestIdx   >= 0) { selectedIdx = bestIdx;           highlightMode = 0; focusInspectorNext = true; }
     else if (bestCloud >= 0) { selectedIdx = -(bestCloud + 2);  highlightMode = 0; focusInspectorNext = true; }
+    if (bestIdx >= 0 || bestCloud >= 0) gSceneScrollFrame = ImGui::GetFrameCount();
     else                     { selectedIdx = -1;                highlightMode = 0; }
   }
 }
@@ -7101,6 +7107,7 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
 // ─────────────────────────────────────────────────────────────────────────────
 static bool SceneRow(const char* id, bool selected, KindRGBf dot, const char* name, const char* detail) {
   const bool clicked = ImGui::Selectable(id, selected, ImGuiSelectableFlags_SpanAvailWidth);
+  if (selected && SceneScrollWanted()) ImGui::SetScrollHereY(0.5f);
   const ImVec2 r0 = ImGui::GetItemRectMin(), r1 = ImGui::GetItemRectMax();
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const float h = r1.y - r0.y, cy = (r0.y + r1.y) * 0.5f;
@@ -7165,6 +7172,11 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
   for (const auto& o : physicsObjects) if (o.isUniverseSlot() && o.uniActive) ++universeBodies;
   bool universeOpen = false;
   if (universeCount > 0) {
+    if (SceneScrollWanted() &&
+        ((selectedIdx >= 0 && selectedIdx < (int)physicsObjects.size() && physicsObjects[selectedIdx].isUniverseSlot()) ||
+         (selectedIdx <= -2 && selectedIdx > -kCameraSelBase && -(selectedIdx + 2) < (int)clouds.size() &&
+          clouds[-(selectedIdx + 2)] && clouds[-(selectedIdx + 2)]->universeMember)))
+      ImGui::SetNextItemOpen(true);                       // what was clicked is in here
     universeOpen = ImGui::TreeNodeEx("##universeNode",
                        ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth,
                        "Universe   %d galaxies, %d bodies", universeCount, universeBodies);
