@@ -757,7 +757,7 @@ private:
   void DockBesideInspector();
   void DrawSpawnPanel(const SceneCallbacks& cb);
   void DrawUniversePanel();
-  void DrawUniverseSettings();
+  void DrawUniverseSettings(bool inInspector = false);
   void DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, const SceneCallbacks& cb);
   void DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, const SceneCallbacks& cb);
   void DrawGhostObject();
@@ -1562,6 +1562,7 @@ public:
   // select, so the inspector shows this until it is (then it becomes the selection).
   UniListed ghostSel;
   bool      ghostSelActive{false};
+  bool      universeRegenPending{false};
   bool      universeSelected{false};   // the Universe row itself: the inspector shows its settings button
   int   sceneCursor{-1};            // the row the search's arrows are on (same ids as selectedIdx)
   bool  sceneCursorScroll{false};
@@ -1828,6 +1829,8 @@ public:
   int  universeGalaxyCount{2000};
   int  universeStarsPerGalaxy{15000};
   std::function<void(const UniverseFormState&)> universeCreate{};
+  std::function<void(const UniverseFormState&)> universeRegenerate{};   // delete what exists, then create
+  std::function<void(UniverseFormState&)>       universeLoadForm{};     // the form as the existing universe was made
 
   // Camera context distance: selected object, or nearest object surface when
   // nothing is selected (-1 = empty scene). Updated each frame in DrawUI;

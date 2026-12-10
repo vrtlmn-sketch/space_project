@@ -863,8 +863,12 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
         }
       }
     }
+    // Equally good matches: what exists before what is not loaded, so a
+    // galaxy's number finds the galaxy ahead of the nebulae and holes in it.
     std::stable_sort(list.begin(), list.end(), [](const Entry& a, const Entry& b) {
-      return a.score != b.score ? a.score < b.score : a.dist < b.dist; });
+      if (a.score != b.score) return a.score < b.score;
+      if ((a.ghost >= 0) != (b.ghost >= 0)) return a.ghost < 0;
+      return a.dist < b.dist; });
   }
 
   auto nameOf = [&](const Entry& e) -> const std::string& {

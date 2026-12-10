@@ -3865,6 +3865,12 @@ void Renderer::DrawUI(std::vector<PhysicsObject>& physicsObjects, std::vector<st
 
   // Deferred quick-menu delete: run after every panel has drawn, so nothing is
   // iterating the list we are about to modify.
+  if (universeRegenPending) {
+    universeRegenPending = false;
+    if (universeRegenerate) universeRegenerate(universeForm);
+    selectedIdx = -1; ghostSelActive = false; hoverIdx = -1; ctxMenuIdx = -1; lastCloudIdx = -99; ++uniListStamp;
+    quickDeletePending = false;
+  }
   if (quickDeletePending) {
     quickDeletePending = false;
     int target = quickDeleteIdx;
@@ -6659,7 +6665,7 @@ void Renderer::DrawUniversePanel() {
 
 // The universe's settings themselves: in their own window when making one from
 // Spawn New, and in the inspector when the Universe row is selected.
-void Renderer::DrawUniverseSettings() {
+void Renderer::DrawUniverseSettings(bool inInspector) {
     auto todo = [&]() {
       ImGui::SameLine();
       ImGui::TextColored(ImVec4(0.85f, 0.65f, 0.25f, 1.0f), "(not implemented)");
@@ -6685,8 +6691,31 @@ void Renderer::DrawUniverseSettings() {
     // linear in the count regardless of how few stars each one is built at.
     if (universeGalaxyCount > 2000)
       ImGui::TextDisabled("Every galaxy draws separately — past ~2000 the frame rate drops.");
-    if (ImGui::Button("Create Universe", ImVec2(-1, 0))) {
-      if (universeCreate) universeCreate(universeForm);
+    if (!inInspector) {
+      if (ImGui::Button("Create Universe", ImVec2(-1, 0))) {
+        if (universeCreate) universeCreate(universeForm);
+      }
+    } else {
+      // In the inspector this is the universe that exists: it is replaced, not added to.
+      if (ImGui::Button("Regenerate universe", ImVec2(-1, 0))) ImGui::OpenPopup("Regenerate universe?");
+      ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+      if (ImGui::BeginPopupModal("Regenerate universe?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted("The universe will be deleted and a new one made from these settings.");
+        ImGui::TextUnformatted("Its galaxies go, with everything named, moved or deleted in it.");
+        ImGui::TextUnformatted("Your own objects and clouds are not touched.");
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.55f, 0.10f, 0.10f, 1.00f)));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(0.75f, 0.20f, 0.20f, 1.00f)));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive,  SemBtn(ImVec4(0.90f, 0.15f, 0.15f, 1.00f)));
+        if (ImGui::Button("Delete and regenerate", ImVec2(Em(200), 0))) {
+          universeRegenPending = true;          // done after every panel has drawn: it removes clouds
+          ImGui::CloseCurrentPopup();
+        }
+        ImGui::PopStyleColor(3);
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(Em(100), 0))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+      }
     }
     ImGui::TextDisabled("Generated objects never simulate physics by default.");
     ImGui::Separator();
@@ -7325,6 +7354,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     // The arrow folds it; the row itself selects it, and its settings are in the inspector.
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
       universeSelected = true; selectedIdx = -1; ghostSelActive = false; highlightMode = 0; focusInspectorNext = true;
+      if (universeLoadForm) universeLoadForm(universeForm);
     }
     // Drop a cloud row here to make it a universe member. Membership is a tag,
     // not a transform parent (the universe IS the coordinate space), so joining
@@ -7838,7 +7868,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       ImGui::Separator();
       ImGui::TextDisabled("%d galaxies, %d bodies loaded", galaxies, bodies);
       ImGui::Spacing();
-      DrawUniverseSettings();
+      DrawUniverseSettings(true);
       ImGui::End();
       return;
     }

@@ -1703,6 +1703,35 @@ int main(int argc, char** argv) {
     universeRecords.push_back(rec);
     spawnUniverseRecord(rec, (int)universeRecords.size() - 1, {});
   };
+  // The inspector's Regenerate: everything a universe made goes, with what was
+  // named, moved or deleted in it, and a new one is made from the form.
+  renderer.universeRegenerate = [&](const UniverseFormState& uf) {
+    clouds.erase(std::remove_if(clouds.begin(), clouds.end(),
+                 [](const std::unique_ptr<CloudObject>& c) { return c && c->uniRecord >= 0; }), clouds.end());
+    for (auto& o : physicsObjects)
+      if (o.isUniverseSlot()) { o.uniActive = false; o.renderedObject.inert = true; }
+    universeRecords.clear();
+    universeBodyEdits.clear();
+    for (auto& sc : gStarCache) { sc.rec = -1; sc.gal = -1; sc.pos.clear(); }
+    renderer.universeCreate(uf);
+  };
+  // The form as the universe that exists was made, so regenerating starts from it.
+  renderer.universeLoadForm = [&](UniverseFormState& uf) {
+    if (universeRecords.empty()) return;
+    const UniverseRecord& rec = universeRecords.front();
+    uf.seed = rec.seed; uf.radiusGly = rec.radiusGly;
+    renderer.universeGalaxyCount    = rec.galaxyCount;
+    renderer.universeStarsPerGalaxy = rec.starsPerGalaxy;
+    uf.clustering = rec.clustering;
+    uf.popSpiral = rec.popSpiral; uf.popElliptical = rec.popElliptical; uf.popIrregular = rec.popIrregular;
+    uf.centralBlackHoles = rec.centralBlackHoles;
+    uf.nebulaePerGalaxy  = rec.nebulaePerGalaxy;
+    uf.nebulaVolumeRes   = rec.nebulaVolumeRes;
+    uf.planetsPerSystem  = rec.planetsPerSystem;
+    uf.variety           = rec.variety;
+    uf.clustersPerGalaxy = rec.clustersPerGalaxy;
+    uf.liveObjectBudget  = rec.liveObjectBudget;
+  };
 
   cb.deleteCloud = [&](int cloudIdx) {
     if (cloudIdx < 0 || cloudIdx >= (int)clouds.size()) return;
