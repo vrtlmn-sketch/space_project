@@ -5899,7 +5899,7 @@ void Renderer::DrawBenchmarkPanel() {
 // ─────────────────────────────────────────────────────────────────────────────
 void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds,
                             const SceneCallbacks& cb) {
-  ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar;
+  ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
   ImGui::Begin("Timeline", nullptr, flags);
 
   // Stats line
@@ -5950,12 +5950,17 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
   if (recStartFrame >= 0) bumpKf((unsigned int)recStartFrame);
   if (recStopFrame  >= 0) bumpKf((unsigned int)recStopFrame);
 
-  // How many frames the ruler shows is set by the zoom control at the bottom
-  // (the mouse wheel stays free to scroll the lanes). Never below the
-  // recorded footage or a marker.
-  if (timelineFrames < minDomain) timelineFrames = minDomain;
-  unsigned int domain = timelineFrames;
-  float denom = (float)(domain > 1 ? domain - 1 : 1);
+  // The ruler shows timelineFrames frames starting at timelineStart. Zoom sets
+  // the first, the bar under the lanes the second, so zooming in no longer
+  // hides what is further along. Until you zoom inside the footage the ruler
+  // keeps showing all of it, as it always did.
+  if (timelineFit && timelineFrames < minDomain) timelineFrames = minDomain;
+  if (timelineFrames < 10) timelineFrames = 10;
+  if (timelineFrames >= minDomain) { timelineStart = 0; timelineFit = true; }
+  else if (timelineStart > minDomain - timelineFrames) timelineStart = minDomain - timelineFrames;
+  unsigned int domain = std::max(minDomain, timelineFrames);      // the whole timeline
+  float denom = (float)(timelineFrames - 1);                       // frames across the ruler
+  auto rulerT = [&](double frame) { return (float)((frame - (double)timelineStart) / (double)denom); };
 
   // While playing the playhead follows the simulation when physics exists;
   // with no physics it advances on its own so keyframed cameras still animate.
@@ -5981,6 +5986,9 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
   }
   if (timelinePlayhead > domain - 1) timelinePlayhead = domain - 1;
   if (continuousPlayhead > maxFrame) continuousPlayhead = maxFrame;
+  // Playing off the edge of the ruler turns the page.
+  if (!paused && (timelinePlayhead < timelineStart || timelinePlayhead > timelineStart + timelineFrames - 1))
+    timelineStart = std::min(timelinePlayhead, domain - timelineFrames);
 
   // Keypoint markers
   ImVec2 sliderPos = ImGui::GetCursorScreenPos();
@@ -5988,7 +5996,8 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
   ImDrawList* dl = ImGui::GetWindowDrawList();
 
   for (auto& kp : keypoints) {
-    float t = (float)kp.frame / denom;
+    float t = rulerT(kp.frame);
+    if (t < 0.0f || t > 1.0f) continue;
     float xPos = sliderPos.x + t * sliderW;
     dl->AddTriangleFilled(
       ImVec2(xPos - 4, sliderPos.y - 2),
@@ -6013,7 +6022,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
   // Slider
   int frameInt = (int)timelinePlayhead;
   ImGui::SetNextItemWidth(sliderW);
-  if (ImGui::SliderInt("##tl", &frameInt, 0, (int)(domain - 1))) {
+  if (ImGui::SliderInt("##tl", &frameInt, (int)timelineStart, (int)(timelineStart + timelineFrames - 1))) {
     paused = true;
     timelinePlayhead = (unsigned int)frameInt;
     continuousPlayhead = (double)frameInt;                  // scrub → resync camera playhead
@@ -6034,7 +6043,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
     dl->AddRectFilled(ImVec2(sMin.x, stripY), ImVec2(sMax.x, stripY + 3.0f),
                       themeModern ? ImGui::GetColorU32(ImGuiCol_FrameBgActive) : IM_COL32(48, 52, 62, 200));
     if (maxBuf > 0) {
-      float tEnd = (float)(maxBuf - 1) / denom;
+      float tEnd = std::clamp(rulerT(maxBuf - 1), 0.0f, 1.0f);
       dl->AddRectFilled(ImVec2(sMin.x, stripY),
                         ImVec2(sMin.x + tEnd * (sMax.x - sMin.x), stripY + 3.0f),
                         IM_COL32(90, 170, 120, 230));
@@ -6067,8 +6076,14 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
     ImGui::EndPopup();
   }
 
+  // Everything below the ruler scrolls up and down in its own area, with a bar
+  // on the right; the ruler above and the scroll and zoom row below stay put.
+  const float tlBottomRowH = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y;
+  ImGui::BeginChild("##tllanes", ImVec2(0.0f, std::max(ImGui::GetContentRegionAvail().y - tlBottomRowH, ImGui::GetFrameHeight() * 2.0f)));
+  dl = ImGui::GetWindowDrawList();
+  const bool lanesHovered = ImGui::IsWindowHovered();
+
   // ── Camera keyframe lane ──
-  ImGui::Spacing();
   ImGui::Separator();
   ImGui::AlignTextToFramePadding();
   ImGui::Text("Camera");
@@ -6096,6 +6111,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
     ImVec2 laneP = ImGui::GetCursorScreenPos();
     const float laneH = ImGui::GetFrameHeight();
     ImGui::Dummy(ImVec2(sliderW, laneH));
+    if (!ImGui::IsItemVisible() && !(kfDragLane == laneId && kfDragIndex >= 0)) return -1;   // scrolled out of sight
     dl->AddRectFilled(laneP, ImVec2(laneP.x + sliderW, laneP.y + laneH),
                       themeModern ? ImGui::GetColorU32(ImGuiCol_FrameBg) : IM_COL32(30, 30, 40, 170),
                       ImGui::GetStyle().FrameRounding);
@@ -6124,7 +6140,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
         // Retime from the mouse X position (the diamond snaps under the cursor).
         float mt = (m.x - laneP.x) / sliderW;
         mt = mt < 0.0f ? 0.0f : (mt > 1.0f ? 1.0f : mt);
-        ck.frame = (unsigned int)(mt * denom + 0.5f);
+        ck.frame = timelineStart + (unsigned int)(mt * denom + 0.5f);
         kfDragMoved = true;
       } else if (kfDragAxis == 2) {
         // Up = smoother. Relative to where the press started, so the value
@@ -6194,7 +6210,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
       const double fFirst = (double)kfs.front().frame, fLast = (double)kfs.back().frame;
       double vmin = 1e300, vmax = -1e300;
       for (int i = 0; i < N; i++) {
-        const double f = (double)denom * (double)i / (double)(N - 1);   // ruler frame at this pixel
+        const double f = (double)timelineStart + (double)denom * (double)i / (double)(N - 1);   // ruler frame at this pixel
         KeyframePose p; EvalKeyframesAt(kfs, f, p);
         sx[(size_t)i] = laneP.x + (float)i / (float)(N - 1) * sliderW;
         sv[(size_t)i] = (float)scalar(p);
@@ -6206,7 +6222,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
 
       // Held ends (outside [first, last]) dim; the live part bright.
       for (int i = 0; i + 1 < N; i++) {
-        const double f = (double)denom * (double)i / (double)(N - 1);
+        const double f = (double)timelineStart + (double)denom * (double)i / (double)(N - 1);
         const bool held = f < fFirst || f > fLast;
         fg->AddLine(ImVec2(sx[(size_t)i], toY(sv[(size_t)i])), ImVec2(sx[(size_t)i+1], toY(sv[(size_t)i+1])),
                     held ? IM_COL32(230, 90, 80, 90) : IM_COL32(235, 85, 75, 240), held ? 1.0f : 2.0f);
@@ -6223,7 +6239,8 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
       CameraKeyframe& ck = kfs[ki];
       bool dragging = (kfDragLane == laneId && kfDragIndex == ki);
 
-      float t = (float)ck.frame / denom;
+      float t = rulerT(ck.frame);
+      if (!dragging && (t < 0.0f || t > 1.0f)) continue;           // off the ruler
       float x = laneP.x + t * sliderW;
       float y = keyY[(size_t)ki];
       ImU32 col = dragging ? IM_COL32(255, 235, 150, 255)
@@ -6237,7 +6254,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
       if (sm > 0.0f)
         ldl->AddCircleFilled({x, y}, 2.0f + 3.0f * sm, IM_COL32(20, 22, 30, (int)(200 * sm)));
 
-      bool hovered = std::abs(ImGui::GetMousePos().x - x) < 8 &&
+      bool hovered = lanesHovered && std::abs(ImGui::GetMousePos().x - x) < 8 &&
                      std::abs(ImGui::GetMousePos().y - yMid) < 8;
 
       if (dragging) {
@@ -6324,6 +6341,9 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
   for (int oi = 0; oi < (int)physicsObjects.size(); ++oi) {
     PhysicsObject& o = physicsObjects[oi];
     if (o.simulatePhysics) continue;
+    // Generated things all have physics off until promoted, thousands of them:
+    // one gets a lane while it is selected or once it has a keyframe.
+    if (o.isUniverseSlot() && (o.inertSlot() || (o.keyframes.empty() && selectedIdx != oi))) continue;
     int d = drawKeyframeLane(o.name.c_str(), 1000 + oi, o.keyframes, selectedIdx == oi,
       [&, oi](const CameraKeyframe& ck) {
         PhysicsObject& po = physicsObjects[oi];
@@ -6338,6 +6358,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
   // Non-simulated cloud lanes (lane id 2000+i)
   for (int ci = 0; ci < (int)clouds.size(); ++ci) {
     if (!clouds[ci] || clouds[ci]->simulatePhysics) continue;
+    if (clouds[ci]->uniRecord >= 0 && clouds[ci]->keyframes.empty() && selectedIdx != -(2 + ci)) continue;
     char clabel[32];
     std::snprintf(clabel, sizeof(clabel), "Cloud %d", ci);
     int d = drawKeyframeLane(clabel, 2000 + ci, clouds[ci]->keyframes, selectedIdx == -(2 + ci),
@@ -6383,8 +6404,8 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
 
     // Shaded region between start and stop
     if (recStartFrame >= 0 && recStopFrame >= 0 && recStartFrame < recStopFrame) {
-      float tS = (float)recStartFrame / denom;
-      float tE = (float)recStopFrame  / denom;
+      float tS = std::clamp(rulerT(recStartFrame), 0.0f, 1.0f);
+      float tE = std::clamp(rulerT(recStopFrame),  0.0f, 1.0f);
       dl->AddRectFilled(
         ImVec2(recPos.x + tS * sliderW, recPos.y),
         ImVec2(recPos.x + tE * sliderW, recPos.y + recBarH),
@@ -6394,15 +6415,15 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
     float yMid = recPos.y + recBarH * 0.5f;
 
     // Start marker (green triangle)
-    if (recStartFrame >= 0) {
-      float t = (float)recStartFrame / denom;
+    if (recStartFrame >= 0 && rulerT(recStartFrame) >= 0.0f && rulerT(recStartFrame) <= 1.0f) {
+      float t = rulerT(recStartFrame);
       float xPos = recPos.x + t * sliderW;
       dl->AddTriangleFilled(
         ImVec2(xPos - 5, yMid - 5),
         ImVec2(xPos + 5, yMid - 5),
         ImVec2(xPos,     yMid + 5),
         IM_COL32(50, 220, 50, 220));
-      if (std::abs(ImGui::GetMousePos().x - xPos) < 8 &&
+      if (lanesHovered && std::abs(ImGui::GetMousePos().x - xPos) < 8 &&
           std::abs(ImGui::GetMousePos().y - yMid) < 8) {
         ImGui::BeginTooltip();
         ImGui::Text("Rec Start @ frame %d", recStartFrame);
@@ -6417,15 +6438,15 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
     }
 
     // Stop marker (red triangle)
-    if (recStopFrame >= 0) {
-      float t = (float)recStopFrame / denom;
+    if (recStopFrame >= 0 && rulerT(recStopFrame) >= 0.0f && rulerT(recStopFrame) <= 1.0f) {
+      float t = rulerT(recStopFrame);
       float xPos = recPos.x + t * sliderW;
       dl->AddTriangleFilled(
         ImVec2(xPos - 5, yMid - 5),
         ImVec2(xPos + 5, yMid - 5),
         ImVec2(xPos,     yMid + 5),
         IM_COL32(220, 50, 50, 220));
-      if (std::abs(ImGui::GetMousePos().x - xPos) < 8 &&
+      if (lanesHovered && std::abs(ImGui::GetMousePos().x - xPos) < 8 &&
           std::abs(ImGui::GetMousePos().y - yMid) < 8) {
         ImGui::BeginTooltip();
         ImGui::Text("Rec Stop @ frame %d", recStopFrame);
@@ -6440,21 +6461,50 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
     }
   }
 
-  // ── Zoom, bottom-right as in a video editor:  -  [====o====]  + ──
-  // Right / + zooms in (fewer frames on the ruler); log scale, so each step is
-  // the same proportion. The buttons repeat while held.
+  ImGui::EndChild();
+  dl = ImGui::GetWindowDrawList();
+
+  // ── Bottom row, as in a video editor: a bar to move along the timeline under
+  // the ruler, then  -  [====o====]  +  to zoom. Right / + zooms in (fewer
+  // frames on the ruler); log scale, so each step is the same proportion. The
+  // buttons repeat while held.
   {
     const ImGuiStyle& st = ImGui::GetStyle();
-    const double lo = (double)std::max(2u, minDomain);
-    const double hi = std::max(lo * 2.0, 2000000.0);
+    const double lo = 10.0;
+    const double hi = std::max((double)minDomain * 2.0, 2000000.0);
     const float h = ImGui::GetFrameHeight();
     const float barW = Em(120);
     const float total = h + st.ItemInnerSpacing.x + barW + st.ItemInnerSpacing.x + h;
-    const float bottomY = ImGui::GetWindowHeight() - h - st.WindowPadding.y;
-    ImGui::SetCursorPos(ImVec2(ImGui::GetWindowContentRegionMax().x - total,
-                               std::max(ImGui::GetCursorPosY(), bottomY)));
+    const float zoomX = ImGui::GetWindowContentRegionMax().x - total;
+    const float rowY = ImGui::GetCursorPosY();
+
+    // Along the timeline. Full width of the ruler where the zoom control leaves room.
+    {
+      const ImVec2 wp = ImGui::GetWindowPos();
+      const float x0 = sliderPos.x;
+      const float x1 = std::min(sliderPos.x + sliderW, wp.x + zoomX - st.ItemSpacing.x);
+      const float sh = st.ScrollbarSize;
+      const float y0 = wp.y + rowY + (h - sh) * 0.5f;
+      ImS64 sv = (ImS64)timelineStart;
+      if (x1 > x0 + 20.0f &&
+          ImGui::ScrollbarEx(ImRect(x0, y0, x1, y0 + sh), ImGui::GetID("##tlalong"), ImGuiAxis_X, &sv,
+                             (ImS64)timelineFrames, (ImS64)domain, ImDrawFlags_RoundCornersAll)) {
+        timelineStart = (unsigned int)std::clamp<ImS64>(sv, 0, (ImS64)(domain - std::min(domain, timelineFrames)));
+      }
+    }
+
+    ImGui::SetCursorPos(ImVec2(zoomX, rowY));
     auto setFrames = [&](double f) {
-      timelineFrames = (unsigned int)std::lround(std::clamp(f, lo, hi));
+      const unsigned int was = timelineFrames;
+      const unsigned int now = (unsigned int)std::lround(std::clamp(f, lo, hi));
+      // Zoom about the playhead when it is on the ruler, else about the middle.
+      const bool onRuler = timelinePlayhead >= timelineStart && timelinePlayhead < timelineStart + was;
+      const double anchor = onRuler ? (double)timelinePlayhead : (double)timelineStart + 0.5 * (double)was;
+      const double frac = (anchor - (double)timelineStart) / (double)was;
+      timelineFrames = now;
+      timelineFit = now >= minDomain;
+      timelineStart = timelineFit ? 0u
+                    : (unsigned int)std::clamp(anchor - frac * (double)now, 0.0, (double)(minDomain - now));
     };
     ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
     if (ImGui::Button("-##tlzoomout", ImVec2(h, h))) setFrames(timelineFrames * 1.25);

@@ -1461,6 +1461,8 @@ public:
   // timelinePlayhead is the owned playhead used for scrubbing and keyframe
   // capture, so cameras can be keyframed before any simulation has run.
   unsigned int timelineFrames{300};
+  unsigned int timelineStart{0};      // first frame on the ruler
+  bool         timelineFit{true};     // the ruler shows the whole timeline (never zoomed inside it)
   unsigned int timelinePlayhead{0};
   // Continuous (sub-frame) playhead for CAMERA/keyframe playback only. The
   // integer timelinePlayhead drives the discrete recorded sim frames; sampling
