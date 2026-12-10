@@ -2253,8 +2253,12 @@ int main(int argc, char** argv) {
       for (int i = 0; i < (int)physicsObjects.size(); ++i) {
         if (physicsObjects[i].shaderType != ObjectType::BlackHole) continue;
         physicsObjects[i].renderedObject.lensMeshScale = 1.0f;
+        // Where the hole IS: its frame origin differenced first, its exact
+        // place inside the frame added after. "Bring to me" puts a body's
+        // place in that offset, and the lens used to ignore it.
         const dvec3 bh = physicsObjects[i].data.position;
-        const double dx = bh.x - camPos.x, dy = bh.y - camPos.y, dz = bh.z - camPos.z;
+        const dvec3 bo = physicsObjects[i].localOffset;
+        const double dx = (bh.x - camPos.x) + bo.x, dy = (bh.y - camPos.y) + bo.y, dz = (bh.z - camPos.z) + bo.z;
         const double D  = std::sqrt(dx*dx + dy*dy + dz*dz);
         if (D < 1e-9) continue;
         const double th = std::asin(std::min(1.0,
@@ -2291,7 +2295,8 @@ int main(int argc, char** argv) {
         for (int k = 0; k < gLfCount; ++k) {
           const auto&  po = physicsObjects[holes[(size_t)k].second];
           const dvec3  bh = po.data.position;
-          const double dx = bh.x - camPos.x, dy = bh.y - camPos.y, dz = bh.z - camPos.z;
+          const dvec3  bo = po.localOffset;
+          const double dx = (bh.x - camPos.x) + bo.x, dy = (bh.y - camPos.y) + bo.y, dz = (bh.z - camPos.z) + bo.z;
           const double D  = std::sqrt(dx*dx + dy*dy + dz*dz);
           gLfHoleRelD[k][0] = dx; gLfHoleRelD[k][1] = dy; gLfHoleRelD[k][2] = dz;
           const double nx = dx / D, ny = dy / D, nz = dz / D;
