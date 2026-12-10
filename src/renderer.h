@@ -1563,6 +1563,12 @@ public:
   UniListed ghostSel;
   bool      ghostSelActive{false};
   bool      universeRegenPending{false};
+  // A generated body asked for by name while it is not loaded: the pool makes
+  // it real wherever you are (uniPinActive), and a Travel waiting on that
+  // starts once it is (uniPinTravel).
+  UniListed uniPin;
+  bool      uniPinActive{false}, uniPinTravel{false};
+  int       uniPinWait{0};
   bool      universeSelected{false};   // the Universe row itself: the inspector shows its settings button
   int   sceneCursor{-1};            // the row the search's arrows are on (same ids as selectedIdx)
   bool  sceneCursorScroll{false};

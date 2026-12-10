@@ -503,6 +503,16 @@ void Renderer::ApplyTravelPose(const TravelPose& p) {
 // approach is exact at any distance (see "Large-world coordinates").
 void Renderer::StepExploreTravel(std::vector<PhysicsObject>& physicsObjects,
                                  std::vector<std::unique_ptr<CloudObject>>& clouds) {
+  // A Travel to a body that was not loaded starts when the pool has made it.
+  if (uniPinTravel) {
+    int found = -1;
+    for (int i = 0; i < (int)physicsObjects.size(); ++i) {
+      const PhysicsObject& o = physicsObjects[(size_t)i];
+      if (o.isUniverseSlot() && o.uniActive && o.uniRecord == uniPin.rec && o.uniGalaxy == uniPin.gal && o.uniContent == uniPin.key) { found = i; break; }
+    }
+    if (found >= 0) { travelPendObj = found; travelPendCloud = -1; exploreTravelRequest = 1; uniPinTravel = false; }
+    else if (++uniPinWait > 240 || !paused) uniPinTravel = false;
+  }
   // No travelling while the simulation plays: pause first.
   const int req = paused ? exploreTravelRequest : 0;
   exploreTravelRequest = 0;
@@ -1041,14 +1051,18 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
   selGhost[1] = selG >= 0 ? G(selG).gal : -1;
   selGhost[2] = selG >= 0 ? G(selG).key : -1;
   if (selG >= 0) {
-    // Not loaded: nothing to preview, lock to or fly a path at. Either travel
-    // jumps there, and it loads on arrival.
+    // Not loaded: nothing to preview. Travel has it loaded first and then
+    // flies there as to anything else; fast travel jumps, and it loads on arrival.
     const UniListed& u = G(selG);
     mapFocusActive = true;
     mapFocusName   = u.name;
     mapFocusOrigin = u.origin;
     mapFocusOffset = u.offset;
-    if (paused && (travel || travelSlow)) {
+    if (paused && travelSlow) {
+      uniPin = u; uniPinActive = true; uniPinTravel = true; uniPinWait = 0;
+      CloseExploreSearch();
+    } else if (paused && travel) {
+      uniPin = u; uniPinActive = true; uniPinTravel = false;      // kept loaded so it is there on arrival
       travelBackActive = exploreTravelActive = false;
       PushTravelBack();
       travelBackHintAt = ImGui::GetTime();

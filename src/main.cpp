@@ -1002,6 +1002,22 @@ static void UpdateUniverseContents(std::vector<PhysicsObject>& objects,
   // A body the user has put somewhere is real wherever that is, whatever the
   // rules above made of the place the seed gave it. That is what lets one be
   // brought here from a galaxy that is nowhere near.
+  if (renderer.uniPinActive) {
+    const UniListed& u = renderer.uniPin;
+    const UniBodyEdit* e = FindUniEdit(u.rec, u.gal, u.key);
+    bool have = (e && e->deleted) || u.rec < 0 || u.rec >= (int)records.size();
+    for (const Want& t : want) if (t.rec == u.rec && t.gal == u.gal && t.content.key == u.key) { have = true; break; }
+    if (!have)
+      for (const Cand& cd : near) {
+        if (cd.rec != u.rec || cd.gal != u.gal) continue;
+        GalaxyContent gc;
+        if (UniContentFor(*cd.c, records[(size_t)u.rec], u.key, gc)) {
+          if ((int)want.size() >= pool && !want.empty()) want.pop_back();
+          want.push_back({u.rec, u.gal, gc, cd.c});
+        }
+        break;
+      }
+  }
   if (gUniEdits) {
     int pins = 0;
     for (const UniBodyEdit& e : *gUniEdits) {
