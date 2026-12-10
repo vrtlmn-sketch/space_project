@@ -307,6 +307,7 @@ private:
   bool         showSpawnPanel{false};
   bool         showScenePanel{false};
   bool         showProjectPanel{false};
+  bool         showSpawnPopup{false};     // the "Spawn New" popout
   bool         showQuitDialog{false};
   bool         quitConfirmed{false};
   bool         escKeyPressed{false};

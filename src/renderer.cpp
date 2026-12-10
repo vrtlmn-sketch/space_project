@@ -3688,14 +3688,12 @@ void Renderer::DrawUI(std::vector<PhysicsObject>& physicsObjects, std::vector<st
     ImGuiID dock_center_bottom;
     ImGui::DockBuilderSplitNode(dock_main, ImGuiDir_Down, 0.33f, &dock_center_bottom, &dock_main);
 
-    // Left column: Spawn / Scene / Cinematic View
-    ImGuiID dock_left_bottom, dock_left_mid;
+    // Left column: Scene / Cinematic View (spawning is a popout: "Spawn New")
+    ImGuiID dock_left_bottom;
     ImGui::DockBuilderSplitNode(dock_left, ImGuiDir_Down, 0.31f, &dock_left_bottom, &dock_left);
-    ImGui::DockBuilderSplitNode(dock_left, ImGuiDir_Down, 0.46f, &dock_left_mid, &dock_left);
 
     ImGui::DockBuilderDockWindow("Controls",           dock_top);
-    ImGui::DockBuilderDockWindow("Spawn",              dock_left);
-    ImGui::DockBuilderDockWindow("Scene",              dock_left_mid);
+    ImGui::DockBuilderDockWindow("Scene",              dock_left);
     ImGui::DockBuilderDockWindow("Cinematic View",     dock_left_bottom);
     // Inspector + Rendering Settings share one node as tabs
     ImGui::DockBuilderDockWindow("Inspector",          dock_right);
@@ -6884,8 +6882,16 @@ void Renderer::DrawUniversePanel() {
 // DrawSpawnPanel  (docked left-top — spawn tools)
 // ─────────────────────────────────────────────────────────────────────────────
 void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
-  ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse;
-  ImGui::Begin("Spawn", nullptr, flags);
+  // A popout in the middle of the screen, opened by "Spawn New" in the Scene
+  // panel, and put away again by anything that spawns or opens a creator.
+  if (!showSpawnPopup) return;
+  {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(Em(420), Em(560)), ImGuiCond_Appearing);
+  }
+  ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings;
+  if (!ImGui::Begin("Spawn New", &showSpawnPopup, flags)) { ImGui::End(); return; }
 
   if (ImGui::BeginTabBar("SpawnTabs")) {
 
@@ -6894,8 +6900,10 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
       ImGui::TextWrapped("A universe is a container that generates its own contents "
                          "from a seed, optionally anchored to real astronomical data.");
       ImGui::Spacing();
-      if (ImGui::Button("Universe Generator", ImVec2(-1, 0)))
+      if (ImGui::Button("Universe Generator", ImVec2(-1, 0))) {
         showUniversePanel = true;
+        showSpawnPopup = false;
+      }
       ImGui::TextDisabled("Opens the full generator in its own window.");
       ImGui::EndTabItem();
     }
@@ -7021,6 +7029,7 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
       if (ImGui::Button("Spawn", ImVec2(-1, 0))) {
         if (cb.spawnPhysicsObject) cb.spawnPhysicsObject(spawnForm);
         spawnForm.placeInFront = true;   // back to the default for the next spawn
+        showSpawnPopup = false;
       }
       if (!canSpawn) {
         ImGui::EndDisabled();
@@ -7030,6 +7039,7 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
         ghostDragActive = !ghostDragActive;
         if (ghostDragActive) {
           ghostX = spawnForm.posX; ghostY = spawnForm.posY; ghostZ = spawnForm.posZ;
+          showSpawnPopup = false;          // out of the way of the viewport
         }
       }
       if (ghostDragActive)
@@ -7046,8 +7056,10 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
       ImGui::TextWrapped("Make a galaxy, sculpt a shape, or load a formation file, "
                          "with a preview and the cloud's look settings.");
       ImGui::Spacing();
-      if (ImGui::Button("Create Cloud...", ImVec2(-1, 0)))
+      if (ImGui::Button("Create Cloud...", ImVec2(-1, 0))) {
         showProceduralGen = true;
+        showSpawnPopup = false;
+      }
       ImGui::EndTabItem();
     }
 
@@ -7072,6 +7084,7 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
         cam.fov      = camSpawnFov;
         sceneCameras.push_back(cam);
         selectedIdx  = CameraSentinel((int)sceneCameras.size() - 1);
+        showSpawnPopup = false;
       }
       ImGui::Spacing();
       if (ImGui::Button("Spawn at Freecam", ImVec2(-1, 0))) {
@@ -7083,6 +7096,7 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
                                gCamAnchor[2] - cameraTranslate[2]);
         cam.rotationDeg = { pitch * r2d, rotation * r2d, roll * r2d };
         cam.fov        = zoom;
+        showSpawnPopup = false;
         sceneCameras.push_back(cam);
         selectedIdx    = CameraSentinel((int)sceneCameras.size() - 1);
       }
@@ -7153,9 +7167,8 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     scenePanelPos[0] = sp.x; scenePanelPos[1] = sp.y;
     scenePanelSize[0] = ss.x; scenePanelSize[1] = ss.y; }
 
-  // Project (name / image / save / load live in the Project panel)
-  if (ImGui::Button("Project...")) showProjectPanel = true;
-  ImGui::SameLine();
+  if (ImGui::Button("Spawn New", ImVec2(-1.0f, ImGui::GetFrameHeight() * 1.5f))) showSpawnPopup = !showSpawnPopup;
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("Add a universe, an object, a cloud or a camera");
   ImGui::TextDisabled("%s (%zu objects)", projectNameBuf, physicsObjects.size());
 
   ImGui::Separator();
