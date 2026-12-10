@@ -6883,33 +6883,39 @@ void Renderer::DrawUniversePanel() {
 // ─────────────────────────────────────────────────────────────────────────────
 void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
   // A popout in the middle of the screen, opened by "Spawn New" in the Scene
-  // panel, and put away again by anything that spawns or opens a creator.
+  // panel: four buttons. Universe and Cloud go straight to their own creator
+  // windows; Object and Camera open theirs here, in place of the buttons.
+  // Anything that spawns or opens a creator puts it away again.
   if (!showSpawnPopup) return;
   {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(Em(420), Em(560)), ImGuiCond_Appearing);
-  }
-  ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings;
-  if (!ImGui::Begin("Spawn New", &showSpawnPopup, flags)) { ImGui::End(); return; }
-
-  if (ImGui::BeginTabBar("SpawnTabs")) {
-
-    // ── Universe tab — the generator is a floating panel of its own ──
-    if (ImGui::BeginTabItem("Universe")) {
-      ImGui::TextWrapped("A universe is a container that generates its own contents "
-                         "from a seed, optionally anchored to real astronomical data.");
-      ImGui::Spacing();
-      if (ImGui::Button("Universe Generator", ImVec2(-1, 0))) {
-        showUniversePanel = true;
-        showSpawnPopup = false;
-      }
-      ImGui::TextDisabled("Opens the full generator in its own window.");
-      ImGui::EndTabItem();
+    // The forms get a fixed, comfortable width and whatever height their
+    // contents need (the object form grows and shrinks with its type).
+    if (spawnPage != 0) {
+      const float w = spawnPage == 1 ? Em(440) : Em(380);
+      ImGui::SetNextWindowSizeConstraints(ImVec2(w, 0.0f), ImVec2(w, vp->WorkSize.y * 0.9f));
     }
+  }
+  ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings |
+                           ImGuiWindowFlags_AlwaysAutoResize;
+  // A window of its own per page, so each opens centred at its own size.
+  const char* title = spawnPage == 1 ? "New Object" : spawnPage == 2 ? "New Camera" : "Spawn New";
+  if (!ImGui::Begin(title, &showSpawnPopup, flags)) { ImGui::End(); return; }
 
-    // ── Physics Object tab ──
-    if (ImGui::BeginTabItem("Object")) {
+  if (spawnPage == 0) {
+    const ImVec2 bs(Em(220), ImGui::GetFrameHeight() * 1.6f);
+    if (ImGui::Button("Universe", bs)) { showUniversePanel = true; showSpawnPopup = false; }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Opens the universe generator: galaxies and their contents from a seed");
+    if (ImGui::Button("Object", bs)) spawnPage = 1;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("A planet, star, black hole, nebula, small body or model");
+    if (ImGui::Button("Cloud", bs)) { showProceduralGen = true; showSpawnPopup = false; }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Opens the cloud creator: a galaxy, a sculpted shape or a formation file");
+    if (ImGui::Button("Camera", bs)) spawnPage = 2;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("A viewpoint you can frame, keyframe and view in the secondary window");
+  } else {
+    // ── Object ──
+    if (spawnPage == 1) {
       PropLabel("Name");
       ImGui::InputText("##Name##sp", spawnForm.name, sizeof(spawnForm.name));
       {
@@ -7044,27 +7050,10 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
       }
       if (ghostDragActive)
         ImGui::TextColored(ImVec4(0.2f, 0.8f, 1.0f, 1.0f), "Click viewport to place");
-      ImGui::EndTabItem();
     }
 
-    // ── Cloud tab ──
-    // Clouds are made in one place now: the creator window (Galaxy, Sculpt or
-    // File), which previews the cloud and holds its appearance settings. This
-    // tab used to have its own file picker, temperature and render mode beside
-    // a button to that window, which made three ways to spawn across two places.
-    if (ImGui::BeginTabItem("Cloud")) {
-      ImGui::TextWrapped("Make a galaxy, sculpt a shape, or load a formation file, "
-                         "with a preview and the cloud's look settings.");
-      ImGui::Spacing();
-      if (ImGui::Button("Create Cloud...", ImVec2(-1, 0))) {
-        showProceduralGen = true;
-        showSpawnPopup = false;
-      }
-      ImGui::EndTabItem();
-    }
-
-    // ── Camera tab ──
-    if (ImGui::BeginTabItem("Camera")) {
+    // ── Camera ──
+    if (spawnPage == 2) {
       static float camSpawnPos[3] = { 0.0f, 0.0f, -3.0f };
       static float camSpawnFov    = 45.0f;
       ImGui::TextWrapped("A viewpoint you can frame, keyframe and view in the "
@@ -7101,10 +7090,7 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
         selectedIdx    = CameraSentinel((int)sceneCameras.size() - 1);
       }
       ImGui::TextDisabled("%zu camera(s) in scene", sceneCameras.size());
-      ImGui::EndTabItem();
     }
-
-    ImGui::EndTabBar();
   }
   ImGui::End();
 }
@@ -7167,7 +7153,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     scenePanelPos[0] = sp.x; scenePanelPos[1] = sp.y;
     scenePanelSize[0] = ss.x; scenePanelSize[1] = ss.y; }
 
-  if (ImGui::Button("Spawn New", ImVec2(-1.0f, ImGui::GetFrameHeight() * 1.5f))) showSpawnPopup = !showSpawnPopup;
+  if (ImGui::Button("Spawn New", ImVec2(-1.0f, ImGui::GetFrameHeight() * 1.5f))) { showSpawnPopup = !showSpawnPopup; spawnPage = 0; }
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("Add a universe, an object, a cloud or a camera");
   ImGui::TextDisabled("%s (%zu objects)", projectNameBuf, physicsObjects.size());
 

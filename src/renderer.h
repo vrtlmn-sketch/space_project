@@ -308,6 +308,7 @@ private:
   bool         showScenePanel{false};
   bool         showProjectPanel{false};
   bool         showSpawnPopup{false};     // the "Spawn New" popout
+  int          spawnPage{0};              // 0 the four buttons, 1 the object form, 2 the camera form
   bool         showQuitDialog{false};
   bool         quitConfirmed{false};
   bool         escKeyPressed{false};
