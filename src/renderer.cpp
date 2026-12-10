@@ -2032,6 +2032,9 @@ bool Renderer::UpdateInputs() {
     if (glfwGetKey(window, GLFW_KEY_PERIOD) == GLFW_PRESS) droll  += rollStep;
     // A two-finger twist on the trackpad rolls by the angle the fingers turned.
     droll += gesture::TakeRotation();
+    // A pinch zooms as the scroll does, through the same easing: spreading
+    // the fingers to twice as far apart is worth four scroll notches in.
+    if (const float pz = gesture::TakeZoom(); pz != 0.0f && !io.WantCaptureMouse) zoomScrollAccum += (double)pz * 4.0;
     if (dyaw != 0 || dpitch != 0 || droll != 0)
       rotateCamera(dyaw, dpitch, droll);
 

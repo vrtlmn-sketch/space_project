@@ -9,6 +9,7 @@ extern "C" {
 #include "wl/pointer-gestures-unstable-v1-client-protocol.h"
 }
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -24,9 +25,13 @@ wl_pointer*                   gPointer  = nullptr;
 zwp_pointer_gestures_v1*      gGestures = nullptr;
 zwp_pointer_gesture_pinch_v1* gPinch    = nullptr;
 double                        gTwist    = 0.0;      // radians not yet taken
+double                        gZoom     = 0.0;      // doublings not yet taken
+double                        gScale    = 1.0;      // the pinch's scale at its last event (it is absolute per gesture)
 
-void pinchBegin(void*, zwp_pointer_gesture_pinch_v1*, uint32_t, uint32_t, wl_surface*, uint32_t) {}
-void pinchUpdate(void*, zwp_pointer_gesture_pinch_v1*, uint32_t, wl_fixed_t, wl_fixed_t, wl_fixed_t, wl_fixed_t rotation) {
+void pinchBegin(void*, zwp_pointer_gesture_pinch_v1*, uint32_t, uint32_t, wl_surface*, uint32_t) { gScale = 1.0; }
+void pinchUpdate(void*, zwp_pointer_gesture_pinch_v1*, uint32_t, wl_fixed_t, wl_fixed_t, wl_fixed_t scale, wl_fixed_t rotation) {
+  const double sc = wl_fixed_to_double(scale);
+  if (sc > 1e-3 && gScale > 1e-3) { gZoom += std::log2(sc / gScale); gScale = sc; }
   gTwist += wl_fixed_to_double(rotation) * 3.14159265358979323846 / 180.0;
 }
 void pinchEnd(void*, zwp_pointer_gesture_pinch_v1*, uint32_t, uint32_t, int32_t) {}
@@ -80,11 +85,19 @@ float TakeRotation() {
   gTwist = 0.0;
   return r;
 }
+float TakeZoom() {
+  if (!gDisplay || !gQueue) return 0.0f;
+  wl_display_dispatch_queue_pending(gDisplay, gQueue);
+  const float z = (float)gZoom;
+  gZoom = 0.0;
+  return z;
+}
 }
 
 #else
 namespace gesture {
 void  Init(GLFWwindow*) {}
 float TakeRotation() { return 0.0f; }
+float TakeZoom() { return 0.0f; }
 }
 #endif
