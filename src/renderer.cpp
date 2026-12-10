@@ -1,4 +1,5 @@
 #include "renderer.h"
+#include "gestureInput.h"
 #include "lensForward.h"
 #include "dynamics.h"
 #include "physicsObject.h"
@@ -69,6 +70,7 @@ bool Renderer::InitWindow(
   // Register scroll callback for FOV zoom
   g_scrollReceiver = this;
   glfwSetScrollCallback(window, scrollCallback);
+  gesture::Init(window);
 
   int fbw, fbh;
   glfwGetFramebufferSize(window, &fbw, &fbh);
@@ -2028,6 +2030,8 @@ bool Renderer::UpdateInputs() {
     }
     if (glfwGetKey(window, GLFW_KEY_COMMA)  == GLFW_PRESS) droll  -= rollStep;
     if (glfwGetKey(window, GLFW_KEY_PERIOD) == GLFW_PRESS) droll  += rollStep;
+    // A two-finger twist on the trackpad rolls by the angle the fingers turned.
+    droll += gesture::TakeRotation();
     if (dyaw != 0 || dpitch != 0 || droll != 0)
       rotateCamera(dyaw, dpitch, droll);
 
