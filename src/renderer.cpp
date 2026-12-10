@@ -4384,7 +4384,7 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
     if      (bestIdx   >= 0) { selectedIdx = bestIdx;           highlightMode = 0; focusInspectorNext = true; }
     else if (bestCloud >= 0) { selectedIdx = -(bestCloud + 2);  highlightMode = 0; focusInspectorNext = true; }
     if (bestIdx >= 0 || bestCloud >= 0) gSceneScrollFrame = ImGui::GetFrameCount();
-    else                     { selectedIdx = -1;                highlightMode = 0; ghostSelActive = false; }
+    else                     { selectedIdx = -1;                highlightMode = 0; ghostSelActive = false; universeSelected = false; }
   }
 }
 
@@ -6653,7 +6653,13 @@ void Renderer::DrawUniversePanel() {
   if (!showUniversePanel) return;
   ImGui::SetNextWindowSize(ImVec2(Em(460), Em(760)), ImGuiCond_FirstUseEver);
   if (!ImGui::Begin("Universe Generator", &showUniversePanel)) { ImGui::End(); return; }
+  DrawUniverseSettings();
+  ImGui::End();
+}
 
+// The universe's settings themselves: in their own window when making one from
+// Spawn New, and in the inspector when the Universe row is selected.
+void Renderer::DrawUniverseSettings() {
     auto todo = [&]() {
       ImGui::SameLine();
       ImGui::TextColored(ImVec4(0.85f, 0.65f, 0.25f, 1.0f), "(not implemented)");
@@ -6888,8 +6894,6 @@ void Renderer::DrawUniversePanel() {
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextDisabled("Everything above is still mockup — the live controls are at the top.");
-
-  ImGui::End();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -7313,9 +7317,15 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
           clouds[-(selectedIdx + 2)] && clouds[-(selectedIdx + 2)]->universeMember)))
       ImGui::SetNextItemOpen(true);                       // what was clicked is in here
     if (searching) ImGui::SetNextItemOpen(true);          // a search looks inside it too
+    if (selectedIdx != -1 || ghostSelActive) universeSelected = false;
     universeOpen = ImGui::TreeNodeEx("##universeNode",
-                       ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth,
+                       ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow |
+                       (universeSelected ? ImGuiTreeNodeFlags_Selected : 0),
                        "Universe   %d galaxies, %d bodies", universeCount, universeBodies);
+    // The arrow folds it; the row itself selects it, and its settings are in the inspector.
+    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
+      universeSelected = true; selectedIdx = -1; ghostSelActive = false; highlightMode = 0; focusInspectorNext = true;
+    }
     // Drop a cloud row here to make it a universe member. Membership is a tag,
     // not a transform parent (the universe IS the coordinate space), so joining
     // never moves the object.
@@ -7326,10 +7336,6 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
           clouds[di]->universeMember = true;
       }
       ImGui::EndDragDropTarget();
-    }
-    if (universeOpen) {
-      ImGui::SameLine();
-      if (ImGui::Button("Settings##uninode")) showUniversePanel = true;
     }
   }
 
@@ -7819,6 +7825,24 @@ static void DrawSurfaceEditor(SurfaceRecipe& r, bool small) {
 void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, const SceneCallbacks& cb) {
   ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse;
   ImGui::Begin("Inspector", nullptr, flags);
+
+  // ── The universe itself ──
+  if (selectedIdx != -1 || ghostSelActive) universeSelected = false;
+  if (universeSelected) {
+    int galaxies = 0, bodies = 0;
+    for (const auto& cl : clouds) if (cl && cl->universeMember) ++galaxies;
+    for (const auto& o : physicsObjects) if (o.isUniverseSlot() && o.uniActive) ++bodies;
+    if (galaxies == 0) universeSelected = false;
+    else {
+      ImGui::TextColored(ImVec4(0.20f, 0.70f, 1.00f, 1.00f), "Universe");
+      ImGui::Separator();
+      ImGui::TextDisabled("%d galaxies, %d bodies loaded", galaxies, bodies);
+      ImGui::Spacing();
+      DrawUniverseSettings();
+      ImGui::End();
+      return;
+    }
+  }
 
   // ── A generated body that is not loaded ──
   // Chosen from the Scene list or a search. There is no object to edit, only

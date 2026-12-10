@@ -757,6 +757,7 @@ private:
   void DockBesideInspector();
   void DrawSpawnPanel(const SceneCallbacks& cb);
   void DrawUniversePanel();
+  void DrawUniverseSettings();
   void DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, const SceneCallbacks& cb);
   void DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, const SceneCallbacks& cb);
   void DrawGhostObject();
@@ -1561,6 +1562,7 @@ public:
   // select, so the inspector shows this until it is (then it becomes the selection).
   UniListed ghostSel;
   bool      ghostSelActive{false};
+  bool      universeSelected{false};   // the Universe row itself: the inspector shows its settings button
   int   sceneCursor{-1};            // the row the search's arrows are on (same ids as selectedIdx)
   bool  sceneCursorScroll{false};
   bool  sceneSearchActive{false};   // it has the keyboard (so Esc clears it, not quits)
