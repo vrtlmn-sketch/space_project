@@ -258,7 +258,16 @@ void main() {
             if (uDustWeave > 0.0) {
                 float pat  = fbm3w(vDustO + pc.x * vDustU + pc.y * vDustV);
                 float win  = (1.0 - r2) * (1.0 - r2);
-                float wove = win * smoothstep(0.40, 0.72, pat) * 2.4;
+                // Veins: thin creases at a sixth of the lane scale, which only
+                // show where the broad pattern is already near its edge.
+                vec3  pv   = (vDustO + pc.x * vDustU + pc.y * vDustV) * 5.3 + 7.1;
+                float vein = 1.0 - abs(2.0 * vnoise3(pv) - 1.0);
+                pat += 0.2 * (vein - 0.62);
+                // A wide, gentle ramp: most of a lane is thin dust that only
+                // warms what is behind it, and the dark part is its middle.
+                float ramp = smoothstep(0.28, 0.82, pat);
+                ramp = mix(ramp, ramp * ramp, 0.6);
+                float wove = win * ramp * 2.4;
                 dens = mix(dens, wove, uDustWeave);
             }
             if (dens <= 0.001) discard;

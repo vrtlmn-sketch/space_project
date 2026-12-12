@@ -332,6 +332,7 @@ public:
   float cineStarSize{1.0f};      // artistic scale on resolved star-core sprites
   float cineDepth{0.0f};         // distance falloff exponent for this cloud's light (0 = off)
   float cineDepthRef{1.0f};      // distance at which that falloff starts (see Renderer::DepthRef)
+  float weaveAxis[4]{0.0f, 0.0f, 1.0f, 1.0f};   // spin axis and c/a as they were when the identities froze
   float cineDustWeave{0.0f};     // Filaments look: dust carved from one shared pattern (cloudFrag)
   float cineDepthOut{0.0f};      // 0 with the camera among this cloud's stars, 1 well outside it
   int   hostCloud{-1};

@@ -1278,6 +1278,7 @@ void RenderedObject::renderCloudDustDensity(const double cameraTranslate[3], con
   glUniform1i(ulocCached(program, "uDensityOnly"), 1);
   glUniform1f(ulocCached(program, "uHashScale"),   hashScale);   // per-object; the program is shared
   glUniform3f(ulocCached(program, "uDustAxis"), dustAxis[0], dustAxis[1], dustAxis[2]);
+    glUniform4f(ulocCached(program, "uWeaveAxis"), weaveAxis[0], weaveAxis[1], weaveAxis[2], weaveAxis[3]);
   glUniform1f(ulocCached(program, "uDustFlatten"), dustFlatten);
   glUniform1f(ulocCached(program, "uDustScaleH"),  dustScaleH);
   glUniform1f(ulocCached(program, "uDustAxisQ"),   dustAxisQ);
@@ -3116,6 +3117,7 @@ void RenderedObject::uploadCloudFrameUniforms(const double cameraTranslate[3], i
   setCloudPlacementUniforms(cameraTranslate);
   {
     glUniform3f(ulocCached(program, "uDustAxis"), dustAxis[0], dustAxis[1], dustAxis[2]);
+    glUniform4f(ulocCached(program, "uWeaveAxis"), weaveAxis[0], weaveAxis[1], weaveAxis[2], weaveAxis[3]);
     glUniform1f(ulocCached(program, "uDustFlatten"), dustFlatten);
     glUniform1f(ulocCached(program, "uDustScaleH"),  dustScaleH);
     glUniform1f(ulocCached(program, "uDustAxisQ"),   dustAxisQ);
@@ -3418,6 +3420,11 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       glBufferData(GL_ARRAY_BUFFER, UVObjectMeshBuffer.size()*sizeof(float),
                    UVObjectMeshBuffer.data(), GL_STATIC_DRAW);
       hashScale = std::max(cloudRmsRadius * 0.04f, 1e-6f);
+      // The Filaments pattern lives in these frozen positions, so it is wound
+      // about the axis they had. Following the live measurement instead moves
+      // the whole pattern a little on every physics step, most at the rim.
+      weaveAxis[0] = dustAxis[0]; weaveAxis[1] = dustAxis[1]; weaveAxis[2] = dustAxis[2];
+      weaveAxis[3] = dustAxisQ;
       hashDirty = false;
     }
   }

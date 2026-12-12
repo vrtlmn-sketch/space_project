@@ -65,6 +65,7 @@ uniform float uViewportH;          // framebuffer height (px) → perspective du
 uniform float uSpriteRefH;
 uniform float uResolvedCut;        // only stars brighter than this draw as sharp cores
 uniform float uDepthG;            // distance falloff exponent for this cloud's light (0 = off)
+uniform vec4  uWeaveAxis;         // xyz spin axis, w = c/a, captured with the frozen identities
 uniform float uDustWeave;         // Filaments look, 0 = each puff its own shape
 uniform float uDepthOut;          // 0 among this cloud's stars, 1 well outside it
 uniform float uDepthRef;          // distance the falloff starts at (Renderer::CloudDepthRef)
@@ -479,6 +480,18 @@ void main() {
     // and the sprites stay small (fast). The frag carves each into a wisp and, drawn
     // last, they COVER the stars behind them in the dense cores.
     float lane = dustLane(idPos, idScale);
+    // Filaments: WHICH stars carry dust is asked in the same wound frame the
+    // pattern is carved in (below), so a dusty region is drawn out along the
+    // rotation into a lane instead of staying the island the field makes.
+    if (uDustWeave > 0.0 && uDustStrength > 0.0) {
+      vec3  wAx = frozen ? uWeaveAxis.xyz : uDustAxis;
+      float wQ  = frozen ? uWeaveAxis.w   : uDustAxisQ;
+      vec3  wr  = idPos - dot(idPos, wAx) * wAx;
+      float wps = 3.0 * (1.0 - wQ) * log(max(length(wr) / idScale, 1.0));
+      float wc  = cos(wps), ws = sin(wps);
+      vec3  wp  = idPos * wc + cross(wAx, idPos) * ws + wAx * dot(wAx, idPos) * (1.0 - wc);
+      lane = mix(lane, dustLane(wp, idScale), uDustWeave);
+    }
     if (uDustStrength > 0.0 && lane > 0.04 && gl_Position.w > 1e-4) {
       vDust = lane;
       vSeed = hash11(id * 9.1 + 4.0) * 20.0;
@@ -506,11 +519,11 @@ void main() {
       // wisps and nothing here asks what kind of galaxy this is.
       if (uDustWeave > 0.0) {
         vec3  hF   = idPos / idScale;
-        vec3  ax   = uDustAxis;
+        vec3  ax   = frozen ? uWeaveAxis.xyz : uDustAxis;
         vec3  hr   = hF - dot(hF, ax) * ax;
         float rl   = length(hr);
         float rho  = max(rl, 1.0);
-        float flat_ = 1.0 - uDustAxisQ;
+        float flat_ = 1.0 - (frozen ? uWeaveAxis.w : uDustAxisQ);
         float wind = 3.0 * flat_;
         float psi  = wind * log(rho);
         // the sprite's half-size in pattern units, and its screen axes in the cloud's frame
