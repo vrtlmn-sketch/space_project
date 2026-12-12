@@ -1067,7 +1067,12 @@ void Renderer::DrawNebula(PhysicsObject& obj, const std::vector<CloudParticle>* 
   // A nebula is part of the galaxy's diffuse light, so its emission sits on the
   // star-field scale like the haze and the glowing gas (see renderMesh).
   ro.cineStarFieldGain = StarScaleGain();
+  // The far plane follows the nearest surface, so from beside a planet a
+  // nebula a thousand light-years off lies beyond it and was clipped away
+  // whole. Clamp instead, as the clouds do; this draw does not depth-test.
+  glEnable(GL_DEPTH_CLAMP);
   ro.renderMesh(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight);
+  glDisable(GL_DEPTH_CLAMP);
 }
 
 void Renderer::EndNebulaPass() {
@@ -5698,6 +5703,10 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
           "Darker corners, as a real lens gives.");
     ppRow("Edge Aberration", "##ppab",    &ppAberration,
           "Colour fringing that grows toward the edges of the frame.\nCosts a little: the picture is sampled three times.");
+    ppRow("Edge Softness",   "##ppsoft",  &ppEdgeSoft,
+          "Points smear outward toward the edges of the frame, as a\nreal lens does. Costs a little: four more samples.");
+    ppRow("Spike Variation", "##ppspk",   &ppSpikeVary,
+          "Diffraction spikes bend and shorten toward the edges of the\nframe, so no two stars carry exactly the same cross.");
   }
 
   // ── Background & Grid ──────────────────────────────────────────────────────
@@ -11235,6 +11244,7 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
         glUniform1f(spkLocDecayPerTexel, decayPerTexel * (len / std::max(fLen, 1.0f)));
         glUniform1f(spkLocLength, fLen);
         glUniform1f(spkLocChroma, spikeChroma);
+        glUniform1f(glGetUniformLocation(spikeProgram, "uEdgeVary"), ppSpikeVary);
         glUniform1i(spkLocTex, 0);
         for (int pass = 0; pass < 3; pass++) {
           GLuint dst = spikeTmp[pass & 1];
@@ -11349,6 +11359,7 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
   glUniform1f(glGetUniformLocation(tonemapProgram, "uSkyGlow"),    ppSkyGlow);
   glUniform1f(glGetUniformLocation(tonemapProgram, "uVignette"),   ppVignette);
   glUniform1f(glGetUniformLocation(tonemapProgram, "uAberration"), ppAberration);
+  glUniform1f(glGetUniformLocation(tonemapProgram, "uEdgeSoft"),   ppEdgeSoft);
   glUniform1f(glGetUniformLocation(tonemapProgram, "uGrainSeed"),  (float)(aeFrameCounter % 1024ull));
   // RT star cores feed the (shared) spike source less energy than the raster's
   // larger sprites, so RT gets a fixed boost to read as the same population.

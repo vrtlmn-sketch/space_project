@@ -1915,6 +1915,8 @@ int main(int argc, char** argv) {
     renderer.ppSkyGlow          = s.ppSkyGlow;
     renderer.ppVignette         = s.ppVignette;
     renderer.ppAberration       = s.ppAberration;
+    renderer.ppSpikeVary        = s.ppSpikeVary;
+    renderer.ppEdgeSoft         = s.ppEdgeSoft;
     renderer.starStreak         = s.starStreak;
     renderer.reflGlareLimit     = s.reflGlareLimit;
     renderer.nearStarStops      = s.nearStarStops;
@@ -2341,6 +2343,8 @@ int main(int argc, char** argv) {
     s.ppSkyGlow          = renderer.ppSkyGlow;
     s.ppVignette         = renderer.ppVignette;
     s.ppAberration       = renderer.ppAberration;
+    s.ppSpikeVary        = renderer.ppSpikeVary;
+    s.ppEdgeSoft         = renderer.ppEdgeSoft;
     s.starStreak         = renderer.starStreak;
     s.reflGlareLimit     = renderer.reflGlareLimit;
     s.nearStarStops      = renderer.nearStarStops;

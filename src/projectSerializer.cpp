@@ -440,6 +440,8 @@ bool ProjectSerializer::Save(const std::string& path,
     if (settings.ppSkyGlow    != 0.0f) s["ppSkyGlow"]    = settings.ppSkyGlow;
     if (settings.ppVignette   != 0.0f) s["ppVignette"]   = settings.ppVignette;
     if (settings.ppAberration != 0.0f) s["ppAberration"] = settings.ppAberration;
+    if (settings.ppSpikeVary  != 0.0f) s["ppSpikeVary"]  = settings.ppSpikeVary;
+    if (settings.ppEdgeSoft   != 0.0f) s["ppEdgeSoft"]   = settings.ppEdgeSoft;
     s["starStreak"]        = settings.starStreak;
     s["reflGlareLimit"]    = settings.reflGlareLimit;
     s["nearStarStops"]     = settings.nearStarStops;
@@ -865,6 +867,8 @@ ProjectData ProjectSerializer::Load(const std::string& path)
     st.ppSkyGlow          = s.value("ppSkyGlow",          SceneSettings{}.ppSkyGlow);
     st.ppVignette         = s.value("ppVignette",         SceneSettings{}.ppVignette);
     st.ppAberration       = s.value("ppAberration",       SceneSettings{}.ppAberration);
+    st.ppSpikeVary        = s.value("ppSpikeVary",        SceneSettings{}.ppSpikeVary);
+    st.ppEdgeSoft         = s.value("ppEdgeSoft",         SceneSettings{}.ppEdgeSoft);
     st.starStreak         = s.value("starStreak",         SceneSettings{}.starStreak);
     st.reflGlareLimit     = s.value("reflGlareLimit",     SceneSettings{}.reflGlareLimit);
     st.nearStarStops      = s.value("nearStarStops",      SceneSettings{}.nearStarStops);

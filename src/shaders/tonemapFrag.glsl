@@ -27,6 +27,7 @@ uniform float     uGrain;        // sensor noise
 uniform float     uSkyGlow;      // warm gradient toward the bottom of the frame
 uniform float     uVignette;     // darker corners
 uniform float     uAberration;   // colour fringing toward the edges
+uniform float     uEdgeSoft;     // points smear outward toward the edges
 uniform float     uGrainSeed;    // changes every frame
 
 float ppHash(vec3 p) {
@@ -125,6 +126,13 @@ void main() {
     // Red lands a little further out than green, blue a little nearer.
     vec2 off = (vUV - 0.5) * (pr * pr) * 0.012 * uAberration;
     light = vec3(ppLight(vUV - off).r, light.g, ppLight(vUV + off).b);
+  }
+  if (uEdgeSoft > 0.0) {
+    // Coma: toward the edges a point is drawn out along the radius, more on
+    // its outer side than its inner one.
+    vec2 st = (vUV - 0.5) * (pr * pr) * 0.0022 * uEdgeSoft;
+    light = (light * 2.0 + ppLight(vUV - st) * 1.5 + ppLight(vUV - 2.0 * st)
+             + ppLight(vUV - 3.0 * st) * 0.5 + ppLight(vUV + st)) / 6.0;
   }
   vec3 c = (light + rim) * exposure;
   if (uVignette > 0.0) {

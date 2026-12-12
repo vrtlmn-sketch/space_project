@@ -18120,6 +18120,162 @@
         0.0
       ],
       "visualRadius": 0.017517673208287902
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "M42, the nearest large star-forming region, about 1,344 light-years away in Orion's sword. A cloud of glowing hydrogen some 24 light-years across, lit from inside by the young hot stars of the Trapezium.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Orion Nebula",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        -38879319.39986966,
+        28203257.341263343,
+        70123431.64896113
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003587452928e-17,
+      "shaderType": 4,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 5778.0,
+      "texturePath": "",
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "visualRadius": 758892.924,
+      "nebula": {
+        "seed": 4201,
+        "palette": 0,
+        "emission": 1.0,
+        "excitation": 0.35,
+        "dust": 0.5,
+        "detail": 1.0,
+        "density": 1.0,
+        "lights": 4,
+        "steps": 40,
+        "extent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "volumeRes": 96,
+        "sourceCloud": -1
+      }
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "The glowing Flame Nebula and the dark Horsehead beside it, next to Alnitak at the eastern end of Orion's Belt, about 1,350 light-years away. Part of the same giant cloud as the Orion Nebula.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Flame and Horsehead Nebulae",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        -36822388.21151218,
+        24310748.902919125,
+        73089444.6038001
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003587452928e-17,
+      "shaderType": 4,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 5778.0,
+      "texturePath": "",
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "visualRadius": 569169.693,
+      "nebula": {
+        "seed": 2024,
+        "palette": 0,
+        "emission": 0.8,
+        "excitation": 0.25,
+        "dust": 0.9,
+        "detail": 1.0,
+        "density": 1.0,
+        "lights": 2,
+        "steps": 40,
+        "extent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "volumeRes": 96,
+        "sourceCloud": -1
+      }
     }
   ],
   "projectName": "milky_way",
