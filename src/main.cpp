@@ -1618,6 +1618,14 @@ int main(int argc, char** argv) {
       cloud->universeMember = true;
       cloud->uniRecord = recIdx;
       cloud->uniIndex  = gi;
+      // A generated galaxy starts from the settings the Milky Way was tuned
+      // with on its own cloud, not the project's: an old gold middle and a
+      // young blue disc, more gas, lighter reddening, far points drawn finer.
+      // Without them every galaxy comes out one tan colour.
+      cloud->renderedObject.baseLook.set(CloudLook::PopColour,     0.6f);
+      cloud->renderedObject.baseLook.set(CloudLook::GasStrength,   2.0f);
+      cloud->renderedObject.baseLook.set(CloudLook::DustReddening, 0.35f);
+      cloud->renderedObject.baseLook.set(CloudLook::Depth,         0.5f);
       // Its own look, from its own seed, as far as the universe's Variety
       // lets it stray from the project's. Nothing is stored for it.
       if (rec.variety > 0.0f) {
@@ -3688,7 +3696,19 @@ int main(int argc, char** argv) {
         // Park the camera beside the first generated galaxy so the near end of
         // the LOD can be exercised without hunting for one by hand.
         if (!clouds.empty()) {
-          const auto& gal = *clouds.back();
+          // UNIVERSE_PARK=<gi> parks at that generated galaxy instead of the last.
+          size_t parkAt = clouds.size() - 1;
+          if (const char* pk = std::getenv("UNIVERSE_PARK")) {
+            const int want = std::atoi(pk);
+            for (size_t q = 0; q < clouds.size(); ++q)
+              if (clouds[q]->uniIndex == want && clouds[q]->uniRecord >= 0) parkAt = q;
+          }
+          const auto& gal = *clouds[parkAt];
+          {
+            const auto& gd = gal.renderedObject.galaxyDesc;
+            std::cout << "[universe] parked galaxy " << gal.uniIndex << " type " << (int)gd.type << " arms " << gd.arms
+                      << " incl " << gd.inclination << " radius " << gd.radius << "\n";
+          }
           const auto& ch = gal.renderedObject.starChunks;
           if (!ch.empty()) {
             // Galaxy position is the CLOUD's (double); chunk centres are local.
@@ -3697,9 +3717,15 @@ int main(int argc, char** argv) {
             // where camera precision and the near-field passes actually bite.
             double back = ch[0].extent * 2.5;
             if (const char* cd = std::getenv("UNIVERSE_CAM_DIST")) back = std::atof(cd);
-            renderer.cameraTranslate[0] = gCamAnchor[0] - (gal.position.x + ch[0].center.x);
-            renderer.cameraTranslate[1] = gCamAnchor[1] - (gal.position.y + ch[0].center.y);
-            renderer.cameraTranslate[2] = gCamAnchor[2] - (gal.position.z + ch[0].center.z) - back;
+            // With UNIVERSE_PARK the aim is the galaxy's own centre and the
+            // distance is in its radii; the old path aims at its first chunk.
+            const bool aimCentre = std::getenv("UNIVERSE_PARK") != nullptr;
+            if (aimCentre) back = (double)gal.renderedObject.galaxyDesc.radius * (std::getenv("UNIVERSE_CAM_DIST") ? back : 2.2);
+            const double ax = aimCentre ? 0.0 : (double)ch[0].center.x, ay = aimCentre ? 0.0 : (double)ch[0].center.y,
+                         az = aimCentre ? 0.0 : (double)ch[0].center.z;
+            renderer.cameraTranslate[0] = gCamAnchor[0] - (gal.position.x + ax);
+            renderer.cameraTranslate[1] = gCamAnchor[1] - (gal.position.y + ay);
+            renderer.cameraTranslate[2] = gCamAnchor[2] - (gal.position.z + az) - back;
             std::cout << "[universe] camera parked at a galaxy, extent "
                       << ch[0].extent << " AU, dist " << back << " AU\n";
             // UNIVERSE_PHYS enables physics on the FIRST galaxies, which the

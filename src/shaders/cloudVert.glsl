@@ -72,6 +72,7 @@ uniform int   uGasSel;            // 2 = draw only the gas seeded along arm edge
 uniform float uKnots;            // Star Knots: groups of bright young stars on crowded edges
 uniform int   uDustCopy;         // Join Lanes: which fainter copy of the dust sprite, stepped along the lane (0 = the sprite itself)
 uniform float uLaneJoin;
+uniform float uDustStruct;       // 1 = a cloud with arms or lumps; less where its stars lie evenly
 uniform int   uBulgeSel;         // 1 = the glow pass draws only the bulge's share that shines over the dust
 uniform sampler2D uDustMap;      // this cloud's dust on screen, as density (renderCloud, step 0)
 uniform int       uDustMapOn;
@@ -764,6 +765,7 @@ void main() {
       float fo = abs(dot(vd / max(length(vd), 1e-20), uCloudRot * uDustAxis));
       armEdge *= mix(0.15, 1.0, smoothstep(0.08, 0.45, fo));
     }
+    if (frozen) lane *= uDustStruct;   // patchy dust only as far as the stars have structure for it to follow
     lane = max(lane * (1.0 - 0.2 * uArmBias * (1.0 - armEdge)), mix(0.45, 0.3, armOuter) * armEdge);
     // Dust keeps to the cloud's plane. Well off it there is none, however
     // dusty the pattern says this star is: a dark patch out there read as a

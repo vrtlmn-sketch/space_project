@@ -1620,9 +1620,9 @@ public:
   float  depthRefValue{0.0f};
   unsigned long long depthRefFrame{~0ull};
   float LookValue(const RenderedObject& ro, int key) const {
-    if (lookProjectOnly) return ProjectLookValue(key);
+    if (lookProjectOnly) return ro.baseLook.has(key) ? ro.baseLook.v[key] : ProjectLookValue(key);
     if (ro.look.has(key)) return ro.look.v[key];
-    const float base = ProjectLookValue(key);
+    const float base = ro.baseLook.has(key) ? ro.baseLook.v[key] : ProjectLookValue(key);
     if (ro.seedLookAmount > 0.0f && ro.seedLook.has(key))
       return base + (ro.seedLook.v[key] - base) * ro.seedLookAmount;
     return base;

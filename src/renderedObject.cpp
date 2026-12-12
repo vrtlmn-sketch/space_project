@@ -808,6 +808,7 @@ void RenderedObject::buildFrozenIdentity(std::vector<float>& out) const
     out[i*4] = UVObjectMeshBuffer[i*3]; out[i*4+1] = UVObjectMeshBuffer[i*3+1];
     out[i*4+2] = UVObjectMeshBuffer[i*3+2]; out[i*4+3] = 1.0f;
   }
+  dustStructure = 1.0f;
   const size_t ns = std::min(n, (size_t)std::max(0, starCount()));
   if (ns < 2000) return;
   double c[3] = {0, 0, 0};
@@ -957,6 +958,19 @@ void RenderedObject::buildFrozenIdentity(std::vector<float>& out) const
     const float edge = planeEdge(i, crowd) * (float)(te * te * (3.0 - 2.0 * te));
     out[i*4+3] = 1.0f + (crowd - 1.0f) * w;
     out[i*4+3] += 4.0f * std::floor(edge * 100.0f + 0.5f);
+  }
+  // How much structure the stars have: the spread between a crowded place
+  // and a sparse one. Dust is gathered by the same thing that gathers stars,
+  // so a flat cloud whose stars lie evenly has little of it to show, and
+  // patches scattered over a featureless disc read as spots. A cloud with
+  // arms, lumps or tails measures the full amount.
+  {
+    std::vector<float> v(ns); for (size_t i = 0; i < ns; ++i) v[i] = std::fmod(out[i*4+3], 4.0f);
+    std::nth_element(v.begin(), v.begin() + ns / 10, v.end());      const float lo = v[ns / 10];
+    std::nth_element(v.begin(), v.begin() + ns * 9 / 10, v.end());  const float hi = v[ns * 9 / 10];
+    const float t = std::clamp((hi - lo - 0.15f) / 0.45f, 0.0f, 1.0f);
+    dustStructure = 1.0f + (0.25f + 0.75f * t * t * (3.0f - 2.0f * t) - 1.0f) * (1.0f - dustAxisQ);
+    if (std::getenv("ARM_DEBUG")) std::fprintf(stderr, "[ARM] spread %.2f q %.2f structure %.2f\n", hi - lo, dustAxisQ, dustStructure);
   }
   if (std::getenv("ARM_DEBUG")) {
     std::vector<float> v(ns); for (size_t i = 0; i < ns; ++i) v[i] = std::floor(out[i*4+3] / 4.0f) / 100.0f;
@@ -2972,6 +2986,7 @@ void RenderedObject::uploadDustParams(float strength, float reddening, float dar
     static const float lt = ev("LANE_THIN"), cg = ev("CORE_GLOW");
     l = ulocCached(program, "uLaneThin"); if (l >= 0) glUniform1f(l, lt >= 0.0f ? lt : cineLaneThin);
     l = ulocCached(program, "uGlowJoin"); if (l >= 0) glUniform1f(l, glowJoinNow());
+    l = ulocCached(program, "uDustStruct"); if (l >= 0) glUniform1f(l, starChunks.empty() ? dustStructure : 1.0f);
     l = ulocCached(program, "uCoreGlow"); if (l >= 0) glUniform1f(l, cg >= 0.0f ? cg : cineCoreGlow); }
   { static const float e = []{ const char* v = std::getenv("ARM_BIAS"); return v ? (float)std::atof(v) : -1.0f; }();
     l = ulocCached(program, "uArmBias");      if (l >= 0) glUniform1f(l, e >= 0.0f ? e : cineArmBias); }

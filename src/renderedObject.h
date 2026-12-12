@@ -338,6 +338,7 @@ public:
   float cineKnots{0.0f};         // Star Knots look
   float cineGrain{0.0f};         // Star Grain look
   float cineGlowJoin{0.0f};      // Join Glow look
+  mutable float dustStructure{1.0f};   // how much of its patchy dust a cloud keeps (buildFrozenIdentity)
   float glowJoinNow() const;
   float cineLaneJoin{0.0f};      // Join Lanes look
   float cineLaneThin{0.0f};      // Thin Lanes look
@@ -366,7 +367,10 @@ public:
   float     seedLookAmount{0.0f};
   float     seedTemperature{4500.0f};
   bool      farBatched{false};        // drawn in the far-galaxy batch this frame: the batch has one look, the project's
-  bool      hasOwnLook() const { return look.any() || seedLookAmount > 0.0f; }
+  // What a generated galaxy starts from in place of the project's values
+  // (main.cpp, where a universe spawns its galaxies). Never saved.
+  CloudLook baseLook;
+  bool      hasOwnLook() const { return look.any() || seedLookAmount > 0.0f || baseLook.any(); }
   // Procedural cloud layer params (shared packing, both views):
   // P0 = (coverage, scale, bandedness, turbulence); P1 = (softness, altitude,
   // whiteness, driftPhase). coverage 0 = clouds off.
