@@ -430,6 +430,8 @@ bool ProjectSerializer::Save(const std::string& path,
     s["dustReddening"]     = settings.dustReddening;
     s["dustWeave"]         = settings.dustWeave;
     s["armLight"]          = settings.armLight;
+    s["laneThin"]          = settings.laneThin;
+    s["coreGlow"]          = settings.coreGlow;
     s["knots"]             = settings.knots;
     s["armBias"]           = settings.armBias;
     s["starsFront"]        = settings.starsFront;
@@ -864,6 +866,8 @@ ProjectData ProjectSerializer::Load(const std::string& path)
     st.dustReddening      = s.value("dustReddening",      SceneSettings{}.dustReddening);
     st.dustWeave          = s.value("dustWeave",          SceneSettings{}.dustWeave);
     st.armLight           = s.value("armLight",           SceneSettings{}.armLight);
+    st.laneThin           = s.value("laneThin",           SceneSettings{}.laneThin);
+    st.coreGlow           = s.value("coreGlow",           SceneSettings{}.coreGlow);
     st.knots              = s.value("knots",              SceneSettings{}.knots);
     st.armBias            = s.value("armBias",            SceneSettings{}.armBias);
     st.starsFront         = s.value("starsFront",         SceneSettings{}.starsFront);

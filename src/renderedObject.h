@@ -336,6 +336,8 @@ public:
   float cineStarsFront{0.0f};    // Stars in Front look (see renderCloud, after the dust)
   float cineArmBias{0.0f};       // Follow Arms look (cloudVert: aHashPos.w)
   float cineKnots{0.0f};         // Star Knots look
+  float cineLaneThin{0.0f};      // Thin Lanes look
+  float cineCoreGlow{0.0f};      // Core Glow look
   float cineArmLight{0.0f};      // Arm Light look
   float cineDustWeave{0.0f};     // Filaments look: dust carved from one shared pattern (cloudFrag)
   float cineDepthOut{0.0f};      // 0 with the camera among this cloud's stars, 1 well outside it

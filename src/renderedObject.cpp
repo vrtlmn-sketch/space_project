@@ -2962,6 +2962,10 @@ void RenderedObject::uploadDustParams(float strength, float reddening, float dar
   l = ulocCached(program, "uDustWeave");      if (l >= 0) glUniform1f(l, cineDustWeave);
   { static const float e = []{ const char* v = std::getenv("ARM_LIGHT"); return v ? (float)std::atof(v) : -1.0f; }();
     l = ulocCached(program, "uArmLight");     if (l >= 0) glUniform1f(l, e >= 0.0f ? e : cineArmLight); }
+  { auto ev = [](const char* k){ const char* e = std::getenv(k); return e ? (float)std::atof(e) : -1.0f; };
+    static const float lt = ev("LANE_THIN"), cg = ev("CORE_GLOW");
+    l = ulocCached(program, "uLaneThin"); if (l >= 0) glUniform1f(l, lt >= 0.0f ? lt : cineLaneThin);
+    l = ulocCached(program, "uCoreGlow"); if (l >= 0) glUniform1f(l, cg >= 0.0f ? cg : cineCoreGlow); }
   { static const float e = []{ const char* v = std::getenv("ARM_BIAS"); return v ? (float)std::atof(v) : -1.0f; }();
     l = ulocCached(program, "uArmBias");      if (l >= 0) glUniform1f(l, e >= 0.0f ? e : cineArmBias); }
   l = ulocCached(program, "uDustReddening");  if (l >= 0) glUniform1f(l, reddening);

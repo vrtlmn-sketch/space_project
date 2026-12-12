@@ -70,6 +70,8 @@ uniform int   uFrontSel;          // 0 every star, 1 only those behind the dust,
 uniform float uFrontAmt;
 uniform int   uGasSel;            // 2 = draw only the gas seeded along arm edges (after the dust)
 uniform float uKnots;            // Star Knots: groups of bright young stars on crowded edges
+uniform float uLaneThin;         // Thin Lanes: dust as narrow sharp threads (flat clouds only)
+uniform float uCoreGlow;         // Core Glow: brighter, warmer middle
 uniform float uArmLight;          // Arm Light look
 uniform float uArmBias;           // Follow Arms look
 uniform float uDustWeave;         // Filaments look, 0 = each puff its own shape
@@ -174,6 +176,7 @@ out float vDust;    // dust density at this particle (0 = not dusty)
 out float vSeed;    // per-dust-cloud seed → unique billowing FBM shape in the frag
 // Filaments: where this dust sprite sits in the cloud's shared dust pattern,
 // and how the sprite's two screen axes run through it (see pass 3 below).
+flat out float vDustThin;   // Thin Lanes, already weighted by how flat the cloud is
 flat out float vDustEdge;   // on an arm's inner edge: the pattern carves less, so the lane stays whole
 flat out vec3 vDustO;
 flat out vec3 vDustU;
@@ -422,6 +425,7 @@ void main() {
   }
   vDust  = 0.0;
   vDustEdge = 0.0;
+  vDustThin = 0.0;
   vUnresGain = 1.0;
   vDistGain = 1.0;
 
@@ -664,6 +668,11 @@ void main() {
       float px = worldR * uProj[1][1] / gl_Position.w * (uViewportH * 0.5);
       gl_PointSize = clamp(px * (0.7 + 0.5 * lane), 3.0 * rs, 160.0 * rs) * ps;
       gl_PointSize = max(gl_PointSize * (1.0 - 0.4 * armEdge * (1.0 - armOuter)), 1.0);   // an arm's lane is a line beside it, not a band over it
+      // Thin Lanes: half the width, so a lane is a thread through the light
+      // and not a band over it. The fragment makes up the depth and sharpens
+      // the edge. Only as far as the cloud is flat: a round one has no lanes.
+      vDustThin    = uLaneThin * (1.0 - (frozen ? uWeaveAxis.w : uDustAxisQ));
+      gl_PointSize = max(gl_PointSize * (1.0 - 0.5 * vDustThin), 1.0);
       // ── Filaments ──────────────────────────────────────────────────────────
       // Each puff used to be carved by its own noise, so nothing could be
       // larger or longer than one puff: a galaxy's dust was a scatter of round
@@ -940,6 +949,16 @@ void main() {
   // crowding to speak of measures 1 everywhere and is not touched.
   vDistGain *= frontW;
   if (knot > 0.0 && uCloudPass == 1) vDistGain *= knot * max(uKnots, 1.0);
+  // Core Glow: the middle of a galaxy is a smooth, blown-out gold-white, the
+  // old stars of the bulge packed too tight to tell apart.
+  if (uCoreGlow > 0.0 && uExplicit == 0 && frozen && uCloudPass != 3 && uCloudPass != 4) {
+    float cw = (1.0 - smoothstep(0.03, 0.16, length(idPos) / max(uCloudRms, 1e-20))) * uCoreGlow;
+    // Mostly colour. The exposure meters the brightest region in the frame,
+    // and a core much brighter than it was pulls the whole picture down.
+    vUnresGain *= 1.0 + 0.25 * cw;
+    float lum = max(vColor.r, max(vColor.g, vColor.b));
+    vColor = mix(vColor, vec3(1.0, 0.80, 0.52) * lum, min(0.6 * cw, 1.0));
+  }
   if (uArmLight > 0.0 && uExplicit == 0) {
     float al = clamp(1.0 + 1.3 * armRaw * uArmLight * (1.0 - 0.75 * armOuter), 0.35, 2.6);
     vDistGain  *= al;

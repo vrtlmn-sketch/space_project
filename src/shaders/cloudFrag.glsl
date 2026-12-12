@@ -48,6 +48,7 @@ in float vMag;              // per-particle magnitude 0..1
 in float vDust;             // dust density at this particle (0 = not dusty)
 uniform int   uGasSel;
 uniform float uDustWeave;      // Filaments look (0 = each puff its own shape)
+flat in float vDustThin;
 flat in float vDustEdge;
 flat in vec3 vDustO;
 flat in vec3 vDustU;
@@ -268,10 +269,11 @@ void main() {
                 pat += 0.2 * (vein - 0.62);
                 // A wide, gentle ramp: most of a lane is thin dust that only
                 // warms what is behind it, and the dark part is its middle.
-                float ramp = smoothstep(0.28, 0.82, pat);
+                // Thin Lanes: a narrower step, so a thread has a crisp edge.
+                float ramp = smoothstep(mix(0.28, 0.44, vDustThin), mix(0.82, 0.70, vDustThin), pat);
                 ramp = mix(ramp, ramp * ramp, 0.6);
                 ramp = mix(ramp, 1.0, 0.25 * vDustEdge);
-                float wove = win * ramp * 2.4;
+                float wove = win * ramp * 2.4 * (1.0 + 1.2 * vDustThin);   // half the width, so more depth in it
                 veil = win * smoothstep(0.25, 0.60, pat);
                 dens = mix(dens, wove, uDustWeave);
             }
