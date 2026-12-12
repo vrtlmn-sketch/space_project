@@ -18304,19 +18304,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A blue hypergiant in the Quintuplet cluster near the galactic centre, among the most luminous stars known in the Milky Way.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 1",
+      "name": "Pistol Star",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        -842262592.0,
-        -79792992.0,
-        -907652288.0
+        4139112.506354776,
+        1379706.095078844,
+        -1581020904.9009144
       ],
       "rotation": [
         0.0,
@@ -18331,14 +18331,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 10634.44664626527,
+      "temperature": 11800.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 5.587772141211874
+      "visualRadius": 20.12076086294378
     },
     {
       "atmosphereColor": [
@@ -18364,19 +18364,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "The Peony star, a Wolf-Rayet star close to the galactic centre and one of the most luminous in the galaxy.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 2",
+      "name": "WR 102ka",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        -480830016.0,
-        -8811903.0,
-        -625956096.0
+        0.0,
+        4878634.213277675,
+        -1644260764.3951385
       ],
       "rotation": [
         0.0,
@@ -18391,14 +18391,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 14513.223870039239,
+      "temperature": 25100.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 12.705311734430428
+      "visualRadius": 22.78934543601185
     },
     {
       "atmosphereColor": [
@@ -18424,19 +18424,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A Wolf-Rayet star in the Arches cluster, the densest known star cluster in the Milky Way.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 3",
+      "name": "Arches-F9",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        -886755264.0,
-        42426240.0,
-        -1861199568.0
+        3311292.425909254,
+        -551882.4968710941,
+        -1581023361.099745
       ],
       "rotation": [
         0.0,
@@ -18451,14 +18451,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 18932.871764675416,
+      "temperature": 36800.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 12.814880558658091
+      "visualRadius": 11.751740615024806
     },
     {
       "atmosphereColor": [
@@ -18484,19 +18484,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A luminous blue variable on the far side of the inner galaxy, hidden behind dust in visible light.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 4",
+      "name": "LBV 1806-20",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        -403528352.0,
-        -122139200.0,
-        -613731840.0
+        307484840.11423886,
+        7417279.2179807825,
+        -1743833183.547941
       ],
       "rotation": [
         0.0,
@@ -18511,14 +18511,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 14922.253688832181,
+      "temperature": 25000.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 3.7861031501320923
+      "visualRadius": 13.269990798566077
     },
     {
       "atmosphereColor": [
@@ -18544,19 +18544,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A Wolf-Rayet binary in the Carina Nebula, among the most luminous stars in the galaxy.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 5",
+      "name": "WR 25",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        1564913536.0,
-        53718616.0,
-        -2583418944.0
+        -391989887.7967868,
+        5093745.183314263,
+        -123669157.53386925
       ],
       "rotation": [
         0.0,
@@ -18571,14 +18571,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 26109.975722277584,
+      "temperature": 50100.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 0.9113745096900238
+      "visualRadius": 12.257776096095183
     },
     {
       "atmosphereColor": [
@@ -18604,19 +18604,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "One of the hottest and most luminous O stars known, in the cluster Trumpler 14 in Carina.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 6",
+      "name": "HD 93129A",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        -1234338048.0,
-        -49280448.0,
-        -956633664.0
+        -452556737.7518325,
+        4718517.611068544,
+        -141909432.6981796
       ],
       "rotation": [
         0.0,
@@ -18631,14 +18631,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 27400.36694220847,
+      "temperature": 42500.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 1.6545538785994938
+      "visualRadius": 6.921972442499579
     },
     {
       "atmosphereColor": [
@@ -18664,19 +18664,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A massive Wolf-Rayet eclipsing binary at the edge of the Carina Nebula.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 7",
+      "name": "WR 22",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        138549392.0,
-        -46598488.0,
-        -896733760.0
+        -501452525.87717175,
+        7786776.554793174,
+        -154937814.20412514
       ],
       "rotation": [
         0.0,
@@ -18691,14 +18691,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 12818.377284784518,
+      "temperature": 44700.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 7.8455149807822755
+      "visualRadius": 9.859757408475721
     },
     {
       "atmosphereColor": [
@@ -18724,19 +18724,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A pair of Wolf-Rayet stars at the heart of the starburst cluster NGC 3603, the most massive binary weighed directly.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 8",
+      "name": "NGC 3603-A1",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        -756876224.0,
-        -68632424.0,
-        -1820990080.0
+        -1457979972.1981585,
+        14233958.241401952,
+        -577843899.1876607
       ],
       "rotation": [
         0.0,
@@ -18751,14 +18751,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 20499.327228691982,
+      "temperature": 42000.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 1.3015451595739556
+      "visualRadius": 12.943390315732085
     },
     {
       "atmosphereColor": [
@@ -18784,19 +18784,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A blue supergiant beside NGC 3603, ringed by gas it has thrown off.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 9",
+      "name": "Sher 25",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        1085471232.0,
-        -100591392.0,
-        -2179511488.0
+        -1469437241.1989298,
+        13796887.584897485,
+        -583275216.0392244
       ],
       "rotation": [
         0.0,
@@ -18811,14 +18811,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 18804.337661189726,
+      "temperature": 22000.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 2.494759190132654
+      "visualRadius": 5.0237415131306
     },
     {
       "atmosphereColor": [
@@ -18844,19 +18844,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "Two near-identical Wolf-Rayet stars in the cluster Westerlund 2, each about eighty times the Sun's mass.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 10",
+      "name": "WR 20a",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        -123885824.0,
-        -56980264.0,
-        -2409801344.0
+        -858041657.6285048,
+        5253890.641895828,
+        -218233680.14758143
       ],
       "rotation": [
         0.0,
@@ -18871,14 +18871,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 19694.467084979176,
+      "temperature": 43000.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 2.895379179050277
+      "visualRadius": 5.721403709776671
     },
     {
       "atmosphereColor": [
@@ -18904,19 +18904,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A luminous blue variable in Carina that brightens and fades over years.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 11",
+      "name": "HR Carinae",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        1522966528.0,
-        -58555260.0,
-        -1591369112.0
+        -974844771.1485256,
+        35136812.77345623,
+        -268883124.24397993
       ],
       "rotation": [
         0.0,
@@ -18931,14 +18931,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 10252.104339642008,
+      "temperature": 12000.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 12.376264053813104
+      "visualRadius": 5.088909146728676
     },
     {
       "atmosphereColor": [
@@ -18964,19 +18964,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A blue hypergiant in Vela, a candidate luminous blue variable.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 12",
+      "name": "HD 80077",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        476558688.0,
-        26955014.0,
-        -2556244096.0
+        -619469416.4223106,
+        7247155.927436605,
+        -17627958.83485362
       ],
       "rotation": [
         0.0,
@@ -18991,14 +18991,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 27180.436486061575,
+      "temperature": 17700.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 9.482807387296562
+      "visualRadius": 14.053479801631227
     },
     {
       "atmosphereColor": [
@@ -19024,19 +19024,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "Zeta Puppis, the nearest very hot O supergiant and one of the most luminous stars visible to the naked eye.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 13",
+      "name": "Naos",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        -274477536.0,
-        -77671368.0,
-        -486264320.0
+        -66042003.8498742,
+        5608310.388520503,
+        16490609.141784264
       ],
       "rotation": [
         0.0,
@@ -19051,14 +19051,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 3778.5291999163423,
+      "temperature": 40000.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 36.098646738823945
+      "visualRadius": 3.3200066750229444
     },
     {
       "atmosphereColor": [
@@ -19084,19 +19084,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A blue hypergiant in Cygnus, dimmed some ten magnitudes by dust; without it, it would be among the brightest stars in the sky.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 14",
+      "name": "Cygnus OB2-12",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        1419859328.0,
-        112789056.0,
-        -1294808672.0
+        323922757.97384095,
+        -4763683.195089125,
+        -56533571.310152784
       ],
       "rotation": [
         0.0,
@@ -19111,14 +19111,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 24498.624062374987,
+      "temperature": 13700.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 10.302764877908587
+      "visualRadius": 22.077163552034165
     },
     {
       "atmosphereColor": [
@@ -19144,19 +19144,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A massive O-star binary at the centre of the Cygnus OB2 association.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 15",
+      "name": "Cygnus OB2-8A",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        678894528.0,
-        15861914.0,
-        -1451319760.0
+        311580432.17342144,
+        -4359733.671337556,
+        -53707285.46423768
       ],
       "rotation": [
         0.0,
@@ -19171,14 +19171,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 15027.078278837049,
+      "temperature": 37000.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 2.69673187457291
+      "visualRadius": 5.936194639296252
     },
     {
       "atmosphereColor": [
@@ -19204,19 +19204,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A red hypergiant in Cygnus, one of the largest stars known.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 16",
+      "name": "NML Cygni",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        12324256.0,
-        -36544696.0,
-        -911385024.0
+        330680316.6462935,
+        11229810.791980255,
+        -53558524.4331109
       ],
       "rotation": [
         0.0,
@@ -19231,14 +19231,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 26580.14289248163,
+      "temperature": 3250.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 0.8121022293208002
+      "visualRadius": 106.54276492665926
     },
     {
       "atmosphereColor": [
@@ -19264,19 +19264,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A blue hypergiant in Scorpius and a candidate luminous blue variable.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 17",
+      "name": "Zeta-1 Scorpii",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        -948050752.0,
-        -8346980.5,
-        -1882501200.0
+        -148380084.4814582,
+        -10679275.324461497,
+        -496780870.880395
       ],
       "rotation": [
         0.0,
@@ -19291,14 +19291,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 9432.93285129124,
+      "temperature": 17200.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 6.864739750883034
+      "visualRadius": 6.929473505696117
     },
     {
       "atmosphereColor": [
@@ -19324,19 +19324,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A luminous blue variable in Westerlund 1, the most massive young cluster in the Milky Way.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 18",
+      "name": "Westerlund 1 W243",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        1152342784.0,
-        -76608904.0,
-        -3392596224.0
+        -280609697.5944855,
+        5607080.734767455,
+        -752526038.8243775
       ],
       "rotation": [
         0.0,
@@ -19351,14 +19351,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 3949.627228284365,
+      "temperature": 8500.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 42.94625901635084
+      "visualRadius": 11.449298322150666
     },
     {
       "atmosphereColor": [
@@ -19384,19 +19384,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A red supergiant in Westerlund 1, among the largest stars known.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 19",
+      "name": "Westerlund 1 W26",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        -130674488.0,
-        -62610552.0,
-        993055232.0
+        -280478006.7185288,
+        5747255.3896642355,
+        -752574074.5267739
       ],
       "rotation": [
         0.0,
@@ -19411,14 +19411,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 20775.560382586948,
+      "temperature": 3700.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 1.306570188693653
+      "visualRadius": 49.87094933963977
     },
     {
       "atmosphereColor": [
@@ -19444,19 +19444,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "V766 Centauri, a yellow hypergiant in a contact binary.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 20",
+      "name": "HR 5171",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        372644992.0,
-        -65939648.0,
-        -2523322368.0
+        -568877622.8086927,
+        30984658.87038971,
+        -472123603.3269609
       ],
       "rotation": [
         0.0,
@@ -19471,14 +19471,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 11332.883590358902,
+      "temperature": 4300.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 9.268476946215824
+      "visualRadius": 54.08352050815613
     },
     {
       "atmosphereColor": [
@@ -19504,19 +19504,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A yellow hypergiant in Cassiopeia, visible to the naked eye from thousands of light-years away.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 21",
+      "name": "Rho Cassiopeiae",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        2168415232.0,
-        44133728.0,
-        -63261312.0
+        467378129.5147363,
+        40867526.220816344,
+        220928629.6901361
       ],
       "rotation": [
         0.0,
@@ -19531,14 +19531,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 3558.183078177974,
+      "temperature": 6500.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 90.02807508912312
+      "visualRadius": 12.62914998908174
     },
     {
       "atmosphereColor": [
@@ -19564,19 +19564,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A blue supergiant runaway star that drives a bow shock through the gas ahead of it.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 22",
+      "name": "Kappa Cassiopeiae",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        1158180352.0,
-        -135597008.0,
-        -2207602624.0
+        217195066.59933293,
+        -618107.7939787251,
+        129679844.65438423
       ],
       "rotation": [
         0.0,
@@ -19591,14 +19591,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 16138.987735115927,
+      "temperature": 23500.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 3.494266188274699
+      "visualRadius": 2.0874632962072237
     },
     {
       "atmosphereColor": [
@@ -19624,19 +19624,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A massive O-star binary lighting the Heart Nebula.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 23",
+      "name": "HD 15558",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        -521917696.0,
-        12658042.0,
-        -2877836800.0
+        336978008.1523586,
+        -7615651.346714746,
+        333700428.914888
       ],
       "rotation": [
         0.0,
@@ -19651,14 +19651,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 12034.841524254447,
+      "temperature": 39500.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 4.2687265302605715
+      "visualRadius": 3.3396948741548176
     },
     {
       "atmosphereColor": [
@@ -19684,19 +19684,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A yellow hypergiant in Aquila, caught changing from a red supergiant toward a blue one.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 24",
+      "name": "IRC +10420",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        1533847680.0,
-        108046832.0,
-        28418048.0
+        874337334.9997725,
+        51511103.736401856,
+        -813337928.355977
       ],
       "rotation": [
         0.0,
@@ -19711,14 +19711,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 21130.876125011826,
+      "temperature": 7900.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 2.82974411009898
+      "visualRadius": 8.487765352742235
     },
     {
       "atmosphereColor": [
@@ -19744,19 +19744,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A red supergiant in Scutum, a contender for the largest star known.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 25",
+      "name": "Stephenson 2-18",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        511666336.0,
-        -135554336.0,
-        -1095608320.0
+        528621916.88982207,
+        1468007.106291651,
+        -1079051584.9588287
       ],
       "rotation": [
         0.0,
@@ -19771,14 +19771,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 20622.511685984195,
+      "temperature": 3200.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 11.54814567537061
+      "visualRadius": 214.91815495102196
     },
     {
       "atmosphereColor": [
@@ -19804,19 +19804,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A red supergiant in the cluster RSGC1, one of the largest stars known.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 26",
+      "name": "RSGC1-F01",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        22971728.0,
-        -74784624.0,
-        -2605416000.0
+        593923566.2441852,
+        3885247.8072085287,
+        -1258159636.6309447
       ],
       "rotation": [
         0.0,
@@ -19831,14 +19831,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 3992.6172591917752,
+      "temperature": 3550.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 220.12269970684804
+      "visualRadius": 65.92599567032049
     },
     {
       "atmosphereColor": [
@@ -19864,19 +19864,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A blue hypergiant in Sagittarius wrapped in a ring nebula, a candidate luminous blue variable.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 27",
+      "name": "HD 168625",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        1484121600.0,
-        -102841640.0,
-        -2089595136.0
+        117679511.30308193,
+        7628866.8311395375,
+        -439799934.33987415
       ],
       "rotation": [
         0.0,
@@ -19891,14 +19891,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 15001.602176274526,
+      "temperature": 13000.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 3.263207697189936
+      "visualRadius": 2.104493757074448
     },
     {
       "atmosphereColor": [
@@ -19924,19 +19924,19 @@
         0.25,
         0.15000000596046448
       ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "description": "A luminous blue variable in Scorpius.",
       "keyframes": [],
       "mass": 1e-09,
       "meshPath": "",
-      "name": "Beacon 28",
+      "name": "HD 160529",
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
       "normalMapStrength": 1.0,
       "position": [
-        156383424.0,
-        -39224672.0,
-        -2625217664.0
+        -38864507.666342035,
+        15655631.42042601,
+        -516881399.6590946
       ],
       "rotation": [
         0.0,
@@ -19951,134 +19951,14 @@
       "starScale": 74.0,
       "starSpots": 0.09000000357627869,
       "starWarp": 1.7400000095367432,
-      "temperature": 13144.741906136098,
+      "temperature": 10000.0,
       "texturePath": "",
       "velocity": [
         0,
         0,
         0
       ],
-      "visualRadius": 62.39593841236716
-    },
-    {
-      "atmosphereColor": [
-        0.17499999701976776,
-        0.4099999964237213,
-        1.0
-      ],
-      "atmosphereEnabled": false,
-      "atmosphereFalloff": 4.0,
-      "atmosphereHeight": 0.25,
-      "atmosphereIntensity": 1.0,
-      "cloudAltitude": 0.019999999552965164,
-      "cloudBanded": 0.0,
-      "cloudCoverage": 0.44999998807907104,
-      "cloudDrift": 0.0,
-      "cloudScale": 6.0,
-      "cloudSoftness": 0.18000000715255737,
-      "cloudTurbulence": 0.5,
-      "cloudWhiteness": 1.0,
-      "cloudsEnabled": false,
-      "color": [
-        0.550000011920929,
-        0.25,
-        0.15000000596046448
-      ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
-      "keyframes": [],
-      "mass": 1e-09,
-      "meshPath": "",
-      "name": "Beacon 29",
-      "nightMapPath": "",
-      "nightMapStrength": 1.600000023841858,
-      "normalMapPath": "",
-      "normalMapStrength": 1.0,
-      "position": [
-        1837319296.0,
-        -69073232.0,
-        -1901116944.0
-      ],
-      "rotation": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "schwarzschildRadius": 1.9742003696809116e-17,
-      "shaderType": 1,
-      "simulatePhysics": false,
-      "starContrast": 1.0800000429153442,
-      "starEvolve": 0.26499998569488525,
-      "starScale": 74.0,
-      "starSpots": 0.09000000357627869,
-      "starWarp": 1.7400000095367432,
-      "temperature": 11544.712266999832,
-      "texturePath": "",
-      "velocity": [
-        0,
-        0,
-        0
-      ],
-      "visualRadius": 4.8600879524605505
-    },
-    {
-      "atmosphereColor": [
-        0.17499999701976776,
-        0.4099999964237213,
-        1.0
-      ],
-      "atmosphereEnabled": false,
-      "atmosphereFalloff": 4.0,
-      "atmosphereHeight": 0.25,
-      "atmosphereIntensity": 1.0,
-      "cloudAltitude": 0.019999999552965164,
-      "cloudBanded": 0.0,
-      "cloudCoverage": 0.44999998807907104,
-      "cloudDrift": 0.0,
-      "cloudScale": 6.0,
-      "cloudSoftness": 0.18000000715255737,
-      "cloudTurbulence": 0.5,
-      "cloudWhiteness": 1.0,
-      "cloudsEnabled": false,
-      "color": [
-        0.550000011920929,
-        0.25,
-        0.15000000596046448
-      ],
-      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
-      "keyframes": [],
-      "mass": 1e-09,
-      "meshPath": "",
-      "name": "Beacon 30",
-      "nightMapPath": "",
-      "nightMapStrength": 1.600000023841858,
-      "normalMapPath": "",
-      "normalMapStrength": 1.0,
-      "position": [
-        -1552387456.0,
-        20261944.0,
-        -3937853952.0
-      ],
-      "rotation": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "schwarzschildRadius": 1.9742003696809116e-17,
-      "shaderType": 1,
-      "simulatePhysics": false,
-      "starContrast": 1.0800000429153442,
-      "starEvolve": 0.26499998569488525,
-      "starScale": 74.0,
-      "starSpots": 0.09000000357627869,
-      "starWarp": 1.7400000095367432,
-      "temperature": 13930.452714637517,
-      "texturePath": "",
-      "velocity": [
-        0,
-        0,
-        0
-      ],
-      "visualRadius": 2.892292567172676
+      "visualRadius": 3.1239316523847585
     }
   ],
   "projectName": "milky_way",
