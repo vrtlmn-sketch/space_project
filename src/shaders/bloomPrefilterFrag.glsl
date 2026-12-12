@@ -24,7 +24,18 @@ uniform float     uReflGlare;
 uniform vec2      uSceneSize;
 
 void main() {
-  vec3 c  = texture(uTexture, vUV).rgb;
+  // This pass shrinks the scene to half the RENDER size, and the scene buffer
+  // is larger than that again by the supersampling: at 1.5x it is a 3:1
+  // reduction. One bilinear tap reads a 2x2 block, so of every 3x3 block of
+  // scene pixels five were never looked at, and a star a few pixels across
+  // was seen whole, in part or not at all depending on where it sat. Its bloom
+  // and its spike came and went as the camera moved while the star itself,
+  // which the tonemap reads properly, stayed put. Four taps a quarter of an
+  // output texel out cover the whole footprint up to 4:1; at exactly 2:1 they
+  // land on the same four pixels the one tap averaged, so that case is unchanged.
+  vec2 q  = 0.25 * fwidth(vUV);   // a quarter of one output texel
+  vec3 c  = 0.25 * (texture(uTexture, vUV + vec2(-q.x, -q.y)).rgb + texture(uTexture, vUV + vec2( q.x, -q.y)).rgb
+                  + texture(uTexture, vUV + vec2(-q.x,  q.y)).rgb + texture(uTexture, vUV + vec2( q.x,  q.y)).rgb);
   float br = max(c.r, max(c.g, c.b));
   // Keep only the energy above the threshold (soft, energy-preserving).
   float contrib = max(br - uThreshold, 0.0) / max(br, 1e-4);

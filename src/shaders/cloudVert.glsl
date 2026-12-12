@@ -73,6 +73,7 @@ uniform float uKnots;            // Star Knots: groups of bright young stars on 
 uniform float uArmLight;          // Arm Light look
 uniform float uArmBias;           // Follow Arms look
 uniform float uDustWeave;         // Filaments look, 0 = each puff its own shape
+uniform float uMinPt;            // smallest star point drawn, in pixels (0 = no floor)
 uniform float uDepthOut;          // 0 among this cloud's stars, 1 well outside it
 uniform float uDepthRef;          // distance the falloff starts at (Renderer::CloudDepthRef)
 uniform float uBlazeMax;           // most a near star may gain in brightness past its size cap (0 = no limit)
@@ -394,17 +395,24 @@ void main() {
   bool  knotPink = false;
   if (frozen && uKnots > 0.0 && uExplicit == 0) {
     float edgeRaw = floor(aHashPos.w / 4.0) * 0.01;
-    float kw = clamp(1.8 * edgeRaw + 0.45 * max(armRaw, 0.0), 0.0, 1.0)
-             * smoothstep(0.12, 0.30, length(idPos) / max(uCloudRms, 1e-20));   // none in the bulge
+    float kw = clamp(2.4 * edgeRaw + 0.6 * max(armRaw, 0.0), 0.0, 1.0)
+             * smoothstep(0.08, 0.20, length(idPos) / max(uCloudRms, 1e-20));   // none in the bulge
     vec3  kc = floor(idPos / (idScale * 1.3));
     float ch = hash13(kc + vec3(3.7, 9.1, 1.3));
-    if (ch < 0.22 * min(uKnots, 1.0) && hash13(hp + vec3(4.4, 8.8, 2.2)) < kw) {
+    if (ch < 0.26 * min(uKnots, 1.0) && hash13(hp + vec3(4.4, 8.8, 2.2)) < kw) {
       float kb = hash13(hp + vec3(7.1, 0.3, 9.9));
       knot     = 1.0 + 5.0 * kb * kb * kb;          // most a little brighter, a few blazing
-      knotPink = hash13(kc + vec3(8.2, 1.9, 6.4)) < 0.25;
-      vColor   = knotPink ? vec3(1.0, 0.30, 0.62) : blackbody(mix(14000.0, 30000.0, kb));
-      vHot     = 1.0;
-      vMag     = max(vMag, mix(0.62, 1.0, kb));
+      knotPink = hash13(kc + vec3(8.2, 1.9, 6.4)) < 0.18;
+      // The point itself is what changes. Its share of the glow keeps the
+      // colour and size it had, or every knot would sit in a pink or blue fog.
+      if (uCloudPass == 1) {
+        vColor = knotPink ? vec3(1.0, 0.30, 0.62) : blackbody(mix(14000.0, 30000.0, kb));
+        vMag   = max(vMag, mix(0.62, 1.0, kb));
+      }
+      if (uCloudPass == 4) {   // only the pink ones are lit gas; a blue cluster seeds none
+        vHot = knotPink ? 1.0 : 0.0;
+        if (knotPink) vMag = max(vMag, 0.62);
+      }
     }
   }
   if (uExplicit != 0) {
@@ -555,6 +563,22 @@ void main() {
           float grain = (uChunkExtent > 0.0) ? uDustInfluence : uHashScale;
           vDistGain  *= mix(0.35, 1.0, smoothstep(0.0, 0.3 * grain, camDist));
         }
+      }
+      // A point of a pixel or two cannot sit between pixels: it snaps from
+      // one to the next as the camera moves, and its brightness jumps with
+      // it, which is seen as the stars flickering. So no point is drawn
+      // smaller than uMinPt pixels; one that should be is drawn that size and
+      // carries less light instead, the same total.
+      // uMinPt is in display pixels, like the far-object dot's own limit;
+      // a supersampled buffer is ps times taller, so the floor is too. A
+      // buffer SMALLER than the view (exploration renders at a fixed height
+      // and scales up, ps < 1) is where the point is actually drawn, so there
+      // the floor is counted in the buffer's own pixels.
+      float minPt = uMinPt * max(ps, 1.0);
+      if (uMinPt > 0.0 && gl_PointSize < minPt) {
+        float k = gl_PointSize / minPt;
+        vDistGain   *= k * k;
+        gl_PointSize = minPt;
       }
     }
   } else if (uCloudPass == 4) {

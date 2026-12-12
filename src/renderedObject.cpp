@@ -3682,6 +3682,8 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     const float knotAmt = knotEnv >= 0.0f ? knotEnv : cineKnots;
     const bool  frontSplit = frontAmt > 0.0f || knotAmt > 0.0f;   // knots are always drawn over the dust
     { GLint kl = ulocCached(program, "uKnots"); if (kl >= 0) glUniform1f(kl, knotAmt); }
+    { static const float mp = []{ const char* e = std::getenv("MIN_PT"); return e ? (float)std::atof(e) : 3.2f; }();
+      GLint ml = ulocCached(program, "uMinPt"); if (ml >= 0) glUniform1f(ml, mp); }
 
     // 1. Haze — the diffuse "gas" glow (density-driven from the star field).
     //    A star catalogue runs the SAME passes as a procedural cloud: the haze
