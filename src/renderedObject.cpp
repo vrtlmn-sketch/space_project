@@ -794,6 +794,92 @@ static float rtDustLane(float x, float y, float z,
 // Keyed on positions, not velocities, so a static formation with no velocities
 // still gets an answer. Runs where cloudRmsRadius does — on cloudGpuDirty — so
 // a static cloud pays for it once.
+// The frozen identity of every particle: its position, and how crowded the
+// stars are around it compared with the wider neighbourhood (1 = average for
+// this cloud). That second number is what "an arm" is to the renderer. It is
+// measured, not asked of the generator, so a bar, a knot, a tidal tail or a
+// hand-made shape counts the same way a spiral arm does, and a smooth cloud
+// measures about 1 everywhere and is left as it was.
+void RenderedObject::buildFrozenIdentity(std::vector<float>& out) const
+{
+  const size_t n = UVObjectMeshBuffer.size() / 3;
+  out.resize(n * 4);
+  for (size_t i = 0; i < n; ++i) {
+    out[i*4] = UVObjectMeshBuffer[i*3]; out[i*4+1] = UVObjectMeshBuffer[i*3+1];
+    out[i*4+2] = UVObjectMeshBuffer[i*3+2]; out[i*4+3] = 1.0f;
+  }
+  const size_t ns = std::min(n, (size_t)std::max(0, starCount()));
+  if (ns < 2000) return;
+  double c[3] = {0, 0, 0};
+  for (size_t i = 0; i < ns; ++i) for (int k = 0; k < 3; ++k) c[k] += UVObjectMeshBuffer[i*3+k];
+  for (double& v : c) v /= (double)ns;
+  const int    N    = 64;
+  const double half = 1.3 * (double)cloudRmsRadius;
+  if (!(half > 0.0)) return;
+  const double inv  = (double)N / (2.0 * half);
+  std::vector<float> fine((size_t)N*N*N, 0.0f), tmp(fine.size()), coarse(fine.size());
+  auto cell = [&](size_t i, double g[3]) {
+    for (int k = 0; k < 3; ++k)
+      g[k] = std::clamp((UVObjectMeshBuffer[i*3+k] - c[k] + half) * inv - 0.5, 0.0, (double)N - 1.001);
+  };
+  auto at = [&](int x, int y, int z) { return ((size_t)z * N + y) * N + x; };
+  for (size_t i = 0; i < ns; ++i) {
+    double g[3]; cell(i, g);
+    const int x = (int)g[0], y = (int)g[1], z = (int)g[2];
+    const float fx = (float)(g[0]-x), fy = (float)(g[1]-y), fz = (float)(g[2]-z);
+    for (int d = 0; d < 8; ++d) {
+      const int dx = d & 1, dy = (d >> 1) & 1, dz = d >> 2;
+      fine[at(x+dx, y+dy, z+dz)] += (dx ? fx : 1-fx) * (dy ? fy : 1-fy) * (dz ? fz : 1-fz);
+    }
+  }
+  auto blur = [&](std::vector<float>& v, int r) {
+    for (int axis = 0; axis < 3; ++axis) {
+      const size_t step = axis == 0 ? 1 : axis == 1 ? (size_t)N : (size_t)N*N;
+      for (int a = 0; a < N; ++a) for (int b = 0; b < N; ++b) {
+        const size_t base = axis == 0 ? at(0, a, b) : axis == 1 ? at(a, 0, b) : at(a, b, 0);
+        for (int i = 0; i < N; ++i) {
+          float s = 0.0f;
+          for (int j = std::max(0, i-r); j <= std::min(N-1, i+r); ++j) s += v[base + j*step];
+          tmp[base + i*step] = s / (float)(2*r + 1);
+        }
+      }
+      v.swap(tmp);
+    }
+  };
+  coarse = fine;
+  blur(fine, 1);
+  blur(coarse, 3);
+  double sum = 0.0;
+  for (size_t i = 0; i < ns; ++i) {
+    double g[3]; cell(i, g);
+    const int x = (int)g[0], y = (int)g[1], z = (int)g[2];
+    const float fx = (float)(g[0]-x), fy = (float)(g[1]-y), fz = (float)(g[2]-z);
+    float f = 0.0f, co = 0.0f;
+    for (int d = 0; d < 8; ++d) {
+      const int dx = d & 1, dy = (d >> 1) & 1, dz = d >> 2;
+      const float w = (dx ? fx : 1-fx) * (dy ? fy : 1-fy) * (dz ? fz : 1-fz);
+      f += w * fine[at(x+dx, y+dy, z+dz)]; co += w * coarse[at(x+dx, y+dy, z+dz)];
+    }
+    const float r = co > 1e-12f ? f / co : 1.0f;
+    out[i*4+3] = r; sum += r;
+  }
+  const float mean = (float)(sum / (double)ns);
+  if (!(mean > 0.0f)) return;
+  // The middle of a cloud is always its most crowded place, and that is a
+  // bulge, not an arm: the measure fades out toward the centre.
+  for (size_t i = 0; i < ns; ++i) {
+    const double dx = UVObjectMeshBuffer[i*3] - c[0], dy = UVObjectMeshBuffer[i*3+1] - c[1], dz = UVObjectMeshBuffer[i*3+2] - c[2];
+    const double t  = std::clamp((std::sqrt(dx*dx + dy*dy + dz*dz) / (double)cloudRmsRadius - 0.15) / 0.30, 0.0, 1.0);
+    const float  w  = (float)(t * t * (3.0 - 2.0 * t));
+    out[i*4+3] = 1.0f + (std::clamp(out[i*4+3] / mean, 0.0f, 3.0f) - 1.0f) * w;
+  }
+  if (std::getenv("ARM_DEBUG")) {
+    std::vector<float> v(ns); for (size_t i = 0; i < ns; ++i) v[i] = out[i*4+3];
+    std::sort(v.begin(), v.end());
+    std::fprintf(stderr, "[ARM] n=%zu p10=%.2f p50=%.2f p90=%.2f\n", ns, v[ns/10], v[ns/2], v[ns*9/10]);
+  }
+}
+
 void RenderedObject::measureDustShape(double cx, double cy, double cz, size_t np)
 {
   dustAxis[0] = 0.0f; dustAxis[1] = 0.0f; dustAxis[2] = 1.0f;
@@ -2491,7 +2577,7 @@ void RenderedObject::setupRender()
       // Attribute 3 = frozen hash position (see hashVbo in the header).
       if (!hashVbo) glGenBuffers(1, &hashVbo);
       glBindBuffer(GL_ARRAY_BUFFER, hashVbo);
-      glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
+      glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
       glEnableVertexAttribArray(3);
     }
   }
@@ -2786,6 +2872,8 @@ void RenderedObject::uploadDustParams(float strength, float reddening, float dar
   GLint l;
   l = ulocCached(program, "uDustStrength");   if (l >= 0) glUniform1f(l, strength);
   l = ulocCached(program, "uDustWeave");      if (l >= 0) glUniform1f(l, cineDustWeave);
+  { static const float e = []{ const char* v = std::getenv("ARM_BIAS"); return v ? (float)std::atof(v) : -1.0f; }();
+    l = ulocCached(program, "uArmBias");      if (l >= 0) glUniform1f(l, e >= 0.0f ? e : cineArmBias); }
   l = ulocCached(program, "uDustReddening");  if (l >= 0) glUniform1f(l, reddening);
   l = ulocCached(program, "uDustDarkest");    if (l >= 0) glUniform1f(l, darkest);
   l = ulocCached(program, "uDustSettle");     if (l >= 0) glUniform1f(l, settle);
@@ -3417,8 +3505,9 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     if (hashDirty) {
       if (!hashVbo) glGenBuffers(1, &hashVbo);
       glBindBuffer(GL_ARRAY_BUFFER, hashVbo);
-      glBufferData(GL_ARRAY_BUFFER, UVObjectMeshBuffer.size()*sizeof(float),
-                   UVObjectMeshBuffer.data(), GL_STATIC_DRAW);
+      std::vector<float> ident;
+      buildFrozenIdentity(ident);
+      glBufferData(GL_ARRAY_BUFFER, ident.size()*sizeof(float), ident.data(), GL_STATIC_DRAW);
       hashScale = std::max(cloudRmsRadius * 0.04f, 1e-6f);
       // The Filaments pattern lives in these frozen positions, so it is wound
       // about the axis they had. Following the live measurement instead moves

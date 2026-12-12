@@ -4,7 +4,7 @@ layout (location = 2) in float aRim;     // world-lit rim factor (3D-correct edg
 // Frozen copy of the position taken when the particle set was defined. The
 // star's identity hashes on THIS, so a physics step cannot re-roll it. Only the
 // particle path binds it (chunks hash on aLocal, which never moves for them).
-layout (location = 3) in vec3 aHashPos;
+layout (location = 3) in vec4 aHashPos;   // xyz frozen position, w how crowded the stars are there (1 = average)
 // Far-galaxy batch only (see loadPerObject below): which galaxy this point
 // belongs to, and its index inside that galaxy.
 layout (location = 4) in uint aFarVid;
@@ -68,6 +68,7 @@ uniform float uDepthG;            // distance falloff exponent for this cloud's 
 uniform vec4  uWeaveAxis;         // xyz spin axis, w = c/a, captured with the frozen identities
 uniform int   uFrontSel;          // 0 every star, 1 only those behind the dust, 2 only those in front
 uniform float uFrontAmt;
+uniform float uArmBias;           // Follow Arms look
 uniform float uDustWeave;         // Filaments look, 0 = each puff its own shape
 uniform float uDepthOut;          // 0 among this cloud's stars, 1 well outside it
 uniform float uDepthRef;          // distance the falloff starts at (Renderer::CloudDepthRef)
@@ -291,7 +292,9 @@ void main() {
   // unchanged. Dust is sampled at the same frozen position: it rides with the
   // stars instead of standing still while they flow through it.
   const bool frozen = (uChunkExtent <= 0.0);
-  vec3  idPos   = frozen ? aHashPos   : aLocal;
+  vec3  idPos   = frozen ? aHashPos.xyz : aLocal;
+  // Follow Arms: above 0 in a crowded place, below 0 in a sparse one.
+  float arm     = frozen ? (clamp(aHashPos.w, 0.0, 3.0) - 1.0) * uArmBias : 0.0;
   float idScale = frozen ? uHashScale : uDustInfluence;
   vec3  hp = idPos / idScale + 17.0;
   float h1 = hash13(hp + vec3(0.3, 1.1, 5.5));    // temperature selector
@@ -330,6 +333,8 @@ void main() {
   // Bias the temperature draw rather than replacing it, so the population keeps
   // its spread — a young region is not uniformly blue, it is the same
   // distribution shifted hot.
+  // Young stars are where the stars are crowded: hotter in an arm, cooler between.
+  youngFrac = max(youngFrac + 0.9 * arm, -0.6);
   float h1p = clamp(h1 * (0.72 + 0.62 * youngFrac), 0.0, 1.0);
   float T = (2600.0 + 27000.0 * pow(h1p, 3.5)) * (baseT / 5000.0);
   vColor = blackbody(T);
@@ -514,6 +519,7 @@ void main() {
       vec3  wp  = idPos * wc + cross(wAx, idPos) * ws + wAx * dot(wAx, idPos) * (1.0 - wc);
       lane = mix(lane, dustLane(wp, idScale), uDustWeave);
     }
+    lane *= clamp(1.0 + 1.6 * arm, 0.2, 1.8);
     if (uDustStrength > 0.0 && lane > 0.04 && gl_Position.w > 1e-4) {
       vDust = lane;
       vSeed = hash11(id * 9.1 + 4.0) * 20.0;

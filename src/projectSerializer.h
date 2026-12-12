@@ -260,6 +260,7 @@ struct SceneSettings {
   float dustStrength{1.0f};
   float dustReddening{0.72f};
   float starsFront{1.0f};        // share of the stars on the near side of the dust that draw over it
+  float armBias{1.0f};           // dust, young stars and gas gather where stars are crowded
   float dustWeave{1.0f};         // dust carved from one shared, sheared pattern (0 = one shape per puff)
   // Transmittance of the DENSEST dust. The old hardcoded floor was a
   // saturated red at 0.10, which made thick dust glow instead of block.

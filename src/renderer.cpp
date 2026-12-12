@@ -631,6 +631,7 @@ float Renderer::ProjectLookValue(int key) const {
     case CloudLook::DustClumpScale:  return dustClumpScale;
     case CloudLook::DustReddening:   return dustReddening;
     case CloudLook::DustWeave:       return dustWeave;
+    case CloudLook::ArmBias:         return armBias;
     case CloudLook::StarsFront:      return starsFront;
     case CloudLook::DustDarkest:     return dustDarkest;
     case CloudLook::DustSettle:      return dustSettle;
@@ -699,6 +700,7 @@ void Renderer::PrepCloudLook(RenderedObject& ro) {
 void Renderer::UploadCloudLook(RenderedObject& ro) {
   const float spread = LookValue(ro, CloudLook::StarLumSpread);
   ro.cineDustWeave = LookValue(ro, CloudLook::DustWeave);
+  ro.cineArmBias = LookValue(ro, CloudLook::ArmBias);
   ro.cineStarsFront = LookValue(ro, CloudLook::StarsFront);
   ro.uploadDustParams(LookValue(ro, CloudLook::DustStrength), LookValue(ro, CloudLook::DustReddening),
                       LookValue(ro, CloudLook::DustDarkest),  LookValue(ro, CloudLook::DustSettle),

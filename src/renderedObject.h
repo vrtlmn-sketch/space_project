@@ -334,6 +334,7 @@ public:
   float cineDepthRef{1.0f};      // distance at which that falloff starts (see Renderer::DepthRef)
   float weaveAxis[4]{0.0f, 0.0f, 1.0f, 1.0f};   // spin axis and c/a as they were when the identities froze
   float cineStarsFront{0.0f};    // Stars in Front look (see renderCloud, after the dust)
+  float cineArmBias{0.0f};       // Follow Arms look (cloudVert: aHashPos.w)
   float cineDustWeave{0.0f};     // Filaments look: dust carved from one shared pattern (cloudFrag)
   float cineDepthOut{0.0f};      // 0 with the camera among this cloud's stars, 1 well outside it
   int   hostCloud{-1};
@@ -658,6 +659,7 @@ void GenerateMeshGrid(float cellSize, int radius, bool showX = true, bool showY 
   // measureDustShape). dustFlatten = 1 and dustScaleH = 0 mean 'no preferred
   // plane' and make the shader term the identity — which is what a sphere
   // measures, so spherical clouds are untouched.
+  void  buildFrozenIdentity(std::vector<float>& out) const;
   void  measureDustShape(double cx, double cy, double cz, size_t np);
   float dustAxis[3]{0.0f, 0.0f, 1.0f};
   float dustFlatten{1.0f};   // 1 = isotropic; lower = dust sits closer to the plane
