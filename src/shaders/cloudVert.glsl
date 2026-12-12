@@ -69,6 +69,7 @@ uniform vec4  uWeaveAxis;         // xyz spin axis, w = c/a, captured with the f
 uniform int   uFrontSel;          // 0 every star, 1 only those behind the dust, 2 only those in front
 uniform float uFrontAmt;
 uniform int   uGasSel;            // 2 = draw only the gas seeded along arm edges (after the dust)
+uniform float uKnots;            // Star Knots: groups of bright young stars on crowded edges
 uniform float uArmLight;          // Arm Light look
 uniform float uArmBias;           // Follow Arms look
 uniform float uDustWeave;         // Filaments look, 0 = each puff its own shape
@@ -382,6 +383,30 @@ void main() {
   // Luminosity function: many faint, few bright (steep power law) → the field is
   // dominated by faint stars that blend into haze, not equal-brightness sparkles.
   vMag   = pow(h2, 3.0);
+  // Star Knots. In a photograph of a galaxy the arms are studded with tight
+  // groups of very bright points, blue-white and a few pink: young clusters
+  // and the gas they light. They are as sharp as any star, so that is what
+  // they are here: stars that already exist, made hot and bright. Whole small
+  // cells are switched on, not single stars, so they come as irregular groups
+  // with gaps between; and only stars on a crowded edge take part, so a
+  // smooth cloud has none.
+  float knot = 0.0;
+  bool  knotPink = false;
+  if (frozen && uKnots > 0.0 && uExplicit == 0) {
+    float edgeRaw = floor(aHashPos.w / 4.0) * 0.01;
+    float kw = clamp(1.8 * edgeRaw + 0.45 * max(armRaw, 0.0), 0.0, 1.0)
+             * smoothstep(0.12, 0.30, length(idPos) / max(uCloudRms, 1e-20));   // none in the bulge
+    vec3  kc = floor(idPos / (idScale * 1.3));
+    float ch = hash13(kc + vec3(3.7, 9.1, 1.3));
+    if (ch < 0.22 * min(uKnots, 1.0) && hash13(hp + vec3(4.4, 8.8, 2.2)) < kw) {
+      float kb = hash13(hp + vec3(7.1, 0.3, 9.9));
+      knot     = 1.0 + 5.0 * kb * kb * kb;          // most a little brighter, a few blazing
+      knotPink = hash13(kc + vec3(8.2, 1.9, 6.4)) < 0.25;
+      vColor   = knotPink ? vec3(1.0, 0.30, 0.62) : blackbody(mix(14000.0, 30000.0, kb));
+      vHot     = 1.0;
+      vMag     = max(vMag, mix(0.62, 1.0, kb));
+    }
+  }
   if (uExplicit != 0) {
     vColor = blackbody(aExplicit.x);
     vHot   = 0.0;
@@ -432,7 +457,8 @@ void main() {
       // is shared between the two draws by a share that moves smoothly, so a
       // star whose turn comes as the camera moves fades across and never pops.
       float fh = hash11(id * 5.3 + 1.7);
-      float fw = smoothstep(fh - 0.18, fh + 0.18, f);
+      float fw = (uFrontAmt > 0.0) ? smoothstep(fh - 0.18, fh + 0.18, f) : 0.0;
+      if (knot > 0.0) fw = 1.0;   // a knot sits beside the lane that would hide it
       frontW   = (uFrontSel == 2) ? fw : 1.0 - fw;
       if (frontW < 0.004) hidden = true;
     }
@@ -889,6 +915,7 @@ void main() {
   // bright ones are, so a full disc can still show its arms. A cloud with no
   // crowding to speak of measures 1 everywhere and is not touched.
   vDistGain *= frontW;
+  if (knot > 0.0 && uCloudPass == 1) vDistGain *= knot * max(uKnots, 1.0);
   if (uArmLight > 0.0 && uExplicit == 0) {
     float al = clamp(1.0 + 1.3 * armRaw * uArmLight * (1.0 - 0.75 * armOuter), 0.35, 2.6);
     vDistGain  *= al;

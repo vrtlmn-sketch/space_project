@@ -19,7 +19,7 @@ struct CloudLook {
     FarFalloff, NearStarStops,
     StarFieldOffset,      // stops ADDED to the project's Star Field vs Planets (0 = the project's)
     SpriteRefHeight,
-    Depth, DustWeave, StarsFront, ArmBias, ArmLight,                // how fast its light falls with distance from the camera (0 = not at all)
+    Depth, DustWeave, StarsFront, ArmBias, ArmLight, Knots,                // how fast its light falls with distance from the camera (0 = not at all)
     Count
   };
   uint32_t mask{0};
@@ -55,6 +55,7 @@ inline const CloudLookRow* CloudLookRows(int& n) {
     { nullptr, "Follow Arms",   CloudLook::ArmBias,        0.0f,   1.0f,  0, "Dust, young blue stars and glowing gas gather where the stars are\ncrowded (arms, bars, knots) and thin out between. Works on any shape.\n0 = spread evenly." },
     { nullptr, "Settle",        CloudLook::DustSettle,     0.0f,   1.0f,  0, "Dust sinks toward the cloud's own plane, as gas does. No effect on a sphere." },
     { "Stars", "Dynamic Range", CloudLook::StarLumSpread,  0.0f,   9.2f,  0, "How far star brightness spreads: bunched together, or a few\nblazing over many faint." },
+    { nullptr, "Star Knots",    CloudLook::Knots,          0.0f,   2.0f,  0, "Tight groups of very bright young stars, most blue-white and some\npink, strung along the edges of arms, bars and other crowded places.\nA smooth cloud gets none. 0 = none." },
     { nullptr, "Arm Light",     CloudLook::ArmLight,       0.0f,   2.0f,  0, "Stars shine brighter where they are crowded and dimmer between,\nso arms, bars and knots stand out even in a full, even disc.\nA smooth cloud is left as it is. 0 = every star the same." },
     { nullptr, "Star Size",     CloudLook::StarSize,       0.05f,  2.0f,  0, "Size of the sharp star points. Lower = pinpoint stars." },
     { nullptr, "Resolved",      CloudLook::ResolvedCut,    0.0f,   1.0f,  0, "How many stars draw as sharp points. Higher = fewer sharp\nstars, more smooth glow." },
@@ -77,6 +78,6 @@ inline const char* CloudLookName(int k) {
     "dustStrength", "dustCoverage", "dustContrast", "dustClumpScale", "dustReddening", "dustDarkest", "dustSettle",
     "starLumSpread", "starSize", "resolvedCut", "popColour",
     "hazeStrength", "hazeSize", "gasStrength",
-    "farFalloff", "nearStarStops", "starFieldOffset", "spriteRefHeight", "depth", "dustWeave", "starsFront", "armBias", "armLight" };
+    "farFalloff", "nearStarStops", "starFieldOffset", "spriteRefHeight", "depth", "dustWeave", "starsFront", "armBias", "armLight", "knots" };
   return (k >= 0 && k < CloudLook::Count) ? n[k] : "";
 }

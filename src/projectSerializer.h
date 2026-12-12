@@ -261,6 +261,7 @@ struct SceneSettings {
   float dustReddening{0.72f};
   float starsFront{1.0f};        // share of the stars on the near side of the dust that draw over it
   float armBias{1.0f};           // dust, young stars and gas gather where stars are crowded
+  float knots{1.0f};             // groups of bright young stars along crowded edges
   float armLight{0.6f};          // stars brighter where they are crowded, dimmer between
   float dustWeave{1.0f};         // dust carved from one shared, sheared pattern (0 = one shape per puff)
   // Transmittance of the DENSEST dust. The old hardcoded floor was a

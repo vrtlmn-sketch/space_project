@@ -632,6 +632,7 @@ float Renderer::ProjectLookValue(int key) const {
     case CloudLook::DustReddening:   return dustReddening;
     case CloudLook::DustWeave:       return dustWeave;
     case CloudLook::ArmLight:        return armLight;
+    case CloudLook::Knots:           return knots;
     case CloudLook::ArmBias:         return armBias;
     case CloudLook::StarsFront:      return starsFront;
     case CloudLook::DustDarkest:     return dustDarkest;
@@ -702,6 +703,7 @@ void Renderer::UploadCloudLook(RenderedObject& ro) {
   const float spread = LookValue(ro, CloudLook::StarLumSpread);
   ro.cineDustWeave = LookValue(ro, CloudLook::DustWeave);
   ro.cineArmLight = LookValue(ro, CloudLook::ArmLight);
+  ro.cineKnots = LookValue(ro, CloudLook::Knots);
   ro.cineArmBias = LookValue(ro, CloudLook::ArmBias);
   ro.cineStarsFront = LookValue(ro, CloudLook::StarsFront);
   ro.uploadDustParams(LookValue(ro, CloudLook::DustStrength), LookValue(ro, CloudLook::DustReddening),

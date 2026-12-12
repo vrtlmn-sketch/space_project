@@ -1905,6 +1905,7 @@ int main(int argc, char** argv) {
     renderer.dustReddening      = s.dustReddening;
     renderer.dustWeave          = s.dustWeave;
     renderer.armLight           = s.armLight;
+    renderer.knots              = s.knots;
     renderer.armBias            = s.armBias;
     renderer.starsFront         = s.starsFront;
     renderer.dustDarkest        = s.dustDarkest;
@@ -2339,6 +2340,7 @@ int main(int argc, char** argv) {
     s.dustReddening      = renderer.dustReddening;
     s.dustWeave          = renderer.dustWeave;
     s.armLight           = renderer.armLight;
+    s.knots              = renderer.knots;
     s.armBias            = renderer.armBias;
     s.starsFront         = renderer.starsFront;
     s.dustDarkest        = renderer.dustDarkest;

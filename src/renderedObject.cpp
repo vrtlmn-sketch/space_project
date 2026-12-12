@@ -3678,6 +3678,10 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     GLint passLoc = ulocCached(program, "uCloudPass");
     static const float frontEnv = []{ const char* e = std::getenv("STARS_FRONT"); return e ? (float)std::atof(e) : -1.0f; }();
     const float frontAmt = frontEnv >= 0.0f ? frontEnv : cineStarsFront;
+    static const float knotEnv = []{ const char* e = std::getenv("KNOTS"); return e ? (float)std::atof(e) : -1.0f; }();
+    const float knotAmt = knotEnv >= 0.0f ? knotEnv : cineKnots;
+    const bool  frontSplit = frontAmt > 0.0f || knotAmt > 0.0f;   // knots are always drawn over the dust
+    { GLint kl = ulocCached(program, "uKnots"); if (kl >= 0) glUniform1f(kl, knotAmt); }
 
     // 1. Haze — the diffuse "gas" glow (density-driven from the star field).
     //    A star catalogue runs the SAME passes as a procedural cloud: the haze
@@ -3701,7 +3705,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       //    are drawn after it (5), so every star is still drawn exactly once.
       if (passLoc >= 0) glUniform1i(passLoc, 1);
       glUniform1f(ulocCached(program, "uFrontAmt"), frontAmt);
-      glUniform1i(ulocCached(program, "uFrontSel"), frontAmt > 0.0f ? 1 : 0);
+      glUniform1i(ulocCached(program, "uFrontSel"), frontSplit ? 1 : 0);
       if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
       else             glDrawArrays(GL_POINTS, 0, nStars);
       glUniform1i(ulocCached(program, "uFrontSel"), 0);
@@ -3729,7 +3733,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       }
 
       // 5. The stars on the camera's side of the dust, over it.
-      if (frontAmt > 0.0f) {
+      if (frontSplit) {
         glBlendFunc(GL_ONE, GL_ONE);
         if (passLoc >= 0) glUniform1i(passLoc, 1);
         glUniform1f(ulocCached(program, "uFrontAmt"), frontAmt);
