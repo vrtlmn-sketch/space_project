@@ -2951,6 +2951,12 @@ void RenderedObject::uploadRenderMode(int mode)
     glUniform1i(renderModeUniform, mode);
 }
 
+// Join Glow as drawn: the cloud's setting, or GLOW_JOIN for an A/B.
+float RenderedObject::glowJoinNow() const {
+  static const float env = []{ const char* e = std::getenv("GLOW_JOIN"); return e ? (float)std::atof(e) : -1.0f; }();
+  return env >= 0.0f ? env : cineGlowJoin;
+}
+
 void RenderedObject::uploadDustParams(float strength, float reddening, float darkest,
                                       float settle, float popColour, float lumSpread,
                                       float lumPivot, float lumPivotH, float coverage,
@@ -2965,6 +2971,7 @@ void RenderedObject::uploadDustParams(float strength, float reddening, float dar
   { auto ev = [](const char* k){ const char* e = std::getenv(k); return e ? (float)std::atof(e) : -1.0f; };
     static const float lt = ev("LANE_THIN"), cg = ev("CORE_GLOW");
     l = ulocCached(program, "uLaneThin"); if (l >= 0) glUniform1f(l, lt >= 0.0f ? lt : cineLaneThin);
+    l = ulocCached(program, "uGlowJoin"); if (l >= 0) glUniform1f(l, glowJoinNow());
     l = ulocCached(program, "uCoreGlow"); if (l >= 0) glUniform1f(l, cg >= 0.0f ? cg : cineCoreGlow); }
   { static const float e = []{ const char* v = std::getenv("ARM_BIAS"); return v ? (float)std::atof(v) : -1.0f; }();
     l = ulocCached(program, "uArmBias");      if (l >= 0) glUniform1f(l, e >= 0.0f ? e : cineArmBias); }
@@ -3708,7 +3715,17 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       glBlendFunc(GL_ONE, GL_ONE);
       if (passLoc >= 0) glUniform1i(passLoc, 0);
       if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
-      else             glDrawArrays(GL_POINTS, 0, nStars);
+      else {
+        glDrawArrays(GL_POINTS, 0, nStars);
+        // Join Glow: each puff of glow in the disc again, fainter, one to three
+        // steps ahead of its star along the way the cloud turns and behind,
+        // so separate blobs run together (cloudVert, uDustCopy in pass 0).
+        if (glowJoinNow() > 0.0f) {
+          const GLint cl = ulocCached(program, "uDustCopy");
+          for (int k = 1; k <= 6; ++k) { glUniform1i(cl, k); glDrawArrays(GL_POINTS, 0, nStars); }
+          glUniform1i(cl, 0);
+        }
+      }
 
       // 2. Glowing gas — emission nebulosity near hot young stars (additive).
       if (cineGasStrength > 0.0f) {

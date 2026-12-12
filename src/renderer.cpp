@@ -634,6 +634,7 @@ float Renderer::ProjectLookValue(int key) const {
     case CloudLook::ArmLight:        return armLight;
     case CloudLook::LaneThin:        return laneThin;
     case CloudLook::LaneJoin:        return laneJoin;
+    case CloudLook::GlowJoin:        return glowJoin;
     case CloudLook::Grain:           return grain;
     case CloudLook::CoreGlow:        return coreGlow;
     case CloudLook::Knots:           return knots;
@@ -714,6 +715,7 @@ void Renderer::UploadCloudLook(RenderedObject& ro) {
   ro.cineArmLight = LookValue(ro, CloudLook::ArmLight);
   ro.cineLaneThin = LookValue(ro, CloudLook::LaneThin);
   ro.cineLaneJoin = LookValue(ro, CloudLook::LaneJoin);
+  ro.cineGlowJoin = LookValue(ro, CloudLook::GlowJoin);
   ro.cineGrain = LookValue(ro, CloudLook::Grain);
   ro.cineCoreGlow = LookValue(ro, CloudLook::CoreGlow);
   ro.cineKnots = LookValue(ro, CloudLook::Knots);

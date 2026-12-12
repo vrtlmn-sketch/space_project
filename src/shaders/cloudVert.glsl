@@ -72,6 +72,7 @@ uniform int   uGasSel;            // 2 = draw only the gas seeded along arm edge
 uniform float uKnots;            // Star Knots: groups of bright young stars on crowded edges
 uniform int   uDustCopy;         // Join Lanes: which fainter copy of the dust sprite, stepped along the lane (0 = the sprite itself)
 uniform float uLaneJoin;
+uniform float uGlowJoin;         // Join Glow: the same copies, for the glow pass
 uniform int   uGrainCopy;        // Star Grain: which extra copy of the star points this draw is (0 = the stars)
 uniform float uLaneThin;         // Thin Lanes: dust as narrow sharp threads (flat clouds only)
 uniform float uCoreGlow;         // Core Glow: brighter, warmer middle
@@ -306,13 +307,16 @@ void main() {
   // Join Lanes: a copy of a dust sprite sits a step along the way the cloud
   // turns, ahead of its star or behind it. Only in a flat cloud: a round one
   // has no lanes to join, and its copies are not drawn (see the dust pass).
-  if (uDustCopy > 0 && uCloudPass == 3 && uChunkExtent <= 0.0) {
+  if (uDustCopy > 0 && (uCloudPass == 3 || uCloudPass == 0) && uChunkExtent <= 0.0) {
     vec3  jr = aLocal - uDustAxis * dot(aLocal, uDustAxis);
     float jl = length(jr);
     if (jl > 0.0) {
-      // copies 1 and 2 are one step ahead and behind, 3 and 4 two steps
-      float js = (((uDustCopy & 1) == 1) ? 1.0 : -1.0) * ((uDustCopy <= 2) ? 1.0 : 2.0);
+      // copies 1 and 2 are one step ahead and behind, 3 and 4 two steps, ...
+      float js = (((uDustCopy & 1) == 1) ? 1.0 : -1.0) * float((uDustCopy + 1) / 2);
+      if (uCloudPass == 0) js *= 1.6;   // a puff of glow is wider than a dust patch
       grainD = cross(uDustAxis, jr) / jl * js * uHashScale * (0.85 + 0.3 * hash11(float(bVertexId) * 2.9 + 3.3));
+      // and a copy of glow is nudged in or out a little, so a row of them is a band and not a line
+      if (uCloudPass == 0) grainD += jr / jl * uHashScale * 0.9 * (hash11(float(bVertexId) * 1.7 + float(uDustCopy) * 13.1) - 0.5);
     }
   }
   vec3 offset     = uCloudRot * (aLocal + grainD);
@@ -1032,6 +1036,22 @@ void main() {
     float amt   = uPopColour * mix(1.0, 1.0 - uDustAxisQ, outer);
     float lum   = max(vColor.r, max(vColor.g, vColor.b));
     vColor = mix(vColor, tgt * lum, clamp(amt, 0.0, 1.0));
+  }
+  // Join Glow: a copy is fainter than the puff it links, there is none where
+  // the cloud is round, and none in the middle, which is smooth already.
+  // The puff itself gives up some of its light to them, so the more evenly
+  // the glow is spread the less of it sits in separate blobs.
+  if (uCloudPass == 0 && uGlowJoin > 0.0) {
+    float gj = uGlowJoin * (1.0 - uDustAxisQ) * smoothstep(0.10, 0.30, length(idPos) / max(uCloudRms, 1e-20));
+    if (!frozen || uExplicit != 0) gj = 0.0;
+    if (uDustCopy > 0) {
+      vUnresGain *= gj * ((uDustCopy <= 2) ? 0.36 : (uDustCopy <= 4) ? 0.31 : 0.25);
+      if (gj <= 0.01) gl_PointSize = 0.0;
+    } else {
+      vUnresGain *= 1.0 - 0.45 * gj;
+    }
+  } else if (uDustCopy > 0 && uCloudPass == 0) {
+    gl_PointSize = 0.0;
   }
   if (uArmLight > 0.0 && uExplicit == 0) {
     float al = clamp(1.0 + 1.3 * armRaw * uArmLight * (1.0 - 0.75 * armOuter), 0.35, 2.6);
