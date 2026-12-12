@@ -19,7 +19,7 @@ struct CloudLook {
     FarFalloff, NearStarStops,
     StarFieldOffset,      // stops ADDED to the project's Star Field vs Planets (0 = the project's)
     SpriteRefHeight,
-    Depth, DustWeave, StarsFront, ArmBias, ArmLight, Knots, LaneThin, CoreGlow, Grain, LaneJoin, GlowJoin,                // how fast its light falls with distance from the camera (0 = not at all)
+    Depth, DustWeave, StarsFront, ArmBias, ArmLight, Knots, LaneThin, CoreGlow, Grain, LaneJoin, GlowJoin, DustFlat, DustTear, PointSharp,                // how fast its light falls with distance from the camera (0 = not at all)
     Count
   };
   uint32_t mask{0};
@@ -53,6 +53,8 @@ inline const CloudLookRow* CloudLookRows(int& n) {
     { nullptr, "Filaments",     CloudLook::DustWeave,      0.0f,   1.0f,  0, "Dust is carved from one pattern that runs across the whole cloud\nand is sheared along its rotation, so it forms lanes and wisps.\n0 = each puff is its own round shape." },
     { nullptr, "Stars in Front", CloudLook::StarsFront,    0.0f,   1.0f,  0, "Stars on your side of the dust are drawn over it, so the dust\nsits inside the cloud and not on top of it. 0 = dust covers every star." },
     { nullptr, "Follow Arms",   CloudLook::ArmBias,        0.0f,   1.0f,  0, "Dust, young blue stars and glowing gas gather where the stars are\ncrowded (arms, bars, knots) and thin out between. Works on any shape.\n0 = spread evenly." },
+    { nullptr, "Flat Dust",     CloudLook::DustFlat,       0.0f,   1.0f,  0, "Dust in a flat galaxy lies in a thin sheet in its plane: each patch\nis drawn as a disc lying in that plane and not as a round puff, so\nseen at a tilt it is a flat stain and not a rolling cloud.\nA round cloud is left as it is. 0 = round puffs." },
+    { nullptr, "Torn Edges",    CloudLook::DustTear,       0.0f,   1.0f,  0, "The edges of dust are crisp and ragged, broken by fine detail,\nand not a soft fade. 0 = soft edges." },
     { nullptr, "Settle",        CloudLook::DustSettle,     0.0f,   1.0f,  0, "Dust sinks toward the cloud's own plane, as gas does. No effect on a sphere." },
     { "Stars", "Dynamic Range", CloudLook::StarLumSpread,  0.0f,   9.2f,  0, "How far star brightness spreads: bunched together, or a few\nblazing over many faint." },
     { nullptr, "Thin Lanes",    CloudLook::LaneThin,       0.0f,   1.0f,  0, "Dust in a flat galaxy is drawn as narrow, sharp, dark threads\nand not as broad soft patches, so the starlight beside it wins.\nA round cloud is left as it is. 0 = the broad dust." },
@@ -62,6 +64,7 @@ inline const CloudLookRow* CloudLookRows(int& n) {
     { nullptr, "Star Grain",    CloudLook::Grain,          0.0f,   2.0f,  0, "Extra fine star points scattered close around every star, so the\ncloud reads as grainy with stars and not as smooth glow. Points only:\nthe glow, dust and gas are not drawn again. 0 = none." },
     { nullptr, "Star Knots",    CloudLook::Knots,          0.0f,   2.0f,  0, "Tight groups of very bright young stars, most blue-white and some\npink, strung along the edges of arms, bars and other crowded places.\nA smooth cloud gets none. 0 = none." },
     { nullptr, "Arm Light",     CloudLook::ArmLight,       0.0f,   2.0f,  0, "Stars shine brighter where they are crowded and dimmer between,\nso arms, bars and knots stand out even in a full, even disc.\nA smooth cloud is left as it is. 0 = every star the same." },
+    { nullptr, "Sharp Points",  CloudLook::PointSharp,     0.0f,   1.0f,  0, "Star points are tight pinpricks with a hard centre and not soft\ndots, and their brightness is spread unevenly: most are faint, a\nfew stand out and one in a hundred blazes. 0 = soft, even points." },
     { nullptr, "Star Size",     CloudLook::StarSize,       0.05f,  2.0f,  0, "Size of the sharp star points. Lower = pinpoint stars." },
     { nullptr, "Resolved",      CloudLook::ResolvedCut,    0.0f,   1.0f,  0, "How many stars draw as sharp points. Higher = fewer sharp\nstars, more smooth glow." },
     { nullptr, "Populations",   CloudLook::PopColour,      0.0f,   1.0f,  0, "An old red-yellow centre and young blue outskirts, instead\nof one colour mix everywhere." },
@@ -83,6 +86,6 @@ inline const char* CloudLookName(int k) {
     "dustStrength", "dustCoverage", "dustContrast", "dustClumpScale", "dustReddening", "dustDarkest", "dustSettle",
     "starLumSpread", "starSize", "resolvedCut", "popColour",
     "hazeStrength", "hazeSize", "gasStrength",
-    "farFalloff", "nearStarStops", "starFieldOffset", "spriteRefHeight", "depth", "dustWeave", "starsFront", "armBias", "armLight", "knots", "laneThin", "coreGlow", "grain", "laneJoin", "glowJoin" };
+    "farFalloff", "nearStarStops", "starFieldOffset", "spriteRefHeight", "depth", "dustWeave", "starsFront", "armBias", "armLight", "knots", "laneThin", "coreGlow", "grain", "laneJoin", "glowJoin", "dustFlat", "dustTear", "pointSharp" };
   return (k >= 0 && k < CloudLook::Count) ? n[k] : "";
 }

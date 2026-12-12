@@ -635,6 +635,9 @@ float Renderer::ProjectLookValue(int key) const {
     case CloudLook::LaneThin:        return laneThin;
     case CloudLook::LaneJoin:        return laneJoin;
     case CloudLook::GlowJoin:        return glowJoin;
+    case CloudLook::DustFlat:        return dustFlat;
+    case CloudLook::DustTear:        return dustTear;
+    case CloudLook::PointSharp:      return pointSharp;
     case CloudLook::Grain:           return grain;
     case CloudLook::CoreGlow:        return coreGlow;
     case CloudLook::Knots:           return knots;
@@ -716,6 +719,9 @@ void Renderer::UploadCloudLook(RenderedObject& ro) {
   ro.cineLaneThin = LookValue(ro, CloudLook::LaneThin);
   ro.cineLaneJoin = LookValue(ro, CloudLook::LaneJoin);
   ro.cineGlowJoin = LookValue(ro, CloudLook::GlowJoin);
+  ro.cineDustFlat = LookValue(ro, CloudLook::DustFlat);
+  ro.cineDustTear = LookValue(ro, CloudLook::DustTear);
+  ro.cinePointSharp = LookValue(ro, CloudLook::PointSharp);
   ro.cineGrain = LookValue(ro, CloudLook::Grain);
   ro.cineCoreGlow = LookValue(ro, CloudLook::CoreGlow);
   ro.cineKnots = LookValue(ro, CloudLook::Knots);

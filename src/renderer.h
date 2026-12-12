@@ -953,6 +953,7 @@ public:
   float armBias{1.0f};           // project value of the Follow Arms look
   float knots{1.0f};             // project value of the Star Knots look
   float grain{1.0f};             // project value of the Star Grain look
+  float dustFlat{0.0f}, dustTear{0.0f}, pointSharp{0.0f};   // Flat Dust, Torn Edges, Sharp Points (0 = off)
   float glowJoin{1.0f};          // project value of the Join Glow look
   float laneJoin{1.0f};          // project value of the Join Lanes look
   float laneThin{0.6f};          // project value of the Thin Lanes look

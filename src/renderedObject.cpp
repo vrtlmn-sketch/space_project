@@ -2986,6 +2986,14 @@ void RenderedObject::uploadDustParams(float strength, float reddening, float dar
     static const float lt = ev("LANE_THIN"), cg = ev("CORE_GLOW");
     l = ulocCached(program, "uLaneThin"); if (l >= 0) glUniform1f(l, lt >= 0.0f ? lt : cineLaneThin);
     l = ulocCached(program, "uGlowJoin"); if (l >= 0) glUniform1f(l, glowJoinNow());
+    {
+      static const char* e = std::getenv("LOOK3_TEST");   // "flat,tear,sharp" for an A/B
+      float t[3] = {cineDustFlat, cineDustTear, cinePointSharp};
+      if (e) std::sscanf(e, "%f,%f,%f", &t[0], &t[1], &t[2]);
+      l = ulocCached(program, "uDustFlat");   if (l >= 0) glUniform1f(l, t[0]);
+      l = ulocCached(program, "uDustTear");   if (l >= 0) glUniform1f(l, t[1]);
+      l = ulocCached(program, "uPointSharp"); if (l >= 0) glUniform1f(l, t[2]);
+    }
     l = ulocCached(program, "uDustStruct"); if (l >= 0) glUniform1f(l, starChunks.empty() ? dustStructure : 1.0f);
     l = ulocCached(program, "uCoreGlow"); if (l >= 0) glUniform1f(l, cg >= 0.0f ? cg : cineCoreGlow); }
   { static const float e = []{ const char* v = std::getenv("ARM_BIAS"); return v ? (float)std::atof(v) : -1.0f; }();

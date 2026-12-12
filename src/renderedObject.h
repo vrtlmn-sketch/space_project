@@ -338,6 +338,7 @@ public:
   float cineKnots{0.0f};         // Star Knots look
   float cineGrain{0.0f};         // Star Grain look
   float cineGlowJoin{0.0f};      // Join Glow look
+  float cineDustFlat{0.0f}, cineDustTear{0.0f}, cinePointSharp{0.0f};   // Flat Dust, Torn Edges, Sharp Points
   mutable float dustStructure{1.0f};   // how much of its patchy dust a cloud keeps (buildFrozenIdentity)
   float glowJoinNow() const;
   float cineLaneJoin{0.0f};      // Join Lanes look

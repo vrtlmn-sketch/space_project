@@ -433,6 +433,9 @@ bool ProjectSerializer::Save(const std::string& path,
     s["laneThin"]          = settings.laneThin;
     s["laneJoin"]          = settings.laneJoin;
     s["glowJoin"]          = settings.glowJoin;
+    s["dustFlat"]          = settings.dustFlat;
+    s["dustTear"]          = settings.dustTear;
+    s["pointSharp"]        = settings.pointSharp;
     s["grain"]             = settings.grain;
     s["coreGlow"]          = settings.coreGlow;
     s["knots"]             = settings.knots;
@@ -876,6 +879,9 @@ ProjectData ProjectSerializer::Load(const std::string& path)
     st.laneThin           = s.value("laneThin",           SceneSettings{}.laneThin);
     st.laneJoin           = s.value("laneJoin",           SceneSettings{}.laneJoin);
     st.glowJoin           = s.value("glowJoin",           SceneSettings{}.glowJoin);
+    st.dustFlat           = s.value("dustFlat",           SceneSettings{}.dustFlat);
+    st.dustTear           = s.value("dustTear",           SceneSettings{}.dustTear);
+    st.pointSharp         = s.value("pointSharp",         SceneSettings{}.pointSharp);
     st.grain              = s.value("grain",              SceneSettings{}.grain);
     st.coreGlow           = s.value("coreGlow",           SceneSettings{}.coreGlow);
     st.knots              = s.value("knots",              SceneSettings{}.knots);

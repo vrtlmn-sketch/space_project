@@ -48,6 +48,9 @@ in float vMag;              // per-particle magnitude 0..1
 in float vDust;             // dust density at this particle (0 = not dusty)
 uniform int   uGasSel;
 uniform float uDustWeave;      // Filaments look (0 = each puff its own shape)
+uniform float uDustTear;       // Torn Edges look
+uniform float uPointSharp;     // Sharp Points look
+flat in vec3 vDustFlat;
 flat in float vGasW;
 flat in float vDustThin;
 flat in float vDustEdge;
@@ -248,6 +251,13 @@ void main() {
         if (r2 > 1.0) discard;
 
         if (uCloudPass == 3) {
+            // Flat Dust: the puff is a disc lying in the cloud's plane, so its
+            // outline is squashed along that plane's normal as seen here.
+            if (vDustFlat.z < 0.999) {
+                vec2 fp = pc + vDustFlat.xy * dot(pc, vDustFlat.xy) * (1.0 / vDustFlat.z - 1.0);
+                r2 = dot(fp, fp);
+                if (r2 > 1.0) discard;
+            }
             // Carve this sprite with FBM (seeded per sprite) into a wisp with a
             // soft edge — not a smooth disc. Many overlap into cloud volumes.
             float env  = smoothstep(1.0, 0.1, r2);             // round envelope
@@ -271,7 +281,20 @@ void main() {
                 // A wide, gentle ramp: most of a lane is thin dust that only
                 // warms what is behind it, and the dark part is its middle.
                 // Thin Lanes: a narrower step, so a thread has a crisp edge.
-                float ramp = smoothstep(mix(0.28, 0.44, vDustThin), mix(0.82, 0.70, vDustThin), pat);
+                float rlo = mix(0.28, 0.44, vDustThin), rhi = mix(0.82, 0.70, vDustThin);
+                // Torn Edges: fine detail breaks the edge up and the step
+                // across it is narrow, so dust ends in a ragged line and not
+                // a fade. Detail finer than a pixel is left out: it would
+                // only shimmer.
+                if (uDustTear > 0.0) {
+                    float fw = length(fwidth(pv)) * 3.7;
+                    float hf = (vnoise3(pv * 3.7 + 2.3) - 0.5) * (1.0 - smoothstep(0.35, 0.9, fw))
+                             + 0.5 * (vnoise3(pv * 8.3 + 5.9) - 0.5) * (1.0 - smoothstep(0.35, 0.9, fw * 2.24));
+                    pat += 0.30 * uDustTear * hf;
+                    float mid = 0.5 * (rlo + rhi), hw = 0.5 * (rhi - rlo) * mix(1.0, 0.3, uDustTear);
+                    rlo = mid - hw; rhi = mid + hw;
+                }
+                float ramp = smoothstep(rlo, rhi, pat);
                 ramp = mix(ramp, ramp * ramp, 0.6);
                 ramp = mix(ramp, 1.0, 0.25 * vDustEdge);
                 float wove = win * ramp * 2.4 * (1.0 + 1.2 * vDustThin);   // half the width, so more depth in it
@@ -334,6 +357,11 @@ void main() {
         if (uCloudPass == 1) {
             // Softer, anti-aliased core: smooth Gaussian + a smoothstep edge fade.
             float core  = exp(-r2 * 3.5);
+            // Sharp Points: a hard centre with a faint skirt, not a soft dot.
+            if (uPointSharp > 0.0 && uExplicit == 0) {
+                float sp = 1.0 / (1.0 + 9.0 * r2);
+                core = mix(core, sp * sp, uPointSharp);
+            }
             float edge  = smoothstep(1.0, 0.5, r2);
             // A real star (uExplicit) grows with how bright it looks. Left on
             // the profile above, a large one clips to white right out to its

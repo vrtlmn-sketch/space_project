@@ -72,6 +72,8 @@ uniform int   uGasSel;            // 2 = draw only the gas seeded along arm edge
 uniform float uKnots;            // Star Knots: groups of bright young stars on crowded edges
 uniform int   uDustCopy;         // Join Lanes: which fainter copy of the dust sprite, stepped along the lane (0 = the sprite itself)
 uniform float uLaneJoin;
+uniform float uDustFlat;         // Flat Dust look
+uniform float uPointSharp;       // Sharp Points look
 uniform float uDustStruct;       // 1 = a cloud with arms or lumps; less where its stars lie evenly
 uniform int   uBulgeSel;         // 1 = the glow pass draws only the bulge's share that shines over the dust
 uniform sampler2D uDustMap;      // this cloud's dust on screen, as density (renderCloud, step 0)
@@ -189,6 +191,7 @@ out float vSeed;    // per-dust-cloud seed → unique billowing FBM shape in the
 flat out float vGasW;       // how much of its light a gas sprite keeps (see the gas pass)
 flat out float vDustThin;   // Thin Lanes, already weighted by how flat the cloud is
 flat out float vDustEdge;   // on an arm's inner edge: the pattern carves less, so the lane stays whole
+flat out vec3 vDustFlat;   // xy = the cloud plane's normal on the sprite, z = how far the sprite is squashed along it (1 = round)
 flat out vec3 vDustO;
 flat out vec3 vDustU;
 flat out vec3 vDustV;
@@ -313,6 +316,11 @@ void main() {
     gv      -= uDustAxis * dot(gv, uDustAxis) * 0.8 * (1.0 - uDustAxisQ);
     grainD   = gv * uHashScale * 0.9;
   }
+  // Flat Dust: the dust of a flat cloud is a far thinner layer than its
+  // stars, so a dust sprite is drawn most of the way down toward the plane
+  // from the star that carries it.
+  if (uCloudPass == 3 && uDustCopy == 0 && uChunkExtent <= 0.0 && uDustFlat > 0.0)
+    grainD -= uDustAxis * dot(aLocal, uDustAxis) * 0.6 * uDustFlat * (1.0 - uDustAxisQ);
   // Join Lanes: a copy of a dust sprite sits a step along the way the cloud
   // turns, ahead of its star or behind it. Only in a flat cloud: a round one
   // has no lanes to join, and its copies are not drawn (see the dust pass).
@@ -775,8 +783,24 @@ void main() {
       lane *= mix(1.0, 1.0 - smoothstep(0.9, 1.9, hOff), (1.0 - (frozen ? uWeaveAxis.w : uDustAxisQ)) * uDustSettle);
     }
     vDustEdge = armEdge;
+    vDustFlat = vec3(0.0, 0.0, 1.0);
     if (uDustStrength > 0.0 && lane > 0.04 && gl_Position.w > 1e-4) {
       vDust = lane;
+      // Flat Dust: a patch of dust in a flat cloud is a disc lying in the
+      // cloud's plane, so on screen it is squashed along the plane's normal
+      // by how steeply the plane is seen: round from above, a sliver from
+      // the side. The same dust is seen through a longer path, so it is
+      // deeper for being narrower.
+      if (uDustFlat > 0.0 && frozen) {
+        vec3  nW = uCloudRot * uDustAxis;
+        vec2  nS = vec2( dot(vec3(uViewRot[0][0], uViewRot[1][0], uViewRot[2][0]), nW),
+                        -dot(vec3(uViewRot[0][1], uViewRot[1][1], uViewRot[2][1]), nW));
+        float nl = length(nS);
+        vec3  fd = center + offset;
+        float co = abs(dot(fd / max(length(fd), 1e-20), nW));
+        float ratio = mix(1.0, mix(0.28, 1.0, co), uDustFlat * (1.0 - uWeaveAxis.w));
+        if (nl > 1e-4) { vDustFlat = vec3(nS / nl, ratio); vDust *= inversesqrt(ratio); }
+      }
       if (uDustCopy > 0) {
         // fainter than the patch it links, and none where the cloud is round
         float jw = ((uDustCopy <= 2) ? 0.42 : 0.26) * uLaneJoin * (1.0 - (frozen ? uWeaveAxis.w : uDustAxisQ));
@@ -1083,6 +1107,14 @@ void main() {
   vDistGain *= frontW;
   if (knot > 0.0 && uCloudPass == 1) vDistGain *= knot * max(uKnots, 1.0);
   if (uGrainCopy > 0) vDistGain *= 0.6;
+  // Sharp Points: star brightness is spread very unevenly, a few points
+  // several times the rest and larger too. All are lifted a little, since
+  // the hard centre they are drawn with (cloudFrag) holds less light.
+  if (uPointSharp > 0.0 && uCloudPass == 1 && uExplicit == 0 && knot <= 0.0) {
+    float pw = pow(hash11(id * 7.7 + 1.3), 6.0);
+    vDistGain    *= mix(1.0, mix(2.6, 9.0, pw), uPointSharp);
+    gl_PointSize *= mix(1.0, mix(1.0, 1.7, pw), uPointSharp);
+  }
   // Core Glow: the middle of a galaxy is a smooth, blown-out gold-white, the
   // old stars of the bulge packed too tight to tell apart.
   bool bulgeChosen = false;

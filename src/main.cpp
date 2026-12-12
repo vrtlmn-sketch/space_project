@@ -1916,6 +1916,7 @@ int main(int argc, char** argv) {
     renderer.laneThin           = s.laneThin;
     renderer.laneJoin           = s.laneJoin;
     renderer.glowJoin           = s.glowJoin;
+    renderer.dustFlat = s.dustFlat; renderer.dustTear = s.dustTear; renderer.pointSharp = s.pointSharp;
     renderer.grain              = s.grain;
     renderer.coreGlow           = s.coreGlow;
     renderer.knots              = s.knots;
@@ -2360,6 +2361,7 @@ int main(int argc, char** argv) {
     s.laneThin           = renderer.laneThin;
     s.laneJoin           = renderer.laneJoin;
     s.glowJoin           = renderer.glowJoin;
+    s.dustFlat = renderer.dustFlat; s.dustTear = renderer.dustTear; s.pointSharp = renderer.pointSharp;
     s.grain              = renderer.grain;
     s.coreGlow           = renderer.coreGlow;
     s.knots              = renderer.knots;
