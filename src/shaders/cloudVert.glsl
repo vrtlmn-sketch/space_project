@@ -316,6 +316,10 @@ void main() {
       if (uCloudPass == 0) js *= 1.6;   // a puff of glow is wider than a dust patch
       grainD = cross(uDustAxis, jr) / jl * js * uHashScale * (0.85 + 0.3 * hash11(float(bVertexId) * 2.9 + 3.3));
       // and a copy of glow is nudged in or out a little, so a row of them is a band and not a line
+      // A dust link also sinks most of the way to the cloud's plane. From
+      // above that moves nothing; seen along the disc the links gather into
+      // one thin lane down the middle instead of thickening every patch.
+      if (uCloudPass == 3) grainD -= uDustAxis * dot(aLocal, uDustAxis) * 0.5;
       if (uCloudPass == 0) grainD += jr / jl * uHashScale * 0.9 * (hash11(float(bVertexId) * 1.7 + float(uDustCopy) * 13.1) - 0.5);
     }
   }
@@ -719,7 +723,7 @@ void main() {
         // Seen along the disc the links stack up behind each other and close
         // the band over, so from there they count for less.
         vec3  jd = center + offset;
-        jw *= mix(0.25, 1.0, smoothstep(0.08, 0.45, abs(dot(jd / max(length(jd), 1e-20), uCloudRot * uDustAxis))));
+        jw *= mix(0.45, 1.0, smoothstep(0.08, 0.45, abs(dot(jd / max(length(jd), 1e-20), uCloudRot * uDustAxis))));
         vDust *= jw;
         if (!frozen || jw <= 0.01) vDust = 0.0;
       }
