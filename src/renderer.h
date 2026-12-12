@@ -947,6 +947,7 @@ public:
   float dustReddening{0.72f};    // wavelength tilt (blue absorbed more than red)
   float starsFront{1.0f};        // project value of the Stars in Front look
   float armBias{1.0f};           // project value of the Follow Arms look
+  float armLight{0.6f};          // project value of the Arm Light look
   float dustWeave{1.0f};         // project value of the Filaments look (see cloudFrag, pass 3)
   float dustDarkest{0.02f};      // transmittance of the densest dust (0 = opaque)
   float dustSettle{1.0f};        // how far dust settles to the cloud's own plane

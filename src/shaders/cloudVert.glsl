@@ -68,6 +68,7 @@ uniform float uDepthG;            // distance falloff exponent for this cloud's 
 uniform vec4  uWeaveAxis;         // xyz spin axis, w = c/a, captured with the frozen identities
 uniform int   uFrontSel;          // 0 every star, 1 only those behind the dust, 2 only those in front
 uniform float uFrontAmt;
+uniform float uArmLight;          // Arm Light look
 uniform float uArmBias;           // Follow Arms look
 uniform float uDustWeave;         // Filaments look, 0 = each puff its own shape
 uniform float uDepthOut;          // 0 among this cloud's stars, 1 well outside it
@@ -295,7 +296,11 @@ void main() {
   const bool frozen = (uChunkExtent <= 0.0);
   vec3  idPos   = frozen ? aHashPos.xyz : aLocal;
   // Follow Arms: above 0 in a crowded place, below 0 in a sparse one.
-  float arm     = frozen ? (mod(aHashPos.w, 4.0) - 1.0) * uArmBias : 0.0;
+  float armRaw  = frozen ? mod(aHashPos.w, 4.0) - 1.0 : 0.0;
+  float arm     = armRaw * uArmBias;
+  // 0 in the body of the cloud, 1 out in its far reaches, where the stars are
+  // too few for the crowding measure to mean much (see buildFrozenIdentity).
+  float armOuter = smoothstep(0.3, 0.6, length(idPos) / max(uCloudRms, 1e-20));
   // ...and how far onto the inner edge of one this star sits (0 = not at all).
   float armEdge = frozen ? floor(aHashPos.w / 4.0) * 0.01 * uArmBias : 0.0;
   float idScale = frozen ? uHashScale : uDustInfluence;
@@ -527,7 +532,7 @@ void main() {
     // The lane along an arm's inner edge. Every star there carries dust, so
     // it runs unbroken the length of the arm; away from an edge the dust
     // thins to make it stand out.
-    lane = max(lane * (1.0 - 0.2 * uArmBias * (1.0 - armEdge)), 0.3 * armEdge);
+    lane = max(lane * (1.0 - 0.2 * uArmBias * (1.0 - armEdge)), mix(0.45, 0.3, armOuter) * armEdge);
     vDustEdge = armEdge;
     if (uDustStrength > 0.0 && lane > 0.04 && gl_Position.w > 1e-4) {
       vDust = lane;
@@ -540,6 +545,7 @@ void main() {
       float worldR = uDustInfluence * 1.5;
       float px = worldR * uProj[1][1] / gl_Position.w * (uViewportH * 0.5);
       gl_PointSize = clamp(px * (0.7 + 0.5 * lane), 3.0 * rs, 160.0 * rs) * ps;
+      gl_PointSize = max(gl_PointSize * (1.0 - 0.4 * armEdge * (1.0 - armOuter)), 1.0);   // an arm's lane is a line beside it, not a band over it
       // ── Filaments ──────────────────────────────────────────────────────────
       // Each puff used to be carved by its own noise, so nothing could be
       // larger or longer than one puff: a galaxy's dust was a scatter of round
@@ -836,5 +842,14 @@ void main() {
     vLfHoleN   = gLfHoleN;
     vLfGeom    = gLfGeom;
     vLfBetaS   = gLfBetaS;
+  }
+  // Arm Light: a star shines by how crowded its surroundings were measured to
+  // be. An arm in a real galaxy is not where the stars are, it is where the
+  // bright ones are, so a full disc can still show its arms. A cloud with no
+  // crowding to speak of measures 1 everywhere and is not touched.
+  if (uArmLight > 0.0 && uExplicit == 0) {
+    float al = clamp(1.0 + 1.3 * armRaw * uArmLight * (1.0 - 0.75 * armOuter), 0.35, 2.6);
+    vDistGain  *= al;
+    vUnresGain *= al;
   }
 }

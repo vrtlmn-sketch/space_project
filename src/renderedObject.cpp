@@ -853,14 +853,14 @@ void RenderedObject::buildFrozenIdentity(std::vector<float>& out) const
   // enough to see which way the stars thicken. A round cloud has no plane to
   // flatten onto, so the whole measure is weighted by (1 - q).
   const double edgeK = 14.0;
-  const int M = 128;
+  const int M = 192;
   const double ax[3] = {dustAxis[0], dustAxis[1], dustAxis[2]};
   double e1[3] = {ax[1], -ax[0], 0.0};
   if (e1[0]*e1[0] + e1[1]*e1[1] < 1e-6) { e1[0] = 0.0; e1[1] = ax[2]; e1[2] = -ax[1]; }
   { const double l = std::sqrt(e1[0]*e1[0] + e1[1]*e1[1] + e1[2]*e1[2]); for (double& v : e1) v /= l; }
   const double e2[3] = {ax[1]*e1[2] - ax[2]*e1[1], ax[2]*e1[0] - ax[0]*e1[2], ax[0]*e1[1] - ax[1]*e1[0]};
   const double invM = (double)M / (2.0 * half);
-  std::vector<float> pl((size_t)M*M, 0.0f), plWide, plTmp((size_t)M*M);
+  std::vector<float> pl((size_t)M*M, 0.0f), plWide, plFine, plTmp((size_t)M*M);
   auto planeUV = [&](size_t i, double uv[2]) {
     const double d[3] = {UVObjectMeshBuffer[i*3] - c[0], UVObjectMeshBuffer[i*3+1] - c[1], UVObjectMeshBuffer[i*3+2] - c[2]};
     uv[0] = d[0]*e1[0] + d[1]*e1[1] + d[2]*e1[2];
@@ -878,9 +878,11 @@ void RenderedObject::buildFrozenIdentity(std::vector<float>& out) const
       v.swap(plTmp);
     }
   };
-  plWide = pl;
-  blur2(pl, 3); blur2(pl, 2);
-  blur2(plWide, 12);
+  // Two scales, because arms come in two: a few broad ones, or many thin.
+  plWide = pl; plFine = pl;
+  blur2(pl, 4); blur2(pl, 3);
+  blur2(plFine, 2); blur2(plFine, 1);
+  blur2(plWide, 18);
   const float flatW = 1.0f - dustAxisQ;
   // What a typical star's surroundings hold. Out where the stars are few a
   // count swings wildly from cell to cell, which reads as edges everywhere,
@@ -900,12 +902,26 @@ void RenderedObject::buildFrozenIdentity(std::vector<float>& out) const
     if (!(rl > 0.0) || d0 <= 1e-9f || dw <= 1e-9f) return 0.0f;
     const float rel = d0 / dw;                       // how crowded, in the plane
     crowd = crowd + (std::clamp(rel, 0.0f, 3.0f) - crowd) * flatW;
-    const double sx = uv[0] / rl * 3.0, sy = uv[1] / rl * 3.0;
-    auto smp = [&](double ox, double oy) { return pl[(size_t)std::clamp((int)(y + oy + 0.5), 0, M-1) * M + std::clamp((int)(x + ox + 0.5), 0, M-1)]; };
-    const double gr = (smp(sx, sy) - smp(-sx, -sy)) / d0;      // relative rise over six cells, outward
-    const float  in = std::clamp((rel - 0.6f) / 0.35f, 0.0f, 1.0f);
+    // On the FLANK, not inside: the lane runs beside the bright part of an
+    // arm, where the stars are still thickening, and stops where they are thick.
+    auto flank = [&](const std::vector<float>& g, double step, bool inside) -> float {
+      const float dc = g[(size_t)y*M + x];
+      if (dc <= 1e-9f) return 0.0f;
+      const double sx = uv[0] / rl * step, sy = uv[1] / rl * step;
+      auto smp = [&](double ox, double oy) { return g[(size_t)std::clamp((int)(y + oy + 0.5), 0, M-1) * M + std::clamp((int)(x + ox + 0.5), 0, M-1)]; };
+      const double gr = (smp(sx, sy) - smp(-sx, -sy)) / dc;      // relative rise outward
+      const float  rl2 = dc / dw;
+      const float  a0 = std::clamp((rl2 - 0.45f) / 0.30f, 0.0f, 1.0f), a1 = std::clamp((rl2 - 1.10f) / 0.50f, 0.0f, 1.0f);
+      if (inside) return (float)std::clamp(gr * edgeK / 6.0, 0.0, 1.0) * std::clamp((rl2 - 0.6f) / 0.35f, 0.0f, 1.0f);
+      return (float)std::clamp(gr * edgeK / 6.0, 0.0, 1.0) * a0 * (1.0f - a1);
+    };
     const float  lit = std::clamp(((float)(d0 / plTypical) - 0.7f) / 0.8f, 0.0f, 1.0f);
-    return (float)std::clamp(gr * edgeK / 6.0, 0.0, 1.0) * in * lit * flatW;
+    // Out in the far arms the stars are too few for a thin line to read: there
+    // the lane is the broad soft band over the arm's inner half instead.
+    const double to = std::clamp((rl / (double)cloudRmsRadius - 0.3) / 0.3, 0.0, 1.0);
+    const float  outer = (float)(to * to * (3.0 - 2.0 * to));
+    const float  line = std::max(flank(pl, 4.5, false), flank(plFine, 2.0, false));
+    return (line + (flank(pl, 4.5, true) - line) * outer) * lit * flatW;
   };
   blur(fine, 1);
   blur(coarse, 3);
@@ -2944,6 +2960,8 @@ void RenderedObject::uploadDustParams(float strength, float reddening, float dar
   GLint l;
   l = ulocCached(program, "uDustStrength");   if (l >= 0) glUniform1f(l, strength);
   l = ulocCached(program, "uDustWeave");      if (l >= 0) glUniform1f(l, cineDustWeave);
+  { static const float e = []{ const char* v = std::getenv("ARM_LIGHT"); return v ? (float)std::atof(v) : -1.0f; }();
+    l = ulocCached(program, "uArmLight");     if (l >= 0) glUniform1f(l, e >= 0.0f ? e : cineArmLight); }
   { static const float e = []{ const char* v = std::getenv("ARM_BIAS"); return v ? (float)std::atof(v) : -1.0f; }();
     l = ulocCached(program, "uArmBias");      if (l >= 0) glUniform1f(l, e >= 0.0f ? e : cineArmBias); }
   l = ulocCached(program, "uDustReddening");  if (l >= 0) glUniform1f(l, reddening);
