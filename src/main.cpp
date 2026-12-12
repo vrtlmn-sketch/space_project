@@ -1980,6 +1980,23 @@ int main(int argc, char** argv) {
   };
   // The typical gap between galaxies in a universe, for its galaxies' far draw.
   renderer.farRefFn = [&]() {
+    // How clear of every galaxy the camera is: 0 inside one's reach, 1 from
+    // three reaches out, the least over all of them.
+    double clear = 1.0;
+    for (const auto& c : clouds) {
+      if (!c || c->uniClusterGal >= 0) continue;
+      const RenderedObject& cro = c->renderedObject;
+      const double reach = (cro.isGalaxy && cro.galaxyDesc.radius > 0.0f) ? (double)cro.galaxyDesc.radius
+                                                                         : 3.0 * (double)cro.rmsRadius();
+      if (!(reach > 0.0)) continue;
+      const double rx = (c->position.x - gCamAnchor[0]) + renderer.cameraTranslate[0],
+                   ry = (c->position.y - gCamAnchor[1]) + renderer.cameraTranslate[1],
+                   rz = (c->position.z - gCamAnchor[2]) + renderer.cameraTranslate[2];
+      double t = std::clamp((std::sqrt(rx*rx + ry*ry + rz*rz) / reach - 1.0) / 2.0, 0.0, 1.0);
+      clear = std::min(clear, t * t * (3.0 - 2.0 * t));
+      if (clear <= 0.0) break;
+    }
+    gGalaxyVoid = clear;
     for (auto& cl : clouds) {
       double ref = 0.0;
       if (cl->uniRecord >= 0 && cl->uniIndex >= 0 && cl->uniRecord < (int)universeRecords.size()) {

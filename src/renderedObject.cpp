@@ -1974,15 +1974,24 @@ static float FarFieldDim(double wantSamples, int drawnSamples, float falloff)
 // ones: at or inside the typical gap between galaxies it draws at full strength
 // and its glow is given up to three pixels, falling off as gap / distance, and
 // never below what FarFieldDim already gave it, so the far field is unchanged.
+//
+// gGalaxyVoid is how far out in the open the camera is: 0 among a galaxy's own
+// stars, 1 well clear of every galaxy. Exposure is already at its ceiling in a
+// frame of stars, so it cannot open up further when the stars around the camera
+// are gone; out there the galaxies are what there is to see, so all of them
+// come up and grow, the way stars do for a camera inside a galaxy.
+double gGalaxyVoid = 0.0;
 static float NearGalaxyLift(float dim, double want, int drawn, double dist, double ref,
                             float& screenPx)
 {
   if (!(ref > 0.0) || !(dist > 0.0) || drawn <= 0) return dim;
   const double near = std::clamp(ref / dist, 0.0, 1.0);
-  screenPx = std::max(screenPx, (float)std::min(3.0, 1.0 + 2.0 * near));
+  static const double kVoid = []{ const char* e = std::getenv("GALAXY_VOID_GAIN"); return e ? std::atof(e) : 3.0; }();
+  const double v = std::clamp(gGalaxyVoid, 0.0, 1.0);
+  screenPx = std::max(screenPx, (float)std::min(3.0 + 3.0 * v, (1.0 + 2.0 * near) * (1.0 + v)));
   if (want >= 8.0) return dim;
   static const double kLift = []{ const char* e = std::getenv("NEAR_GALAXY_GAIN"); return e ? std::atof(e) : 3.0; }();
-  return std::max(dim, (float)(std::min(1.0, 8.0 / (double)drawn) * near * kLift));
+  return std::max(dim, (float)(std::min(1.0, 8.0 / (double)drawn) * near * kLift)) * (float)(1.0 + kVoid * v);
 }
 
 // One chunk against the view: is any of it on screen, and if so how much it is
