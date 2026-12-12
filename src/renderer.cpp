@@ -1599,6 +1599,10 @@ bool Renderer::DrawObjectImpostor(const RenderedObject& ro, float temperature,
   }
 
   const int type = (int)(objectType + 0.5f);
+  // A star inside a cloud with a Depth is drawn by that cloud's own star pass
+  // (BuildHostedStars), with this same fade toward its sphere. No dot: its
+  // depth-writing core would punch a hole in the middle of that star.
+  if (type == 1 && ro.hostedByCloud && realisticRasterView) return carries;
 
   // ── What it is worth ──
   // S is the mean radiance across the object's disc, in the units its own
@@ -1753,13 +1757,8 @@ bool Renderer::DrawObjectImpostor(const RenderedObject& ro, float temperature,
     const double dotInt = M_PI * dotRef * dotRef * (1.0 - std::exp(-3.0)) / 3.0;
     const double Smax   = std::max({S.x, S.y, S.z});
     const double floorAmp = (pFlux / dotInt) / std::max(Smax, 1e-12);
-    // A star inside a cloud with a Depth is drawn by that cloud's own star
-    // pass from here on out (BuildHostedStars). The dot keeps only what the
-    // star's own light is worth, which is what carries it up to its sphere.
     const double floorNow = floorAmp * fade * (double)impostorStrength;
-    if (ro.hostedByCloud && realisticRasterView) {
-      if (amp < 0.02 * floorNow) return carries;
-    } else amp = std::max(amp, floorNow);
+    amp = std::max(amp, floorNow);
   }
   // The core is deliberately allowed to run past 1.0 and clip. That is what a
   // bright point source does through a real lens, and it is what feeds the

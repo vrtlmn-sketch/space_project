@@ -1890,7 +1890,7 @@ public:
   void RescanProjects();
 
   // ---- RT photographic post-process (bloom + ACES tonemap) ----
-  float  rtExposure{0.56f};      // photographic exposure multiplier
+  float  rtExposure{0.24f};      // photographic exposure multiplier
   float  bloomStrength{0.825f};   // how much bloom is added back
   float  bloomThreshold{0.0f};  // brightness above which pixels bloom
 

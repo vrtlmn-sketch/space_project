@@ -429,13 +429,14 @@ void main() {
           // A point brighter than white only clips, so looking brighter has to
           // mean being bigger: the size grows as the fourth root, from one
           // pixel for a Sun at the reference distance to nine for the
-          // brightest in the sky, and its core runs up to eight times over,
+          // brightest in the sky, and its core runs up to twenty times over,
           // which is what the bloom and the spikes pick up. Below one pixel it
           // carries less light.
           float sraw = pow(uDepthRef / max(camDist, 1e-20), uDepthG);
           float mag  = pow(max(aExplicit.w * sraw * sraw, 1e-12), 0.25);
           gl_PointSize = max(clamp(1.4 * mag, 1.0, 9.0) * ps * rs, 1.0);
-          vDistGain    = clamp(mag * mag, 0.0625, 8.0) * aExplicit.z;
+          vSeed        = gl_PointSize / ps;   // display pixels: the fragment keeps the bright core a point (cloudFrag)
+          vDistGain    = clamp(mag * mag, 0.0625, 20.0) * aExplicit.z;
         } else {
           float grain = (uChunkExtent > 0.0) ? uDustInfluence : uHashScale;
           vDistGain  *= mix(0.35, 1.0, smoothstep(0.0, 0.3 * grain, camDist));

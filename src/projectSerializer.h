@@ -217,7 +217,7 @@ struct SceneSettings {
   int   rasterLiveHeight{0};
 
   // Photographic HDR (RT views)
-  float rtExposure{0.56f};
+  float rtExposure{0.24f};
   float bloomStrength{0.825f};
   float bloomThreshold{0.0f};
   float edgeLightStrength{0.45f};

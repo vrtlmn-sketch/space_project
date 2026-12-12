@@ -46,6 +46,7 @@ uniform float uStarFieldGain;
 in vec3  vColor;            // per-particle blackbody colour (from cloudVert)
 in float vMag;              // per-particle magnitude 0..1
 in float vDust;             // dust density at this particle (0 = not dusty)
+uniform int uExplicit;     // this draw is real star objects (see cloudVert)
 in float vDistGain;         // flux the core's size cap could not fit into area
 in float vSeed;             // per-cloud seed → unique billowing FBM shape
 in float vHot;
@@ -273,6 +274,14 @@ void main() {
             // Softer, anti-aliased core: smooth Gaussian + a smoothstep edge fade.
             float core  = exp(-r2 * 3.5);
             float edge  = smoothstep(1.0, 0.5, r2);
+            // A real star (uExplicit) grows with how bright it looks. Left on
+            // the profile above, a large one clips to white right out to its
+            // edge and reads as a ball. So its bright core grows only as the
+            // root of the sprite's size, and the rest of the sprite is a glow.
+            if (uExplicit != 0) {
+                float rad = 0.5 * vSeed;
+                if (rad > 1.3) core = exp(-r2 * 3.5 * rad / 1.3) + 0.10 * core;
+            }
             // A catalogue star field needs a REAL dynamic range: a handful of
             // bright stars over a vast faint majority. The 0.30 floor below is
             // right for a procedural galaxy (where every drawn point should
