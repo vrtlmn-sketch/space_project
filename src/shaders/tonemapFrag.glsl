@@ -28,6 +28,9 @@ uniform float     uSkyGlow;      // warm gradient toward the bottom of the frame
 uniform float     uVignette;     // darker corners
 uniform float     uAberration;   // colour fringing toward the edges
 uniform float     uEdgeSoft;     // points smear outward toward the edges
+uniform float     uClip;         // the brightest light burns out to white
+uniform float     uPointSoft;    // a point bleeds into the pixels beside it
+uniform float     uFloor;        // black sky sits above zero
 uniform float     uGrainSeed;    // changes every frame
 
 float ppHash(vec3 p) {
@@ -134,6 +137,14 @@ void main() {
     light = (light * 2.0 + ppLight(vUV - st) * 1.5 + ppLight(vUV - 2.0 * st)
              + ppLight(vUV - 3.0 * st) * 0.5 + ppLight(vUV + st)) / 6.0;
   }
+  if (uPointSoft > 0.0) {
+    // What optics do to a point: most of its light stays put, some lands on
+    // the pixels beside it. Total light is unchanged.
+    vec2 tx = 1.0 / max(uSceneSize, vec2(1.0));
+    vec3 nb = ppLight(vUV + vec2(tx.x, 0.0)) + ppLight(vUV - vec2(tx.x, 0.0))
+            + ppLight(vUV + vec2(0.0, tx.y)) + ppLight(vUV - vec2(0.0, tx.y));
+    light = mix(light, light * 0.44 + nb * 0.14, uPointSoft);
+  }
   vec3 c = (light + rim) * exposure;
   if (uVignette > 0.0) {
     float f = 1.0 / (1.0 + pr * pr);
@@ -143,12 +154,20 @@ void main() {
     float g = 0.2 + 0.8 * (1.0 - vUV.y) * (1.0 - vUV.y);
     c += vec3(1.0, 0.78, 0.55) * (0.03 * uSkyGlow * g);
   }
+  if (uClip > 0.0) {
+    // A sensor has little room above its midtones: light well over them
+    // fills every channel and reads as white, whatever its colour was.
+    float m = max(c.r, max(c.g, c.b));
+    c *= 1.0 + 6.0 * uClip * smoothstep(0.5, 2.5, m);
+  }
   c = aces(c);
+  if (uFloor > 0.0) c += uFloor * vec3(0.020, 0.024, 0.031) * (1.0 - c);
   if (uGrain > 0.0) {
     // Read noise on black plus shot noise that grows with the root of the light.
     vec3 px = vec3(gl_FragCoord.xy, uGrainSeed);
     float n  = ppHash(px) + ppHash(px + 17.7) - 1.0;
-    vec3  nc = vec3(ppHash(px + 3.1), ppHash(px + 5.3), ppHash(px + 7.9)) - 0.5;
+    vec3  nc = (vec3(ppHash(px + 3.1), ppHash(px + 5.3), ppHash(px + 7.9)) - 0.5)
+             * mix(vec3(1.0), vec3(2.2, 1.0, 2.2), min(uFloor, 1.0));
     float lum = dot(c, vec3(0.299, 0.587, 0.114));
     c = clamp(c + (n + 0.35 * nc) * uGrain * (0.02 + 0.06 * sqrt(lum)), 0.0, 1.0);
   }

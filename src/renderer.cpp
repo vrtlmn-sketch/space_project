@@ -5769,6 +5769,12 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
     };
     ppRow("Grain",           "##ppgrain", &ppGrain,
           "Sensor noise: a faint speckle that changes every frame,\nso black sky is never perfectly flat.");
+    ppRow("Highlight Clip",  "##ppclip",  &ppClip,
+          "The brightest light, like a galaxy's core, burns out to pure\nwhite as it does on a real sensor. Everything dimmer is left alone.");
+    ppRow("Point Softness",  "##pppsf",   &ppPointSoft,
+          "Each point of light bleeds a little into the pixels beside it,\nas real optics do, so stars are soft dots and not single pixels.\nCosts a little: four more samples.");
+    ppRow("Sensor Floor",    "##ppfloor", &ppFloor,
+          "Black sky sits a little above zero, faintly blue, and the\ngrain is a touch stronger in red and blue, like a raw exposure.");
     ppRow("Sky Glow",        "##ppglow",  &ppSkyGlow,
           "A faint warm gradient, stronger toward the bottom of\nthe frame, like light pollution near a horizon.");
     ppRow("Vignette",        "##ppvig",   &ppVignette,
@@ -11435,6 +11441,14 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
   if (aeLive) { glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D, aeTex); }
   glUniform1f(tmLocBloomStr, bloomStrength);
   glUniform1f(glGetUniformLocation(tonemapProgram, "uGrain"),      ppGrain);
+  {
+    static const char* e = std::getenv("PP_TEST");   // "clip,soft,floor" for an A/B
+    float t[3] = {ppClip, ppPointSoft, ppFloor};
+    if (e) std::sscanf(e, "%f,%f,%f", &t[0], &t[1], &t[2]);
+    glUniform1f(glGetUniformLocation(tonemapProgram, "uClip"),      t[0]);
+    glUniform1f(glGetUniformLocation(tonemapProgram, "uPointSoft"), t[1]);
+    glUniform1f(glGetUniformLocation(tonemapProgram, "uFloor"),     t[2]);
+  }
   glUniform1f(glGetUniformLocation(tonemapProgram, "uSkyGlow"),    ppSkyGlow);
   glUniform1f(glGetUniformLocation(tonemapProgram, "uVignette"),   ppVignette);
   glUniform1f(glGetUniformLocation(tonemapProgram, "uAberration"), ppAberration);

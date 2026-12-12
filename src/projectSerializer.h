@@ -309,6 +309,9 @@ struct SceneSettings {
   // Post Processing: what a real camera adds to the finished picture. 0 = off.
   // The defaults are the user's tuned values (2026-12-12).
   float ppGrain{1.0f};
+  float ppClip{0.0f};        // Highlight Clip: the brightest light burns out to white (tonemapFrag)
+  float ppPointSoft{0.0f};   // Point Softness: a point bleeds into the pixels beside it
+  float ppFloor{0.0f};       // Sensor Floor: black sky sits a little above zero
   float ppSkyGlow{0.99f};
   float ppVignette{0.6f};
   float ppAberration{1.0f};

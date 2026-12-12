@@ -1930,6 +1930,9 @@ int main(int argc, char** argv) {
     renderer.pointObjectStops   = s.pointObjectStops;
     renderer.glareLimit         = s.glareLimit;
     renderer.ppGrain            = s.ppGrain;
+    renderer.ppClip             = s.ppClip;
+    renderer.ppPointSoft        = s.ppPointSoft;
+    renderer.ppFloor            = s.ppFloor;
     renderer.ppSkyGlow          = s.ppSkyGlow;
     renderer.ppVignette         = s.ppVignette;
     renderer.ppAberration       = s.ppAberration;
@@ -2370,6 +2373,9 @@ int main(int argc, char** argv) {
     s.pointObjectStops   = renderer.pointObjectStops;
     s.glareLimit         = renderer.glareLimit;
     s.ppGrain            = renderer.ppGrain;
+    s.ppClip             = renderer.ppClip;
+    s.ppPointSoft        = renderer.ppPointSoft;
+    s.ppFloor            = renderer.ppFloor;
     s.ppSkyGlow          = renderer.ppSkyGlow;
     s.ppVignette         = renderer.ppVignette;
     s.ppAberration       = renderer.ppAberration;
