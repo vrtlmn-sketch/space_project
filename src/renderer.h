@@ -873,7 +873,7 @@ public:
   float spriteRefHeight{1080.0f};
   float unresolvedSize{63.37f};   // unresolved lobe angular width (x fixed PSF floor)
   float resolvedCut{0.0f};       // only stars brighter than this draw as sharp cores
-  float gasStrength{0.5f};       // glowing-gas emission near hot young stars (0 = off)
+  float gasStrength{2.0f};       // glowing-gas emission near hot young stars (0 = off)
   float farFalloff{0.08f};       // far-field light compression (1 = exact flux, deep field black)
   // Stops of star-field brightness against planets. -3.6 was found by eye; kept
   // as a live slider (deliberately NOT saved in projects) so it can be retuned

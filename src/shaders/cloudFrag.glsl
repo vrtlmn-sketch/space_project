@@ -322,7 +322,7 @@ void main() {
             float dens = smoothstep(0.30, 0.90, env * (0.22 + 0.9 * n));
             if (dens <= 0.001) discard;
             vec3 gasCol = mix(vec3(1.0, 0.30, 0.45), vec3(0.45, 0.6, 1.0), 0.25 * vHot);
-            float armGas = (uGasSel == 2) ? 6.0 : 1.0;   // few seeds, each standing for a whole region
+            float armGas = 1.0;
             FragColor = vec4(gasCol * dens * armGas * uGasStrength * 0.02 * uPointDim * uStarFieldGain * vSlabW * gLfEdgeFade, 1.0);
             return;
         }

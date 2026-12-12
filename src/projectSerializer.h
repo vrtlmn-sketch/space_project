@@ -248,7 +248,7 @@ struct SceneSettings {
   // fraction still resolving is 1 - cut^(1/3): 0.75 keeps the brightest ~9%.
   // Measured on an edge-on capture: mean 20.78 at cut 0, 19.20 at cut 0.9.
   float resolvedCut{0.0f};
-  float gasStrength{0.5f};
+  float gasStrength{2.0f};
   // Point-source stand-in for objects below the pixel floor (DrawObjectImpostor).
   float impostorStrength{1.0f};
   // How hard light is compressed once an object is too small for its sprites

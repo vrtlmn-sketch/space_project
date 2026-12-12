@@ -34,7 +34,8 @@
       "universeMember": false,
       "useDarkMatterHalo": true,
       "look": {
-        "depth": 0.5
+        "depth": 0.5,
+        "gasStrength": 2.0
       }
     },
     {
