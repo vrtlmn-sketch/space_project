@@ -338,6 +338,10 @@ public:
   void drawHostedStars();
   float cineBlazeMax{16.0f};     // cap on a near star's brightness gain (see cloudVert, vDistGain)
   float cineFarFalloff{0.08f};   // far-field light compression (see FarFieldDim)
+  // A universe galaxy: the typical gap between galaxies in its universe (AU).
+  // One nearer than this is drawn as bright as a far galaxy can be, and a
+  // little larger; further ones fall back to FarFieldDim. 0 = not in a universe.
+  double farRefDist{0.0};
   float cineStarFieldGain{0.008661f}; // star field brightness vs planets (2^-6.851; see cloudFrag)
   CloudLook look;                     // this cloud's own values, where it has been set apart from the project
   // A universe galaxy's look from its seed (GalaxyLookFromSeed): drawn blended

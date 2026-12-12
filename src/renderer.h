@@ -885,6 +885,12 @@ public:
   // fading out by the mesh handover so resolving into a disc never pops. Not saved.
   float pointObjectStops{1.7f};
   float glareLimit{6.0f};
+  // Post Processing (tonemapFrag): sensor grain, a sky-glow gradient, darker
+  // corners and colour fringing toward the edges. All 0 = off. Saved.
+  float ppGrain{0.0f};
+  float ppSkyGlow{0.0f};
+  float ppVignette{0.0f};
+  float ppAberration{0.0f};
   // Star streaks: in exploration, galaxy stars are drawn as the line they
   // crossed on screen over this long (seconds), so flying fast through a galaxy
   // streaks the near ones. 0 = off.
@@ -1593,7 +1599,8 @@ public:
   struct HostedStar { dvec3 origin, offset; float radius, temperature; };
   std::unordered_map<const RenderedObject*, std::vector<HostedStar>> hostedStars;
   void BuildHostedStars(RenderedObject& cloud);
-  std::function<float()> depthRefFn;      // set by main: the scene's reference distance for the current camera
+  std::function<float()> depthRefFn;
+  std::function<void()> farRefFn; unsigned long long farRefFrame{~0ull};      // set by main: the scene's reference distance for the current camera
   double depthRefCam[3]{1e300, 0.0, 0.0};
   float  depthRefValue{0.0f};
   unsigned long long depthRefFrame{~0ull};

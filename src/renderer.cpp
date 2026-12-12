@@ -697,6 +697,7 @@ void Renderer::UploadCloudLook(RenderedObject& ro) {
 // anything near the camera always returns false and draws as it always did.
 // FAR_SKIP=0 / FAR_BATCH=0 switch the two off for an A/B.
 bool Renderer::TryFarGalaxy(RenderedObject& ro) {
+  if (farRefFn && farRefFrame != aeFrameCounter) { farRefFrame = aeFrameCounter; farRefFn(); }
   if (rayTracerView || ro.meshType != MeshType::cloud) return false;
   if (!ro.isStarfield || !ro.isGalaxy || ro.starChunks.size() != 1) return false;
   static const bool allowSkip  = []{ const char* e = std::getenv("FAR_SKIP");  return !e || std::atoi(e) != 0; }();
@@ -5679,6 +5680,24 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
     if (ImGui::SliderFloat("##nebuladetail", &nebulaDetail, 0.0f, 1.0f, "%.2f"))
       rtDirty = true;
     ImGui::TextDisabled("Density + color variation per particle");
+  }
+
+  // ── Post Processing ────────────────────────────────────────────────────────
+  if (PropSection("Post Processing")) {
+    ImGui::TextDisabled("What a real camera adds to the picture. 0 = off.");
+    auto ppRow = [&](const char* label, const char* id, float* v, const char* tip) {
+      PropLabel(label);
+      if (ImGui::SliderFloat(id, v, 0.0f, 1.0f, "%.2f")) rtDirty = true;
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
+    };
+    ppRow("Grain",           "##ppgrain", &ppGrain,
+          "Sensor noise: a faint speckle that changes every frame,\nso black sky is never perfectly flat.");
+    ppRow("Sky Glow",        "##ppglow",  &ppSkyGlow,
+          "A faint warm gradient, stronger toward the bottom of\nthe frame, like light pollution near a horizon.");
+    ppRow("Vignette",        "##ppvig",   &ppVignette,
+          "Darker corners, as a real lens gives.");
+    ppRow("Edge Aberration", "##ppab",    &ppAberration,
+          "Colour fringing that grows toward the edges of the frame.\nCosts a little: the picture is sampled three times.");
   }
 
   // ── Background & Grid ──────────────────────────────────────────────────────
@@ -11326,6 +11345,11 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
   glUniform1i(tmLocAuto, aeLive ? 1 : 0);
   if (aeLive) { glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D, aeTex); }
   glUniform1f(tmLocBloomStr, bloomStrength);
+  glUniform1f(glGetUniformLocation(tonemapProgram, "uGrain"),      ppGrain);
+  glUniform1f(glGetUniformLocation(tonemapProgram, "uSkyGlow"),    ppSkyGlow);
+  glUniform1f(glGetUniformLocation(tonemapProgram, "uVignette"),   ppVignette);
+  glUniform1f(glGetUniformLocation(tonemapProgram, "uAberration"), ppAberration);
+  glUniform1f(glGetUniformLocation(tonemapProgram, "uGrainSeed"),  (float)(aeFrameCounter % 1024ull));
   // RT star cores feed the (shared) spike source less energy than the raster's
   // larger sprites, so RT gets a fixed boost to read as the same population.
   float spikeGain = spikeStrength * (rayTracerView ? 1.3f : 1.0f);

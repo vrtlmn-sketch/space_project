@@ -296,6 +296,11 @@ struct SceneSettings {
   // nearStarStops: most a star particle right next to the camera may gain in
   // brightness once it can no longer grow, in stops.
   float glareLimit{6.0f};
+  // Post Processing: what a real camera adds to the finished picture. All 0 = off.
+  float ppGrain{0.0f};
+  float ppSkyGlow{0.0f};
+  float ppVignette{0.0f};
+  float ppAberration{0.0f};
   float starStreak{0.02f};       // star streak shutter, seconds (exploration); 0 = off
   float reflGlareLimit{1.5f};
   float nearStarStops{0.5f};

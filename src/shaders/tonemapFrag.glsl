@@ -21,6 +21,24 @@ uniform int       uAutoExposure; // 0 = manual only (original path), 1 = metered
 uniform sampler2D uAeExposure;   // 1x1 R32F: this frame's exposure
 uniform float     uBloomStrength;
 uniform float     uSpikeStrength; // 0 = spikes off
+// ── Post Processing: what a real camera adds. All 0 = off, and then every
+// line below is the identity. ──
+uniform float     uGrain;        // sensor noise
+uniform float     uSkyGlow;      // warm gradient toward the bottom of the frame
+uniform float     uVignette;     // darker corners
+uniform float     uAberration;   // colour fringing toward the edges
+uniform float     uGrainSeed;    // changes every frame
+
+float ppHash(vec3 p) {
+  p  = fract(p * 0.1031);
+  p += dot(p, p.zyx + 31.32);
+  return fract((p.x + p.y) * p.z);
+}
+vec3 ppLight(vec2 uv) {
+  vec3 l = texture(uScene, uv).rgb + texture(uBloom, uv).rgb * uBloomStrength;
+  if (uSpikeStrength > 0.0) l += texture(uSpike, uv).rgb * uSpikeStrength;
+  return l;
+}
 
 // ACES filmic tonemap (Narkowicz fit): filmic S-curve, bright cores roll to white.
 vec3 aces(vec3 x) {
@@ -97,12 +115,34 @@ void main() {
     rim *= smoothstep(uOccDiscs[oi].z * 0.92, uOccDiscs[oi].z * 1.18, dpx);
   }
 
-  if (uAutoExposure == 0) {
-    vec3 c = (hdr + bloom * uBloomStrength + spike * uSpikeStrength + rim) * uExposure;
-    FragColor = vec4(aces(c), 1.0);
-    return;
+  float exposure = (uAutoExposure == 0) ? uExposure
+                                        : texelFetch(uAeExposure, ivec2(0), 0).r;   // same value for every pixel
+  vec3  light = hdr + bloom * uBloomStrength + spike * uSpikeStrength;
+  // Distance from the frame centre, 1 at the corners.
+  vec2  pc = (vUV - 0.5) * 2.0;
+  float pr = length(pc) * 0.70710678;
+  if (uAberration > 0.0) {
+    // Red lands a little further out than green, blue a little nearer.
+    vec2 off = (vUV - 0.5) * (pr * pr) * 0.012 * uAberration;
+    light = vec3(ppLight(vUV - off).r, light.g, ppLight(vUV + off).b);
   }
-  float exposure = texelFetch(uAeExposure, ivec2(0), 0).r;   // same value for every pixel
-  vec3  c = (hdr + bloom * uBloomStrength + spike * uSpikeStrength + rim) * exposure;
-  FragColor = vec4(aces(c), 1.0);
+  vec3 c = (light + rim) * exposure;
+  if (uVignette > 0.0) {
+    float f = 1.0 / (1.0 + pr * pr);
+    c *= mix(1.0, f * f, uVignette);
+  }
+  if (uSkyGlow > 0.0) {
+    float g = 0.2 + 0.8 * (1.0 - vUV.y) * (1.0 - vUV.y);
+    c += vec3(1.0, 0.78, 0.55) * (0.03 * uSkyGlow * g);
+  }
+  c = aces(c);
+  if (uGrain > 0.0) {
+    // Read noise on black plus shot noise that grows with the root of the light.
+    vec3 px = vec3(gl_FragCoord.xy, uGrainSeed);
+    float n  = ppHash(px) + ppHash(px + 17.7) - 1.0;
+    vec3  nc = vec3(ppHash(px + 3.1), ppHash(px + 5.3), ppHash(px + 7.9)) - 0.5;
+    float lum = dot(c, vec3(0.299, 0.587, 0.114));
+    c = clamp(c + (n + 0.35 * nc) * uGrain * (0.02 + 0.06 * sqrt(lum)), 0.0, 1.0);
+  }
+  FragColor = vec4(c, 1.0);
 }

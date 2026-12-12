@@ -1968,6 +1968,23 @@ static float FarFieldDim(double wantSamples, int drawnSamples, float falloff)
   return (float)std::clamp(eff / (double)drawnSamples, 0.0, 1.0);
 }
 
+// A galaxy among others (farRefDist > 0) that is too small to resolve. The flux
+// rule above keeps every such galaxy at nearly the same brightness, so the one
+// next door looks like the one at the edge of the universe. This lifts the near
+// ones: at or inside the typical gap between galaxies it draws at full strength
+// and its glow is given up to three pixels, falling off as gap / distance, and
+// never below what FarFieldDim already gave it, so the far field is unchanged.
+static float NearGalaxyLift(float dim, double want, int drawn, double dist, double ref,
+                            float& screenPx)
+{
+  if (!(ref > 0.0) || !(dist > 0.0) || drawn <= 0) return dim;
+  const double near = std::clamp(ref / dist, 0.0, 1.0);
+  screenPx = std::max(screenPx, (float)std::min(3.0, 1.0 + 2.0 * near));
+  if (want >= 8.0) return dim;
+  static const double kLift = []{ const char* e = std::getenv("NEAR_GALAXY_GAIN"); return e ? std::atof(e) : 3.0; }();
+  return std::max(dim, (float)(std::min(1.0, 8.0 / (double)drawn) * near * kLift));
+}
+
 // One chunk against the view: is any of it on screen, and if so how much it is
 // worth. Shared by the chunk draw and by probeFarGalaxy so the two can never
 // disagree about what is visible. The view-space position is filled in even
@@ -2148,8 +2165,12 @@ void RenderedObject::drawStarfieldChunks(const float viewRot[9], float fovDeg,
     // must be measured from the CHUNK, not from the galaxy's centre.
     uploadLensForwardUniforms(program, vis[k].cx, vis[k].cy, vis[k].cz);
     if (le >= 0) glUniform1f(le, sc.extent);
-    if (lp >= 0) glUniform1f(lp, vis[k].screenPx);
-    if (ld >= 0) glUniform1f(ld, FarFieldDim(vis[k].want, n, cineFarFalloff));
+    float spx = vis[k].screenPx;
+    const float dimK = NearGalaxyLift(FarFieldDim(vis[k].want, n, cineFarFalloff), vis[k].want, n,
+                                      std::sqrt(vis[k].cx * vis[k].cx + vis[k].cy * vis[k].cy + vis[k].cz * vis[k].cz),
+                                      farRefDist, spx);
+    if (lp >= 0) glUniform1f(lp, spx);
+    if (ld >= 0) glUniform1f(ld, dimK);
     glDrawArrays(GL_POINTS, sc.first, n);
     vis[k].drew = n;
     drawn += n;
@@ -3180,8 +3201,10 @@ RenderedObject::FarGalaxyResult RenderedObject::probeFarGalaxy(
   g.c0[0] = (float)cv.cx; g.c0[1] = (float)cv.cy; g.c0[2] = (float)cv.cz; g.c0[3] = sc.extent;
   float rm[9] = {1,0,0, 0,1,0, 0,0,1};                 // row-major, as setCloudPlacementUniforms
   if (hasRot) for (int i = 0; i < 9; ++i) rm[i] = (float)rotD[i];
-  g.r0[0] = rm[0]; g.r0[1] = rm[3]; g.r0[2] = rm[6]; g.r0[3] = cv.screenPx;
-  g.r1[0] = rm[1]; g.r1[1] = rm[4]; g.r1[2] = rm[7]; g.r1[3] = FarFieldDim(cv.want, n, farFalloff);
+  float spx = cv.screenPx;
+  const float dimG = NearGalaxyLift(FarFieldDim(cv.want, n, farFalloff), cv.want, n, dist, farRefDist, spx);
+  g.r0[0] = rm[0]; g.r0[1] = rm[3]; g.r0[2] = rm[6]; g.r0[3] = spx;
+  g.r1[0] = rm[1]; g.r1[1] = rm[4]; g.r1[2] = rm[7]; g.r1[3] = dimG;
   g.r2[0] = rm[2]; g.r2[1] = rm[5]; g.r2[2] = rm[8]; g.r2[3] = cachedTemperature;
   const double* R = gViewRotD;                          // as uploadViewCentre
   g.v0[0] = (float)(R[0]*cv.cx + R[1]*cv.cy + R[2]*cv.cz);

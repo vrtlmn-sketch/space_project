@@ -1911,6 +1911,10 @@ int main(int argc, char** argv) {
     renderer.starFieldStops     = s.starFieldStops;
     renderer.pointObjectStops   = s.pointObjectStops;
     renderer.glareLimit         = s.glareLimit;
+    renderer.ppGrain            = s.ppGrain;
+    renderer.ppSkyGlow          = s.ppSkyGlow;
+    renderer.ppVignette         = s.ppVignette;
+    renderer.ppAberration       = s.ppAberration;
     renderer.starStreak         = s.starStreak;
     renderer.reflGlareLimit     = s.reflGlareLimit;
     renderer.nearStarStops      = s.nearStarStops;
@@ -1973,6 +1977,18 @@ int main(int argc, char** argv) {
     u.radius = e.radius;
     u.obj = uniLoadedIndex(e.rec, e.gal, e.key);
     return u;
+  };
+  // The typical gap between galaxies in a universe, for its galaxies' far draw.
+  renderer.farRefFn = [&]() {
+    for (auto& cl : clouds) {
+      double ref = 0.0;
+      if (cl->uniRecord >= 0 && cl->uniIndex >= 0 && cl->uniRecord < (int)universeRecords.size()) {
+        const UniverseRecord& r = universeRecords[cl->uniRecord];
+        if (r.galaxyCount > 0)
+          ref = (double)r.radiusGly * 6.324e13 * std::cbrt(4.18879 / (double)r.galaxyCount);
+      }
+      cl->renderedObject.farRefDist = (std::getenv("NEAR_GALAXY_LIFT") && std::atoi(std::getenv("NEAR_GALAXY_LIFT")) == 0) ? 0.0 : ref;
+    }
   };
   renderer.depthRefFn = [&]() -> float {
     double best = 1e300;
@@ -2304,6 +2320,10 @@ int main(int argc, char** argv) {
     s.starFieldStops     = renderer.starFieldStops;
     s.pointObjectStops   = renderer.pointObjectStops;
     s.glareLimit         = renderer.glareLimit;
+    s.ppGrain            = renderer.ppGrain;
+    s.ppSkyGlow          = renderer.ppSkyGlow;
+    s.ppVignette         = renderer.ppVignette;
+    s.ppAberration       = renderer.ppAberration;
     s.starStreak         = renderer.starStreak;
     s.reflGlareLimit     = renderer.reflGlareLimit;
     s.nearStarStops      = renderer.nearStarStops;
