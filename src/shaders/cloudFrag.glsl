@@ -290,8 +290,8 @@ void main() {
                     float fw = length(fwidth(pv)) * 3.7;
                     float hf = (vnoise3(pv * 3.7 + 2.3) - 0.5) * (1.0 - smoothstep(0.35, 0.9, fw))
                              + 0.5 * (vnoise3(pv * 8.3 + 5.9) - 0.5) * (1.0 - smoothstep(0.35, 0.9, fw * 2.24));
-                    pat += 0.30 * uDustTear * hf;
-                    float mid = 0.5 * (rlo + rhi), hw = 0.5 * (rhi - rlo) * mix(1.0, 0.3, uDustTear);
+                    pat += 0.46 * uDustTear * hf;
+                    float mid = 0.5 * (rlo + rhi), hw = 0.5 * (rhi - rlo) * mix(1.0, 0.18, uDustTear);
                     rlo = mid - hw; rhi = mid + hw;
                 }
                 float ramp = smoothstep(rlo, rhi, pat);

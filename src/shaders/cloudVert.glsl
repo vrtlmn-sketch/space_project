@@ -72,6 +72,7 @@ uniform int   uGasSel;            // 2 = draw only the gas seeded along arm edge
 uniform float uKnots;            // Star Knots: groups of bright young stars on crowded edges
 uniform int   uDustCopy;         // Join Lanes: which fainter copy of the dust sprite, stepped along the lane (0 = the sprite itself)
 uniform float uLaneJoin;
+uniform float uDustTear;         // Torn Edges look
 uniform float uDustFlat;         // Flat Dust look
 uniform float uPointSharp;       // Sharp Points look
 uniform float uDustStruct;       // 1 = a cloud with arms or lumps; less where its stars lie evenly
@@ -472,11 +473,13 @@ void main() {
     if (ch < 0.26 * min(uKnots, 1.0) && hash13(hp + vec3(4.4, 8.8, 2.2)) < kw) {
       float kb = hash13(hp + vec3(7.1, 0.3, 9.9));
       knot     = 1.0 + 5.0 * kb * kb * kb;          // most a little brighter, a few blazing
-      knotPink = hash13(kc + vec3(8.2, 1.9, 6.4)) < 0.18;
+      // More of them pink the further out along the arms, where the gas is.
+      knotPink = hash13(kc + vec3(8.2, 1.9, 6.4)) < mix(0.18, 0.40, smoothstep(0.30, 0.60, length(idPos) / max(uCloudRms, 1e-20)));
+      if (knotPink) knot = max(knot, 2.2);
       // The point itself is what changes. Its share of the glow keeps the
       // colour and size it had, or every knot would sit in a pink or blue fog.
       if (uCloudPass == 1) {
-        vColor = knotPink ? vec3(1.0, 0.30, 0.62) : blackbody(mix(14000.0, 30000.0, kb));
+        vColor = knotPink ? vec3(1.0, 0.20, 0.55) : blackbody(mix(14000.0, 30000.0, kb));
         vMag   = max(vMag, mix(0.62, 1.0, kb));
       }
       if (uCloudPass == 4) {   // only the pink ones are lit gas; a blue cluster seeds none
@@ -773,6 +776,9 @@ void main() {
       float fo = abs(dot(vd / max(length(vd), 1e-20), uCloudRot * uDustAxis));
       armEdge *= mix(0.15, 1.0, smoothstep(0.08, 0.45, fo));
     }
+    // Torn Edges: patches of dust that lie apart from any lane are thinned,
+    // so what is left reads as lanes with branches and not lanes plus spots.
+    if (frozen) lane *= mix(1.0, 0.5 + 0.5 * clamp(armEdge * 4.0, 0.0, 1.0), uDustTear * (1.0 - uWeaveAxis.w));
     if (frozen) lane *= uDustStruct;   // patchy dust only as far as the stars have structure for it to follow
     lane = max(lane * (1.0 - 0.2 * uArmBias * (1.0 - armEdge)), mix(0.45, 0.3, armOuter) * armEdge);
     // Dust keeps to the cloud's plane. Well off it there is none, however
@@ -1110,11 +1116,16 @@ void main() {
   // Sharp Points: star brightness is spread very unevenly, a few points
   // several times the rest and larger too. All are lifted a little, since
   // the hard centre they are drawn with (cloudFrag) holds less light.
+  // The ones that stand out do so where the stars are crowded, so the
+  // bright points gather in clumps along arms and lumps and the points
+  // between are faint. None is removed.
   if (uPointSharp > 0.0 && uCloudPass == 1 && uExplicit == 0 && knot <= 0.0) {
-    float pw = pow(hash11(id * 7.7 + 1.3), 6.0);
-    vDistGain    *= mix(1.0, mix(2.6, 9.0, pw), uPointSharp);
+    float pw = pow(hash11(id * 7.7 + 1.3), 8.0);
+    if (frozen) pw *= mix(0.2, 1.0, smoothstep(-0.1, 0.6, mod(aHashPos.w, 4.0) - 1.0));
+    vDistGain    *= mix(1.0, mix(1.3, 12.0, pw), uPointSharp);
     gl_PointSize *= mix(1.0, mix(1.0, 1.7, pw), uPointSharp);
   }
+  if (knotPink && knot > 0.0 && uCloudPass == 1) gl_PointSize *= 1.3;   // a pink knot is a small glowing cloud, not a point
   // Core Glow: the middle of a galaxy is a smooth, blown-out gold-white, the
   // old stars of the bulge packed too tight to tell apart.
   bool bulgeChosen = false;
