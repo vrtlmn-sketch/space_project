@@ -241,7 +241,10 @@ void weaveBasis(vec3 idPos, float idScale, bool frozen, float ps) {
     vec3  ax   = frozen ? uWeaveAxis.xyz : uDustAxis;
     vec3  hr   = hF - dot(hF, ax) * ax;
     float rl   = length(hr);
-    float rho  = max(rl, 1.0);
+    // The pattern is wound only outside the middle of the cloud. Wound all
+    // the way in, it closes into rings round the core.
+    float rc   = max(1.0, 0.3 * uCloudRms / idScale);
+    float rho  = max(rl, rc);
     float flat_ = 1.0 - (frozen ? uWeaveAxis.w : uDustAxisQ);
     float wind = 3.0 * flat_;
     float psi  = wind * log(rho);
@@ -250,7 +253,7 @@ void weaveBasis(vec3 idPos, float idScale, bool frozen, float ps) {
     mat3  toLocal = transpose(uCloudRot);
     vec3  U    = toLocal * vec3(uViewRot[0][0], uViewRot[1][0], uViewRot[2][0]) * Rw;
     vec3  V    = toLocal * vec3(uViewRot[0][1], uViewRot[1][1], uViewRot[2][1]) * (-Rw);   // the sprite's own y runs down
-    if (rl > 1.0) {
+    if (rl > rc) {
       vec3 shear = cross(ax, hF) * (wind / rho);
       vec3 rh    = hr / rho;
       U += shear * dot(rh, U);
@@ -319,6 +322,13 @@ void main() {
       // A dust link also sinks most of the way to the cloud's plane. From
       // above that moves nothing; seen along the disc the links gather into
       // one thin lane down the middle instead of thickening every patch.
+      // In the middle, links laid along the turning run in circles and ring
+      // the core, so there each one goes off in a direction of its own.
+      if (uCloudPass == 3) {
+        float ja = 6.2832 * hash11(float(bVertexId) * 0.77 + float(uDustCopy) * 4.1);
+        vec3  jo = (cross(uDustAxis, jr) * cos(ja) + jr * sin(ja)) / jl * abs(js) * uHashScale;
+        grainD   = mix(jo, grainD, smoothstep(0.12, 0.32, jl / max(uCloudRms, 1e-20)));
+      }
       if (uCloudPass == 3) grainD -= uDustAxis * dot(aLocal, uDustAxis) * 0.5;
       if (uCloudPass == 0) grainD += jr / jl * uHashScale * 0.9 * (hash11(float(bVertexId) * 1.7 + float(uDustCopy) * 13.1) - 0.5);
     }
@@ -515,6 +525,17 @@ void main() {
       float fh = hash11(id * 5.3 + 1.7);
       float fw = (uFrontAmt > 0.0) ? smoothstep(fh - 0.18, fh + 0.18, f) : 0.0;
       if (knot > 0.0) fw = 1.0;   // a knot sits beside the lane that would hide it
+      // A star standing in thick dust is seldom in front of it: left as it
+      // was, the points scattered over a lane made it a glittering ribbon
+      // instead of a dark one with a few stars across it. Flat clouds only.
+      // Seen along the disc the lane is the whole middle layer, whatever
+      // dust the star itself carries.
+      {
+        float thick = smoothstep(0.10, 0.40, max(dustLane(idPos, idScale), 0.5 * armEdge));
+        float along = 1.0 - smoothstep(0.08, 0.45, abs(dot(toCam / cd, axW)));
+        float mid   = 1.0 - smoothstep(0.6, 1.6, abs(dot(aLocal, uDustAxis)) / max(uDustScaleH, 1e-20));
+        fw *= 1.0 - 0.85 * max(thick, along * mid) * (1.0 - uDustAxisQ) * (1.0 - fN);
+      }
       frontW   = (uFrontSel == 2) ? fw : 1.0 - fw;
       if (frontW < 0.004) hidden = true;
     }
@@ -696,7 +717,7 @@ void main() {
       vec3  wAx = frozen ? uWeaveAxis.xyz : uDustAxis;
       float wQ  = frozen ? uWeaveAxis.w   : uDustAxisQ;
       vec3  wr  = idPos - dot(idPos, wAx) * wAx;
-      float wps = 3.0 * (1.0 - wQ) * log(max(length(wr) / idScale, 1.0));
+      float wps = 3.0 * (1.0 - wQ) * log(max(length(wr) / idScale, max(1.0, 0.3 * uCloudRms / idScale)));
       float wc  = cos(wps), ws = sin(wps);
       vec3  wp  = idPos * wc + cross(wAx, idPos) * ws + wAx * dot(wAx, idPos) * (1.0 - wc);
       lane = mix(lane, dustLane(wp, idScale), uDustWeave);
