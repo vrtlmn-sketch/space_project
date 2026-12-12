@@ -949,6 +949,7 @@ public:
   float armBias{1.0f};           // project value of the Follow Arms look
   float knots{1.0f};             // project value of the Star Knots look
   float grain{1.0f};             // project value of the Star Grain look
+  float laneJoin{1.0f};          // project value of the Join Lanes look
   float laneThin{0.6f};          // project value of the Thin Lanes look
   float coreGlow{1.0f};          // project value of the Core Glow look
   float armLight{1.0f};          // project value of the Arm Light look

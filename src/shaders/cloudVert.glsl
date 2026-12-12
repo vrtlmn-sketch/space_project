@@ -70,6 +70,8 @@ uniform int   uFrontSel;          // 0 every star, 1 only those behind the dust,
 uniform float uFrontAmt;
 uniform int   uGasSel;            // 2 = draw only the gas seeded along arm edges (after the dust)
 uniform float uKnots;            // Star Knots: groups of bright young stars on crowded edges
+uniform int   uDustCopy;         // Join Lanes: which fainter copy of the dust sprite, stepped along the lane (0 = the sprite itself)
+uniform float uLaneJoin;
 uniform int   uGrainCopy;        // Star Grain: which extra copy of the star points this draw is (0 = the stars)
 uniform float uLaneThin;         // Thin Lanes: dust as narrow sharp threads (flat clouds only)
 uniform float uCoreGlow;         // Core Glow: brighter, warmer middle
@@ -300,6 +302,18 @@ void main() {
     vec3  gv = vec3(hash11(gs + 0.1), hash11(gs + 5.3), hash11(gs + 9.7)) * 2.0 - 1.0;
     gv      -= uDustAxis * dot(gv, uDustAxis) * 0.8 * (1.0 - uDustAxisQ);
     grainD   = gv * uHashScale * 0.9;
+  }
+  // Join Lanes: a copy of a dust sprite sits a step along the way the cloud
+  // turns, ahead of its star or behind it. Only in a flat cloud: a round one
+  // has no lanes to join, and its copies are not drawn (see the dust pass).
+  if (uDustCopy > 0 && uCloudPass == 3 && uChunkExtent <= 0.0) {
+    vec3  jr = aLocal - uDustAxis * dot(aLocal, uDustAxis);
+    float jl = length(jr);
+    if (jl > 0.0) {
+      // copies 1 and 2 are one step ahead and behind, 3 and 4 two steps
+      float js = (((uDustCopy & 1) == 1) ? 1.0 : -1.0) * ((uDustCopy <= 2) ? 1.0 : 2.0);
+      grainD = cross(uDustAxis, jr) / jl * js * uHashScale * (0.85 + 0.3 * hash11(float(bVertexId) * 2.9 + 3.3));
+    }
   }
   vec3 offset     = uCloudRot * (aLocal + grainD);
   // Deep zoom: use the CPU's double-computed view-space centre (uViewCentre)
@@ -695,6 +709,16 @@ void main() {
     vDustEdge = armEdge;
     if (uDustStrength > 0.0 && lane > 0.04 && gl_Position.w > 1e-4) {
       vDust = lane;
+      if (uDustCopy > 0) {
+        // fainter than the patch it links, and none where the cloud is round
+        float jw = ((uDustCopy <= 2) ? 0.42 : 0.26) * uLaneJoin * (1.0 - (frozen ? uWeaveAxis.w : uDustAxisQ));
+        // Seen along the disc the links stack up behind each other and close
+        // the band over, so from there they count for less.
+        vec3  jd = center + offset;
+        jw *= mix(0.25, 1.0, smoothstep(0.08, 0.45, abs(dot(jd / max(length(jd), 1e-20), uCloudRot * uDustAxis))));
+        vDust *= jw;
+        if (!frozen || jw <= 0.01) vDust = 0.0;
+      }
       vSeed = hash11(id * 9.1 + 4.0) * 20.0;
       // WORLD-constant puff size, perspective-projected: a dust puff is a fixed
       // fraction of the galaxy, so it shrinks with the galaxy as the camera pulls
@@ -724,7 +748,8 @@ void main() {
       // also squeezed along that axis into sheets. Both are weighted by how
       // flat the cloud measured (1 - q), so a round cloud gets plain isotropic
       // wisps and nothing here asks what kind of galaxy this is.
-      if (uDustWeave > 0.0) weaveBasis(idPos, idScale, frozen, ps);
+      if (uDustWeave > 0.0) weaveBasis(idPos + grainD, idScale, frozen, ps);   // a copy reads the pattern where it sits
+      if (uDustCopy > 0 && vDust <= 0.0) gl_PointSize = 0.0;
     } else {
       gl_PointSize = 0.0;   // not in a dust lane / behind camera
     }

@@ -19,7 +19,7 @@ struct CloudLook {
     FarFalloff, NearStarStops,
     StarFieldOffset,      // stops ADDED to the project's Star Field vs Planets (0 = the project's)
     SpriteRefHeight,
-    Depth, DustWeave, StarsFront, ArmBias, ArmLight, Knots, LaneThin, CoreGlow, Grain,                // how fast its light falls with distance from the camera (0 = not at all)
+    Depth, DustWeave, StarsFront, ArmBias, ArmLight, Knots, LaneThin, CoreGlow, Grain, LaneJoin,                // how fast its light falls with distance from the camera (0 = not at all)
     Count
   };
   uint32_t mask{0};
@@ -56,6 +56,7 @@ inline const CloudLookRow* CloudLookRows(int& n) {
     { nullptr, "Settle",        CloudLook::DustSettle,     0.0f,   1.0f,  0, "Dust sinks toward the cloud's own plane, as gas does. No effect on a sphere." },
     { "Stars", "Dynamic Range", CloudLook::StarLumSpread,  0.0f,   9.2f,  0, "How far star brightness spreads: bunched together, or a few\nblazing over many faint." },
     { nullptr, "Thin Lanes",    CloudLook::LaneThin,       0.0f,   1.0f,  0, "Dust in a flat galaxy is drawn as narrow, sharp, dark threads\nand not as broad soft patches, so the starlight beside it wins.\nA round cloud is left as it is. 0 = the broad dust." },
+    { nullptr, "Join Lanes",    CloudLook::LaneJoin,       0.0f,   1.0f,  0, "Fainter dust laid between the dark patches of a flat galaxy, along\nthe way it turns, so separate spots join into lanes. The patches\nthemselves are not changed. 0 = none." },
     { nullptr, "Core Glow",     CloudLook::CoreGlow,       0.0f,   2.0f,  0, "The middle of the cloud glows brighter and warmer, a smooth\ngold-white heart. 0 = no extra glow." },
     { nullptr, "Star Grain",    CloudLook::Grain,          0.0f,   2.0f,  0, "Extra fine star points scattered close around every star, so the\ncloud reads as grainy with stars and not as smooth glow. Points only:\nthe glow, dust and gas are not drawn again. 0 = none." },
     { nullptr, "Star Knots",    CloudLook::Knots,          0.0f,   2.0f,  0, "Tight groups of very bright young stars, most blue-white and some\npink, strung along the edges of arms, bars and other crowded places.\nA smooth cloud gets none. 0 = none." },
@@ -81,6 +82,6 @@ inline const char* CloudLookName(int k) {
     "dustStrength", "dustCoverage", "dustContrast", "dustClumpScale", "dustReddening", "dustDarkest", "dustSettle",
     "starLumSpread", "starSize", "resolvedCut", "popColour",
     "hazeStrength", "hazeSize", "gasStrength",
-    "farFalloff", "nearStarStops", "starFieldOffset", "spriteRefHeight", "depth", "dustWeave", "starsFront", "armBias", "armLight", "knots", "laneThin", "coreGlow", "grain" };
+    "farFalloff", "nearStarStops", "starFieldOffset", "spriteRefHeight", "depth", "dustWeave", "starsFront", "armBias", "armLight", "knots", "laneThin", "coreGlow", "grain", "laneJoin" };
   return (k >= 0 && k < CloudLook::Count) ? n[k] : "";
 }

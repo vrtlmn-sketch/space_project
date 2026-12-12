@@ -431,6 +431,7 @@ bool ProjectSerializer::Save(const std::string& path,
     s["dustWeave"]         = settings.dustWeave;
     s["armLight"]          = settings.armLight;
     s["laneThin"]          = settings.laneThin;
+    s["laneJoin"]          = settings.laneJoin;
     s["grain"]             = settings.grain;
     s["coreGlow"]          = settings.coreGlow;
     s["knots"]             = settings.knots;
@@ -868,6 +869,7 @@ ProjectData ProjectSerializer::Load(const std::string& path)
     st.dustWeave          = s.value("dustWeave",          SceneSettings{}.dustWeave);
     st.armLight           = s.value("armLight",           SceneSettings{}.armLight);
     st.laneThin           = s.value("laneThin",           SceneSettings{}.laneThin);
+    st.laneJoin           = s.value("laneJoin",           SceneSettings{}.laneJoin);
     st.grain              = s.value("grain",              SceneSettings{}.grain);
     st.coreGlow           = s.value("coreGlow",           SceneSettings{}.coreGlow);
     st.knots              = s.value("knots",              SceneSettings{}.knots);

@@ -3738,7 +3738,20 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       glBlendFunc(GL_ZERO, GL_SRC_COLOR);
       if (passLoc >= 0) glUniform1i(passLoc, 3);
       if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
-      else             glDrawArrays(GL_POINTS, 0, nStars);
+      else {
+        glDrawArrays(GL_POINTS, 0, nStars);
+        // Join Lanes: each dust sprite again, fainter, one and two steps ahead
+        // of its star along the way the cloud turns and one and two behind, so
+        // patches that sat apart along a lane meet (cloudVert, uDustCopy).
+        static const float joinEnv = []{ const char* e = std::getenv("LANE_JOIN"); return e ? (float)std::atof(e) : -1.0f; }();
+        const float join = joinEnv >= 0.0f ? joinEnv : cineLaneJoin;
+        if (join > 0.0f) {
+          const GLint cl = ulocCached(program, "uDustCopy"), jl = ulocCached(program, "uLaneJoin");
+          glUniform1f(jl, join);
+          for (int k = 1; k <= 4; ++k) { glUniform1i(cl, k); glDrawArrays(GL_POINTS, 0, nStars); }
+          glUniform1i(cl, 0);
+        }
+      }
 
       // The gas seeded along arm edges, over the dust lane it sits beside.
       if (cineGasStrength > 0.0f && !isStarfield) {

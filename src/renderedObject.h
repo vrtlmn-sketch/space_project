@@ -337,6 +337,7 @@ public:
   float cineArmBias{0.0f};       // Follow Arms look (cloudVert: aHashPos.w)
   float cineKnots{0.0f};         // Star Knots look
   float cineGrain{0.0f};         // Star Grain look
+  float cineLaneJoin{0.0f};      // Join Lanes look
   float cineLaneThin{0.0f};      // Thin Lanes look
   float cineCoreGlow{0.0f};      // Core Glow look
   float cineArmLight{0.0f};      // Arm Light look
