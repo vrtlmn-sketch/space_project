@@ -3717,12 +3717,12 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
       else {
         glDrawArrays(GL_POINTS, 0, nStars);
-        // Join Glow: each puff of glow in the disc again, fainter, one to three
-        // steps ahead of its star along the way the cloud turns and behind,
+        // Join Glow: each puff of glow in the disc three times more, at three
+        // distances along the way the cloud turns, ahead of its star or behind,
         // so separate blobs run together (cloudVert, uDustCopy in pass 0).
         if (glowJoinNow() > 0.0f) {
           const GLint cl = ulocCached(program, "uDustCopy");
-          for (int k = 1; k <= 6; ++k) { glUniform1i(cl, k); glDrawArrays(GL_POINTS, 0, nStars); }
+          for (int k = 1; k <= 3; ++k) { glUniform1i(cl, k); glDrawArrays(GL_POINTS, 0, nStars); }
           glUniform1i(cl, 0);
         }
       }

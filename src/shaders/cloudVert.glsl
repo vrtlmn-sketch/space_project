@@ -316,7 +316,15 @@ void main() {
     if (jl > 0.0) {
       // copies 1 and 2 are one step ahead and behind, 3 and 4 two steps, ...
       float js = (((uDustCopy & 1) == 1) ? 1.0 : -1.0) * float((uDustCopy + 1) / 2);
-      if (uCloudPass == 0) js *= 1.6;   // a puff of glow is wider than a dust patch
+      // A puff of glow has three links: near, middle and far, each somewhere
+      // within its own third of the stretch and on a side of its own. Every
+      // star's land somewhere different, so between them they fill it evenly,
+      // for half the drawing that six fixed steps took.
+      if (uCloudPass == 0) {
+        float side = (hash11(float(bVertexId) * 5.9 + 0.7) < 0.5) ? 1.0 : -1.0;
+        js = side * ((uDustCopy == 2) ? -1.0 : 1.0)
+           * (0.5 + 1.5 * (float(uDustCopy - 1) + hash11(float(bVertexId) * 3.1 + float(uDustCopy) * 7.9)));
+      }
       grainD = cross(uDustAxis, jr) / jl * js * uHashScale * (0.85 + 0.3 * hash11(float(bVertexId) * 2.9 + 3.3));
       // and a copy of glow is nudged in or out a little, so a row of them is a band and not a line
       // A dust link also sinks most of the way to the cloud's plane. From
@@ -739,7 +747,7 @@ void main() {
     }
     // An arm gathers dust along its edge and is thinned of it across its
     // bright body, so the arm is light with a dark border and not the reverse.
-    lane *= clamp(1.0 + 1.6 * arm * mix(-0.6, 1.0, clamp(armEdge * 2.5, 0.0, 1.0)), 0.2, 1.8);
+    lane *= clamp(1.0 + 1.6 * arm * mix(-0.9, 1.0, clamp(armEdge * 2.5, 0.0, 1.0)), 0.2, 1.8);
     // The lane along an arm's inner edge. Every star there carries dust, so
     // it runs unbroken the length of the arm; away from an edge the dust
     // thins to make it stand out.
@@ -769,6 +777,9 @@ void main() {
         // the band over, so from there they count for less.
         vec3  jd = center + offset;
         jw *= mix(0.45, 1.0, smoothstep(0.08, 0.45, abs(dot(jd / max(length(jd), 1e-20), uCloudRot * uDustAxis))));
+        // and they stay off an arm's bright body: laid across it they made
+        // the dark band wider than the arm it borders
+        jw *= mix(1.0, clamp(armEdge * 2.5, 0.0, 1.0), clamp(arm * 1.5, 0.0, 1.0));
         vDust *= jw;
         if (!frozen || jw <= 0.01) vDust = 0.0;
       }
@@ -1102,7 +1113,7 @@ void main() {
     float gj = uGlowJoin * (1.0 - uDustAxisQ) * smoothstep(0.10, 0.30, length(idPos) / max(uCloudRms, 1e-20));
     if (!frozen || uExplicit != 0) gj = 0.0;
     if (uDustCopy > 0) {
-      vUnresGain *= gj * ((uDustCopy <= 2) ? 0.36 : (uDustCopy <= 4) ? 0.31 : 0.25);
+      vUnresGain *= gj * 0.61;
       if (gj <= 0.01) gl_PointSize = 0.0;
     } else {
       vUnresGain *= 1.0 - 0.45 * gj;
