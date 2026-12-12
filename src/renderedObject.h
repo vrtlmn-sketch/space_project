@@ -341,7 +341,7 @@ public:
   float cineCoreGlow{0.0f};      // Core Glow look
   float cineArmLight{0.0f};      // Arm Light look
   float cineDustWeave{0.0f};     // Filaments look: dust carved from one shared pattern (cloudFrag)
-  float cineDepthOut{0.0f};      // 0 with the camera among this cloud's stars, 1 well outside it
+  float cineDepthOut{0.0f};      // 0 with the camera among this cloud's stars, 1 just outside it, 2 far from it
   int   hostCloud{-1};
   // Real stars this cloud draws as its own this frame: 10 floats each, camera-
   // relative position, cloud-local position, then temperature, magnitude, fade.

@@ -77,7 +77,7 @@ uniform float uArmLight;          // Arm Light look
 uniform float uArmBias;           // Follow Arms look
 uniform float uDustWeave;         // Filaments look, 0 = each puff its own shape
 uniform float uMinPt;            // smallest star point drawn, in pixels (0 = no floor)
-uniform float uDepthOut;          // 0 among this cloud's stars, 1 well outside it
+uniform float uDepthOut;          // 0 among this cloud's stars, 1 just outside it, 2 far from it
 uniform float uDepthRef;          // distance the falloff starts at (Renderer::CloudDepthRef)
 uniform float uBlazeMax;           // most a near star may gain in brightness past its size cap (0 = no limit)
 uniform float uGasStrength;        // glowing-gas emission near hot stars (0 = off)
@@ -553,7 +553,10 @@ void main() {
                               0.25, (uExplicit != 0) ? 3.0 : 1.0);
         // A galaxy seen from outside: its star points are half the size, so it
         // reads as glow with fine points in it and not as a pile of dots.
-        float target  = basePx * sc * mix(1.0, 0.5, uDepthOut);
+        // Further off again they halve once more (uDepthOut runs on to 2),
+        // so a distant galaxy is glow with a fine dust of points, the way the
+        // far side of one looks from inside it.
+        float target  = basePx * sc * mix(1.0, 0.5, min(uDepthOut, 1.0)) * mix(1.0, 0.5, clamp(uDepthOut - 1.0, 0.0, 1.0));
         drawPx        = max(target, 1.0);
         gl_PointSize  = drawPx;
         vDistGain     = (target / drawPx) * (target / drawPx);

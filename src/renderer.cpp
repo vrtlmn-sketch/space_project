@@ -694,8 +694,13 @@ void Renderer::PrepCloudLook(RenderedObject& ro) {
       const double rx = (ro.coordinates.x - gCamAnchor[0]) + cameraTranslate[0],
                    ry = (ro.coordinates.y - gCamAnchor[1]) + cameraTranslate[1],
                    rz = (ro.coordinates.z - gCamAnchor[2]) + cameraTranslate[2];
-      const double t = std::clamp((std::sqrt(rx*rx + ry*ry + rz*rz) / reach - 0.8) / 1.2, 0.0, 1.0);
-      ro.cineDepthOut = (float)(t * t * (3.0 - 2.0 * t));
+      const double dr = std::sqrt(rx*rx + ry*ry + rz*rz) / reach;
+      const double t  = std::clamp((dr - 0.8) / 1.2, 0.0, 1.0);
+      // ...and from 1 to 2 as the camera backs away from two reaches to six:
+      // the further off the galaxy is, the finer its points.
+      static const bool farFine = []{ const char* e = std::getenv("FAR_FINE"); return !e || std::atoi(e) != 0; }();
+      const double u  = farFine ? std::clamp((dr - 2.0) / 4.0, 0.0, 1.0) : 0.0;
+      ro.cineDepthOut = (float)(t * t * (3.0 - 2.0 * t) + u * u * (3.0 - 2.0 * u));
     }
   }
   // Sprite density is read from this global at upload time (renderCloud).
