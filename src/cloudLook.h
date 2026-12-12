@@ -19,7 +19,7 @@ struct CloudLook {
     FarFalloff, NearStarStops,
     StarFieldOffset,      // stops ADDED to the project's Star Field vs Planets (0 = the project's)
     SpriteRefHeight,
-    Depth, DustWeave,                // how fast its light falls with distance from the camera (0 = not at all)
+    Depth, DustWeave, StarsFront,                // how fast its light falls with distance from the camera (0 = not at all)
     Count
   };
   uint32_t mask{0};
@@ -51,6 +51,7 @@ inline const CloudLookRow* CloudLookRows(int& n) {
     { nullptr, "Reddening",     CloudLook::DustReddening,  0.0f,   4.0f,  0, "1.0 = the real Milky Way curve; 0 = dust dims without colouring." },
     { nullptr, "Darkest",       CloudLook::DustDarkest,    0.001f, 0.3f,  0, "What the thickest dust still lets through. Low = a true silhouette." },
     { nullptr, "Filaments",     CloudLook::DustWeave,      0.0f,   1.0f,  0, "Dust is carved from one pattern that runs across the whole cloud\nand is sheared along its rotation, so it forms lanes and wisps.\n0 = each puff is its own round shape." },
+    { nullptr, "Stars in Front", CloudLook::StarsFront,    0.0f,   1.0f,  0, "Stars on your side of the dust are drawn over it, so the dust\nsits inside the cloud and not on top of it. 0 = dust covers every star." },
     { nullptr, "Settle",        CloudLook::DustSettle,     0.0f,   1.0f,  0, "Dust sinks toward the cloud's own plane, as gas does. No effect on a sphere." },
     { "Stars", "Dynamic Range", CloudLook::StarLumSpread,  0.0f,   9.2f,  0, "How far star brightness spreads: bunched together, or a few\nblazing over many faint." },
     { nullptr, "Star Size",     CloudLook::StarSize,       0.05f,  2.0f,  0, "Size of the sharp star points. Lower = pinpoint stars." },
@@ -74,6 +75,6 @@ inline const char* CloudLookName(int k) {
     "dustStrength", "dustCoverage", "dustContrast", "dustClumpScale", "dustReddening", "dustDarkest", "dustSettle",
     "starLumSpread", "starSize", "resolvedCut", "popColour",
     "hazeStrength", "hazeSize", "gasStrength",
-    "farFalloff", "nearStarStops", "starFieldOffset", "spriteRefHeight", "depth", "dustWeave" };
+    "farFalloff", "nearStarStops", "starFieldOffset", "spriteRefHeight", "depth", "dustWeave", "starsFront" };
   return (k >= 0 && k < CloudLook::Count) ? n[k] : "";
 }

@@ -3497,6 +3497,8 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     glEnable(GL_BLEND);
     glDepthMask(GL_FALSE);
     GLint passLoc = ulocCached(program, "uCloudPass");
+    static const float frontEnv = []{ const char* e = std::getenv("STARS_FRONT"); return e ? (float)std::atof(e) : -1.0f; }();
+    const float frontAmt = frontEnv >= 0.0f ? frontEnv : cineStarsFront;
 
     // 1. Haze — the diffuse "gas" glow (density-driven from the star field).
     //    A star catalogue runs the SAME passes as a procedural cloud: the haze
@@ -3515,10 +3517,15 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         else             glDrawArrays(GL_POINTS, 0, nStars);
       }
 
-      // 3. Star cores — the resolved (bright) individual stars only.
+      // 3. Star cores — the resolved (bright) individual stars only. With
+      //    Stars in Front, the ones on the camera's side of the dust wait and
+      //    are drawn after it (5), so every star is still drawn exactly once.
       if (passLoc >= 0) glUniform1i(passLoc, 1);
+      glUniform1f(ulocCached(program, "uFrontAmt"), frontAmt);
+      glUniform1i(ulocCached(program, "uFrontSel"), frontAmt > 0.0f ? 1 : 0);
       if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
       else             glDrawArrays(GL_POINTS, 0, nStars);
+      glUniform1i(ulocCached(program, "uFrontSel"), 0);
       if (!hostedStars.empty()) drawHostedStars();
     }
 
@@ -3532,6 +3539,17 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       if (passLoc >= 0) glUniform1i(passLoc, 3);
       if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
       else             glDrawArrays(GL_POINTS, 0, nStars);
+
+      // 5. The stars on the camera's side of the dust, over it.
+      if (frontAmt > 0.0f) {
+        glBlendFunc(GL_ONE, GL_ONE);
+        if (passLoc >= 0) glUniform1i(passLoc, 1);
+        glUniform1f(ulocCached(program, "uFrontAmt"), frontAmt);
+        glUniform1i(ulocCached(program, "uFrontSel"), 2);
+        if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
+        else             glDrawArrays(GL_POINTS, 0, nStars);
+        glUniform1i(ulocCached(program, "uFrontSel"), 0);
+      }
     }
 
     glDisable(GL_BLEND);

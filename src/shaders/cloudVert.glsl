@@ -66,6 +66,8 @@ uniform float uSpriteRefH;
 uniform float uResolvedCut;        // only stars brighter than this draw as sharp cores
 uniform float uDepthG;            // distance falloff exponent for this cloud's light (0 = off)
 uniform vec4  uWeaveAxis;         // xyz spin axis, w = c/a, captured with the frozen identities
+uniform int   uFrontSel;          // 0 every star, 1 only those behind the dust, 2 only those in front
+uniform float uFrontAmt;
 uniform float uDustWeave;         // Filaments look, 0 = each puff its own shape
 uniform float uDepthOut;          // 0 among this cloud's stars, 1 well outside it
 uniform float uDepthRef;          // distance the falloff starts at (Renderer::CloudDepthRef)
@@ -362,7 +364,27 @@ void main() {
     // Core pass: ONLY resolved (bright) stars draw as sharp points; the faint
     // majority is left to the haze, so dense regions read as smooth unresolved
     // light instead of a continuous carpet of equal sparkles.
-    if (uExplicit == 0 && vMag < uResolvedCut) gl_PointSize = 0.0;
+    bool hidden = (uExplicit == 0 && vMag < uResolvedCut);
+    // Stars in Front: is this star on the camera's side of the dust? In a
+    // flat cloud that is "above the dust layer, on the side the camera is on";
+    // in a round one, "nearer than the middle"; and anywhere, "right next to
+    // the camera". The answer is a share, taken per star, so the split is a
+    // soft sorting through the layer and not a cut.
+    if (uFrontSel != 0 && uExplicit == 0) {
+      vec3  toCam = -(center + offset);
+      float cd    = max(length(toCam), 1e-20);
+      vec3  axW   = uCloudRot * uDustAxis;
+      float side  = clamp(dot(toCam / cd, axW) * 4.0, -1.0, 1.0);
+      float hTow  = dot(aLocal, uDustAxis) * side;
+      float fP    = smoothstep(0.3, 1.4, hTow / max(uDustScaleH, 1e-20));
+      float tow   = dot(offset, -center / max(length(center), 1e-20));
+      float fD    = smoothstep(0.10, 0.45, tow / max(uCloudRms, 1e-20));
+      float fN    = 1.0 - smoothstep(1.0, 4.0, cd / max(uDustInfluence, 1e-20));
+      float f     = max(mix(fD, fP, 1.0 - uDustAxisQ), fN) * uFrontAmt;
+      bool  front = f > hash11(id * 5.3 + 1.7);
+      if (front != (uFrontSel == 2)) hidden = true;
+    }
+    if (hidden) gl_PointSize = 0.0;
     // Smaller cores (closer to RT's PSF dots); the brightness lost to the
     // smaller disc comes back through the stronger shared spike pass.
     // Core sprites are up to 9 px. In a packed galaxy they overlap into

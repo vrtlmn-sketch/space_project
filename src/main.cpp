@@ -1904,6 +1904,7 @@ int main(int argc, char** argv) {
     renderer.dustStrength       = s.dustStrength;
     renderer.dustReddening      = s.dustReddening;
     renderer.dustWeave          = s.dustWeave;
+    renderer.starsFront         = s.starsFront;
     renderer.dustDarkest        = s.dustDarkest;
     renderer.dustSettle         = s.dustSettle;
     renderer.popColour          = s.popColour;
@@ -2335,6 +2336,7 @@ int main(int argc, char** argv) {
     s.dustStrength       = renderer.dustStrength;
     s.dustReddening      = renderer.dustReddening;
     s.dustWeave          = renderer.dustWeave;
+    s.starsFront         = renderer.starsFront;
     s.dustDarkest        = renderer.dustDarkest;
     s.dustSettle         = renderer.dustSettle;
     s.popColour          = renderer.popColour;
