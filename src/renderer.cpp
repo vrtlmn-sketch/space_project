@@ -641,10 +641,26 @@ float Renderer::ProjectLookValue(int key) const {
     case CloudLook::GasStrength:     return gasStrength;
     case CloudLook::FarFalloff:      return farFalloff;
     case CloudLook::NearStarStops:   return nearStarStops;
+    case CloudLook::Depth:           return starDepth;
     case CloudLook::StarFieldOffset: return 0.0f;                 // an offset on the project's stops
     case CloudLook::SpriteRefHeight: return spriteRefHeight;
     default: return 0.0f;
   }
+}
+
+// The distance star sizes are measured from (cloudVert, Depth), worked out by
+// main for the nearest cloud: the spacing of its stars while the camera is
+// among them, the typical distance to them once it is outside. One value for
+// the whole scene, following the camera. Recomputed when the camera has moved.
+float Renderer::DepthRef() {
+  const double cx = gCamAnchor[0] - cameraTranslate[0], cy = gCamAnchor[1] - cameraTranslate[1],
+               cz = gCamAnchor[2] - cameraTranslate[2];
+  if (depthRefFrame != aeFrameCounter || cx != depthRefCam[0] || cy != depthRefCam[1] || cz != depthRefCam[2]) {
+    depthRefCam[0] = cx; depthRefCam[1] = cy; depthRefCam[2] = cz;
+    depthRefFrame = aeFrameCounter;
+    depthRefValue = depthRefFn ? depthRefFn() : 0.0f;
+  }
+  return depthRefValue;
 }
 
 void Renderer::PrepCloudLook(RenderedObject& ro) {
@@ -657,6 +673,9 @@ void Renderer::PrepCloudLook(RenderedObject& ro) {
   ro.cineStarFieldGain = StarScaleGain() * std::pow(2.0f, LookValue(ro, CloudLook::StarFieldOffset));
   ro.cineStarSize     = LookValue(ro, CloudLook::StarSize);
   ro.cineBlazeMax     = std::pow(2.0f, LookValue(ro, CloudLook::NearStarStops));
+  ro.cineDepth        = LookValue(ro, CloudLook::Depth);
+  ro.cineDepthRef     = (ro.cineDepth > 0.0f) ? DepthRef() : 0.0f;
+  if (!(ro.cineDepthRef > 0.0f)) ro.cineDepth = 0.0f;
   // Sprite density is read from this global at upload time (renderCloud).
   gSpriteRefHeight    = LookValue(ro, CloudLook::SpriteRefHeight);
 }
@@ -743,6 +762,7 @@ void Renderer::Draw(RenderedObject& ro) {
                                             // Light phase only; DrawCloudDust draws the dust after EVERY
                                             // cloud's light (see CloudDrawPhase in renderedObject.h).
                                             ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::Light;
+                                            BuildHostedStars(ro);
                                             ro.renderCloud(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight);
                                             ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::All;
                                             ro.cloudLightDrawn = true;
@@ -1484,6 +1504,46 @@ static float ImpostorLambertPhase(float cosAlpha) {
   return (float)((std::sin(a) + (M_PI - a) * ca) / M_PI);
 }
 
+// The real stars inside this cloud, as points for its own core pass: the same
+// sprite, distance rule, dust and lens as the cloud's stars. Each is a star of
+// magnitude kImpostorStarMag whose size the shader sets from its luminosity
+// and distance. The fade is
+// the dot's: full below kImpostorFadeLo pixels of true size, gone at
+// kImpostorFadeHi, where the sphere has taken over.
+void Renderer::BuildHostedStars(RenderedObject& cloud)
+{
+  cloud.hostedStars.clear();
+  if (!realisticRasterView || fbHeight <= 0) return;
+  const auto it = hostedStars.find(&cloud);
+  if (it == hostedStars.end()) return;
+  const double tanV = std::tan((double)zoom * M_PI / 180.0 * 0.5);
+  if (!(tanV > 1e-9)) return;
+  const double hScale = (spriteRefHeight > 0.0f) ? (double)fbHeight / (double)spriteRefHeight : 1.0;
+  const double fadeLo = kImpostorFadeLo * hScale, fadeHi = kImpostorFadeHi * hScale;
+  for (const HostedStar& hs : it->second) {
+    const dvec3 r = CameraRelative(hs.origin, hs.offset);
+    const double depth = -(camMatrix[6]*r.x + camMatrix[7]*r.y + camMatrix[8]*r.z);
+    double fade = 1.0;
+    if (depth > (double)hs.radius) {
+      const double screenPx = (double)hs.radius / (tanV * depth) * 0.5 * (double)fbHeight;
+      if (screenPx >= fadeHi) continue;
+      if (screenPx > fadeLo) {
+        const double u = (screenPx - fadeLo) / (fadeHi - fadeLo);
+        fade = 1.0 - u * u * (3.0 - 2.0 * u);
+      }
+    } else if (depth > -(double)hs.radius) continue;      // the camera is at or inside it
+    const double tK    = std::clamp((double)(hs.temperature > 0.0f ? hs.temperature : 5778.0f), 1000.0, 40000.0) / 5772.0;
+    const double sqrtL = std::max((double)hs.radius / (double)activeSizeExag() / 0.00465047 * tK * tK, 1e-6);
+    const float rec[10] = { (float)r.x, (float)r.y, (float)r.z,
+                            (float)(hs.origin.x - cloud.coordinates.x + hs.offset.x),
+                            (float)(hs.origin.y - cloud.coordinates.y + hs.offset.y),
+                            (float)(hs.origin.z - cloud.coordinates.z + hs.offset.z),
+                            hs.temperature > 0.0f ? hs.temperature : 5778.0f, (float)kImpostorStarMag, (float)fade,
+                            (float)std::clamp(sqrtL, 1e-3, 1e3) };
+    cloud.hostedStars.insert(cloud.hostedStars.end(), rec, rec + 10);
+  }
+}
+
 bool Renderer::DrawObjectImpostor(const RenderedObject& ro, float temperature,
                                   float objectType, vec3 color)
 {
@@ -1538,11 +1598,12 @@ bool Renderer::DrawObjectImpostor(const RenderedObject& ro, float temperature,
     fade = 1.0 - u * u * (3.0 - 2.0 * u);            // smoothstep out
   }
 
+  const int type = (int)(objectType + 0.5f);
+
   // ── What it is worth ──
   // S is the mean radiance across the object's disc, in the units its own
   // surface shader writes.
   vec3 S{0.0f, 0.0f, 0.0f};
-  const int type = (int)(objectType + 0.5f);
   if (type == 1) {                                   // Star — brightStartFragShader
     // Disc mean of (0.4 + 0.6·cosθ) + 0.6·cosθ^8 weighted by projected area
     // (∫2μ·… dμ) = 0.8 + 0.12. The ×6 is that shader's own HDR emissive lift.
@@ -1692,7 +1753,13 @@ bool Renderer::DrawObjectImpostor(const RenderedObject& ro, float temperature,
     const double dotInt = M_PI * dotRef * dotRef * (1.0 - std::exp(-3.0)) / 3.0;
     const double Smax   = std::max({S.x, S.y, S.z});
     const double floorAmp = (pFlux / dotInt) / std::max(Smax, 1e-12);
-    amp = std::max(amp, floorAmp * fade * (double)impostorStrength);
+    // A star inside a cloud with a Depth is drawn by that cloud's own star
+    // pass from here on out (BuildHostedStars). The dot keeps only what the
+    // star's own light is worth, which is what carries it up to its sphere.
+    const double floorNow = floorAmp * fade * (double)impostorStrength;
+    if (ro.hostedByCloud && realisticRasterView) {
+      if (amp < 0.02 * floorNow) return carries;
+    } else amp = std::max(amp, floorNow);
   }
   // The core is deliberately allowed to run past 1.0 and clip. That is what a
   // bright point source does through a real lens, and it is what feeds the
@@ -5413,6 +5480,11 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
       ImGui::SetTooltip("Dims the star field (galaxy stars, haze, glowing gas) against planets.\n"
                         "Planets are untouched. Each stop halves: -10 is about 1/1000.\n"
                         "Found by eye: -6.85. Ctrl+click to type a value.");
+    PropLabel("Star Depth");
+    ImGui::SliderFloat("##stardepth", &starDepth, 0.0f, 2.0f, "%.2f");
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("How fast star points shrink with distance from you, for every galaxy\n"
+                        "that has no Depth of its own. 0 = off.");
     PropLabel("Point Objects vs Stars");
     {
       char lbl[48];

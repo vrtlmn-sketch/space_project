@@ -19,6 +19,7 @@ struct CloudLook {
     FarFalloff, NearStarStops,
     StarFieldOffset,      // stops ADDED to the project's Star Field vs Planets (0 = the project's)
     SpriteRefHeight,
+    Depth,                // how fast its light falls with distance from the camera (0 = not at all)
     Count
   };
   uint32_t mask{0};
@@ -59,6 +60,7 @@ inline const CloudLookRow* CloudLookRows(int& n) {
     { nullptr, "Gas Amount",    CloudLook::GasStrength,    0.0f,   2.0f,  0, "Glowing gas near hot young stars." },
     { "Brightness", "Brightness", CloudLook::StarFieldOffset, -6.0f, 6.0f, 1, "This cloud's brightness against the rest of the scene, in stops." },
     { nullptr, "Distance",      CloudLook::FarFalloff,     0.05f,  1.0f,  0, "How fast it dims once it is too far away to shrink on screen.\nHigher falls off toward black; lower keeps it lit." },
+    { nullptr, "Depth",         CloudLook::Depth,          0.0f,   2.0f,  0, "How fast its star points shrink with distance from you. Near\nstars stay as they are, far ones become finer; 0 = off." },
     { nullptr, "Near Star Limit", CloudLook::NearStarStops, 0.0f, 12.0f,  1, "How much brighter one of its stars may get when you are\nright next to it." },
   };
   n = (int)(sizeof(rows) / sizeof(rows[0]));
@@ -71,6 +73,6 @@ inline const char* CloudLookName(int k) {
     "dustStrength", "dustCoverage", "dustContrast", "dustClumpScale", "dustReddening", "dustDarkest", "dustSettle",
     "starLumSpread", "starSize", "resolvedCut", "popColour",
     "hazeStrength", "hazeSize", "gasStrength",
-    "farFalloff", "nearStarStops", "starFieldOffset", "spriteRefHeight" };
+    "farFalloff", "nearStarStops", "starFieldOffset", "spriteRefHeight", "depth" };
   return (k >= 0 && k < CloudLook::Count) ? n[k] : "";
 }

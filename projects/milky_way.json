@@ -32,7 +32,10 @@
       "temperature": 11000.0,
       "theta": 0.5,
       "universeMember": false,
-      "useDarkMatterHalo": true
+      "useDarkMatterHalo": true,
+      "look": {
+        "depth": 0.5
+      }
     },
     {
       "computeMethod": 1,
@@ -18221,7 +18224,8 @@
     "starLumSpread": 1.840000033378601,
     "starSize": 1.0,
     "unresolvedSize": 63.369998931884766,
-    "unresolvedStrength": 3.4000000953674316
+    "unresolvedStrength": 3.4000000953674316,
+    "starDepth": 0.25
   },
   "unitsVersion": 2,
   "universes": [

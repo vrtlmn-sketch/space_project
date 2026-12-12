@@ -1914,6 +1914,7 @@ int main(int argc, char** argv) {
     renderer.starStreak         = s.starStreak;
     renderer.reflGlareLimit     = s.reflGlareLimit;
     renderer.nearStarStops      = s.nearStarStops;
+    renderer.starDepth          = s.starDepth;
     renderer.autoExposure       = s.autoExposure;
     renderer.aeLimit            = s.aeLimit;
     renderer.aeMaxDarkenStops   = s.aeMaxDarkenStops;
@@ -1972,6 +1973,30 @@ int main(int argc, char** argv) {
     u.radius = e.radius;
     u.obj = uniLoadedIndex(e.rec, e.gal, e.key);
     return u;
+  };
+  renderer.depthRefFn = [&]() -> float {
+    double best = 1e300;
+    for (const auto& c : clouds) {
+      if (!c || c->uniClusterGal >= 0) continue;
+      const RenderedObject& cro = c->renderedObject;
+      const bool   gal   = cro.isGalaxy && cro.galaxyDesc.radius > 0.0f;
+      const double reach = gal ? (double)cro.galaxyDesc.radius : 3.0 * (double)cro.rmsRadius();
+      if (!(reach > 0.0)) continue;
+      const double grain = (cro.dustLaneScale() > 0.0f) ? (double)cro.dustLaneScale() : 0.04 * reach;
+      const double rx = (c->position.x - gCamAnchor[0]) + renderer.cameraTranslate[0],
+                   ry = (c->position.y - gCamAnchor[1]) + renderer.cameraTranslate[1],
+                   rz = (c->position.z - gCamAnchor[2]) + renderer.cameraTranslate[2];
+      // Among the cloud's stars the measure is their spacing. Well outside it
+      // is the typical distance to them, so every star is about the size it
+      // always was and the cloud looks as it does without a Depth. The two
+      // blend, in the logarithm, across the cloud's edge.
+      const double dc  = std::sqrt(rx*rx + ry*ry + rz*rz);
+      const double rms = (cro.rmsRadius() > 0.0f) ? (double)cro.rmsRadius() : 0.35 * reach;
+      double t = std::clamp((dc / reach - 0.8) / 0.6, 0.0, 1.0);
+      t = t * t * (3.0 - 2.0 * t);
+      best = std::min(best, std::exp((1.0 - t) * std::log(grain) + t * 0.5 * std::log(dc*dc + rms*rms)));
+    }
+    return best < 1e299 ? (float)best : 0.0f;
   };
   renderer.uniListNamed = [&](std::vector<UniListed>& out) {
     out.clear();
@@ -2282,6 +2307,7 @@ int main(int argc, char** argv) {
     s.starStreak         = renderer.starStreak;
     s.reflGlareLimit     = renderer.reflGlareLimit;
     s.nearStarStops      = renderer.nearStarStops;
+    s.starDepth          = renderer.starDepth;
     s.autoExposure       = renderer.autoExposure;
     s.aeLimit            = renderer.aeLimit;
     s.aeMaxDarkenStops   = renderer.aeMaxDarkenStops;
@@ -2699,9 +2725,36 @@ int main(int argc, char** argv) {
     // Collect star positions + blackbody colours for planet lighting
     std::vector<vec3> starPositions;
     std::vector<vec3> starColors;
-    for (const auto& obj : physicsObjects) {
+    static unsigned hostTick = 0; ++hostTick;
+    renderer.hostedStars.clear();
+    unsigned hostSlot = 0;
+    for (auto& obj : physicsObjects) {
       if (obj.inertSlot()) continue;
       if (obj.shaderType == ObjectType::Star) {
+        // The cloud a star sits in sets how its light falls with distance, so
+        // it and that cloud's own stars follow one rule. Looked up now and then.
+        RenderedObject& sro = obj.renderedObject;
+        if (((hostTick + hostSlot++) & 31u) == 0 || sro.hostCloud >= (int)clouds.size()) {
+          sro.hostCloud = -1;
+          double best = 1e300;
+          for (int ci = 0; ci < (int)clouds.size(); ++ci) {
+            const CloudObject* c = clouds[ci].get();
+            if (!c || c->uniClusterGal >= 0) continue;
+            const RenderedObject& cro = c->renderedObject;
+            const double rb = (cro.isGalaxy && cro.galaxyDesc.radius > 0.0f) ? (double)cro.galaxyDesc.radius
+                                                                             : 3.0 * (double)cro.rmsRadius();
+            if (!(rb > 0.0) || rb >= best) continue;
+            const double dx = obj.data.position.x - c->position.x, dy = obj.data.position.y - c->position.y,
+                         dz = obj.data.position.z - c->position.z;
+            if (dx*dx + dy*dy + dz*dz <= rb * rb) { best = rb; sro.hostCloud = ci; }
+          }
+        }
+        const CloudObject* host = (sro.hostCloud >= 0) ? clouds[sro.hostCloud].get() : nullptr;
+        if (host && !(renderer.LookValue(host->renderedObject, CloudLook::Depth) > 0.0f)) host = nullptr;
+        sro.hostedByCloud = (host != nullptr);
+        if (host)
+          renderer.hostedStars[&host->renderedObject].push_back(
+              {obj.data.position, obj.localOffset, sro.sphereRadius(), obj.temperature});
         // Camera-relative (matches the camera-relative vertex positions)
         starPositions.push_back(vec3{
           (float)((obj.data.position.x - gCamAnchor[0]) + renderer.cameraTranslate[0] + obj.localOffset.x),

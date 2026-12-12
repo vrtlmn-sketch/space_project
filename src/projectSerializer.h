@@ -299,6 +299,7 @@ struct SceneSettings {
   float starStreak{0.02f};       // star streak shutter, seconds (exploration); 0 = off
   float reflGlareLimit{1.5f};
   float nearStarStops{0.5f};
+  float starDepth{0.0f};         // how fast star light falls with distance from the camera; 0 = off
   bool  autoExposure{true};
   float aeLimit{0.18f};
   float aeMaxDarkenStops{-16.0f};

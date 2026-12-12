@@ -439,6 +439,7 @@ bool ProjectSerializer::Save(const std::string& path,
     s["starStreak"]        = settings.starStreak;
     s["reflGlareLimit"]    = settings.reflGlareLimit;
     s["nearStarStops"]     = settings.nearStarStops;
+    if (settings.starDepth != 0.0f) s["starDepth"] = settings.starDepth;
     s["autoExposure"]      = settings.autoExposure;
     s["aeLimit"]           = settings.aeLimit;
     s["aeMaxDarkenStops"]  = settings.aeMaxDarkenStops;
@@ -859,6 +860,7 @@ ProjectData ProjectSerializer::Load(const std::string& path)
     st.starStreak         = s.value("starStreak",         SceneSettings{}.starStreak);
     st.reflGlareLimit     = s.value("reflGlareLimit",     SceneSettings{}.reflGlareLimit);
     st.nearStarStops      = s.value("nearStarStops",      SceneSettings{}.nearStarStops);
+    st.starDepth          = s.value("starDepth",          SceneSettings{}.starDepth);
     st.autoExposure       = s.value("autoExposure",       SceneSettings{}.autoExposure);
     st.aeLimit            = s.value("aeLimit",            SceneSettings{}.aeLimit);
     st.aeMaxDarkenStops   = s.value("aeMaxDarkenStops",   SceneSettings{}.aeMaxDarkenStops);

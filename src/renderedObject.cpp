@@ -3093,6 +3093,8 @@ void RenderedObject::uploadCloudFrameUniforms(const double cameraTranslate[3], i
     if (vhLoc >= 0) glUniform1f(vhLoc, (float)fbHeight);
     GLint rcLoc = ulocCached(program, "uResolvedCut");
     if (rcLoc >= 0) glUniform1f(rcLoc, cineResolvedCut);
+    { GLint dl = ulocCached(program, "uDepthG");   if (dl >= 0) glUniform1f(dl, cineDepth);
+      GLint dr = ulocCached(program, "uDepthRef"); if (dr >= 0) glUniform1f(dr, cineDepthRef); }
     GLint bzLoc = ulocCached(program, "uBlazeMax");
     if (bzLoc >= 0) glUniform1f(bzLoc, cineBlazeMax);
     {
@@ -3277,6 +3279,38 @@ void RenderedObject::uploadDustInfluenceOnly(float influence)
   if (l >= 0) glUniform1f(l, influence);
 }
 
+// Real star objects inside this cloud, drawn by the cloud's own core pass with
+// everything the cloud's stars are drawn with. Their positions are relative to
+// the CAMERA (differenced in double by the caller), because a star you fly up
+// to needs far more precision than an offset from the cloud's centre has.
+void RenderedObject::drawHostedStars()
+{
+  static GLuint hvao = 0, hvbo = 0;
+  if (!hvao) {
+    glGenVertexArrays(1, &hvao); glGenBuffers(1, &hvbo);
+    glBindVertexArray(hvao); glBindBuffer(GL_ARRAY_BUFFER, hvbo);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 10 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, 10 * sizeof(float), (void*)(3 * sizeof(float)));
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(6, 4, GL_FLOAT, GL_FALSE, 10 * sizeof(float), (void*)(6 * sizeof(float)));
+    glEnableVertexAttribArray(6);
+  }
+  glBindVertexArray(hvao);
+  glBindBuffer(GL_ARRAY_BUFFER, hvbo);
+  glBufferData(GL_ARRAY_BUFFER, hostedStars.size() * sizeof(float), hostedStars.data(), GL_STREAM_DRAW);
+  const float ident[9] = {1,0,0, 0,1,0, 0,0,1};
+  glUniform1i(ulocCached(program, "uExplicit"), 1);
+  glUniform3f(ulocCached(program, "uCloudOrigin"), 0.0f, 0.0f, 0.0f);
+  glUniformMatrix3fv(ulocCached(program, "uCloudRot"), 1, GL_TRUE, ident);
+  glUniform1f(ulocCached(program, "uChunkExtent"), 0.0f);
+  glUniform1i(ulocCached(program, "uHasViewCentre"), 0);
+  uploadLensForwardUniforms(program, 0.0, 0.0, 0.0);
+  glDrawArrays(GL_POINTS, 0, (GLsizei)(hostedStars.size() / 10));
+  glUniform1i(ulocCached(program, "uExplicit"), 0);
+  glBindVertexArray(vao);
+}
+
 void RenderedObject::renderCloud(const double cameraTranslate[3], const float viewRot[9], float fovDeg, int fbWidth, int fbHeight){
   // A starfield keeps no CPU-side copy: its positions live only in the static
   // VBO built by LoadStarfield, so the usual "empty buffer" guard must not fire.
@@ -3426,6 +3460,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       if (passLoc >= 0) glUniform1i(passLoc, 1);
       if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
       else             glDrawArrays(GL_POINTS, 0, nStars);
+      if (!hostedStars.empty()) drawHostedStars();
     }
 
     // 4. Dust — drawn LAST (multiplicative) so it genuinely COVERS the stars and

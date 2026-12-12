@@ -895,6 +895,7 @@ public:
   void   UpdateStarStreak();
   void   NoteStreakCamera();
   float reflGlareLimit{1.5f};  // the same limit for bodies that only reflect light: planets and moons (0 = same as Glare Limit)      // times over white a pixel may feed into bloom and spikes (0 = off)
+  float starDepth{0.0f};       // how fast star light falls with distance from the camera (see DepthRef)
   float nearStarStops{0.5f};   // cap on a near star particle's brightness gain, in stops
   // How far exposure rises to undo the star field dimming: what auto exposure
   // gives a frame of stars, and what manual Exposure always applies, so turning
@@ -1586,6 +1587,16 @@ public:
   // apart, the project's otherwise (see cloudLook.h). ProjectLookValue is the
   // project's alone.
   float ProjectLookValue(int key) const;
+  float DepthRef();
+  // Star objects that sit inside a cloud, listed by main each frame. While one
+  // is too small to resolve it is drawn by that cloud's own star pass.
+  struct HostedStar { dvec3 origin, offset; float radius, temperature; };
+  std::unordered_map<const RenderedObject*, std::vector<HostedStar>> hostedStars;
+  void BuildHostedStars(RenderedObject& cloud);
+  std::function<float()> depthRefFn;      // set by main: the scene's reference distance for the current camera
+  double depthRefCam[3]{1e300, 0.0, 0.0};
+  float  depthRefValue{0.0f};
+  unsigned long long depthRefFrame{~0ull};
   float LookValue(const RenderedObject& ro, int key) const {
     if (lookProjectOnly) return ProjectLookValue(key);
     if (ro.look.has(key)) return ro.look.v[key];

@@ -9,6 +9,11 @@ layout (location = 3) in vec3 aHashPos;
 // belongs to, and its index inside that galaxy.
 layout (location = 4) in uint aFarVid;
 layout (location = 5) in uint aFarGal;
+// A real star object drawn as one more star of the cloud it sits in (uExplicit):
+// x = temperature, y = which brightness of star it is (vMag), z = fade toward
+// its own sphere taking over, w = the root of its luminosity in Suns.
+layout (location = 6) in vec4 aExplicit;
+uniform int uExplicit;
 
 // Camera-relative placement of this cloud. The CPU computes ONLY these (in
 // double, once per cloud per frame) and the GPU applies them per vertex — the
@@ -59,6 +64,8 @@ uniform float uViewportH;          // framebuffer height (px) → perspective du
 // FRACTION of the frame at any resolution. 0 = absolute pixels (old behaviour).
 uniform float uSpriteRefH;
 uniform float uResolvedCut;        // only stars brighter than this draw as sharp cores
+uniform float uDepthG;            // distance falloff exponent for this cloud's light (0 = off)
+uniform float uDepthRef;          // distance the falloff starts at (Renderer::CloudDepthRef)
 uniform float uBlazeMax;           // most a near star may gain in brightness past its size cap (0 = no limit)
 uniform float uGasStrength;        // glowing-gas emission near hot stars (0 = off)
 
@@ -320,6 +327,11 @@ void main() {
   // Luminosity function: many faint, few bright (steep power law) → the field is
   // dominated by faint stars that blend into haze, not equal-brightness sparkles.
   vMag   = pow(h2, 3.0);
+  if (uExplicit != 0) {
+    vColor = blackbody(aExplicit.x);
+    vHot   = 0.0;
+    vMag   = aExplicit.y;
+  }
   vDust  = 0.0;
   vUnresGain = 1.0;
   vDistGain = 1.0;
@@ -342,7 +354,7 @@ void main() {
     // Core pass: ONLY resolved (bright) stars draw as sharp points; the faint
     // majority is left to the haze, so dense regions read as smooth unresolved
     // light instead of a continuous carpet of equal sparkles.
-    if (vMag < uResolvedCut) gl_PointSize = 0.0;
+    if (uExplicit == 0 && vMag < uResolvedCut) gl_PointSize = 0.0;
     // Smaller cores (closer to RT's PSF dots); the brightness lost to the
     // smaller disc comes back through the stronger shared spike pass.
     // Core sprites are up to 9 px. In a packed galaxy they overlap into
@@ -392,6 +404,43 @@ void main() {
       // ...up to a limit. Unbounded, a star you are parked next to came out
       // hundreds of times over white and stayed there.
       if (uBlazeMax > 0.0) vDistGain = min(vDistGain, uBlazeMax);
+
+      // ── Depth: a star point is SMALLER the further away it is ──────────────
+      // Measured from uDepthRef, the distance to the nearest stars in the
+      // scene: a star at that distance is the size it always was, a further one
+      // shrinks (down to a quarter), and once it is under a pixel it cannot
+      // shrink, so it carries less light instead. Haze, gas and dust are not
+      // touched, so the cloud's own glow stays as it is.
+      // This replaces the growth above. A stand-in does not grow or blaze as
+      // the camera closes on it, it steps back, because there is nothing there
+      // to arrive at. A real star (uExplicit) is a place, sized by how bright
+      // it looks from where the camera is.
+      if (uDepthG > 0.0) {
+        float camDist = length(center + offset);
+        float sc      = clamp(pow(uDepthRef / max(camDist, 1e-20), uDepthG),
+                              0.25, (uExplicit != 0) ? 3.0 : 1.0);
+        float target  = basePx * sc;
+        drawPx        = max(target, 1.0);
+        gl_PointSize  = drawPx;
+        vDistGain     = (target / drawPx) * (target / drawPx);
+        if (uExplicit != 0) {
+          // How bright it LOOKS from here: its own light (aExplicit.w, the
+          // root of its luminosity in Suns) over distance, by the same rule.
+          // A point brighter than white only clips, so looking brighter has to
+          // mean being bigger: the size grows as the fourth root, from one
+          // pixel for a Sun at the reference distance to nine for the
+          // brightest in the sky, and its core runs up to eight times over,
+          // which is what the bloom and the spikes pick up. Below one pixel it
+          // carries less light.
+          float sraw = pow(uDepthRef / max(camDist, 1e-20), uDepthG);
+          float mag  = pow(max(aExplicit.w * sraw * sraw, 1e-12), 0.25);
+          gl_PointSize = max(clamp(1.4 * mag, 1.0, 9.0) * ps * rs, 1.0);
+          vDistGain    = clamp(mag * mag, 0.0625, 8.0) * aExplicit.z;
+        } else {
+          float grain = (uChunkExtent > 0.0) ? uDustInfluence : uHashScale;
+          vDistGain  *= mix(0.35, 1.0, smoothstep(0.0, 0.3 * grain, camDist));
+        }
+      }
     }
   } else if (uCloudPass == 4) {
     // Glowing gas: only hot young stars seed emission nebulosity. Large soft

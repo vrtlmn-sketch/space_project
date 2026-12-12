@@ -328,6 +328,14 @@ public:
   float cineResolvedCut{0.6f};   // brightness cutoff: only brighter stars draw as sharp cores
   float cineGasStrength{0.5f};   // glowing-gas emission brightness (0 = off)
   float cineStarSize{1.0f};      // artistic scale on resolved star-core sprites
+  float cineDepth{0.0f};         // distance falloff exponent for this cloud's light (0 = off)
+  float cineDepthRef{1.0f};      // distance at which that falloff starts (see Renderer::DepthRef)
+  int   hostCloud{-1};
+  // Real stars this cloud draws as its own this frame: 10 floats each, camera-
+  // relative position, cloud-local position, then temperature, magnitude, fade.
+  std::vector<float> hostedStars{};
+  bool hostedByCloud{false};     // a star object: its far dot is drawn by its host cloud instead
+  void drawHostedStars();
   float cineBlazeMax{16.0f};     // cap on a near star's brightness gain (see cloudVert, vDistGain)
   float cineFarFalloff{0.08f};   // far-field light compression (see FarFieldDim)
   float cineStarFieldGain{0.008661f}; // star field brightness vs planets (2^-6.851; see cloudFrag)
