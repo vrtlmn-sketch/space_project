@@ -887,14 +887,14 @@ public:
   float glareLimit{6.0f};
   // Post Processing (tonemapFrag): sensor grain, a sky-glow gradient, darker
   // corners and colour fringing toward the edges. All 0 = off. Saved.
-  float ppGrain{0.0f};
-  float ppSkyGlow{0.0f};
-  float ppVignette{0.0f};
-  float ppAberration{0.0f};
-  float ppSpikeVary{0.0f};      // spikes bend and shorten toward the frame edges (spikeStreakFrag)
-  float ppEdgeSoft{0.0f};       // points smear outward toward the frame edges (tonemapFrag)
-  float ppDeepSky{0.0f};        // faint stars and uneven glow behind everything (deepSkyFrag)
-  float ppSpikeTexture{0.0f};   // spikes broken and uneven along their length (spikeAccumFrag)
+  float ppGrain{1.0f};
+  float ppSkyGlow{0.99f};
+  float ppVignette{0.6f};
+  float ppAberration{1.0f};
+  float ppSpikeVary{1.0f};      // spikes bend and shorten toward the frame edges (spikeStreakFrag)
+  float ppEdgeSoft{1.0f};       // points smear outward toward the frame edges (tonemapFrag)
+  float ppDeepSky{0.32f};        // faint stars and uneven glow behind everything (deepSkyFrag)
+  float ppSpikeTexture{0.31f};   // spikes broken and uneven along their length (spikeAccumFrag)
   GLuint deepSkyProgram{0};
   // Star streaks: in exploration, galaxy stars are drawn as the line they
   // crossed on screen over this long (seconds), so flying fast through a galaxy
