@@ -531,10 +531,18 @@ void main() {
       // Seen along the disc the lane is the whole middle layer, whatever
       // dust the star itself carries.
       {
-        float thick = smoothstep(0.10, 0.40, max(dustLane(idPos, idScale), 0.5 * armEdge));
+        float sl = dustLane(idPos, idScale);
+        if (uDustWeave > 0.0) {   // the same wound frame the dust pass asks in
+          vec3  wAx = frozen ? uWeaveAxis.xyz : uDustAxis;
+          vec3  wr  = idPos - dot(idPos, wAx) * wAx;
+          float wps = 3.0 * (1.0 - (frozen ? uWeaveAxis.w : uDustAxisQ)) * log(max(length(wr) / idScale, max(1.0, 0.3 * uCloudRms / idScale)));
+          float wc  = cos(wps), ws = sin(wps);
+          sl = mix(sl, dustLane(idPos * wc + cross(wAx, idPos) * ws + wAx * dot(wAx, idPos) * (1.0 - wc), idScale), uDustWeave);
+        }
+        float thick = smoothstep(0.04, 0.25, max(sl, 0.5 * armEdge));
         float along = 1.0 - smoothstep(0.08, 0.45, abs(dot(toCam / cd, axW)));
         float mid   = 1.0 - smoothstep(0.6, 1.6, abs(dot(aLocal, uDustAxis)) / max(uDustScaleH, 1e-20));
-        fw *= 1.0 - 0.85 * max(thick, along * mid) * (1.0 - uDustAxisQ) * (1.0 - fN);
+        fw *= 1.0 - 0.95 * max(thick, along * mid) * (1.0 - uDustAxisQ) * (1.0 - fN);
       }
       frontW   = (uFrontSel == 2) ? fw : 1.0 - fw;
       if (frontW < 0.004) hidden = true;
@@ -729,7 +737,9 @@ void main() {
       vec3  wp  = idPos * wc + cross(wAx, idPos) * ws + wAx * dot(wAx, idPos) * (1.0 - wc);
       lane = mix(lane, dustLane(wp, idScale), uDustWeave);
     }
-    lane *= clamp(1.0 + 1.6 * arm, 0.2, 1.8);
+    // An arm gathers dust along its edge and is thinned of it across its
+    // bright body, so the arm is light with a dark border and not the reverse.
+    lane *= clamp(1.0 + 1.6 * arm * mix(-0.6, 1.0, clamp(armEdge * 2.5, 0.0, 1.0)), 0.2, 1.8);
     // The lane along an arm's inner edge. Every star there carries dust, so
     // it runs unbroken the length of the arm; away from an edge the dust
     // thins to make it stand out.
@@ -1062,6 +1072,14 @@ void main() {
     // Mostly colour. The exposure meters the brightest region in the frame,
     // and a core much brighter than it was pulls the whole picture down.
     vUnresGain *= 1.0 + 0.25 * cw;
+    // Its glow is also spread wider, the same light over more of the picture.
+    // Piled into a point, the middle passed for one bright star and threw
+    // rays across the galaxy.
+    if (uCloudPass == 0) {
+      float wd = 1.0 + 0.9 * min(cw, 1.0);
+      gl_PointSize *= wd;
+      vUnresGain   /= wd * wd;
+    }
     float lum = max(vColor.r, max(vColor.g, vColor.b));
     vColor = mix(vColor, vec3(1.0, 0.80, 0.52) * lum, min(0.6 * cw, 1.0));
   }
@@ -1093,7 +1111,7 @@ void main() {
     gl_PointSize = 0.0;
   }
   if (uArmLight > 0.0 && uExplicit == 0) {
-    float al = clamp(1.0 + 1.3 * armRaw * uArmLight * (1.0 - 0.75 * armOuter), 0.35, 2.6);
+    float al = clamp(1.0 + 1.6 * armRaw * uArmLight * (1.0 - 0.75 * armOuter), 0.35, 2.6);
     vDistGain  *= al;
     vUnresGain *= al;
   }
