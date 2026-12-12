@@ -332,6 +332,7 @@ public:
   float cineStarSize{1.0f};      // artistic scale on resolved star-core sprites
   float cineDepth{0.0f};         // distance falloff exponent for this cloud's light (0 = off)
   float cineDepthRef{1.0f};      // distance at which that falloff starts (see Renderer::DepthRef)
+  float cineDepthOut{0.0f};      // 0 with the camera among this cloud's stars, 1 well outside it
   int   hostCloud{-1};
   // Real stars this cloud draws as its own this frame: 10 floats each, camera-
   // relative position, cloud-local position, then temperature, magnitude, fade.

@@ -676,6 +676,20 @@ void Renderer::PrepCloudLook(RenderedObject& ro) {
   ro.cineDepth        = LookValue(ro, CloudLook::Depth);
   ro.cineDepthRef     = (ro.cineDepth > 0.0f) ? DepthRef() : 0.0f;
   if (!(ro.cineDepthRef > 0.0f)) ro.cineDepth = 0.0f;
+  // How far outside this cloud the camera is, for the star points of a cloud
+  // seen from outside (cloudVert): 0 inside its reach, 1 from two reaches out.
+  ro.cineDepthOut = 0.0f;
+  if (ro.cineDepth > 0.0f) {
+    const double reach = (ro.isGalaxy && ro.galaxyDesc.radius > 0.0f) ? (double)ro.galaxyDesc.radius
+                                                                     : 3.0 * (double)ro.rmsRadius();
+    if (reach > 0.0) {
+      const double rx = (ro.coordinates.x - gCamAnchor[0]) + cameraTranslate[0],
+                   ry = (ro.coordinates.y - gCamAnchor[1]) + cameraTranslate[1],
+                   rz = (ro.coordinates.z - gCamAnchor[2]) + cameraTranslate[2];
+      const double t = std::clamp((std::sqrt(rx*rx + ry*ry + rz*rz) / reach - 0.8) / 1.2, 0.0, 1.0);
+      ro.cineDepthOut = (float)(t * t * (3.0 - 2.0 * t));
+    }
+  }
   // Sprite density is read from this global at upload time (renderCloud).
   gSpriteRefHeight    = LookValue(ro, CloudLook::SpriteRefHeight);
 }

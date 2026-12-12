@@ -65,6 +65,7 @@ uniform float uViewportH;          // framebuffer height (px) → perspective du
 uniform float uSpriteRefH;
 uniform float uResolvedCut;        // only stars brighter than this draw as sharp cores
 uniform float uDepthG;            // distance falloff exponent for this cloud's light (0 = off)
+uniform float uDepthOut;          // 0 among this cloud's stars, 1 well outside it
 uniform float uDepthRef;          // distance the falloff starts at (Renderer::CloudDepthRef)
 uniform float uBlazeMax;           // most a near star may gain in brightness past its size cap (0 = no limit)
 uniform float uGasStrength;        // glowing-gas emission near hot stars (0 = off)
@@ -419,7 +420,9 @@ void main() {
         float camDist = length(center + offset);
         float sc      = clamp(pow(uDepthRef / max(camDist, 1e-20), uDepthG),
                               0.25, (uExplicit != 0) ? 3.0 : 1.0);
-        float target  = basePx * sc;
+        // A galaxy seen from outside: its star points are half the size, so it
+        // reads as glow with fine points in it and not as a pile of dots.
+        float target  = basePx * sc * mix(1.0, 0.5, uDepthOut);
         drawPx        = max(target, 1.0);
         gl_PointSize  = drawPx;
         vDistGain     = (target / drawPx) * (target / drawPx);

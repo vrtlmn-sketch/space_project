@@ -3124,7 +3124,8 @@ void RenderedObject::uploadCloudFrameUniforms(const double cameraTranslate[3], i
     GLint rcLoc = ulocCached(program, "uResolvedCut");
     if (rcLoc >= 0) glUniform1f(rcLoc, cineResolvedCut);
     { GLint dl = ulocCached(program, "uDepthG");   if (dl >= 0) glUniform1f(dl, cineDepth);
-      GLint dr = ulocCached(program, "uDepthRef"); if (dr >= 0) glUniform1f(dr, cineDepthRef); }
+      GLint dr = ulocCached(program, "uDepthRef"); if (dr >= 0) glUniform1f(dr, cineDepthRef);
+      GLint dq = ulocCached(program, "uDepthOut"); if (dq >= 0) glUniform1f(dq, cineDepthOut); }
     GLint bzLoc = ulocCached(program, "uBlazeMax");
     if (bzLoc >= 0) glUniform1f(bzLoc, cineBlazeMax);
     {
