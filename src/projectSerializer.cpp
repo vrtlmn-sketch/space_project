@@ -442,6 +442,8 @@ bool ProjectSerializer::Save(const std::string& path,
     if (settings.ppAberration != 0.0f) s["ppAberration"] = settings.ppAberration;
     if (settings.ppSpikeVary  != 0.0f) s["ppSpikeVary"]  = settings.ppSpikeVary;
     if (settings.ppEdgeSoft   != 0.0f) s["ppEdgeSoft"]   = settings.ppEdgeSoft;
+    if (settings.ppDeepSky    != 0.0f) s["ppDeepSky"]    = settings.ppDeepSky;
+    if (settings.ppSpikeTexture != 0.0f) s["ppSpikeTexture"] = settings.ppSpikeTexture;
     s["starStreak"]        = settings.starStreak;
     s["reflGlareLimit"]    = settings.reflGlareLimit;
     s["nearStarStops"]     = settings.nearStarStops;
@@ -869,6 +871,8 @@ ProjectData ProjectSerializer::Load(const std::string& path)
     st.ppAberration       = s.value("ppAberration",       SceneSettings{}.ppAberration);
     st.ppSpikeVary        = s.value("ppSpikeVary",        SceneSettings{}.ppSpikeVary);
     st.ppEdgeSoft         = s.value("ppEdgeSoft",         SceneSettings{}.ppEdgeSoft);
+    st.ppDeepSky          = s.value("ppDeepSky",          SceneSettings{}.ppDeepSky);
+    st.ppSpikeTexture     = s.value("ppSpikeTexture",     SceneSettings{}.ppSpikeTexture);
     st.starStreak         = s.value("starStreak",         SceneSettings{}.starStreak);
     st.reflGlareLimit     = s.value("reflGlareLimit",     SceneSettings{}.reflGlareLimit);
     st.nearStarStops      = s.value("nearStarStops",      SceneSettings{}.nearStarStops);

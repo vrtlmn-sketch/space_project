@@ -813,6 +813,26 @@ void Renderer::Draw(RenderedObject& ro) {
 }
 
 void Renderer::DrawSkybox(RenderedObject& ro) {
+  // Deep Sky: faint stars and an uneven glow, added to the sky that was just
+  // cleared, so everything else is drawn over it. Cinematic raster only.
+  if (!rayTracerView && realisticRasterView && ppDeepSky > 0.0f && deepSkyProgram && blitVAO) {
+    const GLboolean hadDepth = glIsEnabled(GL_DEPTH_TEST), hadBlend = glIsEnabled(GL_BLEND);
+    glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE);
+    glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE);
+    glUseProgram(deepSkyProgram);
+    const float tanV = std::tan(zoom * 3.14159265358979f / 180.0f * 0.5f);
+    const float asp  = (fbHeight > 0) ? (float)fbWidth / (float)fbHeight : 1.7778f;
+    glUniformMatrix3fv(glGetUniformLocation(deepSkyProgram, "uViewToWorld"), 1, GL_FALSE, camMatrix);
+    glUniform2f(glGetUniformLocation(deepSkyProgram, "uTan"), tanV * asp, tanV);
+    glUniform1f(glGetUniformLocation(deepSkyProgram, "uPixAngle"), 2.0f * tanV / (float)std::max(fbHeight, 1));
+    glUniform1f(glGetUniformLocation(deepSkyProgram, "uAmount"), ppDeepSky);
+    glUniform1f(glGetUniformLocation(deepSkyProgram, "uGain"), StarScaleGain());
+    glUniform1f(glGetUniformLocation(deepSkyProgram, "uStars"), 1.0f - 0.6f * (float)std::clamp(gGalaxyVoid, 0.0, 1.0));
+    glBindVertexArray(blitVAO); glDrawArrays(GL_TRIANGLES, 0, 6); glBindVertexArray(0);
+    glDepthMask(GL_TRUE);
+    if (hadDepth) glEnable(GL_DEPTH_TEST);
+    if (!hadBlend) glDisable(GL_BLEND);
+  }
   if (rayTracerView || !spheremapEnabled) return;
   ro.renderSkybox(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight, spheremapExposure);
 }
@@ -5718,6 +5738,10 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
           "Colour fringing that grows toward the edges of the frame.\nCosts a little: the picture is sampled three times.");
     ppRow("Edge Softness",   "##ppsoft",  &ppEdgeSoft,
           "Points smear outward toward the edges of the frame, as a\nreal lens does. Costs a little: four more samples.");
+    ppRow("Deep Sky",        "##ppdeep",  &ppDeepSky,
+          "What is behind everything in a real exposure: a great many very\nfaint stars and a faint uneven glow, fixed to the sky.\nPerformant view only.");
+    ppRow("Spike Texture",   "##ppspt",   &ppSpikeTexture,
+          "Diffraction spikes are uneven and broken along their length\ninstead of clean ruled lines.");
     ppRow("Spike Variation", "##ppspk",   &ppSpikeVary,
           "Diffraction spikes bend and shorten toward the edges of the\nframe, so no two stars carry exactly the same cross.");
   }
@@ -10769,6 +10793,7 @@ void Renderer::InitPostProcess() {
     {"src/shaders/spikeStreakFrag.glsl",    &spikeProgram},
     {"src/shaders/spikeSourceFrag.glsl",    &spikeSourceProgram},
     {"src/shaders/spikeAccumFrag.glsl",     &spikeAccumProgram},
+    {"src/shaders/deepSkyFrag.glsl",        &deepSkyProgram},
     {"src/shaders/nebulaCompositeFrag.glsl", &nebulaCompositeProgram},
     {"src/shaders/aeMeterFrag.glsl",        &aeMeterProgram},
     {"src/shaders/aeExposureFrag.glsl",     &aeExposureProgram},
@@ -11274,6 +11299,8 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
         glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, src);         glUniform1i(spkAccLocStreak, 0);
         glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, bloomTex[1]); glUniform1i(spkAccLocSource, 1);
         glUniform1f(spkAccLocScale, f.weight / std::max(fLen, 1.0f));
+        glUniform2f(glGetUniformLocation(spikeAccumProgram, "uDir"), dx, dy);
+        glUniform1f(glGetUniformLocation(spikeAccumProgram, "uTexture"), ppSpikeTexture);
         glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE);
         glDrawArrays(GL_TRIANGLES, 0, 6);
         glDisable(GL_BLEND);

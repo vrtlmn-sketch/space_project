@@ -303,6 +303,8 @@ struct SceneSettings {
   float ppAberration{0.0f};
   float ppSpikeVary{0.0f};
   float ppEdgeSoft{0.0f};
+  float ppDeepSky{0.0f};
+  float ppSpikeTexture{0.0f};
   float starStreak{0.02f};       // star streak shutter, seconds (exploration); 0 = off
   float reflGlareLimit{1.5f};
   float nearStarStops{0.5f};

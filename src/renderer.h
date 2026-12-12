@@ -893,6 +893,9 @@ public:
   float ppAberration{0.0f};
   float ppSpikeVary{0.0f};      // spikes bend and shorten toward the frame edges (spikeStreakFrag)
   float ppEdgeSoft{0.0f};       // points smear outward toward the frame edges (tonemapFrag)
+  float ppDeepSky{0.0f};        // faint stars and uneven glow behind everything (deepSkyFrag)
+  float ppSpikeTexture{0.0f};   // spikes broken and uneven along their length (spikeAccumFrag)
+  GLuint deepSkyProgram{0};
   // Star streaks: in exploration, galaxy stars are drawn as the line they
   // crossed on screen over this long (seconds), so flying fast through a galaxy
   // streaks the near ones. 0 = off.
