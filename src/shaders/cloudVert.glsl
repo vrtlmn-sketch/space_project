@@ -68,6 +68,7 @@ uniform float uDepthG;            // distance falloff exponent for this cloud's 
 uniform vec4  uWeaveAxis;         // xyz spin axis, w = c/a, captured with the frozen identities
 uniform int   uFrontSel;          // 0 every star, 1 only those behind the dust, 2 only those in front
 uniform float uFrontAmt;
+uniform int   uGasSel;            // 2 = draw only the gas seeded along arm edges (after the dust)
 uniform float uArmLight;          // Arm Light look
 uniform float uArmBias;           // Follow Arms look
 uniform float uDustWeave;         // Filaments look, 0 = each puff its own shape
@@ -221,6 +222,37 @@ vec3 blackbody(float T) {
   else if (T <= 1900.0) b = 0.0;
   else b = clamp(0.54320678911 * log(t - 10.0) - 1.19625408914, 0.0, 1.0);
   return vec3(r, g, b);
+}
+
+// Where a sprite sits in the cloud's one shared pattern, and how its two
+// screen axes run through it (see the Filaments note in the dust pass).
+void weaveBasis(vec3 idPos, float idScale, bool frozen, float ps) {
+    vec3  hF   = idPos / idScale;
+    vec3  ax   = frozen ? uWeaveAxis.xyz : uDustAxis;
+    vec3  hr   = hF - dot(hF, ax) * ax;
+    float rl   = length(hr);
+    float rho  = max(rl, 1.0);
+    float flat_ = 1.0 - (frozen ? uWeaveAxis.w : uDustAxisQ);
+    float wind = 3.0 * flat_;
+    float psi  = wind * log(rho);
+    // the sprite's half-size in pattern units, and its screen axes in the cloud's frame
+    float Rw   = 0.5 * (gl_PointSize / ps) * gl_Position.w / (uProj[1][1] * uViewportH * 0.5) / idScale;
+    mat3  toLocal = transpose(uCloudRot);
+    vec3  U    = toLocal * vec3(uViewRot[0][0], uViewRot[1][0], uViewRot[2][0]) * Rw;
+    vec3  V    = toLocal * vec3(uViewRot[0][1], uViewRot[1][1], uViewRot[2][1]) * (-Rw);   // the sprite's own y runs down
+    if (rl > 1.0) {
+      vec3 shear = cross(ax, hF) * (wind / rho);
+      vec3 rh    = hr / rho;
+      U += shear * dot(rh, U);
+      V += shear * dot(rh, V);
+    }
+    float cs = cos(psi), sn = sin(psi), sq = 2.0 * flat_;
+    vec3 o = hF * cs + cross(ax, hF) * sn + ax * dot(ax, hF) * (1.0 - cs);
+    vec3 u = U  * cs + cross(ax, U)  * sn + ax * dot(ax, U)  * (1.0 - cs);
+    vec3 w = V  * cs + cross(ax, V)  * sn + ax * dot(ax, V)  * (1.0 - cs);
+    vDustO = (o + ax * dot(ax, o) * sq) * 0.8;
+    vDustU = (u + ax * dot(ax, u) * sq) * 0.8;
+    vDustV = (w + ax * dot(ax, w) * sq) * 0.8;
 }
 
 void main() {
@@ -506,11 +538,33 @@ void main() {
     // Gate tighter (hotter + brighter) so only prominent HII regions draw, and
     // cap the sprite smaller — overdraw scales with area, so this is most of the
     // perf win with little visible change.
-    if (uGasStrength > 0.0 && vHot > 0.22 && vMag > 0.40 && gl_Position.w > 1e-4) {
+    // Which stars seed gas. Always the hot bright ones, anywhere; and, when
+    // the cloud was measured to have crowded places with an edge (arms, a
+    // bar, a ring), a share of the stars along that edge too, because that is
+    // where gas is squeezed into forming stars. A cloud with no such edges
+    // has none of the second kind and keeps exactly the gas it had.
+    bool hotSeed = vHot > 0.22 && vMag > 0.40;
+    bool armSeed = false;
+    if (frozen && uArmBias > 0.0) {
+      float edgeRaw = floor(aHashPos.w / 4.0) * 0.01;
+      float pk = uArmBias * (0.30 * edgeRaw + 0.05 * max(armRaw, 0.0))
+               * smoothstep(0.12, 0.30, length(idPos) / max(uCloudRms, 1e-20));   // none in the bulge
+      // Seen along the disc they would line up into one band of red, so,
+      // like the lane they sit beside, fewer count the closer to edge-on.
+      vec3  kd = center + offset;
+      float ko = abs(dot(kd / max(length(kd), 1e-20), uCloudRot * uDustAxis));
+      pk *= mix(0.2, 1.0, smoothstep(0.08, 0.45, ko));
+      armSeed = hash11(id * 7.7 + 2.3) < pk;
+    }
+    // The arm gas sits right on the dust lane, so it is drawn after the dust
+    // (uGasSel 2); under it, the lane would hide the very thing it is beside.
+    bool seed = (uGasSel == 2) ? (armSeed && !hotSeed) : hotSeed;
+    if (uGasStrength > 0.0 && seed && gl_Position.w > 1e-4) {
       vSeed = hash11(id * 12.3 + 5.0) * 20.0;
       float worldR = uDustInfluence * 2.0;
       float px = worldR * uProj[1][1] / gl_Position.w * (uViewportH * 0.5);
       gl_PointSize = clamp(px, 6.0 * rs, 150.0 * rs) * ps;
+      if (uDustWeave > 0.0) weaveBasis(idPos, idScale, frozen, ps);
     } else {
       gl_PointSize = 0.0;
     }
@@ -574,34 +628,7 @@ void main() {
       // also squeezed along that axis into sheets. Both are weighted by how
       // flat the cloud measured (1 - q), so a round cloud gets plain isotropic
       // wisps and nothing here asks what kind of galaxy this is.
-      if (uDustWeave > 0.0) {
-        vec3  hF   = idPos / idScale;
-        vec3  ax   = frozen ? uWeaveAxis.xyz : uDustAxis;
-        vec3  hr   = hF - dot(hF, ax) * ax;
-        float rl   = length(hr);
-        float rho  = max(rl, 1.0);
-        float flat_ = 1.0 - (frozen ? uWeaveAxis.w : uDustAxisQ);
-        float wind = 3.0 * flat_;
-        float psi  = wind * log(rho);
-        // the sprite's half-size in pattern units, and its screen axes in the cloud's frame
-        float Rw   = 0.5 * (gl_PointSize / ps) * gl_Position.w / (uProj[1][1] * uViewportH * 0.5) / idScale;
-        mat3  toLocal = transpose(uCloudRot);
-        vec3  U    = toLocal * vec3(uViewRot[0][0], uViewRot[1][0], uViewRot[2][0]) * Rw;
-        vec3  V    = toLocal * vec3(uViewRot[0][1], uViewRot[1][1], uViewRot[2][1]) * (-Rw);   // the sprite's own y runs down
-        if (rl > 1.0) {
-          vec3 shear = cross(ax, hF) * (wind / rho);
-          vec3 rh    = hr / rho;
-          U += shear * dot(rh, U);
-          V += shear * dot(rh, V);
-        }
-        float cs = cos(psi), sn = sin(psi), sq = 2.0 * flat_;
-        vec3 o = hF * cs + cross(ax, hF) * sn + ax * dot(ax, hF) * (1.0 - cs);
-        vec3 u = U  * cs + cross(ax, U)  * sn + ax * dot(ax, U)  * (1.0 - cs);
-        vec3 w = V  * cs + cross(ax, V)  * sn + ax * dot(ax, V)  * (1.0 - cs);
-        vDustO = (o + ax * dot(ax, o) * sq) * 0.8;
-        vDustU = (u + ax * dot(ax, u) * sq) * 0.8;
-        vDustV = (w + ax * dot(ax, w) * sq) * 0.8;
-      }
+      if (uDustWeave > 0.0) weaveBasis(idPos, idScale, frozen, ps);
     } else {
       gl_PointSize = 0.0;   // not in a dust lane / behind camera
     }

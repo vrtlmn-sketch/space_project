@@ -3719,6 +3719,15 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
       else             glDrawArrays(GL_POINTS, 0, nStars);
 
+      // The gas seeded along arm edges, over the dust lane it sits beside.
+      if (cineGasStrength > 0.0f && !isStarfield) {
+        glBlendFunc(GL_ONE, GL_ONE);
+        if (passLoc >= 0) glUniform1i(passLoc, 4);
+        glUniform1i(ulocCached(program, "uGasSel"), 2);
+        glDrawArrays(GL_POINTS, 0, nStars);
+        glUniform1i(ulocCached(program, "uGasSel"), 0);
+      }
+
       // 5. The stars on the camera's side of the dust, over it.
       if (frontAmt > 0.0f) {
         glBlendFunc(GL_ONE, GL_ONE);

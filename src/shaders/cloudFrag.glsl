@@ -46,6 +46,7 @@ uniform float uStarFieldGain;
 in vec3  vColor;            // per-particle blackbody colour (from cloudVert)
 in float vMag;              // per-particle magnitude 0..1
 in float vDust;             // dust density at this particle (0 = not dusty)
+uniform int   uGasSel;
 uniform float uDustWeave;      // Filaments look (0 = each puff its own shape)
 flat in float vDustEdge;
 flat in vec3 vDustO;
@@ -252,6 +253,7 @@ void main() {
             // Low floor → the noise carves the shape (irregular wisp), not the
             // circle, so even an isolated puff never reads as a red disc.
             float dens = smoothstep(0.34, 0.82, env * (0.18 + 0.95 * n));
+            float veil = 0.0;
             // Filaments: the puff is only a soft window, and what it shows is
             // the cloud's one shared pattern. Overlapping puffs add up to that
             // pattern times how much dust is there, so the round outlines go
@@ -270,6 +272,7 @@ void main() {
                 ramp = mix(ramp, ramp * ramp, 0.6);
                 ramp = mix(ramp, 1.0, 0.25 * vDustEdge);
                 float wove = win * ramp * 2.4;
+                veil = win * smoothstep(0.25, 0.60, pat);
                 dens = mix(dens, wove, uDustWeave);
             }
             if (dens <= 0.001) discard;
@@ -297,6 +300,11 @@ void main() {
             float t = vDust * dens * uDustStrength * uDustDepth;
             vec3 dExt  = dustExtTilt(uDustReddening);
             vec3 trans = max(exp(-t * dExt), dustFloorT(uDustDarkest, uDustReddening));
+            // The veil: most dust in a galaxy is too thin to darken anything
+            // and only takes the blue out of what is behind it. It reaches
+            // a little beyond the dark part of a lane, as a brown stain.
+            if (uDustWeave > 0.0 && veil > 0.0)
+                trans *= exp(-veil * vDust * uDustStrength * 0.5 * uDustWeave * (dExt - vec3(1.0)));
             FragColor = vec4(mix(vec3(1.0), trans, vSlabW * gLfEdgeFade), 1.0);   // slab weight fades the extinction
             return;
         }
@@ -307,10 +315,15 @@ void main() {
             // the ionising star — brightest where hot stars cluster.
             float env  = smoothstep(1.0, 0.05, r2);
             float n    = fbm2_lite(lfCoord * 3.0 + vSeed);
+            // Filaments: carved from the cloud's shared pattern, as the dust
+            // is, so gas sprites side by side join into one ragged patch.
+            if (uDustWeave > 0.0)
+                n = mix(n, fbm3w((vDustO + pc.x * vDustU + pc.y * vDustV) * 1.6 + 31.0), uDustWeave);
             float dens = smoothstep(0.30, 0.90, env * (0.22 + 0.9 * n));
             if (dens <= 0.001) discard;
             vec3 gasCol = mix(vec3(1.0, 0.30, 0.45), vec3(0.45, 0.6, 1.0), 0.25 * vHot);
-            FragColor = vec4(gasCol * dens * uGasStrength * 0.02 * uPointDim * uStarFieldGain * vSlabW * gLfEdgeFade, 1.0);
+            float armGas = (uGasSel == 2) ? 6.0 : 1.0;   // few seeds, each standing for a whole region
+            FragColor = vec4(gasCol * dens * armGas * uGasStrength * 0.02 * uPointDim * uStarFieldGain * vSlabW * gLfEdgeFade, 1.0);
             return;
         }
 
