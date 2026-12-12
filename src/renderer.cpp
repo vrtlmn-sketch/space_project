@@ -1623,7 +1623,7 @@ void Renderer::BuildHostedStars(RenderedObject& cloud)
                             (float)(hs.origin.y - cloud.coordinates.y + hs.offset.y),
                             (float)(hs.origin.z - cloud.coordinates.z + hs.offset.z),
                             hs.temperature > 0.0f ? hs.temperature : 5778.0f, (float)kImpostorStarMag, (float)fade,
-                            (float)std::clamp(sqrtL, 1e-3, 1e3) };
+                            (float)std::clamp(sqrtL, 1e-3, 1e5) };
     cloud.hostedStars.insert(cloud.hostedStars.end(), rec, rec + 10);
   }
 }

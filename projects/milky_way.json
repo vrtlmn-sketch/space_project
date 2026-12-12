@@ -18279,6 +18279,1806 @@
         "volumeRes": 96,
         "sourceCloud": -1
       }
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 1",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        -842262592.0,
+        -79792992.0,
+        -907652288.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 10634.44664626527,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 5.587772141211874
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 2",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        -480830016.0,
+        -8811903.0,
+        -625956096.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 14513.223870039239,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 12.705311734430428
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 3",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        -886755264.0,
+        42426240.0,
+        -1861199568.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 18932.871764675416,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 12.814880558658091
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 4",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        -403528352.0,
+        -122139200.0,
+        -613731840.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 14922.253688832181,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 3.7861031501320923
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 5",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        1564913536.0,
+        53718616.0,
+        -2583418944.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 26109.975722277584,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 0.9113745096900238
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 6",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        -1234338048.0,
+        -49280448.0,
+        -956633664.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 27400.36694220847,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 1.6545538785994938
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 7",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        138549392.0,
+        -46598488.0,
+        -896733760.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 12818.377284784518,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 7.8455149807822755
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 8",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        -756876224.0,
+        -68632424.0,
+        -1820990080.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 20499.327228691982,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 1.3015451595739556
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 9",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        1085471232.0,
+        -100591392.0,
+        -2179511488.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 18804.337661189726,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 2.494759190132654
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 10",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        -123885824.0,
+        -56980264.0,
+        -2409801344.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 19694.467084979176,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 2.895379179050277
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 11",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        1522966528.0,
+        -58555260.0,
+        -1591369112.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 10252.104339642008,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 12.376264053813104
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 12",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        476558688.0,
+        26955014.0,
+        -2556244096.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 27180.436486061575,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 9.482807387296562
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 13",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        -274477536.0,
+        -77671368.0,
+        -486264320.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 3778.5291999163423,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 36.098646738823945
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 14",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        1419859328.0,
+        112789056.0,
+        -1294808672.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 24498.624062374987,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 10.302764877908587
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 15",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        678894528.0,
+        15861914.0,
+        -1451319760.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 15027.078278837049,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 2.69673187457291
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 16",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        12324256.0,
+        -36544696.0,
+        -911385024.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 26580.14289248163,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 0.8121022293208002
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 17",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        -948050752.0,
+        -8346980.5,
+        -1882501200.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 9432.93285129124,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 6.864739750883034
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 18",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        1152342784.0,
+        -76608904.0,
+        -3392596224.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 3949.627228284365,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 42.94625901635084
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 19",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        -130674488.0,
+        -62610552.0,
+        993055232.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 20775.560382586948,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 1.306570188693653
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 20",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        372644992.0,
+        -65939648.0,
+        -2523322368.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 11332.883590358902,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 9.268476946215824
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 21",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        2168415232.0,
+        44133728.0,
+        -63261312.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 3558.183078177974,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 90.02807508912312
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 22",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        1158180352.0,
+        -135597008.0,
+        -2207602624.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 16138.987735115927,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 3.494266188274699
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 23",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        -521917696.0,
+        12658042.0,
+        -2877836800.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 12034.841524254447,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 4.2687265302605715
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 24",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        1533847680.0,
+        108046832.0,
+        28418048.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 21130.876125011826,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 2.82974411009898
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 25",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        511666336.0,
+        -135554336.0,
+        -1095608320.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 20622.511685984195,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 11.54814567537061
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 26",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        22971728.0,
+        -74784624.0,
+        -2605416000.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 3992.6172591917752,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 220.12269970684804
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 27",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        1484121600.0,
+        -102841640.0,
+        -2089595136.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 15001.602176274526,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 3.263207697189936
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 28",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        156383424.0,
+        -39224672.0,
+        -2625217664.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 13144.741906136098,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 62.39593841236716
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 29",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        1837319296.0,
+        -69073232.0,
+        -1901116944.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 11544.712266999832,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 4.8600879524605505
+    },
+    {
+      "atmosphereColor": [
+        0.17499999701976776,
+        0.4099999964237213,
+        1.0
+      ],
+      "atmosphereEnabled": false,
+      "atmosphereFalloff": 4.0,
+      "atmosphereHeight": 0.25,
+      "atmosphereIntensity": 1.0,
+      "cloudAltitude": 0.019999999552965164,
+      "cloudBanded": 0.0,
+      "cloudCoverage": 0.44999998807907104,
+      "cloudDrift": 0.0,
+      "cloudScale": 6.0,
+      "cloudSoftness": 0.18000000715255737,
+      "cloudTurbulence": 0.5,
+      "cloudWhiteness": 1.0,
+      "cloudsEnabled": false,
+      "color": [
+        0.550000011920929,
+        0.25,
+        0.15000000596046448
+      ],
+      "description": "A rare, extremely luminous star, bright enough to be picked out from outside the galaxy.",
+      "keyframes": [],
+      "mass": 1e-09,
+      "meshPath": "",
+      "name": "Beacon 30",
+      "nightMapPath": "",
+      "nightMapStrength": 1.600000023841858,
+      "normalMapPath": "",
+      "normalMapStrength": 1.0,
+      "position": [
+        -1552387456.0,
+        20261944.0,
+        -3937853952.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "schwarzschildRadius": 1.9742003696809116e-17,
+      "shaderType": 1,
+      "simulatePhysics": false,
+      "starContrast": 1.0800000429153442,
+      "starEvolve": 0.26499998569488525,
+      "starScale": 74.0,
+      "starSpots": 0.09000000357627869,
+      "starWarp": 1.7400000095367432,
+      "temperature": 13930.452714637517,
+      "texturePath": "",
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "visualRadius": 2.892292567172676
     }
   ],
   "projectName": "milky_way",
@@ -18380,9 +20180,9 @@
     "spheremapPath": "assets/default_spheremap.hdr",
     "spikeAngle": 0.0,
     "spikeChroma": 0.30000001192092896,
-    "spikeCount": 6,
-    "spikeDecay": 0.30000001192092896,
-    "spikeLength": 0.4205000102519989,
+    "spikeCount": 4,
+    "spikeDecay": 1.0,
+    "spikeLength": 0.6,
     "spikeSecondary": 0.4000000059604645,
     "spikeStrength": 1.3799999952316284,
     "spikeThreshold": 0.21000000834465027,
