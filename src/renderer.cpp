@@ -5771,6 +5771,8 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
           "Sensor noise: a faint speckle that changes every frame,\nso black sky is never perfectly flat.");
     ppRow("Highlight Clip",  "##ppclip",  &ppClip,
           "The brightest light, like a galaxy's core, burns out to pure\nwhite as it does on a real sensor. Everything dimmer is left alone.");
+    ppRow("Shadow Lift",     "##ppshadow", &ppShadow,
+          "Dim light is brought up, as a long exposure does: dust lanes\nread as deep brown with the stars behind them faintly showing,\nand faint arms come forward. Bright light and black sky stay put.");
     ppRow("Point Softness",  "##pppsf",   &ppPointSoft,
           "Each point of light bleeds a little into the pixels beside it,\nas real optics do, so stars are soft dots and not single pixels.\nCosts a little: four more samples.");
     ppRow("Sensor Floor",    "##ppfloor", &ppFloor,
@@ -11442,9 +11444,10 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
   glUniform1f(tmLocBloomStr, bloomStrength);
   glUniform1f(glGetUniformLocation(tonemapProgram, "uGrain"),      ppGrain);
   {
-    static const char* e = std::getenv("PP_TEST");   // "clip,soft,floor" for an A/B
-    float t[3] = {ppClip, ppPointSoft, ppFloor};
-    if (e) std::sscanf(e, "%f,%f,%f", &t[0], &t[1], &t[2]);
+    static const char* e = std::getenv("PP_TEST");   // "clip,soft,floor,shadow" for an A/B
+    float t[4] = {ppClip, ppPointSoft, ppFloor, ppShadow};
+    if (e) std::sscanf(e, "%f,%f,%f,%f", &t[0], &t[1], &t[2], &t[3]);
+    glUniform1f(glGetUniformLocation(tonemapProgram, "uShadow"),    t[3]);
     glUniform1f(glGetUniformLocation(tonemapProgram, "uClip"),      t[0]);
     glUniform1f(glGetUniformLocation(tonemapProgram, "uPointSoft"), t[1]);
     glUniform1f(glGetUniformLocation(tonemapProgram, "uFloor"),     t[2]);

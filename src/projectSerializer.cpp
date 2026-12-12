@@ -448,6 +448,7 @@ bool ProjectSerializer::Save(const std::string& path,
     s["glareLimit"]        = settings.glareLimit;
     s["ppGrain"] = settings.ppGrain;
     s["ppClip"] = settings.ppClip;
+    s["ppShadow"] = settings.ppShadow;
     s["ppPointSoft"] = settings.ppPointSoft;
     s["ppFloor"] = settings.ppFloor;
     s["ppSkyGlow"] = settings.ppSkyGlow;
@@ -890,6 +891,7 @@ ProjectData ProjectSerializer::Load(const std::string& path)
     st.glareLimit         = s.value("glareLimit",         SceneSettings{}.glareLimit);
     st.ppGrain            = s.value("ppGrain",            SceneSettings{}.ppGrain);
     st.ppClip             = s.value("ppClip",             SceneSettings{}.ppClip);
+    st.ppShadow           = s.value("ppShadow",           SceneSettings{}.ppShadow);
     st.ppPointSoft        = s.value("ppPointSoft",        SceneSettings{}.ppPointSoft);
     st.ppFloor            = s.value("ppFloor",            SceneSettings{}.ppFloor);
     st.ppSkyGlow          = s.value("ppSkyGlow",          SceneSettings{}.ppSkyGlow);

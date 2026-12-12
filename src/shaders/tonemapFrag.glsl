@@ -28,6 +28,7 @@ uniform float     uSkyGlow;      // warm gradient toward the bottom of the frame
 uniform float     uVignette;     // darker corners
 uniform float     uAberration;   // colour fringing toward the edges
 uniform float     uEdgeSoft;     // points smear outward toward the edges
+uniform float     uShadow;       // dim light is brought up
 uniform float     uClip;         // the brightest light burns out to white
 uniform float     uPointSoft;    // a point bleeds into the pixels beside it
 uniform float     uFloor;        // black sky sits above zero
@@ -150,6 +151,12 @@ void main() {
     float f = 1.0 / (1.0 + pr * pr);
     c *= mix(1.0, f * f, uVignette);
   }
+  if (uShadow > 0.0) {
+    // A gain that is largest on the dimmest light and gone by the midtones.
+    // It multiplies, so sky with nothing in it stays where it was.
+    float sl = dot(c, vec3(0.299, 0.587, 0.114));
+    c *= 1.0 + 3.0 * uShadow * 0.08 / (sl + 0.08);
+  }
   if (uSkyGlow > 0.0) {
     float g = 0.2 + 0.8 * (1.0 - vUV.y) * (1.0 - vUV.y);
     c += vec3(1.0, 0.78, 0.55) * (0.03 * uSkyGlow * g);
@@ -166,10 +173,13 @@ void main() {
     // Read noise on black plus shot noise that grows with the root of the light.
     vec3 px = vec3(gl_FragCoord.xy, uGrainSeed);
     float n  = ppHash(px) + ppHash(px + 17.7) - 1.0;
-    vec3  nc = (vec3(ppHash(px + 3.1), ppHash(px + 5.3), ppHash(px + 7.9)) - 0.5)
-             * mix(vec3(1.0), vec3(2.2, 1.0, 2.2), min(uFloor, 1.0));
+    vec3  nc = vec3(ppHash(px + 3.1), ppHash(px + 5.3), ppHash(px + 7.9)) - 0.5;
     float lum = dot(c, vec3(0.299, 0.587, 0.114));
-    c = clamp(c + (n + 0.35 * nc) * uGrain * (0.02 + 0.06 * sqrt(lum)), 0.0, 1.0);
+    // A colour sensor's noise is per channel, and red and blue carry more of
+    // it than green: with Sensor Floor the speckle is coloured, not grey.
+    float cf = min(uFloor, 1.0);
+    vec3  ns = n * (1.0 - 0.7 * cf) + nc * mix(vec3(0.35), vec3(2.6, 1.1, 2.6), cf);
+    c = clamp(c + ns * uGrain * (0.02 + 0.06 * sqrt(lum)), 0.0, 1.0);
   }
   FragColor = vec4(c, 1.0);
 }
