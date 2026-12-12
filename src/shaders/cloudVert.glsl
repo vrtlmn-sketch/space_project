@@ -374,6 +374,7 @@ void main() {
   // the buffer grows but the TARGET does not.
   float rs = (uSpriteRefH > 0.0) ? (uViewportH / uSpriteRefH) : 1.0;
 
+  float frontW = 1.0;   // Stars in Front: this draw's share of the star (see the core pass)
   if (uCloudPass == 1) {
     // Core pass: ONLY resolved (bright) stars draw as sharp points; the faint
     // majority is left to the haze, so dense regions read as smooth unresolved
@@ -395,8 +396,13 @@ void main() {
       float fD    = smoothstep(0.10, 0.45, tow / max(uCloudRms, 1e-20));
       float fN    = 1.0 - smoothstep(1.0, 4.0, cd / max(uDustInfluence, 1e-20));
       float f     = max(mix(fD, fP, 1.0 - uDustAxisQ), fN) * uFrontAmt;
-      bool  front = f > hash11(id * 5.3 + 1.7);
-      if (front != (uFrontSel == 2)) hidden = true;
+      // A star is not switched from behind the dust to in front of it, it
+      // is shared between the two draws by a share that moves smoothly, so a
+      // star whose turn comes as the camera moves fades across and never pops.
+      float fh = hash11(id * 5.3 + 1.7);
+      float fw = smoothstep(fh - 0.18, fh + 0.18, f);
+      frontW   = (uFrontSel == 2) ? fw : 1.0 - fw;
+      if (frontW < 0.004) hidden = true;
     }
     if (hidden) gl_PointSize = 0.0;
     // Smaller cores (closer to RT's PSF dots); the brightness lost to the
@@ -532,6 +538,14 @@ void main() {
     // The lane along an arm's inner edge. Every star there carries dust, so
     // it runs unbroken the length of the arm; away from an edge the dust
     // thins to make it stand out.
+    // Seen along the disc, every lane between the camera and the far side
+    // stacks up and the whole band goes black, so the lane counts for less the
+    // closer to edge-on this star is seen.
+    {
+      vec3  vd = center + offset;
+      float fo = abs(dot(vd / max(length(vd), 1e-20), uCloudRot * uDustAxis));
+      armEdge *= mix(0.15, 1.0, smoothstep(0.08, 0.45, fo));
+    }
     lane = max(lane * (1.0 - 0.2 * uArmBias * (1.0 - armEdge)), mix(0.45, 0.3, armOuter) * armEdge);
     vDustEdge = armEdge;
     if (uDustStrength > 0.0 && lane > 0.04 && gl_Position.w > 1e-4) {
@@ -847,6 +861,7 @@ void main() {
   // be. An arm in a real galaxy is not where the stars are, it is where the
   // bright ones are, so a full disc can still show its arms. A cloud with no
   // crowding to speak of measures 1 everywhere and is not touched.
+  vDistGain *= frontW;
   if (uArmLight > 0.0 && uExplicit == 0) {
     float al = clamp(1.0 + 1.3 * armRaw * uArmLight * (1.0 - 0.75 * armOuter), 0.35, 2.6);
     vDistGain  *= al;
