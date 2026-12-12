@@ -642,6 +642,14 @@ void main() {
     // everywhere else is kept faint: spread over the whole disc it tinted all
     // of the glow mauve. Pink belongs to the lanes and the knots.
     if (uGasSel != 2) vGasW = mix(1.0, 0.3, clamp(uArmBias, 0.0, 1.0) * (1.0 - uDustAxisQ));
+    // Seen along a flat cloud's disc, every gas cloud in it lines up behind
+    // the last and the whole band of glow goes pink. From there each one
+    // counts for less; seen from above nothing changes.
+    {
+      vec3  gd = center + offset;
+      float go = abs(dot(gd / max(length(gd), 1e-20), uCloudRot * uDustAxis));
+      vGasW *= mix(mix(1.0, 0.3, 1.0 - uDustAxisQ), 1.0, smoothstep(0.08, 0.45, go));
+    }
     if (uGasStrength > 0.0 && seed && gl_Position.w > 1e-4) {
       vSeed = hash11(id * 12.3 + 5.0) * 20.0;
       float worldR = uDustInfluence * 2.0;
@@ -988,6 +996,17 @@ void main() {
     vUnresGain *= 1.0 + 0.25 * cw;
     float lum = max(vColor.r, max(vColor.g, vColor.b));
     vColor = mix(vColor, vec3(1.0, 0.80, 0.52) * lum, min(0.6 * cw, 1.0));
+  }
+  // Populations, for the glow: the smooth light of a galaxy is gold where its
+  // old stars are, in the middle, and a cool blue-white out in the disc. Left
+  // to the stars' own colours it averaged red and blue ones into mauve. The
+  // blue is only for a flat cloud: a round one has no young disc.
+  if (uCloudPass == 0 && uPopColour > 0.0 && uExplicit == 0) {
+    float outer = smoothstep(0.12, 0.45, length(idPos) / max(uCloudRms, 1e-20));
+    vec3  tgt   = mix(vec3(1.0, 0.84, 0.60), vec3(0.80, 0.87, 1.0), outer);
+    float amt   = uPopColour * mix(1.0, 1.0 - uDustAxisQ, outer);
+    float lum   = max(vColor.r, max(vColor.g, vColor.b));
+    vColor = mix(vColor, tgt * lum, clamp(amt, 0.0, 1.0));
   }
   if (uArmLight > 0.0 && uExplicit == 0) {
     float al = clamp(1.0 + 1.3 * armRaw * uArmLight * (1.0 - 0.75 * armOuter), 0.35, 2.6);

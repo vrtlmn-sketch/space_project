@@ -35,6 +35,7 @@
       "useDarkMatterHalo": true,
       "look": {
         "depth": 0.5,
+        "dustReddening": 0.35,
         "gasStrength": 2.0,
         "popColour": 0.6
       }
