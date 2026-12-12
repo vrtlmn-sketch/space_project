@@ -3685,6 +3685,17 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     static const float knotEnv = []{ const char* e = std::getenv("KNOTS"); return e ? (float)std::atof(e) : -1.0f; }();
     const float knotAmt = knotEnv >= 0.0f ? knotEnv : cineKnots;
     const bool  frontSplit = frontAmt > 0.0f || knotAmt > 0.0f;   // knots are always drawn over the dust
+    // Star Grain: the star points drawn again, each copy nudged a little way
+    // from its star (cloudVert, uGrainCopy). Points only, so it costs a few
+    // small sprites a star and none of the glow, dust or gas.
+    static const float grainEnv = []{ const char* e = std::getenv("GRAIN"); return e ? (float)std::atof(e) : -1.0f; }();
+    const int grainCopies = isStarfield ? 0
+                          : std::clamp((int)std::lround((grainEnv >= 0.0f ? grainEnv : cineGrain) * 4.0f), 0, 8);
+    const GLint grainLoc = ulocCached(program, "uGrainCopy");
+    auto drawGrain = [&]() {
+      for (int k = 1; k <= grainCopies; ++k) { glUniform1i(grainLoc, k); glDrawArrays(GL_POINTS, 0, nStars); }
+      if (grainCopies > 0) glUniform1i(grainLoc, 0);
+    };
     { GLint kl = ulocCached(program, "uKnots"); if (kl >= 0) glUniform1f(kl, knotAmt); }
     { static const float mp = []{ const char* e = std::getenv("MIN_PT"); return e ? (float)std::atof(e) : 3.2f; }();
       GLint ml = ulocCached(program, "uMinPt"); if (ml >= 0) glUniform1f(ml, mp); }
@@ -3713,7 +3724,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       glUniform1f(ulocCached(program, "uFrontAmt"), frontAmt);
       glUniform1i(ulocCached(program, "uFrontSel"), frontSplit ? 1 : 0);
       if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
-      else             glDrawArrays(GL_POINTS, 0, nStars);
+      else           { glDrawArrays(GL_POINTS, 0, nStars); drawGrain(); }
       glUniform1i(ulocCached(program, "uFrontSel"), 0);
       if (!hostedStars.empty()) drawHostedStars();
     }
@@ -3745,7 +3756,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         glUniform1f(ulocCached(program, "uFrontAmt"), frontAmt);
         glUniform1i(ulocCached(program, "uFrontSel"), 2);
         if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
-        else             glDrawArrays(GL_POINTS, 0, nStars);
+        else           { glDrawArrays(GL_POINTS, 0, nStars); drawGrain(); }
         glUniform1i(ulocCached(program, "uFrontSel"), 0);
       }
     }

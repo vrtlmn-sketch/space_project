@@ -70,6 +70,7 @@ uniform int   uFrontSel;          // 0 every star, 1 only those behind the dust,
 uniform float uFrontAmt;
 uniform int   uGasSel;            // 2 = draw only the gas seeded along arm edges (after the dust)
 uniform float uKnots;            // Star Knots: groups of bright young stars on crowded edges
+uniform int   uGrainCopy;        // Star Grain: which extra copy of the star points this draw is (0 = the stars)
 uniform float uLaneThin;         // Thin Lanes: dust as narrow sharp threads (flat clouds only)
 uniform float uCoreGlow;         // Core Glow: brighter, warmer middle
 uniform float uArmLight;          // Arm Light look
@@ -289,7 +290,17 @@ void main() {
   // still. Each operand here stays well-scaled, so the stars stay precise at any
   // magnification, no camera movement. Mathematically identical when the centre
   // is small (near clouds), so the normal look is unchanged.
-  vec3 offset     = uCloudRot * aLocal;
+  // Star Grain: a copy of a star sits a short way from it, a different way
+  // for each copy, and less far along the cloud's axis the flatter it is, so
+  // a disc's grain stays in the disc. The copies ride with their star.
+  vec3 grainD = vec3(0.0);
+  if (uGrainCopy > 0 && uChunkExtent <= 0.0) {
+    float gs = float(bVertexId) * 1.37 + float(uGrainCopy) * 71.3;
+    vec3  gv = vec3(hash11(gs + 0.1), hash11(gs + 5.3), hash11(gs + 9.7)) * 2.0 - 1.0;
+    gv      -= uDustAxis * dot(gv, uDustAxis) * 0.8 * (1.0 - uDustAxisQ);
+    grainD   = gv * uHashScale * 0.9;
+  }
+  vec3 offset     = uCloudRot * (aLocal + grainD);
   // Deep zoom: use the CPU's double-computed view-space centre (uViewCentre)
   // instead of the float `uViewRot * center`, which loses ~10 AU to cancellation
   // on a ~1e8..1e12 AU centre and jitters as the view interpolates. Normal FOV
@@ -342,6 +353,7 @@ void main() {
   float armEdge = frozen ? floor(aHashPos.w / 4.0) * 0.01 * uArmBias : 0.0;
   float idScale = frozen ? uHashScale : uDustInfluence;
   vec3  hp = idPos / idScale + 17.0;
+  if (uGrainCopy > 0) hp += float(uGrainCopy) * vec3(3.1, 5.7, 9.2);   // a copy is its own star: its own colour and brightness
   float h1 = hash13(hp + vec3(0.3, 1.1, 5.5));    // temperature selector
   float h2 = hash13(hp + vec3(11.0, 2.0, 7.7));   // luminosity selector
 
@@ -949,6 +961,7 @@ void main() {
   // crowding to speak of measures 1 everywhere and is not touched.
   vDistGain *= frontW;
   if (knot > 0.0 && uCloudPass == 1) vDistGain *= knot * max(uKnots, 1.0);
+  if (uGrainCopy > 0) vDistGain *= 0.6;
   // Core Glow: the middle of a galaxy is a smooth, blown-out gold-white, the
   // old stars of the bulge packed too tight to tell apart.
   if (uCoreGlow > 0.0 && uExplicit == 0 && frozen && uCloudPass != 3 && uCloudPass != 4) {

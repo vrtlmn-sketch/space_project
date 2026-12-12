@@ -262,6 +262,7 @@ struct SceneSettings {
   float starsFront{1.0f};        // share of the stars on the near side of the dust that draw over it
   float armBias{1.0f};           // dust, young stars and gas gather where stars are crowded
   float knots{1.0f};             // groups of bright young stars along crowded edges
+  float grain{1.0f};             // extra fine star points around every star
   float laneThin{0.6f};          // dust as narrow sharp threads instead of broad patches
   float coreGlow{1.0f};          // brighter, warmer middle
   float armLight{1.0f};          // stars brighter where they are crowded, dimmer between
