@@ -3707,6 +3707,74 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     { static const float mp = []{ const char* e = std::getenv("MIN_PT"); return e ? (float)std::atof(e) : 3.2f; }();
       GLint ml = ulocCached(program, "uMinPt"); if (ml >= 0) glUniform1f(ml, mp); }
 
+    // 0. Where this cloud's dust lies on screen, for the star points drawn
+    //    over it to read.
+    //    A star cannot tell from its own place that a neighbour's dust covers
+    //    it, and a point many times over white still shows through dust that
+    //    passes a tenth of it. So the dust is drawn first, small and as plain
+    //    density, and each star point dims by what it finds at its own spot
+    //    (cloudVert, uDustMap): one lookup a star, nothing per pixel. Flat
+    //    clouds only; a round one has no lanes for stars to hide in.
+    static const float hideEnv = []{ const char* e = std::getenv("DUST_HIDE"); return e ? (float)std::atof(e) : 1.6f; }();
+    // Only the points drawn OVER the dust need it (step 5): the ones under it
+    // are darkened by the dust itself. So it is made in the dust phase.
+    const bool dustMap = drawDust && frontSplit && !isStarfield && hideEnv > 0.0f && dustAxisQ < 0.85f;
+    glUniform1i(ulocCached(program, "uDustMapOn"), 0);
+    if (dustMap) {
+      static GLuint mapFbo = 0, mapTex = 0;
+      static int    mapW = 0, mapH = 0;
+      const int mw = std::max(1, fbWidth / 2), mh = std::max(1, fbHeight / 2);
+      if (mw > mapW || mh > mapH || !mapFbo) {
+        mapW = std::max(mapW, mw); mapH = std::max(mapH, mh);
+        if (!mapFbo) glGenFramebuffers(1, &mapFbo);
+        if (!mapTex) glGenTextures(1, &mapTex);
+        glBindTexture(GL_TEXTURE_2D, mapTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R16F, mapW, mapH, 0, GL_RED, GL_FLOAT, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_2D, 0);
+      }
+      GLint prevFbo = 0, prevVp[4] = {0, 0, 0, 0};
+      GLfloat prevClear[4] = {0, 0, 0, 0};
+      glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prevFbo);
+      glGetIntegerv(GL_VIEWPORT, prevVp);
+      glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClear);
+      glBindFramebuffer(GL_FRAMEBUFFER, mapFbo);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, mapTex, 0);
+      glViewport(0, 0, mw, mh);
+      glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+      glClear(GL_COLOR_BUFFER_BIT);
+      glBlendFunc(GL_ONE, GL_ONE);
+      glUniform1f(ulocCached(program, "uCinePixelScale"), 1.0f);
+      glUniform1f(ulocCached(program, "uViewportH"), (float)mh);
+      glUniform1i(ulocCached(program, "uDensityOnly"), 1);
+      if (passLoc >= 0) glUniform1i(passLoc, 3);
+      glDrawArrays(GL_POINTS, 0, nStars);
+      static const float joinEnv = []{ const char* e = std::getenv("LANE_JOIN"); return e ? (float)std::atof(e) : -1.0f; }();
+      const float join = joinEnv >= 0.0f ? joinEnv : cineLaneJoin;
+      if (join > 0.0f) {
+        const GLint cl = ulocCached(program, "uDustCopy");
+        glUniform1f(ulocCached(program, "uLaneJoin"), join);
+        for (int k = 1; k <= 4; ++k) { glUniform1i(cl, k); glDrawArrays(GL_POINTS, 0, nStars); }
+        glUniform1i(cl, 0);
+      }
+      glUniform1i(ulocCached(program, "uDensityOnly"), 0);
+      glUniform1f(ulocCached(program, "uCinePixelScale"), cinePixelScale);
+      glUniform1f(ulocCached(program, "uViewportH"), (float)fbHeight);
+      glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFbo);
+      glViewport(prevVp[0], prevVp[1], prevVp[2], prevVp[3]);
+      glClearColor(prevClear[0], prevClear[1], prevClear[2], prevClear[3]);
+      glActiveTexture(GL_TEXTURE9);
+      glBindTexture(GL_TEXTURE_2D, mapTex);
+      glActiveTexture(GL_TEXTURE0);
+      glUniform1i(ulocCached(program, "uDustMap"), 9);
+      glUniform2f(ulocCached(program, "uDustMapScale"), (float)mw / (float)mapW, (float)mh / (float)mapH);
+      glUniform1f(ulocCached(program, "uDustHide"), hideEnv);
+      glUniform1i(ulocCached(program, "uDustMapOn"), 1);
+    }
+
     // 1. Haze — the diffuse "gas" glow (density-driven from the star field).
     //    A star catalogue runs the SAME passes as a procedural cloud: the haze
     //    is where the dense, milky look comes from, and skipping it made the
@@ -3777,6 +3845,16 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         glUniform1i(ulocCached(program, "uGasSel"), 2);
         glDrawArrays(GL_POINTS, 0, nStars);
         glUniform1i(ulocCached(program, "uGasSel"), 0);
+      }
+
+      // The bulge's glow on the camera's side of the dust, over it (cloudVert,
+      // Core Glow). The draw holds only the few wide sprites of the bulge.
+      if (cineCoreGlow > 0.0f && !isStarfield) {
+        glBlendFunc(GL_ONE, GL_ONE);
+        if (passLoc >= 0) glUniform1i(passLoc, 0);
+        glUniform1i(ulocCached(program, "uBulgeSel"), 1);
+        glDrawArrays(GL_POINTS, 0, nStars);
+        glUniform1i(ulocCached(program, "uBulgeSel"), 0);
       }
 
       // 5. The stars on the camera's side of the dust, over it.

@@ -72,6 +72,11 @@ uniform int   uGasSel;            // 2 = draw only the gas seeded along arm edge
 uniform float uKnots;            // Star Knots: groups of bright young stars on crowded edges
 uniform int   uDustCopy;         // Join Lanes: which fainter copy of the dust sprite, stepped along the lane (0 = the sprite itself)
 uniform float uLaneJoin;
+uniform int   uBulgeSel;         // 1 = the glow pass draws only the bulge's share that shines over the dust
+uniform sampler2D uDustMap;      // this cloud's dust on screen, as density (renderCloud, step 0)
+uniform int       uDustMapOn;
+uniform vec2      uDustMapScale; // the part of the texture the map fills
+uniform float     uDustHide;
 uniform float uGlowJoin;         // Join Glow: the same copies, for the glow pass
 uniform int   uGrainCopy;        // Star Grain: which extra copy of the star points this draw is (0 = the stars)
 uniform float uLaneThin;         // Thin Lanes: dust as narrow sharp threads (flat clouds only)
@@ -1078,6 +1083,7 @@ void main() {
   if (uGrainCopy > 0) vDistGain *= 0.6;
   // Core Glow: the middle of a galaxy is a smooth, blown-out gold-white, the
   // old stars of the bulge packed too tight to tell apart.
+  bool bulgeChosen = false;
   if (uCoreGlow > 0.0 && uExplicit == 0 && frozen && uCloudPass != 3 && uCloudPass != 4) {
     float cw = (1.0 - smoothstep(0.03, 0.16, length(idPos) / max(uCloudRms, 1e-20))) * uCoreGlow;
     // Mostly colour. The exposure meters the brightest region in the frame,
@@ -1086,14 +1092,36 @@ void main() {
     // Its glow is also spread wider, the same light over more of the picture.
     // Piled into a point, the middle passed for one bright star and threw
     // rays across the galaxy.
+    float lum = max(vColor.r, max(vColor.g, vColor.b));
+    vColor = mix(vColor, vec3(1.0, 0.80, 0.52) * lum, min(0.6 * cw, 1.0));
     if (uCloudPass == 0) {
       float wd = 1.0 + 0.9 * min(cw, 1.0);
+      // The bulge. The old stars of a galaxy's middle are not a bright dot
+      // but a wide soft ball of light that fills its inner third and fades
+      // out slowly. One star in four out to there throws a glow several
+      // times wider than its own, in the bulge's cream, and carries twice
+      // its light: a few big soft sprites, so the cost stays small.
+      // It is a ball, not a layer: the part of it on the camera's side of
+      // the dust shines over the dust. So its glow is split, some drawn with
+      // the rest of the glow and some drawn again after the dust (uBulgeSel
+      // 1), and the lanes near the middle show through a veil of light, as
+      // they do in a photograph. Seen along a flat cloud's disc the lane is
+      // in front of nearly all of it, and little is drawn over.
+      float bw = (1.0 - smoothstep(0.10, 0.50, length(idPos) / max(uCloudRms, 1e-20))) * min(uCoreGlow, 1.0);
+      if (uDustCopy == 0 && bw > 0.0 && hash11(id * 3.3 + 9.1) < 0.25) {
+        bulgeChosen = true;
+        vec3  bd    = center + offset;
+        float bo    = abs(dot(bd / max(length(bd), 1e-20), uCloudRot * uDustAxis));
+        float over  = 0.5 * mix(1.0, mix(0.2, 1.0, smoothstep(0.08, 0.45, bo)), 1.0 - uDustAxisQ);
+        wd          = max(wd, mix(1.0, 4.0, bw));
+        vUnresGain *= mix(1.0, 3.0, bw) * ((uBulgeSel == 1) ? over : 1.0 - over);
+        vColor      = mix(vColor, vec3(1.0, 0.86, 0.64) * lum, 0.6 * bw);
+      }
       gl_PointSize *= wd;
       vUnresGain   /= wd * wd;
     }
-    float lum = max(vColor.r, max(vColor.g, vColor.b));
-    vColor = mix(vColor, vec3(1.0, 0.80, 0.52) * lum, min(0.6 * cw, 1.0));
   }
+  if (uCloudPass == 0 && uBulgeSel == 1 && !bulgeChosen) gl_PointSize = 0.0;   // that draw holds the bulge only
   // Populations, for the glow: the smooth light of a galaxy is gold where its
   // old stars are, in the middle, and a cool blue-white out in the disc. Left
   // to the stars' own colours it averaged red and blue ones into mauve. The
@@ -1122,8 +1150,22 @@ void main() {
     gl_PointSize = 0.0;
   }
   if (uArmLight > 0.0 && uExplicit == 0) {
-    float al = clamp(1.0 + 1.6 * armRaw * uArmLight * (1.0 - 0.75 * armOuter), 0.35, 2.6);
+    // The light of an arm sits past the lane on its inner flank, not on it:
+    // the flank keeps less of the lift and the body beyond it gets more.
+    float al = clamp(1.0 + 1.6 * armRaw * uArmLight * (1.0 - 0.75 * armOuter)
+                         * mix(1.3, 0.4, clamp(armEdge * 2.5, 0.0, 1.0)), 0.35, 2.6);
     vDistGain  *= al;
     vUnresGain *= al;
+  }
+  // Dust swallows the knots it covers. A knot is drawn over the dust by
+  // decree, not because it stands in front of it, so each reads how much of
+  // this cloud's dust lies at its own spot on screen and dims by that. Beside
+  // a lane it keeps all its light; inside one it goes out. A star that really
+  // stands in front of the dust is left alone.
+  if (uDustMapOn != 0 && uCloudPass == 1 && gl_PointSize > 0.0 && gl_Position.w > 1e-6) {
+    vec2  uv = (gl_Position.xy / gl_Position.w * 0.5 + 0.5) * uDustMapScale;
+    float dd = textureLod(uDustMap, uv, 0.0).r;
+    if (!(uFrontSel == 2 && knot <= 0.0))
+      vDistGain *= mix(1.0, exp(-uDustHide * dd), 1.0 - uDustAxisQ);
   }
 }
