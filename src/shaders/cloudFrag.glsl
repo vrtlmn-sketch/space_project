@@ -48,6 +48,7 @@ in float vMag;              // per-particle magnitude 0..1
 in float vDust;             // dust density at this particle (0 = not dusty)
 uniform int   uGasSel;
 uniform float uDustWeave;      // Filaments look (0 = each puff its own shape)
+flat in float vGasW;
 flat in float vDustThin;
 flat in float vDustEdge;
 flat in vec3 vDustO;
@@ -324,7 +325,7 @@ void main() {
             float dens = smoothstep(0.30, 0.90, env * (0.22 + 0.9 * n));
             if (dens <= 0.001) discard;
             vec3 gasCol = mix(vec3(1.0, 0.30, 0.45), vec3(0.45, 0.6, 1.0), 0.25 * vHot);
-            float armGas = 1.0;
+            float armGas = vGasW;
             FragColor = vec4(gasCol * dens * armGas * uGasStrength * 0.02 * uPointDim * uStarFieldGain * vSlabW * gLfEdgeFade, 1.0);
             return;
         }

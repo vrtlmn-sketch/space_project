@@ -177,6 +177,7 @@ out float vDust;    // dust density at this particle (0 = not dusty)
 out float vSeed;    // per-dust-cloud seed → unique billowing FBM shape in the frag
 // Filaments: where this dust sprite sits in the cloud's shared dust pattern,
 // and how the sprite's two screen axes run through it (see pass 3 below).
+flat out float vGasW;       // how much of its light a gas sprite keeps (see the gas pass)
 flat out float vDustThin;   // Thin Lanes, already weighted by how flat the cloud is
 flat out float vDustEdge;   // on an arm's inner edge: the pattern carves less, so the lane stays whole
 flat out vec3 vDustO;
@@ -435,6 +436,15 @@ void main() {
     vHot   = 0.0;
     vMag   = aExplicit.y;
   }
+  // The middle of a galaxy is too crowded to tell one star from the next: it
+  // is a smooth mass of light, with no points in it and so no spikes off it.
+  // Toward the centre the cut that decides which stars are drawn as points
+  // rises until none are, and their light goes into the glow (as for any star
+  // under the cut). Rides on Core Glow.
+  float resCut = uResolvedCut;
+  if (frozen && uCoreGlow > 0.0 && uExplicit == 0)
+    resCut = max(resCut, (1.0 - smoothstep(0.05, 0.20, length(idPos) / max(uCloudRms, 1e-20))) * min(uCoreGlow, 1.0) * 1.05);
+  vGasW  = 1.0;
   vDust  = 0.0;
   vDustEdge = 0.0;
   vDustThin = 0.0;
@@ -460,7 +470,7 @@ void main() {
     // Core pass: ONLY resolved (bright) stars draw as sharp points; the faint
     // majority is left to the haze, so dense regions read as smooth unresolved
     // light instead of a continuous carpet of equal sparkles.
-    bool hidden = (uExplicit == 0 && vMag < uResolvedCut);
+    bool hidden = (uExplicit == 0 && vMag < resCut);
     // Stars in Front: is this star on the camera's side of the dust? In a
     // flat cloud that is "above the dust layer, on the side the camera is on";
     // in a round one, "nearer than the middle"; and anywhere, "right next to
@@ -628,6 +638,10 @@ void main() {
     // The arm gas sits right on the dust lane, so it is drawn after the dust
     // (uGasSel 2); under it, the lane would hide the very thing it is beside.
     bool seed = (uGasSel == 2) ? (armSeed && !hotSeed) : hotSeed;
+    // In a flat cloud that gathers its gas along its lanes, the gas scattered
+    // everywhere else is kept faint: spread over the whole disc it tinted all
+    // of the glow mauve. Pink belongs to the lanes and the knots.
+    if (uGasSel != 2) vGasW = mix(1.0, 0.3, clamp(uArmBias, 0.0, 1.0) * (1.0 - uDustAxisQ));
     if (uGasStrength > 0.0 && seed && gl_Position.w > 1e-4) {
       vSeed = hash11(id * 12.3 + 5.0) * 20.0;
       float worldR = uDustInfluence * 2.0;
@@ -731,7 +745,7 @@ void main() {
     // gain here is computed from the UNCAPPED lobe size and is therefore a pure
     // function of the star's own magnitude — identical at every distance. It
     // ranges about 1.1x to 2.8x and cannot run away.
-    if (vMag < uResolvedCut) {
+    if (vMag < resCut) {
       float szCore = max(clamp(2.0 + 5.0 * vMag, 2.0, 9.0) * ps * uStarSize * rs, 1.0);
       float szHaze = clamp(20.0 * (0.6 + 0.7 * vMag) * spread, 8.0, 160.0) * ps * rs;
       float coreI  = (uChunkExtent > 0.0) ? (0.015 + 4.0 * vMag * vMag)
