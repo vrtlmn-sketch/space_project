@@ -1539,7 +1539,20 @@ void Renderer::BuildHostedStars(RenderedObject& cloud)
       }
     } else if (depth > -(double)hs.radius) continue;      // the camera is at or inside it
     const double tK    = std::clamp((double)(hs.temperature > 0.0f ? hs.temperature : 5778.0f), 1000.0, 40000.0) / 5772.0;
-    const double sqrtL = std::max((double)hs.radius / (double)activeSizeExag() / 0.00465047 * tK * tK, 1e-6);
+    // Root of its VISIBLE luminosity in Suns. Radius and temperature give all
+    // its light; a very hot or very cool star puts most of that outside what
+    // an eye or a camera sees, so the bolometric correction (Torres 2010)
+    // takes that share off. Without it every blue giant outshone Sirius.
+    auto bolCorr = [](double T) {
+      const double x = std::log10(std::clamp(T, 2800.0, 40000.0));
+      if (x < 3.70) return -0.190537291496456e5 + 0.155144866764412e5*x - 0.421278819301717e4*x*x + 0.381476328422343e3*x*x*x;
+      if (x < 3.90) return -0.370510203809015e5 + 0.385672629965804e5*x - 0.150651486316025e5*x*x + 0.261724637119416e4*x*x*x
+                           - 0.170623810323864e3*x*x*x*x;
+      return -0.118115450538963e6 + 0.137145973583929e6*x - 0.636233812100225e5*x*x + 0.147412923562646e5*x*x*x
+             - 0.170587278406872e4*x*x*x*x + 0.788731721804990e2*x*x*x*x*x;
+    };
+    const double vis   = std::pow(10.0, 0.2 * (bolCorr(tK * 5772.0) - bolCorr(5772.0)));
+    const double sqrtL = std::max((double)hs.radius / (double)activeSizeExag() / 0.00465047 * tK * tK * vis, 1e-6);
     const float rec[10] = { (float)r.x, (float)r.y, (float)r.z,
                             (float)(hs.origin.x - cloud.coordinates.x + hs.offset.x),
                             (float)(hs.origin.y - cloud.coordinates.y + hs.offset.y),

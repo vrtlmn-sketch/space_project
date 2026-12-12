@@ -424,19 +424,23 @@ void main() {
         gl_PointSize  = drawPx;
         vDistGain     = (target / drawPx) * (target / drawPx);
         if (uExplicit != 0) {
-          // How bright it LOOKS from here: its own light (aExplicit.w, the
-          // root of its luminosity in Suns) over distance, by the same rule.
+          // How bright it LOOKS from here: the light that reaches the camera,
+          // its visible luminosity (aExplicit.w is the root of it, in Suns) over
+          // distance by the same rule, on the scale the eye uses, its logarithm.
           // A point brighter than white only clips, so looking brighter has to
-          // mean being bigger: the size grows as the square root, from one
-          // pixel for a Sun at the reference distance to nine for the
-          // brightest in the sky, and its core runs up to twenty times over,
-          // which is what the bloom and the spikes pick up. Below one pixel it
-          // carries less light.
+          // mean being bigger. The faintest real star is a point a little larger
+          // and a few times stronger than a bright stand-in, so a real one can
+          // always be told from the background without a gap between them; from
+          // there the size and the light climb slowly at first and then fast,
+          // so most are small and only a handful are the big ones, up to nine
+          // pixels and twenty times over white for the brightest in the sky.
           float sraw = pow(uDepthRef / max(camDist, 1e-20), uDepthG);
-          float mag  = sqrt(max(aExplicit.w * sraw * sraw, 1e-12));
-          gl_PointSize = max(clamp(0.4 * mag, 1.0, 9.0) * ps * rs, 1.0);
+          float amp  = max(aExplicit.w * sraw * sraw, 1e-9);
+          float lf   = 2.0 * log(amp) * 0.4342945;             // log10 of the light reaching the camera
+          float t    = clamp((lf - 1.7) / 3.8, 0.0, 1.0);
+          gl_PointSize = max((1.6 + 7.4 * t * t) * ps * rs, 1.0);
           vSeed        = gl_PointSize / ps;   // display pixels: the fragment keeps the bright core a point (cloudFrag)
-          vDistGain    = clamp(mag, 0.0625, 20.0) * aExplicit.z;
+          vDistGain    = ((lf < 1.7) ? max(2.5 * pow(10.0, 0.5 * (lf - 1.7)), 1.0) : 2.5 * pow(8.0, t)) * aExplicit.z;
         } else {
           float grain = (uChunkExtent > 0.0) ? uDustInfluence : uHashScale;
           vDistGain  *= mix(0.35, 1.0, smoothstep(0.0, 0.3 * grain, camDist));
