@@ -65,6 +65,7 @@ uniform float uViewportH;          // framebuffer height (px) → perspective du
 uniform float uSpriteRefH;
 uniform float uResolvedCut;        // only stars brighter than this draw as sharp cores
 uniform float uDepthG;            // distance falloff exponent for this cloud's light (0 = off)
+uniform float uDustWeave;         // Filaments look, 0 = each puff its own shape
 uniform float uDepthOut;          // 0 among this cloud's stars, 1 well outside it
 uniform float uDepthRef;          // distance the falloff starts at (Renderer::CloudDepthRef)
 uniform float uBlazeMax;           // most a near star may gain in brightness past its size cap (0 = no limit)
@@ -163,6 +164,11 @@ out vec3  vColor;   // per-particle blackbody colour (stars)
 out float vMag;     // per-particle magnitude (0..1, log-ish)
 out float vDust;    // dust density at this particle (0 = not dusty)
 out float vSeed;    // per-dust-cloud seed → unique billowing FBM shape in the frag
+// Filaments: where this dust sprite sits in the cloud's shared dust pattern,
+// and how the sprite's two screen axes run through it (see pass 3 below).
+flat out vec3 vDustO;
+flat out vec3 vDustU;
+flat out vec3 vDustV;
 out float vHot;     // 1 = hot blue star (seeds glowing gas)
 out float vRim;     // world-lit rim factor forwarded to the density map
 out float vSlabW;   // depth-slab cross-fade weight (1 = full; <1 near a slab edge)
@@ -484,6 +490,48 @@ void main() {
       float worldR = uDustInfluence * 1.5;
       float px = worldR * uProj[1][1] / gl_Position.w * (uViewportH * 0.5);
       gl_PointSize = clamp(px * (0.7 + 0.5 * lane), 3.0 * rs, 160.0 * rs) * ps;
+      // ── Filaments ──────────────────────────────────────────────────────────
+      // Each puff used to be carved by its own noise, so nothing could be
+      // larger or longer than one puff: a galaxy's dust was a scatter of round
+      // blobs. Here every puff shows its own window onto ONE pattern laid
+      // through the cloud, so a structure runs across as many puffs as it
+      // likes. The pattern lives where the stars' identities do (the frozen
+      // positions), so it rides with them through a simulation.
+      //
+      // It is wound about the cloud's spin axis by an angle that grows with
+      // the logarithm of the radius, which is what differential rotation does
+      // to anything left in a disc: round patches become trailing arcs. It is
+      // also squeezed along that axis into sheets. Both are weighted by how
+      // flat the cloud measured (1 - q), so a round cloud gets plain isotropic
+      // wisps and nothing here asks what kind of galaxy this is.
+      if (uDustWeave > 0.0) {
+        vec3  hF   = idPos / idScale;
+        vec3  ax   = uDustAxis;
+        vec3  hr   = hF - dot(hF, ax) * ax;
+        float rl   = length(hr);
+        float rho  = max(rl, 1.0);
+        float flat_ = 1.0 - uDustAxisQ;
+        float wind = 3.0 * flat_;
+        float psi  = wind * log(rho);
+        // the sprite's half-size in pattern units, and its screen axes in the cloud's frame
+        float Rw   = 0.5 * (gl_PointSize / ps) * gl_Position.w / (uProj[1][1] * uViewportH * 0.5) / idScale;
+        mat3  toLocal = transpose(uCloudRot);
+        vec3  U    = toLocal * vec3(uViewRot[0][0], uViewRot[1][0], uViewRot[2][0]) * Rw;
+        vec3  V    = toLocal * vec3(uViewRot[0][1], uViewRot[1][1], uViewRot[2][1]) * (-Rw);   // the sprite's own y runs down
+        if (rl > 1.0) {
+          vec3 shear = cross(ax, hF) * (wind / rho);
+          vec3 rh    = hr / rho;
+          U += shear * dot(rh, U);
+          V += shear * dot(rh, V);
+        }
+        float cs = cos(psi), sn = sin(psi), sq = 2.0 * flat_;
+        vec3 o = hF * cs + cross(ax, hF) * sn + ax * dot(ax, hF) * (1.0 - cs);
+        vec3 u = U  * cs + cross(ax, U)  * sn + ax * dot(ax, U)  * (1.0 - cs);
+        vec3 w = V  * cs + cross(ax, V)  * sn + ax * dot(ax, V)  * (1.0 - cs);
+        vDustO = (o + ax * dot(ax, o) * sq) * 0.8;
+        vDustU = (u + ax * dot(ax, u) * sq) * 0.8;
+        vDustV = (w + ax * dot(ax, w) * sq) * 0.8;
+      }
     } else {
       gl_PointSize = 0.0;   // not in a dust lane / behind camera
     }

@@ -844,6 +844,24 @@ void RenderedObject::measureDustShape(double cx, double cy, double cz, size_t np
   if (!(aMax > 0.0)) return;
   const double q = std::clamp(cMin / aMax, 0.0, 1.0);
   dustAxis[0] = (float)v[0][lo]; dustAxis[1] = (float)v[1][lo]; dustAxis[2] = (float)v[2][lo];
+  // Point it along the cloud's spin, so the Filaments shear (cloudVert) trails
+  // the rotation the way arms do. Every other use of the axis is even in it.
+  // Measured from the particles' own motion; a generated galaxy with none on
+  // hand spins about its local -Z (see GenerateGalaxyStars).
+  {
+    double L = 0.0;
+    const size_t n = std::min(cloudParticles.size(), (size_t)std::max(0, starCount()));
+    const size_t st = std::max<size_t>(1, n / 20000);
+    for (size_t i = 0; i < n; i += st) {
+      const CloudParticle& p = cloudParticles[i];
+      const double rx = p.position.x - cx, ry = p.position.y - cy, rz = p.position.z - cz;
+      L += (ry * p.velocity.z - rz * p.velocity.y) * dustAxis[0]
+         + (rz * p.velocity.x - rx * p.velocity.z) * dustAxis[1]
+         + (rx * p.velocity.y - ry * p.velocity.x) * dustAxis[2];
+    }
+    if (L == 0.0) L = -(double)dustAxis[2];
+    if (L < 0.0) { dustAxis[0] = -dustAxis[0]; dustAxis[1] = -dustAxis[1]; dustAxis[2] = -dustAxis[2]; }
+  }
   dustAxisQ  = (float)q;
   // Dust settles to about half the stellar scale height in a thin disc, and not
   // at all in a sphere. Both ends fall out of q with no branch.
@@ -2766,6 +2784,7 @@ void RenderedObject::uploadDustParams(float strength, float reddening, float dar
   glUseProgram(program);
   GLint l;
   l = ulocCached(program, "uDustStrength");   if (l >= 0) glUniform1f(l, strength);
+  l = ulocCached(program, "uDustWeave");      if (l >= 0) glUniform1f(l, cineDustWeave);
   l = ulocCached(program, "uDustReddening");  if (l >= 0) glUniform1f(l, reddening);
   l = ulocCached(program, "uDustDarkest");    if (l >= 0) glUniform1f(l, darkest);
   l = ulocCached(program, "uDustSettle");     if (l >= 0) glUniform1f(l, settle);

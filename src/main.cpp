@@ -1903,6 +1903,7 @@ int main(int argc, char** argv) {
     RenderedObject::rtCloudPointCap = s.rtCloudPointCap;
     renderer.dustStrength       = s.dustStrength;
     renderer.dustReddening      = s.dustReddening;
+    renderer.dustWeave          = s.dustWeave;
     renderer.dustDarkest        = s.dustDarkest;
     renderer.dustSettle         = s.dustSettle;
     renderer.popColour          = s.popColour;
@@ -2333,6 +2334,7 @@ int main(int argc, char** argv) {
     s.rtCloudPointCap    = RenderedObject::rtCloudPointCap;
     s.dustStrength       = renderer.dustStrength;
     s.dustReddening      = renderer.dustReddening;
+    s.dustWeave          = renderer.dustWeave;
     s.dustDarkest        = renderer.dustDarkest;
     s.dustSettle         = renderer.dustSettle;
     s.popColour          = renderer.popColour;

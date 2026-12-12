@@ -46,6 +46,10 @@ uniform float uStarFieldGain;
 in vec3  vColor;            // per-particle blackbody colour (from cloudVert)
 in float vMag;              // per-particle magnitude 0..1
 in float vDust;             // dust density at this particle (0 = not dusty)
+uniform float uDustWeave;      // Filaments look (0 = each puff its own shape)
+flat in vec3 vDustO;
+flat in vec3 vDustU;
+flat in vec3 vDustV;
 uniform int uExplicit;     // this draw is real star objects (see cloudVert)
 in float vDistGain;         // flux the core's size cap could not fit into area
 in float vSeed;             // per-cloud seed → unique billowing FBM shape
@@ -87,6 +91,26 @@ float fbm2(vec2 p) {   // 3 octaves — dust carving (down from 4; imperceptible
     float s = 0.0, a = 0.5;
     for (int i = 0; i < 3; i++) { s += a * vnoise2(p); p *= 2.03; a *= 0.5; }
     return s / 0.875;
+}
+// 3D value-noise FBM for the Filaments look: one pattern through the whole
+// cloud, of which each dust sprite shows its own window (see cloudVert, pass 3).
+float hash31(vec3 p) {
+    p  = fract(p * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return fract((p.x + p.y) * p.z);
+}
+float vnoise3(vec3 x) {
+    vec3 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash31(i),               hash31(i + vec3(1,0,0)), f.x),
+                   mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+                   mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+float fbm3w(vec3 p) {   // 4 octaves: broad lanes down to veins a sixth of a puff wide
+    float s = 0.0, a = 0.5;
+    for (int i = 0; i < 4; i++) { s += a * vnoise3(p); p = p * 2.1 + 13.7; a *= 0.5; }
+    return s / 0.9375;
 }
 float fbm2_lite(vec2 p) {   // 2 octaves — soft gas, where fine detail doesn't read
     return (vnoise2(p) + 0.5 * vnoise2(p * 2.03)) / 1.5;
@@ -227,6 +251,16 @@ void main() {
             // Low floor → the noise carves the shape (irregular wisp), not the
             // circle, so even an isolated puff never reads as a red disc.
             float dens = smoothstep(0.34, 0.82, env * (0.18 + 0.95 * n));
+            // Filaments: the puff is only a soft window, and what it shows is
+            // the cloud's one shared pattern. Overlapping puffs add up to that
+            // pattern times how much dust is there, so the round outlines go
+            // and what is left is lanes with thin, see-through edges.
+            if (uDustWeave > 0.0) {
+                float pat  = fbm3w(vDustO + pc.x * vDustU + pc.y * vDustV);
+                float win  = (1.0 - r2) * (1.0 - r2);
+                float wove = win * smoothstep(0.40, 0.72, pat) * 2.4;
+                dens = mix(dens, wove, uDustWeave);
+            }
             if (dens <= 0.001) discard;
 
             // Rim-light map mode: accumulate raw density (additive) instead of
