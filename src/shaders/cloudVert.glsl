@@ -685,6 +685,12 @@ void main() {
     // everywhere else is kept faint: spread over the whole disc it tinted all
     // of the glow mauve. Pink belongs to the lanes and the knots.
     if (uGasSel != 2) vGasW = mix(1.0, 0.3, clamp(uArmBias, 0.0, 1.0) * (1.0 - uDustAxisQ));
+    // The gas along the lanes is a faint wash; what reads as pink in a real
+    // galaxy is small and bright, so a pink knot's own gas is drawn tight and
+    // strong (below) and the wash is held down.
+    else               vGasW = mix(1.0, 0.45, 1.0 - uDustAxisQ);
+    bool  ruby = knotPink && knot > 0.0 && uGasSel != 2;
+    if (ruby) vGasW = mix(1.0, 3.0, 1.0 - uDustAxisQ);
     // Seen along a flat cloud's disc, every gas cloud in it lines up behind
     // the last and the whole band of glow goes pink. From there each one
     // counts for less; seen from above nothing changes.
@@ -697,7 +703,8 @@ void main() {
       vSeed = hash11(id * 12.3 + 5.0) * 20.0;
       float worldR = uDustInfluence * 2.0;
       float px = worldR * uProj[1][1] / gl_Position.w * (uViewportH * 0.5);
-      gl_PointSize = clamp(px, 6.0 * rs, 150.0 * rs) * ps;
+      if (ruby) px *= mix(1.0, 0.4, 1.0 - uDustAxisQ);
+      gl_PointSize = clamp(px, (ruby ? 3.0 : 6.0) * rs, 150.0 * rs) * ps;
       if (uDustWeave > 0.0) weaveBasis(idPos, idScale, frozen, ps);
     } else {
       gl_PointSize = 0.0;
@@ -735,6 +742,13 @@ void main() {
       armEdge *= mix(0.15, 1.0, smoothstep(0.08, 0.45, fo));
     }
     lane = max(lane * (1.0 - 0.2 * uArmBias * (1.0 - armEdge)), mix(0.45, 0.3, armOuter) * armEdge);
+    // Dust keeps to the cloud's plane. Well off it there is none, however
+    // dusty the pattern says this star is: a dark patch out there read as a
+    // smudge floating over the bulge. Flat clouds only, like the layer itself.
+    {
+      float hOff = abs(dot(idPos, frozen ? uWeaveAxis.xyz : uDustAxis)) / max(uDustScaleH, 1e-20);
+      lane *= mix(1.0, 1.0 - smoothstep(0.9, 1.9, hOff), (1.0 - (frozen ? uWeaveAxis.w : uDustAxisQ)) * uDustSettle);
+    }
     vDustEdge = armEdge;
     if (uDustStrength > 0.0 && lane > 0.04 && gl_Position.w > 1e-4) {
       vDust = lane;
