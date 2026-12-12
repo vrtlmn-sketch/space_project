@@ -47,6 +47,7 @@ in vec3  vColor;            // per-particle blackbody colour (from cloudVert)
 in float vMag;              // per-particle magnitude 0..1
 in float vDust;             // dust density at this particle (0 = not dusty)
 uniform float uDustWeave;      // Filaments look (0 = each puff its own shape)
+flat in float vDustEdge;
 flat in vec3 vDustO;
 flat in vec3 vDustU;
 flat in vec3 vDustV;
@@ -267,6 +268,7 @@ void main() {
                 // warms what is behind it, and the dark part is its middle.
                 float ramp = smoothstep(0.28, 0.82, pat);
                 ramp = mix(ramp, ramp * ramp, 0.6);
+                ramp = mix(ramp, 1.0, 0.25 * vDustEdge);
                 float wove = win * ramp * 2.4;
                 dens = mix(dens, wove, uDustWeave);
             }

@@ -604,6 +604,10 @@ CloudLook GalaxyLookFromSeed(uint32_t seed, float& amount, float& temperature)
   l.set(CloudLook::HazeStrength,   chance(0.2f) ? 0.0f : rng.uni(0.5f, 7.0f));
   l.set(CloudLook::HazeSize,       rng.uni(20.0f, 90.0f));
   l.set(CloudLook::GasStrength,    chance(0.4f) ? 0.0f : rng.uni(0.2f, 1.2f));
+  // Drawn after everything above, so adding them moved no earlier roll.
+  l.set(CloudLook::ArmBias,        chance(0.25f) ? 0.0f : rng.uni(0.3f, 1.0f));
+  l.set(CloudLook::DustWeave,      chance(0.15f) ? rng.uni(0.0f, 0.5f) : rng.uni(0.7f, 1.0f));
+  l.set(CloudLook::StarsFront,     rng.uni(0.3f, 1.0f));
   return l;
 }
 

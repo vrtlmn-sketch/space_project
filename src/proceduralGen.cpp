@@ -554,6 +554,9 @@ void ProceduralGenWindow::randomize() {
   look.set(CloudLook::HazeStrength,   chance(0.2f) ? 0.0f : rf(0.5f, 7.0f));
   look.set(CloudLook::HazeSize,       rf(20.0f, 90.0f));
   look.set(CloudLook::GasStrength,    chance(0.4f) ? 0.0f : rf(0.2f, 1.2f));
+  look.set(CloudLook::ArmBias,        chance(0.25f) ? 0.0f : rf(0.3f, 1.0f));
+  look.set(CloudLook::DustWeave,      chance(0.15f) ? rf(0.0f, 0.5f) : rf(0.7f, 1.0f));
+  look.set(CloudLook::StarsFront,     rf(0.3f, 1.0f));
 
   dirty = true;
   cineFrames = 8;

@@ -847,6 +847,66 @@ void RenderedObject::buildFrozenIdentity(std::vector<float>& out) const
     }
   };
   coarse = fine;
+  // ── The same count, flattened onto the cloud's plane ──────────────────────
+  // A disc is so thin that a 3D cell at an arm's edge holds a handful of
+  // stars; flattened, the same cell holds twenty times as many, which is
+  // enough to see which way the stars thicken. A round cloud has no plane to
+  // flatten onto, so the whole measure is weighted by (1 - q).
+  const double edgeK = 14.0;
+  const int M = 128;
+  const double ax[3] = {dustAxis[0], dustAxis[1], dustAxis[2]};
+  double e1[3] = {ax[1], -ax[0], 0.0};
+  if (e1[0]*e1[0] + e1[1]*e1[1] < 1e-6) { e1[0] = 0.0; e1[1] = ax[2]; e1[2] = -ax[1]; }
+  { const double l = std::sqrt(e1[0]*e1[0] + e1[1]*e1[1] + e1[2]*e1[2]); for (double& v : e1) v /= l; }
+  const double e2[3] = {ax[1]*e1[2] - ax[2]*e1[1], ax[2]*e1[0] - ax[0]*e1[2], ax[0]*e1[1] - ax[1]*e1[0]};
+  const double invM = (double)M / (2.0 * half);
+  std::vector<float> pl((size_t)M*M, 0.0f), plWide, plTmp((size_t)M*M);
+  auto planeUV = [&](size_t i, double uv[2]) {
+    const double d[3] = {UVObjectMeshBuffer[i*3] - c[0], UVObjectMeshBuffer[i*3+1] - c[1], UVObjectMeshBuffer[i*3+2] - c[2]};
+    uv[0] = d[0]*e1[0] + d[1]*e1[1] + d[2]*e1[2];
+    uv[1] = d[0]*e2[0] + d[1]*e2[1] + d[2]*e2[2];
+  };
+  auto planeCell = [&](double v) { return std::clamp((int)((v + half) * invM), 0, M - 1); };
+  for (size_t i = 0; i < ns; ++i) { double uv[2]; planeUV(i, uv); pl[(size_t)planeCell(uv[1]) * M + planeCell(uv[0])] += 1.0f; }
+  auto blur2 = [&](std::vector<float>& v, int r) {
+    for (int pass = 0; pass < 2; ++pass) {
+      for (int a = 0; a < M; ++a) for (int i = 0; i < M; ++i) {
+        float sm = 0.0f;
+        for (int j = std::max(0, i-r); j <= std::min(M-1, i+r); ++j) sm += pass == 0 ? v[(size_t)a*M + j] : v[(size_t)j*M + a];
+        (pass == 0 ? plTmp[(size_t)a*M + i] : plTmp[(size_t)i*M + a]) = sm / (float)(2*r + 1);
+      }
+      v.swap(plTmp);
+    }
+  };
+  plWide = pl;
+  blur2(pl, 3); blur2(pl, 2);
+  blur2(plWide, 12);
+  const float flatW = 1.0f - dustAxisQ;
+  // What a typical star's surroundings hold. Out where the stars are few a
+  // count swings wildly from cell to cell, which reads as edges everywhere,
+  // and dust laid over so little light just blots the outskirts out.
+  double plTypical = 0.0;
+  {
+    std::vector<float> dd(ns);
+    for (size_t i = 0; i < ns; ++i) { double uv[2]; planeUV(i, uv); dd[i] = pl[(size_t)planeCell(uv[1]) * M + planeCell(uv[0])]; }
+    std::nth_element(dd.begin(), dd.begin() + ns / 4, dd.end());
+    plTypical = std::max((double)dd[ns / 4], 1e-12);
+  }
+  auto planeEdge = [&](size_t i, float& crowd) -> float {
+    double uv[2]; planeUV(i, uv);
+    const double rl = std::sqrt(uv[0]*uv[0] + uv[1]*uv[1]);
+    const int x = planeCell(uv[0]), y = planeCell(uv[1]);
+    const float d0 = pl[(size_t)y*M + x], dw = plWide[(size_t)y*M + x];
+    if (!(rl > 0.0) || d0 <= 1e-9f || dw <= 1e-9f) return 0.0f;
+    const float rel = d0 / dw;                       // how crowded, in the plane
+    crowd = crowd + (std::clamp(rel, 0.0f, 3.0f) - crowd) * flatW;
+    const double sx = uv[0] / rl * 3.0, sy = uv[1] / rl * 3.0;
+    auto smp = [&](double ox, double oy) { return pl[(size_t)std::clamp((int)(y + oy + 0.5), 0, M-1) * M + std::clamp((int)(x + ox + 0.5), 0, M-1)]; };
+    const double gr = (smp(sx, sy) - smp(-sx, -sy)) / d0;      // relative rise over six cells, outward
+    const float  in = std::clamp((rel - 0.6f) / 0.35f, 0.0f, 1.0f);
+    const float  lit = std::clamp(((float)(d0 / plTypical) - 0.7f) / 0.8f, 0.0f, 1.0f);
+    return (float)std::clamp(gr * edgeK / 6.0, 0.0, 1.0) * in * lit * flatW;
+  };
   blur(fine, 1);
   blur(coarse, 3);
   double sum = 0.0;
@@ -871,10 +931,22 @@ void RenderedObject::buildFrozenIdentity(std::vector<float>& out) const
     const double dx = UVObjectMeshBuffer[i*3] - c[0], dy = UVObjectMeshBuffer[i*3+1] - c[1], dz = UVObjectMeshBuffer[i*3+2] - c[2];
     const double t  = std::clamp((std::sqrt(dx*dx + dy*dy + dz*dz) / (double)cloudRmsRadius - 0.15) / 0.30, 0.0, 1.0);
     const float  w  = (float)(t * t * (3.0 - 2.0 * t));
-    out[i*4+3] = 1.0f + (std::clamp(out[i*4+3] / mean, 0.0f, 3.0f) - 1.0f) * w;
+    float crowd = std::clamp(out[i*4+3] / mean, 0.0f, 3.0f);
+    // The INNER EDGE of a crowded place: where the stars thicken as you go
+    // outward from the middle, and are already thick enough to be lit. That
+    // is where a real arm keeps its dust lane; a cloud that only thins
+    // outward (an elliptical) has none. Measured in the cloud's own plane
+    // (below), and packed into the same number in steps of 4 (see cloudVert).
+    const double te = std::clamp((std::sqrt(dx*dx + dy*dy + dz*dz) / (double)cloudRmsRadius - 0.05) / 0.12, 0.0, 1.0);
+    const float edge = planeEdge(i, crowd) * (float)(te * te * (3.0 - 2.0 * te));
+    out[i*4+3] = 1.0f + (crowd - 1.0f) * w;
+    out[i*4+3] += 4.0f * std::floor(edge * 100.0f + 0.5f);
   }
   if (std::getenv("ARM_DEBUG")) {
-    std::vector<float> v(ns); for (size_t i = 0; i < ns; ++i) v[i] = out[i*4+3];
+    std::vector<float> v(ns); for (size_t i = 0; i < ns; ++i) v[i] = std::floor(out[i*4+3] / 4.0f) / 100.0f;
+    std::sort(v.begin(), v.end());
+    std::fprintf(stderr, "[ARM] edge p50=%.2f p75=%.2f p90=%.2f p97=%.2f\n", v[ns/2], v[ns*3/4], v[ns*9/10], v[ns*97/100]);
+    for (size_t i = 0; i < ns; ++i) v[i] = std::fmod(out[i*4+3], 4.0f);
     std::sort(v.begin(), v.end());
     std::fprintf(stderr, "[ARM] n=%zu p10=%.2f p50=%.2f p90=%.2f\n", ns, v[ns/10], v[ns/2], v[ns*9/10]);
   }

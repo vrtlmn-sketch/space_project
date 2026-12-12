@@ -170,6 +170,7 @@ out float vDust;    // dust density at this particle (0 = not dusty)
 out float vSeed;    // per-dust-cloud seed → unique billowing FBM shape in the frag
 // Filaments: where this dust sprite sits in the cloud's shared dust pattern,
 // and how the sprite's two screen axes run through it (see pass 3 below).
+flat out float vDustEdge;   // on an arm's inner edge: the pattern carves less, so the lane stays whole
 flat out vec3 vDustO;
 flat out vec3 vDustU;
 flat out vec3 vDustV;
@@ -294,7 +295,9 @@ void main() {
   const bool frozen = (uChunkExtent <= 0.0);
   vec3  idPos   = frozen ? aHashPos.xyz : aLocal;
   // Follow Arms: above 0 in a crowded place, below 0 in a sparse one.
-  float arm     = frozen ? (clamp(aHashPos.w, 0.0, 3.0) - 1.0) * uArmBias : 0.0;
+  float arm     = frozen ? (mod(aHashPos.w, 4.0) - 1.0) * uArmBias : 0.0;
+  // ...and how far onto the inner edge of one this star sits (0 = not at all).
+  float armEdge = frozen ? floor(aHashPos.w / 4.0) * 0.01 * uArmBias : 0.0;
   float idScale = frozen ? uHashScale : uDustInfluence;
   vec3  hp = idPos / idScale + 17.0;
   float h1 = hash13(hp + vec3(0.3, 1.1, 5.5));    // temperature selector
@@ -348,6 +351,7 @@ void main() {
     vMag   = aExplicit.y;
   }
   vDust  = 0.0;
+  vDustEdge = 0.0;
   vUnresGain = 1.0;
   vDistGain = 1.0;
 
@@ -520,6 +524,11 @@ void main() {
       lane = mix(lane, dustLane(wp, idScale), uDustWeave);
     }
     lane *= clamp(1.0 + 1.6 * arm, 0.2, 1.8);
+    // The lane along an arm's inner edge. Every star there carries dust, so
+    // it runs unbroken the length of the arm; away from an edge the dust
+    // thins to make it stand out.
+    lane = max(lane * (1.0 - 0.2 * uArmBias * (1.0 - armEdge)), 0.3 * armEdge);
+    vDustEdge = armEdge;
     if (uDustStrength > 0.0 && lane > 0.04 && gl_Position.w > 1e-4) {
       vDust = lane;
       vSeed = hash11(id * 9.1 + 4.0) * 20.0;
