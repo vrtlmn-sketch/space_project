@@ -1932,6 +1932,7 @@ int main(int argc, char** argv) {
     renderer.glareLimit         = s.glareLimit;
     renderer.ppGrain            = s.ppGrain;
     renderer.ppClip             = s.ppClip;
+    renderer.ppColour = s.ppColour; renderer.ppContrast = s.ppContrast;
     renderer.ppShadow           = s.ppShadow;
     renderer.ppPointSoft        = s.ppPointSoft;
     renderer.ppFloor            = s.ppFloor;
@@ -2377,6 +2378,7 @@ int main(int argc, char** argv) {
     s.glareLimit         = renderer.glareLimit;
     s.ppGrain            = renderer.ppGrain;
     s.ppClip             = renderer.ppClip;
+    s.ppColour = renderer.ppColour; s.ppContrast = renderer.ppContrast;
     s.ppShadow           = renderer.ppShadow;
     s.ppPointSoft        = renderer.ppPointSoft;
     s.ppFloor            = renderer.ppFloor;

@@ -311,6 +311,8 @@ struct SceneSettings {
   // The defaults are the user's tuned values (2026-12-12).
   float ppGrain{1.0f};
   float ppShadow{0.0f};      // Shadow Lift: dim light is brought up, bright light and black sky are not
+  float ppColour{0.0f};      // Colour: weak colours are strengthened, vivid ones left
+  float ppContrast{0.0f};    // Contrast: darks darker, brights brighter
   float ppClip{0.0f};        // Highlight Clip: the brightest light burns out to white (tonemapFrag)
   float ppPointSoft{0.0f};   // Point Softness: a point bleeds into the pixels beside it
   float ppFloor{0.0f};       // Sensor Floor: black sky sits a little above zero

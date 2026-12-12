@@ -5779,6 +5779,10 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
           "The brightest light, like a galaxy's core, burns out to pure\nwhite as it does on a real sensor. Everything dimmer is left alone.");
     ppRow("Shadow Lift",     "##ppshadow", &ppShadow,
           "Dim light is brought up, as a long exposure does: dust lanes\nread as deep brown with the stars behind them faintly showing,\nand faint arms come forward. Bright light and black sky stay put.");
+    ppRow("Colour",          "##ppcolour", &ppColour,
+          "Colours are pushed away from grey, the weak ones most, so blue\narms, a gold core and pink knots read clearly. Colours that are\nalready vivid are left alone.");
+    ppRow("Contrast",        "##ppcontrast", &ppContrast,
+          "Dark tones a little darker and bright tones a little brighter,\nwith the middle held where it is.");
     ppRow("Point Softness",  "##pppsf",   &ppPointSoft,
           "Each point of light bleeds a little into the pixels beside it,\nas real optics do, so stars are soft dots and not single pixels.\nCosts a little: four more samples.");
     ppRow("Sensor Floor",    "##ppfloor", &ppFloor,
@@ -11451,8 +11455,10 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
   glUniform1f(glGetUniformLocation(tonemapProgram, "uGrain"),      ppGrain);
   {
     static const char* e = std::getenv("PP_TEST");   // "clip,soft,floor,shadow" for an A/B
-    float t[4] = {ppClip, ppPointSoft, ppFloor, ppShadow};
-    if (e) std::sscanf(e, "%f,%f,%f,%f", &t[0], &t[1], &t[2], &t[3]);
+    float t[6] = {ppClip, ppPointSoft, ppFloor, ppShadow, ppColour, ppContrast};
+    if (e) std::sscanf(e, "%f,%f,%f,%f,%f,%f", &t[0], &t[1], &t[2], &t[3], &t[4], &t[5]);
+    glUniform1f(glGetUniformLocation(tonemapProgram, "uColour"),    t[4]);
+    glUniform1f(glGetUniformLocation(tonemapProgram, "uContrast"),  t[5]);
     glUniform1f(glGetUniformLocation(tonemapProgram, "uShadow"),    t[3]);
     glUniform1f(glGetUniformLocation(tonemapProgram, "uClip"),      t[0]);
     glUniform1f(glGetUniformLocation(tonemapProgram, "uPointSoft"), t[1]);

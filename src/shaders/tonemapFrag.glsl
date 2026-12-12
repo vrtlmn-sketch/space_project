@@ -29,6 +29,8 @@ uniform float     uVignette;     // darker corners
 uniform float     uAberration;   // colour fringing toward the edges
 uniform float     uEdgeSoft;     // points smear outward toward the edges
 uniform float     uShadow;       // dim light is brought up
+uniform float     uColour;       // weak colours strengthened
+uniform float     uContrast;     // darks darker, brights brighter
 uniform float     uClip;         // the brightest light burns out to white
 uniform float     uPointSoft;    // a point bleeds into the pixels beside it
 uniform float     uFloor;        // black sky sits above zero
@@ -168,6 +170,20 @@ void main() {
     c *= 1.0 + 6.0 * uClip * smoothstep(0.5, 2.5, m);
   }
   c = aces(c);
+  if (uContrast > 0.0) {
+    // A curve through a fixed dark-grey point: below it tones sink, above
+    // it they rise, and black and white stay where they are.
+    const float p = 0.25;
+    float g  = 1.0 + 0.6 * uContrast;
+    vec3  lo = p * pow(c / p, vec3(g));
+    vec3  hi = 1.0 - (1.0 - p) * pow((1.0 - c) / (1.0 - p), vec3(g));
+    c = mix(lo, hi, step(vec3(p), c));
+  }
+  if (uColour > 0.0) {
+    float cl = dot(c, vec3(0.299, 0.587, 0.114));
+    float cs = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+    c = clamp(cl + (c - cl) * (1.0 + 1.6 * uColour * (1.0 - cs)), 0.0, 1.0);
+  }
   if (uFloor > 0.0) c += uFloor * vec3(0.020, 0.024, 0.031) * (1.0 - c);
   if (uGrain > 0.0) {
     // Read noise on black plus shot noise that grows with the root of the light.

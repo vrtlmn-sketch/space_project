@@ -18347,6 +18347,8 @@
     "pointSharp": 0.7,
     "popColour": 0.0,
     "ppClip": 1.0,
+    "ppColour": 0.5,
+    "ppContrast": 0.4,
     "ppFloor": 0.4,
     "ppPointSoft": 0.5,
     "ppShadow": 0.35,
