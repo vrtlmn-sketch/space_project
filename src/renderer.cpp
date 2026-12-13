@@ -12135,7 +12135,7 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
       if (!dustDensFBO) glGenFramebuffers(1, &dustDensFBO);
       if (!dustDensTex) glGenTextures(1, &dustDensTex);
       glBindTexture(GL_TEXTURE_2D, dustDensTex);
-      glTexImage2D(GL_TEXTURE_2D, 0, GL_RG16F, bw, bh, 0, GL_RG, GL_FLOAT, nullptr);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, bw, bh, 0, GL_RGBA, GL_FLOAT, nullptr);   // R density, G x its world-lit factor, B x how much lit-body edge light its cloud takes
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);

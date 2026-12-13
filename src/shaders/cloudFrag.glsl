@@ -7,6 +7,7 @@ uniform int   uRealistic;   // 0 = nav look, 1 = Cinematic Performant (HDR, RT-l
 uniform int   uDMDraw;      // 1 = drawing the dark-matter tail (flat gray dots, debug only)
 uniform int   uCloudPass;   // 0 = haze, 1 = core, 3 = dust (reddened extinction)
 uniform int   uStarfield;   // 1 = measured catalogue (wide brightness range)
+uniform float uRimFade;     // how large this cloud is in the view, against the size the lit-body edge light is right at (1 = that large or larger)
 uniform int   uDensityOnly; // 1 = dust pass writes DENSITY (screen-space rim-light map)
 uniform float uDustReddening;
 uniform float uDustDarkest;    // transmittance of the densest dust (0 = opaque)
@@ -324,7 +325,7 @@ void main() {
                 // G/R ratio tells each screen edge whether it faces the light
                 // in 3D — rims stay put when the camera orbits.
                 float d = vDust * dens;
-                FragColor = vec4(d, d * vRim, 0.0, 1.0) * gLfEdgeFade;
+                FragColor = vec4(d, d * vRim, d * uRimFade, 1.0) * gLfEdgeFade;
                 return;
             }
 

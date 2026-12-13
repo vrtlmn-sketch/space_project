@@ -410,6 +410,7 @@ public:
   // and not separate dots (cloudVert, uHazeLocal). Attribute 9.
   mutable std::vector<float> identSpacing;
   unsigned int spaceVbo{0};
+  float rimViewShare{0.0f};   // the cloud's radius over the view's height at its last draw (renderCloud): the lit-body edge light fades out with it
   float glowJoinNow() const;
   float cineLaneJoin{0.0f};      // Join Lanes look
   float cineLaneThin{0.0f};      // Thin Lanes look

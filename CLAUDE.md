@@ -2738,6 +2738,22 @@ shades off into itself, so in the tonemap, all in the picture's plane:
   **0.25**, Shadow Depth **10** (a narrow lit side that dies fast), saved in
   projects (`edgeBody`, `edgeReach`, `edgeShadow`). A project that stores its
   own Edge Light keeps it: at the old 0.45 the lit side is faint.
+- **It follows the cloud's size in the view.** Every distance above is in
+  pixels, so on a cloud small in the view the lit side was as wide as a lane
+  and filled it with orange. Each cloud writes its size into the dust map's
+  B channel (`uRimFade` = radius over view height / 0.72, at most 1; the map
+  is RGBA16F now), and the tonemap reads B over R: the light is followed that
+  much less far, and the whole term fades, `smoothstep(0.25, 1, size)`. Full
+  at a radius of 72% of the view height, gone at 18%. Stand-ins write 0, so
+  they get none of it. The outline mode is untouched by this.
+- **The dust-map pass clipped at the far plane and the cloud's own draw does
+  not** (`GL_DEPTH_CLAMP` in `renderCloud`, missing in
+  `renderCloudDustDensity`). From past the far distance (about 150 kly here)
+  the far side of the galaxy had no density, so the edge light went out along
+  a line that swept across it as the camera drew back. The user saw "half a
+  galaxy has it, half not" at 152 kly; I first explained it as lane width and
+  tightened the fade for it, which was wrong. Clamped now, real clouds only:
+  a stand-in past the far plane has never had an edge light.
 - Tried and taken out at the user's word: lighting only dust above a set
   darkness ("it shouldn't skip the thin stuff").
 - The sliders in that panel show 0 to 1 across their range, not the value:

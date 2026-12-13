@@ -81,9 +81,9 @@ void main() {
     // along that way in the dust map (four taps, all in the picture's plane);
     // and the light that is left falls on the dust that is here. Red gets
     // further in than blue, so the lit side warms as it deepens.
-    vec2  dc   = texture(uDustDens, vUV).rg;
+    vec3  dc   = texture(uDustDens, vUV).rgb;
     float dens = 1.0 - exp(-dc.r * 0.6);
-    if (dens > 0.002) {
+    if (dens > 0.002 && dc.b > 0.0) {
       vec2  wt    = uTexelD * 6.0;
       float lum_l = dot(texture(uBloom, vUV - vec2(wt.x, 0.0)).rgb, vec3(0.333));
       float lum_r = dot(texture(uBloom, vUV + vec2(wt.x, 0.0)).rgb, vec3(0.333));
@@ -95,8 +95,16 @@ void main() {
       const vec3 ext = vec3(0.75, 1.0, 1.35);
       // Light from all round (no side is brighter): only thin dust glows.
       vec3 sh = exp(-2.5 * dens * ext);
+      // Every distance here is in pixels, and a cloud that is small in the
+      // view has lanes a few pixels wide: the lit side then covered the
+      // whole lane and filled it with light. Each cloud says how large it is
+      // against the size this is right at (B over R of the dust map). A
+      // smaller one has the light followed that much less far, so the lit
+      // side keeps its share of the lane, and it fades, gone at a quarter of
+      // that size.
+      float sizeK = clamp(dc.b / max(dc.r, 1e-4), 0.0, 1.0);
       if (wdir > 0.0) {
-        vec2  st = gradL / gl * uTexelD * uEdgeVol.y;
+        vec2  st = gradL / gl * uTexelD * uEdgeVol.y * sizeK;
         float t  = 0.15 * (1.0 - exp(-texture(uDustDens, vUV + st *  2.0).r * 0.6))
                  + 0.20 * (1.0 - exp(-texture(uDustDens, vUV + st *  5.0).r * 0.6))
                  + 0.28 * (1.0 - exp(-texture(uDustDens, vUV + st * 10.0).r * 0.6))
@@ -109,6 +117,7 @@ void main() {
       // gate it as it does the outline: gated, the lit side was a quarter of
       // the outline's strength and could not be seen.
       rim = slight * dens * sh * (0.45 + 0.55 * worldLit) * uEdgeLight * 1.6 * vec3(1.0, 0.86, 0.72);
+      rim *= smoothstep(0.25, 1.0, sizeK);
     }
   } else if (uEdgeLight > 0.0) {
     // Overlapping sprites SUM in the density map (values 0..20+); compress to

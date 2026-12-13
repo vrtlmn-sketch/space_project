@@ -1612,6 +1612,14 @@ void RenderedObject::renderCloudDustDensity(const double cameraTranslate[3], con
   glUniform1i(ulocCached(program, "uRealistic"),   1);
   glUniform1i(ulocCached(program, "uCloudPass"),   3);
   glUniform1i(ulocCached(program, "uDensityOnly"), 1);
+  {
+    // How large the cloud is in the view, against the size the lit-body
+    // edge light (tonemapFrag) is right at: 1 = its radius is 72% of the
+    // view's height or more. Smaller, the light is followed less far and
+    // fades, and it is gone at a quarter of that size.
+    const float sh = isStarfield ? 0.0f : rimViewShare;
+    const GLint l  = ulocCached(program, "uRimFade"); if (l >= 0) glUniform1f(l, std::clamp(sh / 0.72f, 0.0f, 1.0f));
+  }
   glUniform1f(ulocCached(program, "uHashScale"),   hashScale);   // per-object; the program is shared
   glUniform3f(ulocCached(program, "uDustAxis"), dustAxis[0], dustAxis[1], dustAxis[2]);
     glUniform4f(ulocCached(program, "uWeaveAxis"), weaveAxis[0], weaveAxis[1], weaveAxis[2], weaveAxis[3]);
@@ -1633,7 +1641,14 @@ void RenderedObject::renderCloudDustDensity(const double cameraTranslate[3], con
   // 7.29 -> 9.14 inside a galaxy). That is a LOOK change, and the look is the
   // contract — it needs explicit sign-off, not a drive-by fix. Keep this call
   // byte-identical to the signed-off behaviour until then.
+  // The cloud's own draw clamps at the far plane (renderCloud); this pass
+  // clipped there. So from further off than the far plane the far side of a
+  // cloud had no density, and the edge light went out along a line that
+  // swept across it as the camera drew back. Real clouds only: a stand-in
+  // past the far plane has never had an edge light, and stays so.
+  if (!isStarfield) glEnable(GL_DEPTH_CLAMP);
   glDrawArrays(GL_POINTS, 0, (softRef > 0 && !isStarfield) ? std::min(bufferSize, softRef) : bufferSize);
+  if (!isStarfield) glDisable(GL_DEPTH_CLAMP);
   glEnable(GL_DEPTH_TEST);
   // The post chain (bloom/tonemap) relies on overwrite semantics — leaking
   // additive blending here makes every later pass ACCUMULATE frame over frame
@@ -3997,6 +4012,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       }
       // 0 = inactive (camera inside/behind the cloud, or radius unknown).
       glUniform1f(spLoc, screenPx);
+      rimViewShare = cloudViewShare;
       // Same far-field flux rule the chunked path uses, so a hand-made cloud
       // and a galaxy seen from the same distance dim by the same amount. A
       // chunk's own pixel area works out to (2 x radius)^2, hence 16 x r^2.
