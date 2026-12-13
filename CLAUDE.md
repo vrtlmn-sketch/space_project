@@ -2578,3 +2578,86 @@ orbital velocities).
 Gargantua's look is what the lens does to a ring of matter around the hole — a
 galaxy alone can never produce it, there is no matter at 3-20 Rs to make the
 cross.
+
+## What a frame waits for: paced physics, a worker for new galaxies, bakes in turns
+
+The program was one thread on a 12-thread CPU, and that was looked at
+(2026-12-13) before anything was moved. What was found: a still frame is bound
+by the GPU, not the CPU, and input is polled once a frame on the GL thread, so
+a "controls thread" would change nothing. The camera feels bad when ONE FRAME
+IS LONG, and frames over 100 ms also slow the camera itself (movement uses a
+frame time clamped to 0.1 s). So the work is taking long blocks out of frames.
+
+`PERF_HITCH=<ms>` prints every single block over that long with its frame
+number (`[hitch] frame N  name  X ms`); the `job: ...` rows are the one-off CPU
+jobs. `CAM_FLY=x,y,z[,frames]` moves the harness camera that many AU a frame
+from frame 30. Both need the live-frame setup under "PERF=1".
+
+**Physics is paced** (`CloudObject::PaceSim`, called in main.cpp before
+anything reads `framesThisTick`). A step of a simulating cloud is a compute
+pass the frame waits for: 42 ms for 20 000 particles here, 151 ms for 60 000,
+and Play asked for six a frame, so the Milky Way played at ONE frame a second.
+The simulation now gets `SIM_BUDGET` ms of each frame (default 16, 0 = off):
+
+- Steps that fit are taken as many as fit. One that does not fit is run a part
+  of the cloud at a time, one part a frame, against the tree built when it
+  began (`uBase` in barnesHutForce.glsl). Each particle reads the tree and its
+  own state only, so the step is the same step: 7 steps run whole and in 7
+  parts each give the same position sums to 17 digits (`DYN_SUM=1` prints
+  them, `SIM_SLICES=<k>` forces k parts).
+- Everything else takes the step on the frame its LAST part runs
+  (`framesThisTick` is 0 on the others), so bodies and clouds stay on the same
+  recorded frame, and a step given up part way (pause, a change of time step)
+  loses nothing: the particles are sent to the GPU again as they were.
+- A step in parts feels the big bodies where they were when it BEGAN; a whole
+  one feels them after their own step. One step's difference, at the level of
+  the integrator's own error.
+- The price is wall time: the 60 000-star galaxy went from 1 to 16 frames a
+  second and from about 5 steps a second to 1.3. Playing is slower, the view
+  is usable.
+- Not in a recording or a `--compare` capture (a frame of video is a set
+  number of steps); `SIM_BUDGET=<ms>` in the environment turns it on there.
+- Clouds in more than one sim frame (far apart) are not run in parts, only
+  held to one step a frame.
+
+**A galaxy's stars are made on a worker thread** (`CloudObject::
+GalaxyPrepReady`, `prepareGalaxy`). Making one real was 12 to 36 ms of
+generating stars plus 25 ms of star identities on its first draw. Both depend
+on the recipe and the count only, so they are done ahead with `std::async`
+(four kept at most) and the galaxy stays a stand-in for the two or three
+frames that takes. `RenderedObject::PrepareIdentity` runs the ordinary member
+functions on a scratch object that never touches GL; the first draw takes the
+result if its measured size and axis are the ones the scratch got
+(`IDENT_PREP=3` works both out and prints how many values differ: 0).
+
+- Off in `--compare` and in recordings (which frame a galaxy turns real on
+  must not depend on timing); `GALAXY_PREP=1` forces it on, `PREP_DEBUG=1`
+  says what was made where. Ticking Simulate does not wait: it makes the
+  galaxy at once, as before.
+- `PerfCpu` records on the main thread only.
+- Anything else moved to a worker must follow the same shape: a pure function
+  of copied inputs, the result handed over on the main thread, GL never
+  touched off it.
+
+**One-off bakes take turns while the camera moves** (`Renderer::
+NoteCameraMotion`, `OneOffTurn`): a planet surface bake (20 to 65 ms) and
+galaxy picture bakes (20 to 150 ms, two a frame) could land in one frame.
+While the camera moves, turns or zooms, surfaces bake on even frames and one
+picture on odd ones. Still, nothing changes. `BAKE_TURNS=0` = off.
+
+Measured on one flight out of the Milky Way (same path, old way against new):
+17 galaxies made real cost 685 ms on the main thread, the worst frame's one-off
+work was 127 ms and 10 frames had over 40 ms of it; now 0 ms, 35 ms and none.
+The average frame did not change (about 78 ms): a moving frame is bound by the
+far field being rebuilt every frame, which none of this touches.
+
+Not done: texture decode and formation parsing at load (0.6 s and 0.17 s of a
+1.25 s load), the 3.3 s first frame (first-time GPU setup of 2040 galaxies,
+not a threading matter), mesh BVH (6 to 8 ms each), the per-galaxy maths of a
+moving frame across cores.
+
+**Seen and not explained:** `UNIVERSE_TEST=200 UNIVERSE_STARS=20000
+UNIVERSE_CAM_DIST=1e10` on milky_way.json gave two pictures across runs of
+one binary, differing in a 120 x 31 px patch at the top edge, with these
+switches on or off alike. The default milky_way capture is identical run to
+run.

@@ -1,5 +1,6 @@
 // object.cpp
 #define STB_IMAGE_IMPLEMENTATION
+#include <thread>
 #include <string>
 #include <chrono>
 #include <stb_image.h>
@@ -45,7 +46,14 @@ std::vector<PerfRow> gPerfRows;
 double gPerfLast = 0.0;
 int    gPerfFrames = 0;
 double perfNow() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+long   gPerfFrameNo = 0;
+// PERF_HITCH=<ms>: any single block that took longer is printed as it
+// happens, with the frame it happened in. The averages hide these: one 300 ms
+// stall in 60 frames reads as 5 ms.
+const double gPerfHitch = []{ const char* e = std::getenv("PERF_HITCH"); return e ? std::atof(e) : 0.0; }();
 void perfAdd(const std::string& n, double ms) {
+  if (gPerfHitch > 0.0 && ms >= gPerfHitch && n != "(wait for display)")
+    std::fprintf(stderr, "[hitch] frame %ld  %-34s %8.1f ms\n", gPerfFrameNo, n.c_str(), ms);
   for (auto& r : gPerfRows) if (r.name == n) { r.sum += ms; ++r.calls; return; }
   gPerfRows.push_back({n, ms, 1});
 }
@@ -59,9 +67,13 @@ void PerfMark(const char* name) {
 }
 PerfScope::PerfScope(const char* n) : name(n), t0(0.0) { if (gPerf) { glFinish(); t0 = perfNow(); } }
 PerfScope::~PerfScope() { if (gPerf) { glFinish(); perfAdd(std::string("    ") + name, perfNow() - t0); } }
-PerfCpu::PerfCpu(const char* n) : name(n), t0(gPerf ? perfNow() : 0.0) {}
-PerfCpu::~PerfCpu() { if (gPerf) perfAdd(std::string("    ") + name, perfNow() - t0); }
+// Main thread only: the table it adds to is not shared, and a worker's time is
+// not the frame's.
+static const std::thread::id gPerfThread = std::this_thread::get_id();
+PerfCpu::PerfCpu(const char* n) : name(n), t0(gPerf && std::this_thread::get_id() == gPerfThread ? perfNow() : -1.0) {}
+PerfCpu::~PerfCpu() { if (t0 >= 0.0) perfAdd(std::string("    ") + name, perfNow() - t0); }
 void PerfFrame() {
+  ++gPerfFrameNo;
   if (!gPerf || ++gPerfFrames < 60) return;
   double total = 0.0;
   for (auto& r : gPerfRows) if (r.name[0] != ' ') total += r.sum;
@@ -577,6 +589,7 @@ bool RenderedObject::LoadMeshFromOBJ(const std::string& path, float radius)
 // Build a median-split BVH over the UNIT mesh (freeUnitBuffer). Children are
 // stored contiguously; bvhTris is reordered so each leaf owns a contiguous run.
 void RenderedObject::BuildBVH() {
+  PerfCpu perfScope("job: mesh BVH");
   bvhTris.clear();
   bvhNodes.clear();
   size_t triN = freeUnitBuffer.size() / 8 / 3;
@@ -839,6 +852,7 @@ static float rtDustLane(float x, float y, float z,
 // measures about 1 everywhere and is left as it was.
 void RenderedObject::buildFrozenIdentity(std::vector<float>& out) const
 {
+  PerfCpu perfScope("job: star identity + crowding");
   const size_t n = UVObjectMeshBuffer.size() / 3;
   out.resize(n * 4);
   for (size_t i = 0; i < n; ++i) {
@@ -1019,8 +1033,57 @@ void RenderedObject::buildFrozenIdentity(std::vector<float>& out) const
   }
 }
 
+void RenderedObject::measureCloudExtent()
+{
+  // Refresh the local bounding radius on the same trigger the VBO refreshes
+  // (load, physics step, snapshot restore) — one O(n) pass, no per-frame cost.
+  // Bounds/RMS measure the STARS only — dark-matter particles live in the
+  // tail and would otherwise inflate the galaxy's apparent size, softening and
+  // dust scale (they are a much larger sphere than the visible disc).
+  const size_t starFloats = std::min(UVObjectMeshBuffer.size(), (size_t)std::max(0, starCount()) * 3);
+  float r2max = 0.0f;
+  double cx = 0, cy = 0, cz = 0; size_t np = 0;
+  for (size_t i = 0; i + 2 < starFloats; i += 3) {
+    float x = UVObjectMeshBuffer[i], y = UVObjectMeshBuffer[i+1], z = UVObjectMeshBuffer[i+2];
+    float r2 = x*x + y*y + z*z;
+    if (r2 > r2max) r2max = r2;
+    cx += x; cy += y; cz += z; ++np;
+  }
+  cloudBoundRadius = std::sqrt(r2max);
+  // 2x RMS about the centroid — the same measure boundsEstimate reports, so
+  // a cloud's own dust scale matches what the renderer used to derive from it.
+  if (np) {
+    cx /= (double)np; cy /= (double)np; cz /= (double)np;
+    double r2sum = 0;
+    for (size_t i = 0; i + 2 < starFloats; i += 3) {
+      double dx = UVObjectMeshBuffer[i] - cx, dy = UVObjectMeshBuffer[i+1] - cy,
+             dz = UVObjectMeshBuffer[i+2] - cz;
+      r2sum += dx*dx + dy*dy + dz*dz;
+    }
+    cloudRmsRadius = (float)std::max(2.0 * std::sqrt(r2sum / (double)np), 0.1);
+    measureDustShape(cx, cy, cz, np);
+  }
+}
+
+// What a cloud's first draw works out from its particles, worked out here from
+// the particles alone so another thread can do it before the cloud is made
+// (CloudObject's galaxy preparation). The same code on the same numbers, so
+// the answer is the one the draw would have got.
+void RenderedObject::PrepareIdentity(const std::vector<CloudParticle>& pts, IdentityPrep& out)
+{
+  auto scratch = std::make_unique<RenderedObject>();
+  scratch->LoadCloudFromFormation(pts);
+  scratch->measureCloudExtent();
+  scratch->buildFrozenIdentity(out.ident);
+  out.structure = scratch->dustStructure;
+  out.rms       = scratch->cloudRmsRadius;
+  out.axis[0] = scratch->dustAxis[0]; out.axis[1] = scratch->dustAxis[1];
+  out.axis[2] = scratch->dustAxis[2]; out.axis[3] = scratch->dustAxisQ;
+}
+
 void RenderedObject::measureDustShape(double cx, double cy, double cz, size_t np)
 {
+  PerfCpu perfScope("job: measure cloud shape");
   dustAxis[0] = 0.0f; dustAxis[1] = 0.0f; dustAxis[2] = 1.0f;
   dustFlatten = 1.0f; dustScaleH = 0.0f;
   if (np < 32) return;
@@ -1116,6 +1179,7 @@ void RenderedObject::uploadRimFactors()
 
 void RenderedObject::updateCloudRimFactors()
 {
+  PerfCpu perfScope("job: rim factors");
   // Chunked starfields have no rim attribute buffer (setupRender only wires
   // attribute 0 for them), so the result would never reach the GPU. They also
   // used to skip this entirely — the CPU sample added for the RT view made
@@ -2559,6 +2623,7 @@ void RenderedObject::BuildProceduralUniverse(const UniverseParams& p)
 
 void RenderedObject::BuildGalaxyStarfield(const GalaxyDesc& d, int starCount)
 {
+  PerfCpu perfScope("job: build stand-in");
   std::vector<vec3> stars;
   GenerateGalaxyStars(d, starCount, stars);
   if (stars.empty()) return;
@@ -2825,6 +2890,7 @@ static void MirrorRowsRGBA(unsigned char* data, int w, int h, bool flipNormalX)
 
 bool RenderedObject::loadTexture(const std::string& path, bool mirrorU)
 {
+  PerfCpu perfScope("job: texture load");
   // Release any previously loaded texture
   clearTexture();
 
@@ -3168,6 +3234,7 @@ static std::string readRasterShaderWithIncludes(const std::string& path, int dep
 static std::unordered_map<std::string, GLuint> s_programCache;
 
 void RenderedObject::setupShaders(const std::string& vertPath, const std::string& fragPath){
+  PerfCpu perfScope("job: shader setup");
 
   const std::string key = vertPath + "|" + fragPath;
   auto cached = s_programCache.find(key);
@@ -3758,34 +3825,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     glBufferData(GL_ARRAY_BUFFER, UVObjectMeshBuffer.size()*sizeof(float),
                  &UVObjectMeshBuffer[0], GL_STATIC_DRAW);
     cloudGpuDirty = false;
-    // Refresh the local bounding radius on the same trigger the VBO refreshes
-    // (load, physics step, snapshot restore) — one O(n) pass, no per-frame cost.
-    // Bounds/RMS measure the STARS only — dark-matter particles live in the
-    // tail and would otherwise inflate the galaxy's apparent size, softening and
-    // dust scale (they are a much larger sphere than the visible disc).
-    const size_t starFloats = std::min(UVObjectMeshBuffer.size(), (size_t)std::max(0, starCount()) * 3);
-    float r2max = 0.0f;
-    double cx = 0, cy = 0, cz = 0; size_t np = 0;
-    for (size_t i = 0; i + 2 < starFloats; i += 3) {
-      float x = UVObjectMeshBuffer[i], y = UVObjectMeshBuffer[i+1], z = UVObjectMeshBuffer[i+2];
-      float r2 = x*x + y*y + z*z;
-      if (r2 > r2max) r2max = r2;
-      cx += x; cy += y; cz += z; ++np;
-    }
-    cloudBoundRadius = std::sqrt(r2max);
-    // 2x RMS about the centroid — the same measure boundsEstimate reports, so
-    // a cloud's own dust scale matches what the renderer used to derive from it.
-    if (np) {
-      cx /= (double)np; cy /= (double)np; cz /= (double)np;
-      double r2sum = 0;
-      for (size_t i = 0; i + 2 < starFloats; i += 3) {
-        double dx = UVObjectMeshBuffer[i] - cx, dy = UVObjectMeshBuffer[i+1] - cy,
-               dz = UVObjectMeshBuffer[i+2] - cz;
-        r2sum += dx*dx + dy*dy + dz*dz;
-      }
-      cloudRmsRadius = (float)std::max(2.0 * std::sqrt(r2sum / (double)np), 0.1);
-      measureDustShape(cx, cy, cz, np);
-    }
+    measureCloudExtent();
     // Freeze the star identities: the same positions and the same scale the
     // live hash would use RIGHT NOW, so an unmoved cloud renders identically.
     // Only when the particle set was redefined — a physics step or a snapshot
@@ -3794,7 +3834,27 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       if (!hashVbo) glGenBuffers(1, &hashVbo);
       glBindBuffer(GL_ARRAY_BUFFER, hashVbo);
       std::vector<float> ident;
-      buildFrozenIdentity(ident);
+      // Worked out ahead on another thread, if that was from these particles.
+      static const int prepEnv = []{ const char* e = std::getenv("IDENT_PREP"); return e ? std::atoi(e) : 1; }();   // 0 = always work it out here, 2 = say which
+      if (prepEnv == 2) std::fprintf(stderr, "[prep] identity for %zu stars: %s\n", UVObjectMeshBuffer.size() / 3,
+                                     prepared.ident.empty() ? "none prepared" :
+                                     (prepared.rms == cloudRmsRadius && prepared.axis[3] == dustAxisQ) ? "prepared" : "prepared but does not fit");
+      if (prepEnv != 0 && !prepared.ident.empty() && prepared.ident.size() == (UVObjectMeshBuffer.size() / 3) * 4 &&
+          prepared.rms == cloudRmsRadius && prepared.axis[0] == dustAxis[0] && prepared.axis[1] == dustAxis[1] &&
+          prepared.axis[2] == dustAxis[2] && prepared.axis[3] == dustAxisQ) {
+        ident.swap(prepared.ident);
+        if (prepEnv == 3) {
+          std::vector<float> here; buildFrozenIdentity(here);
+          size_t bad = 0, badW = 0; double worst = 0;
+          for (size_t i = 0; i < here.size() && i < ident.size(); ++i) if (here[i] != ident[i]) { ++bad; if ((i & 3) == 3) ++badW; worst = std::max(worst, (double)std::fabs(here[i] - ident[i])); }
+          std::fprintf(stderr, "[prep] check %zu stars: %zu values differ (%zu crowding), worst %.6g, structure %.9g vs %.9g\n",
+                       ident.size() / 4, bad, badW, worst, (double)dustStructure, (double)prepared.structure);
+        }
+        dustStructure = prepared.structure;
+      } else {
+        buildFrozenIdentity(ident);
+      }
+      prepared.ident = std::vector<float>();
       glBufferData(GL_ARRAY_BUFFER, ident.size()*sizeof(float), ident.data(), GL_STATIC_DRAW);
       hashScale = std::max(cloudRmsRadius * 0.04f, 1e-6f);
       // The Filaments pattern lives in these frozen positions, so it is wound

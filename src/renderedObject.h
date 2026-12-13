@@ -718,6 +718,10 @@ void GenerateMeshGrid(float cellSize, int radius, bool showX = true, bool showY 
   // measures, so spherical clouds are untouched.
   void  buildFrozenIdentity(std::vector<float>& out) const;
   void  measureDustShape(double cx, double cy, double cz, size_t np);
+  void  measureCloudExtent();
+  struct IdentityPrep { std::vector<float> ident; float structure{1.0f}; float rms{0.0f}; float axis[4]{0, 0, 1, 1}; };
+  static void PrepareIdentity(const std::vector<CloudParticle>& pts, IdentityPrep& out);
+  IdentityPrep prepared;     // taken by the first draw if it is of these particles
   float dustAxis[3]{0.0f, 0.0f, 1.0f};
   float dustFlatten{1.0f};   // 1 = isotropic; lower = dust sits closer to the plane
   float dustScaleH{0.0f};    // dust layer scale height, world units; 0 = off

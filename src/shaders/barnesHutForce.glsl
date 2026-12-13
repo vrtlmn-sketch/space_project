@@ -81,8 +81,10 @@ uniform float uHaloVFlat = 0.0;
 uniform float uHaloRCore = 0.0;
 const float SELF_DIST2 = 1e-8;        // if leaf COM is this close to us, it's our own leaf
 
+uniform int uBase = 0;   // first particle of this dispatch: a step may be run a part of the cloud at a time
+
 void main() {
-  uint gid = gl_GlobalInvocationID.x;
+  uint gid = gl_GlobalInvocationID.x + uint(uBase);
   if (gid >= uint(uParticleCount)) return;
 
   vec3 pos  = particles[gid].posM.xyz + uFrameOffset;   // local -> sim frame

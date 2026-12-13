@@ -258,6 +258,7 @@ GLuint MakeTexture(int w, int h, bool clampT) {
 
 bool BakeSurface(const SurfaceRecipe& r, RenderedObject& ro, bool irregular,
                  float meshRadius, int texW) {
+  PerfCpu perfScope("job: surface bake");
   if (!EnsureProgram()) return false;
   const int W = std::max(64, texW), H = W / 2;
 

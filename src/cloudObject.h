@@ -46,6 +46,7 @@ private:
   int locSelfHaloOwner{-1}, locHaloMergeStrength{-1};
   int locTheta{-1};
   int locFrameOffset{-1};
+  int locBase{-1};
 
   Octree octree_;
 
@@ -61,7 +62,8 @@ private:
                            unsigned int sharedBigBody, int bigBodyCount,
                            unsigned int sharedHalo, int haloCount,
                            int selfHaloOwner, float haloMergeStrength, float simSpeed,
-                           const dvec3& simOrigin);
+                           const dvec3& simOrigin,
+                           int base = 0, int count = -1, bool readback = true);
 
   // Turn a chunk-rendered galaxy into a real particle cloud (positions +
   // rotation-curve velocities from its own generator) so physics, picking and
@@ -90,6 +92,17 @@ private:
 public:
   // Advance all GPU Barnes-Hut clouds one tick forward, sharing a single octree
   // so formations interact. Call once per frame, before the per-cloud Update().
+  // A galaxy's stars and their identities worked out on another thread before
+  // it is made real (see GalaxyPrep in cloudObject.cpp). True once they are
+  // ready, or where nothing is prepared ahead (it has particles already, or
+  // sGalaxyPrepAsync is off); asking is what starts the work.
+  static bool sGalaxyPrepAsync;
+  static bool GalaxyPrepReady(const CloudObject& c);
+  // How many steps everything may take this frame, so a simulating cloud does
+  // not stall it (see SimPace in cloudObject.cpp). Call before anything reads
+  // renderer.framesThisTick; `allow` false leaves the count as asked.
+  static int PaceSim(std::vector<std::unique_ptr<CloudObject>>& clouds, Renderer& renderer,
+                     int wanted, bool allow);
   static void SimulateSharedForward(std::vector<std::unique_ptr<CloudObject>>& clouds,
                                     const std::vector<PhysicsObjectStructure>& bigBodies,
                                     Renderer& renderer);

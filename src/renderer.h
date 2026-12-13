@@ -372,6 +372,16 @@ public:
   std::unordered_map<const RenderedObject*, GalaxyCard> galaxyCards[2];
   unsigned galaxyCardEpoch{0};
   int  galaxyCardBakes{0};
+  // One-off drawing jobs (a planet's surface, a galaxy's picture) cost 20 to
+  // 150 ms each and a frame could hold three of them. While the camera is
+  // moving or turning they take turns, one kind a frame, and a picture bakes
+  // one at a time; still, they run as before. BAKE_TURNS=0 = always as before.
+  bool   camMoving{false};
+  double camWasPos[3]{0, 0, 0};
+  float  camWasRot[9]{0, 0, 0, 0, 0, 0, 0, 0, 0};
+  float  camWasZoom{0.0f};
+  void   NoteCameraMotion();                       // once a frame, before anything draws
+  bool   OneOffTurn(int kind) const { return !camMoving || (int)(aeFrameCounter & 1u) == kind; }   // 0 surfaces, 1 pictures
   bool galaxyCardBaking{false};
   int  GalaxyCardState(RenderedObject& ro);   // 0 the ordinary draw, 1 its card is down, 2 call GalaxyCardBake after its uploads
   void GalaxyCardBake(RenderedObject& ro);

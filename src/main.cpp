@@ -1443,7 +1443,7 @@ static void UpdateUniverseDetail(std::vector<std::unique_ptr<CloudObject>>& clou
       if (forCard || c->simulatePhysics || c->simDirty || !c->renderedObject.isGalaxy) continue;
       bool have = false;
       for (const auto& w : wantReal) if (w.second == c) { have = true; break; }
-      if (!have) forCard = c;
+      if (!have && CloudObject::GalaxyPrepReady(*c)) forCard = c;   // not ready: its stars are being made, it asks again
     }
     if (forCard) wantReal.push_back({0.0f, forCard});
   }
@@ -2682,6 +2682,7 @@ int main(int argc, char** argv) {
   };
 
   cb.loadProject = [&](const std::string& path) {
+    PerfCpu perfScope("job: load project (whole)");
     ProjectData data = ProjectSerializer::Load(path);
     renderer.showLegacyUnitsWarning = data.legacyUnits;
     currentGrid = data.grid;
@@ -2748,14 +2749,16 @@ int main(int argc, char** argv) {
       // specific project without changing the default.
       const char* pe = std::getenv("PROJECT");
       const std::string tmplPath = pe ? std::string(pe) : std::string("projects/milky_way.json");
-      ProjectData tmpl = ProjectSerializer::Load(tmplPath);
+      PerfCpu perfScope("job: load project (whole)");
+      ProjectData tmpl = [&]{ PerfCpu p2("job: project file parse"); return ProjectSerializer::Load(tmplPath); }();
       if (tmpl.objects.empty())
         std::cerr << "[main] Template project missing or broken "
                      "(" << tmplPath << ") — starting empty.\n";
       currentGrid = tmpl.grid;
-      buildScene(tmpl, physicsObjects, lineObjects, grid, clouds,
-                 std::filesystem::path(tmplPath).parent_path().string());
-      applyLoadedUniverses(tmpl, tmplPath);
+      { PerfCpu p2("job: build scene (objects, clouds, textures)");
+        buildScene(tmpl, physicsObjects, lineObjects, grid, clouds,
+                   std::filesystem::path(tmplPath).parent_path().string()); }
+      { PerfCpu p2("job: spawn universes"); applyLoadedUniverses(tmpl, tmplPath); }
       applySettingsToRenderer(tmpl.settings);
       applyProjectMeta(tmpl, tmplPath);
     } else if (renderer.startupChoice == SC::Load) {
@@ -2824,6 +2827,30 @@ int main(int argc, char** argv) {
 
     // Keep the RT planet texture array in sync (no-op unless textures changed).
     // Must run before BindViewportFBO — it binds its own FBOs while blitting.
+    // The simulation gets a share of each frame, not the whole of it
+    // (CloudObject::PaceSim). Not in a recording or a capture, where a frame
+    // of video is a set number of steps whatever it costs.
+    renderer.NoteCameraMotion();
+    {
+      // A galaxy's stars are made on another thread before it turns real
+      // (CloudObject::GalaxyPrepReady). Not in a capture or a recording, where
+      // which frame a galaxy turns real on should not depend on timing.
+      static const int prepEnv = []{ const char* e = std::getenv("GALAXY_PREP"); return e ? std::atoi(e) : -1; }();
+      CloudObject::sGalaxyPrepAsync = prepEnv >= 0 ? prepEnv != 0
+                                    : (!compareMode && !renderer.IsRecording() && !renderer.ExploreRecording());
+    }
+    {
+      static const bool paceEnv = std::getenv("SIM_BUDGET") != nullptr;
+      const int  wanted = renderer.framesThisTick;
+      const bool allow  = (!compareMode || paceEnv) && !renderer.IsRecording() && !renderer.ExploreRecording();
+      const int  paced  = CloudObject::PaceSim(clouds, renderer, wanted, allow);
+      if (paced != wanted) {
+        renderer.simClockYears -= (renderer.playingForward ? 1.0 : -1.0) * (double)(wanted - paced)
+                                * units::kDtYears * (double)renderer.simSpeed;
+        renderer.framesThisTick     = paced;
+        renderer.framesPerTickExact = (float)paced;
+      }
+    }
     PerfMark("a: begin frame");
     renderer.UpdateProceduralSurfaces(physicsObjects);   // before the RT arrays: they pack what this bakes
     renderer.UpdateRtPlanetTextures(physicsObjects);
@@ -3653,6 +3680,16 @@ int main(int argc, char** argv) {
         if (cmpFrame % 25 == 0 || cmpFrame == 6)
           std::cerr << "[descend] f " << cmpFrame << " descending " << renderer.landDescentActive << " t " << renderer.landDescentT
                     << " landed " << renderer.Landed() << " ascending " << renderer.landAscentActive << " msg " << renderer.landMessage << "\n";
+      }
+      // Harness gate: CAM_FLY=x,y,z moves the camera that many AU every frame
+      // (after frame 30), for what only a moving camera sets off: the far
+      // field kept again, galaxies made real, detail climbing. x,y,z,f stops
+      // again f frames later.
+      if (const char* cf = std::getenv("CAM_FLY"); cf && cmpFrame > 30) {
+        double v[4] = {0, 0, 0, 1e18};
+        std::sscanf(cf, "%lf,%lf,%lf,%lf", &v[0], &v[1], &v[2], &v[3]);
+        if (cmpFrame <= 30 + v[3])
+          for (int a = 0; a < 3; ++a) renderer.cameraTranslate[a] -= v[a];
       }
       // Harness gate: EXPLORE_GALAXY=1 takes in the last cloud (the galaxy the
       // camera was parked at) and presses p at frame 8.

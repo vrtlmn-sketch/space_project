@@ -1,3 +1,5 @@
+#include <chrono>
+#include <future>
 #include "cloudObject.h"
 #include "units.h"
 #include <fstream>
@@ -128,6 +130,7 @@ void CloudObject::initGPU() {
   locHaloMergeStrength = glGetUniformLocation(bhProgram, "uHaloMergeStrength");
   locTheta         = glGetUniformLocation(bhProgram, "uTheta");
   locFrameOffset   = glGetUniformLocation(bhProgram, "uFrameOffset");
+  locBase          = glGetUniformLocation(bhProgram, "uBase");
 
   // Create SSBOs
   glGenBuffers(1, &particleSSBO);
@@ -178,6 +181,7 @@ void CloudObject::uploadParticlesToGPU() {
 
 // ── Readback particles from GPU → CPU ───────────────────────────────────────
 void CloudObject::readbackParticlesFromGPU() {
+  PerfCpu perfScope("job: particle readback");
   auto& particles = renderedObject.cloudParticles;
   auto& mesh = renderedObject.UVObjectMeshBuffer;
   int count = (int)particles.size();
@@ -243,7 +247,8 @@ void CloudObject::dispatchBarnesHut(const std::vector<PhysicsObjectStructure>& b
 
   // 2. Build octree on CPU (cloud-local frame)
   vec3 zeroOffset{0.0f, 0.0f, 0.0f};
-  octree_.build(positions.data(), masses.data(), particleCount_, zeroOffset);
+  { PerfCpu perfScope("job: octree build");
+    octree_.build(positions.data(), masses.data(), particleCount_, zeroOffset); }
 
   // 3. Upload octree to GPU
   const auto& nodes = octree_.nodes();
@@ -325,7 +330,8 @@ void CloudObject::dispatchAgainstTree(unsigned int sharedTree, int nodeCount,
                                       unsigned int bbSSBO, int bbCount,
                                       unsigned int haloSSBO, int haloCount,
                                       int selfHaloOwner, float haloMergeStrength, float simSpeed,
-                                      const dvec3& simOrigin) {
+                                      const dvec3& simOrigin,
+                                      int base, int count, bool readback) {
   // SIMULATABLE particles: cloudParticleCount() counts GPU stars for chunked
   // starfields with no CPU particles — dispatching on that ran the compute
   // shader across a zero-storage SSBO.
@@ -364,12 +370,20 @@ void CloudObject::dispatchAgainstTree(unsigned int sharedTree, int nodeCount,
   glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, bbSSBO);
   glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, haloSSBO);
 
-  int numGroups = (particleCount_ + 255) / 256;
-  glDispatchCompute(numGroups, 1, 1);
+  // A part of the cloud (base, count), or all of it. Each particle reads the
+  // tree and its own state and nothing else, so a step run in parts is the
+  // same step.
+  if (count < 0) { base = 0; count = particleCount_; }
+  count = std::min(count, particleCount_ - base);
+  if (count > 0) {
+    if (locBase >= 0) glUniform1i(locBase, base);
+    glDispatchCompute((count + 255) / 256, 1, 1);
+    if (locBase >= 0) glUniform1i(locBase, 0);
+  }
   glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
   glUseProgram(0);
 
-  readbackParticlesFromGPU();
+  if (readback) readbackParticlesFromGPU();
 }
 
 // Partition the simulating clouds into shared float frames. Two clouds share a
@@ -412,6 +426,109 @@ static std::vector<std::vector<size_t>> GroupCloudsByFrame(const std::vector<Clo
   return out;
 }
 
+// DYN_SUM=1: after every recorded step, the step's number and a sum over the
+// cloud's positions. Two runs that took the same steps print the same lines,
+// however the steps were spread over frames.
+static void DynSum(const CloudObject& c, float simSpeed, const std::vector<PhysicsObjectStructure>& bodies) {
+  static const bool on = std::getenv("DYN_SUM") != nullptr;
+  if (!on) return;
+  double sx = 0, sy = 0, sz = 0;
+  for (const auto& p : c.renderedObject.particles()) { sx += p.position.x; sy += p.position.y; sz += p.position.z; }
+  double bx = 0, bm = 0;
+  for (const auto& b : bodies) { bx += b.position.x + b.position.y + b.position.z; bm += b.mass; }
+  std::fprintf(stderr, "[dyn-sum] %s step %u  %.17g %.17g %.17g  dt %.9g soft2 %.9g bodies %zu %.17g %.17g\n", c.name.c_str(), c.timeframe, sx, sy, sz,
+               (double)simSpeed, (double)c.renderedObject.softening2(), bodies.size(), bx, bm);
+}
+
+// ── Pacing ────────────────────────────────────────────────────────
+// A step of a simulating cloud is a compute pass the whole frame waits for:
+// 42 ms for 20 000 particles on the Renoir iGPU, 151 ms for 60 000, and Play
+// asked for six of them a frame. The picture then ran at one frame a second
+// and so did the camera. The step is not made faster here; it is given a
+// share of each frame (SIM_BUDGET=<ms>, default 16; 0 = as it was):
+//  - steps that fit are taken as many as fit, at least one;
+//  - a step that does not fit is run a part of the cloud at a time, one part
+//    a frame, against the tree built when it began. Each particle reads the
+//    tree and its own state only, so the step is the same step. Everything
+//    else in the scene takes that step on the frame the last part runs, so
+//    planets and clouds stay on the same frame of the recording.
+// The simulation then runs as fast as its share allows and the view stays
+// smooth. What is drawn is the last finished step: a part-done step is never
+// read back.
+namespace {
+struct SimPace {
+  double budgetMs  = -1.0;
+  double costSubMs = 0.0;      // one sub-step of every simulating cloud, measured
+  size_t costKey   = 0;        // the particle total that was measured for
+  int    K = 1, Mframe = 1, units = 0, unit = -1;   // unit -1: no step under way
+  bool   run = false;          // this frame runs a part
+  std::vector<CloudObject*> clouds;
+  std::vector<unsigned int> timeframes;
+  float  simSpeed = 0.0f;
+  int    nodeCount = 0, haloCount = 0;
+  dvec3  frameOrigin{0, 0, 0};
+} gPace;
+double paceNow() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+void paceMeasured(double ms) { gPace.costSubMs = (gPace.costSubMs > 0.0) ? 0.7 * gPace.costSubMs + 0.3 * ms : ms; }
+}
+
+int CloudObject::PaceSim(std::vector<std::unique_ptr<CloudObject>>& clouds, Renderer& renderer,
+                         int wanted, bool allow)
+{
+  SimPace& p = gPace;
+  if (p.budgetMs < 0.0) { const char* e = std::getenv("SIM_BUDGET"); p.budgetMs = e ? std::max(0.0, std::atof(e)) : 16.0; }
+  p.run = false;
+  std::vector<CloudObject*> sim;
+  bool   fresh = true;
+  size_t n = 0;
+  int    M = 1;
+  for (auto& up : clouds) {
+    CloudObject* c = up.get();
+    if (!c || c->computeMethod != CloudComputeMethod::BarnesHutGPU || !c->simulatePhysics) continue;
+    if (renderer.CloudHeld(c) || c->dynRigid || c->dynStill) continue;
+    sim.push_back(c);
+    n += c->renderedObject.cloudParticles.size();
+    if (c->frameStore && c->timeframe < (unsigned int)c->frameStore->totalFrames()) fresh = false;   // replaying: no compute
+    M = std::max(M, std::max(1, c->dynSubsteps));
+  }
+  // A step given up part way: the particles on the GPU are part moved, the
+  // ones here are not. Put these back.
+  auto giveUp = [&]{
+    if (p.unit > 0)
+      for (CloudObject* c : p.clouds)
+        for (auto& up : clouds)
+          if (up.get() == c && c->gpuInitialized) { c->uploadParticlesToGPU(); break; }
+    p.unit = -1;
+  };
+  const bool live = allow && p.budgetMs > 0.0 && !renderer.paused && renderer.playingForward && !sim.empty() && fresh;
+  if (!live) { giveUp(); return wanted; }
+  if (n != p.costKey) { p.costSubMs = 0.0; p.costKey = n; }
+  if (p.unit >= 0) {
+    bool same = (p.clouds == sim) && p.simSpeed == renderer.simSpeed;
+    for (size_t k = 0; same && k < sim.size(); ++k) same = (p.timeframes[k] == sim[k]->timeframe);
+    if (same) { p.run = true; return (p.unit == p.units - 1) ? 1 : 0; }
+    giveUp();
+  }
+  if (wanted <= 0) return wanted;
+  static const int forceK = []{ const char* e = std::getenv("SIM_SLICES"); return e ? std::atoi(e) : 0; }();   // a set number of parts, for a test
+  if (forceK <= 0) {
+    if (p.costSubMs <= 0.0) return 1;                          // not timed yet: one step, and it is timed
+    const double step = p.costSubMs * (double)M;
+    if (step <= p.budgetMs) return std::clamp((int)(p.budgetMs / step), 1, wanted);
+  }
+  if (GroupCloudsByFrame(sim).size() != 1) return 1;           // parts need one tree kept between frames
+  p.K      = (forceK > 0) ? forceK : std::clamp((int)std::ceil(p.costSubMs / p.budgetMs), 1, 64);
+  p.Mframe = M;
+  p.units  = M * p.K;
+  p.unit   = 0;
+  p.clouds = sim;
+  p.timeframes.clear();
+  for (CloudObject* c : sim) p.timeframes.push_back(c->timeframe);
+  p.simSpeed = renderer.simSpeed;
+  p.run = true;
+  return (p.units == 1) ? 1 : 0;
+}
+
 void CloudObject::SimulateSharedForward(
     std::vector<std::unique_ptr<CloudObject>>& clouds,
     const std::vector<PhysicsObjectStructure>& bigBodies,
@@ -419,7 +536,8 @@ void CloudObject::SimulateSharedForward(
 {
   if (renderer.paused || !renderer.playingForward) return;
   int steps = renderer.framesThisTick;
-  if (steps <= 0) return;
+  bool part = gPace.run && gPace.unit >= 0;
+  if (steps <= 0 && !part) return;
 
   // Eligible = GPU Barnes-Hut clouds that are gravity-simulated. (CPU clouds and
   // keyframed clouds are handled independently in their own Update.)
@@ -444,6 +562,178 @@ void CloudObject::SimulateSharedForward(
     sim.push_back(c);
   }
   if (sim.empty()) return;
+
+  if (s_sharedBigBodySSBO == 0) glGenBuffers(1, &s_sharedBigBodySSBO);
+  if (s_sharedTreeSSBO == 0) glGenBuffers(1, &s_sharedTreeSSBO);
+  if (s_sharedHaloSSBO == 0) glGenBuffers(1, &s_sharedHaloSSBO);
+  const int bbCount = (int)bigBodies.size();
+
+  // Each cloud's centre of mass in its OWN local coordinates, in double.
+  // Kept frame-independent so every sim frame below can place every halo
+  // exactly, however far away that halo's cloud is.
+  std::vector<dvec3> comLocal;
+  std::vector<bool>  comOk;
+  auto measureCom = [&]{
+    comLocal.assign(sim.size(), dvec3{0,0,0});
+    comOk.assign(sim.size(), false);
+    for (size_t ci = 0; ci < sim.size(); ++ci) {
+      const auto& ps = sim[ci]->renderedObject.cloudParticles;
+      double mx = 0, my = 0, mz = 0, mt = 0;
+      for (const auto& p : ps) {
+        mx += (double)p.position.x * (double)p.mass;
+        my += (double)p.position.y * (double)p.mass;
+        mz += (double)p.position.z * (double)p.mass;
+        mt += (double)p.mass;
+      }
+      if (mt > 0.0) { comLocal[ci] = dvec3{mx/mt, my/mt, mz/mt}; comOk[ci] = true; }
+    }
+  };
+  // One sim frame made ready for a (sub-)step: its big bodies, the halo list
+  // and the tree over its clouds' particles as they stand, on the GPU.
+  auto prepareFrame = [&](const std::vector<size_t>& frame, dvec3& frameOrigin, int& nodeCount, int& haloCount) -> bool {
+    // The frame's origin is its first cloud, so that cloud keeps a zero
+    // offset and a lone cloud is bit-for-bit what it was before grouping.
+    frameOrigin = sim[frame[0]]->position;
+
+    std::vector<vec3>  allPos;
+    std::vector<float> allMass;
+    for (size_t ci : frame) {
+      CloudObject* c = sim[ci];
+      const auto& ps = c->renderedObject.cloudParticles;
+      allPos.reserve(allPos.size() + ps.size());
+      allMass.reserve(allMass.size() + ps.size());
+      // Cloud origin relative to THIS frame, differenced in DOUBLE once —
+      // the per-particle add then stays small-float + small-float.
+      const vec3 off{(float)(c->position.x - frameOrigin.x),
+                     (float)(c->position.y - frameOrigin.y),
+                     (float)(c->position.z - frameOrigin.z)};
+      for (const auto& p : ps) {
+        allPos.push_back(vec3{p.position.x + off.x, p.position.y + off.y, p.position.z + off.z});
+        allMass.push_back(p.mass);
+      }
+    }
+    if (allPos.empty()) return false;
+
+    // Big bodies, in this frame. Differenced in double per frame rather
+    // than uploaded once globally: a body near a distant cloud is the whole
+    // point, and in one shared frame its separation cancelled to noise.
+    {
+      std::vector<GPUBigBody> gpuBB(std::max(bbCount, 1));
+      for (int i = 0; i < bbCount; ++i) {
+        gpuBB[i].px   = (float)(bigBodies[i].position.x - frameOrigin.x);
+        gpuBB[i].py   = (float)(bigBodies[i].position.y - frameOrigin.y);
+        gpuBB[i].pz   = (float)(bigBodies[i].position.z - frameOrigin.z);
+        gpuBB[i].mass = (float)bigBodies[i].mass;
+      }
+      glBindBuffer(GL_SHADER_STORAGE_BUFFER, s_sharedBigBodySSBO);
+      glBufferData(GL_SHADER_STORAGE_BUFFER,
+                   std::max(bbCount, 1) * (GLsizeiptr)sizeof(GPUBigBody),
+                   gpuBB.data(), GL_DYNAMIC_DRAW);
+      glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+    }
+
+    // Halo list: EVERY simulating cloud's halo, not just this frame's,
+    // centred on its LIVE centre of mass and placed in this frame by a
+    // double difference. The halo pulls with a 1/d falloff and the merge
+    // boost is built on distant galaxies falling together, so splitting the
+    // frames must not split the halos. Only built for 2+ clouds — a single
+    // cloud keeps the uniform path, identical to before.
+    haloCount = 0;
+    if (sim.size() >= 2) {
+      std::vector<GPUHalo> halos;
+      halos.reserve(sim.size());
+      for (size_t ci = 0; ci < sim.size(); ++ci) {
+        const float vf = sim[ci]->renderedObject.haloVFlat;
+        // Only clouds with the halo toggle on contribute (and never a stale
+        // DM-particle cloud).
+        if (!sim[ci]->useDarkMatterHalo) continue;
+        if (sim[ci]->renderedObject.dmParticleCount > 0) continue;
+        if (!(vf > 0.0f) || !comOk[ci]) continue;
+        GPUHalo h{};
+        h.cx = (float)((sim[ci]->position.x - frameOrigin.x) + comLocal[ci].x);
+        h.cy = (float)((sim[ci]->position.y - frameOrigin.y) + comLocal[ci].y);
+        h.cz = (float)((sim[ci]->position.z - frameOrigin.z) + comLocal[ci].z);
+        h.vFlat = vf;
+        h.rCore = sim[ci]->renderedObject.haloRCore;
+        h.pad0  = (float)ci;   // owner id: the cloud this halo belongs to
+        halos.push_back(h);
+      }
+      haloCount = (int)halos.size();
+      if (haloCount > 0) {
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, s_sharedHaloSSBO);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, haloCount * (GLsizeiptr)sizeof(GPUHalo),
+                     halos.data(), GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+      }
+    }
+
+    vec3 zeroOffset{0.0f, 0.0f, 0.0f};
+    { PerfCpu perfScope("job: octree build");
+      s_sharedOctree.build(allPos.data(), allMass.data(), (int)allPos.size(), zeroOffset); }
+
+    const auto& nodes = s_sharedOctree.nodes();
+    nodeCount = (int)nodes.size();
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, s_sharedTreeSSBO);
+    glBufferData(GL_SHADER_STORAGE_BUFFER, nodeCount * (GLsizeiptr)sizeof(OctreeNodeGPU),
+                 nodes.data(), GL_DYNAMIC_DRAW);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+    return true;
+  };
+
+  // A step run a part at a time (see the pacing notes above): this frame's part.
+  if (part) {
+    SimPace& p = gPace;
+    if (p.clouds != sim) {                       // the set changed under it: drop the step
+      if (p.unit > 0) for (CloudObject* c : sim) c->uploadParticlesToGPU();
+      p.unit = -1; part = false;
+      if (steps <= 0) return;
+    }
+  }
+  if (part) {
+    SimPace& p = gPace;
+    std::vector<size_t> frame(sim.size());
+    for (size_t i = 0; i < frame.size(); ++i) frame[i] = i;
+    const int   slice = p.unit % p.K;
+    const bool  last  = (slice == p.K - 1);
+    const float subSpeedP = renderer.simSpeed / (float)p.Mframe;
+    if (p.unit == 0)
+      for (CloudObject* c : sim)
+        if (c->frameStore && c->frameStore->totalFrames() == 0)
+          c->initialSnaps = c->renderedObject.getParticleSnapshots();
+    if (slice == 0) {
+      measureCom();
+      if (!prepareFrame(frame, p.frameOrigin, p.nodeCount, p.haloCount)) { p.unit = -1; return; }
+    }
+    double t0 = 0.0;
+    if (last) { glFinish(); t0 = paceNow(); }    // the last part is read back, so it can be timed
+    long long ran = 0, all = 0;
+    for (size_t k : frame) {
+      const long long np = (long long)sim[k]->renderedObject.cloudParticles.size();
+      const int b0 = (int)(np * slice / p.K) & ~255;
+      const int b1 = last ? (int)np : ((int)(np * (slice + 1) / p.K) & ~255);
+      sim[k]->dispatchAgainstTree(s_sharedTreeSSBO, p.nodeCount, s_sharedBigBodySSBO, bbCount,
+                                  s_sharedHaloSSBO, p.haloCount, (int)k, renderer.haloMergeStrength,
+                                  subSpeedP, p.frameOrigin, b0, std::max(0, b1 - b0), last);
+      ran += std::max(0, b1 - b0); all += np;
+    }
+    if (last && ran > 0) paceMeasured((paceNow() - t0) * (double)all / (double)ran);
+    if (p.unit == p.units - 1) {
+      for (size_t k = 0; k < sim.size(); ++k) {
+        if (sim[k]->frameStore) {
+          auto snaps = sim[k]->renderedObject.getParticleSnapshots();
+          if (!snaps.empty()) sim[k]->frameStore->push(snaps.data());
+        }
+        sim[k]->simDirty = true;
+        sim[k]->playedStepYears = units::kDtYears * (double)renderer.simSpeed;
+        sim[k]->timeframe++;
+        DynSum(*sim[k], renderer.simSpeed, bigBodies);
+      }
+      p.unit = -1;
+    } else {
+      ++p.unit;
+    }
+    return;
+  }
 
   // Replay any already-recorded frames (no forces), then record how many fresh
   // steps each cloud still needs this tick. In the common case all clouds share
@@ -529,11 +819,6 @@ void CloudObject::SimulateSharedForward(
     }
   }
 
-  if (s_sharedBigBodySSBO == 0) glGenBuffers(1, &s_sharedBigBodySSBO);
-  if (s_sharedTreeSSBO == 0) glGenBuffers(1, &s_sharedTreeSSBO);
-  if (s_sharedHaloSSBO == 0) glGenBuffers(1, &s_sharedHaloSSBO);
-  const int bbCount = (int)bigBodies.size();
-
   // Sub-steps for THIS tick: the finest any still-simulating cloud needs (see
   // dynamics.h). A collapsing cloud shortens its own dynamical time under the
   // fixed step, so it integrates its internal orbits at dt/Mframe to stay
@@ -547,111 +832,17 @@ void CloudObject::SimulateSharedForward(
   // One recorded frame per s; within it, Mframe sub-steps each rebuild every
   // frame's octree over its clouds' current particles so cross-cloud gravity
   // stays in sync as they move.
+  const bool timeIt = gPace.budgetMs > 0.0;
+  double paceT0 = 0.0;
+  if (timeIt) { glFinish(); paceT0 = paceNow(); }
   for (int s = 0; s < maxRem; ++s) {
     for (int sub = 0; sub < Mframe; ++sub) {
-      // Each cloud's centre of mass in its OWN local coordinates, in double.
-      // Kept frame-independent so every sim frame below can place every halo
-      // exactly, however far away that halo's cloud is.
-      std::vector<dvec3> comLocal(sim.size(), dvec3{0,0,0});
-      std::vector<bool>  comOk(sim.size(), false);
-      for (size_t ci = 0; ci < sim.size(); ++ci) {
-        const auto& ps = sim[ci]->renderedObject.cloudParticles;
-        double mx = 0, my = 0, mz = 0, mt = 0;
-        for (const auto& p : ps) {
-          mx += (double)p.position.x * (double)p.mass;
-          my += (double)p.position.y * (double)p.mass;
-          mz += (double)p.position.z * (double)p.mass;
-          mt += (double)p.mass;
-        }
-        if (mt > 0.0) { comLocal[ci] = dvec3{mx/mt, my/mt, mz/mt}; comOk[ci] = true; }
-      }
+      measureCom();
 
       for (const auto& frame : frames) {
-        // The frame's origin is its first cloud, so that cloud keeps a zero
-        // offset and a lone cloud is bit-for-bit what it was before grouping.
-        const dvec3 frameOrigin = sim[frame[0]]->position;
-
-        std::vector<vec3>  allPos;
-        std::vector<float> allMass;
-        for (size_t ci : frame) {
-          CloudObject* c = sim[ci];
-          const auto& ps = c->renderedObject.cloudParticles;
-          allPos.reserve(allPos.size() + ps.size());
-          allMass.reserve(allMass.size() + ps.size());
-          // Cloud origin relative to THIS frame, differenced in DOUBLE once —
-          // the per-particle add then stays small-float + small-float.
-          const vec3 off{(float)(c->position.x - frameOrigin.x),
-                         (float)(c->position.y - frameOrigin.y),
-                         (float)(c->position.z - frameOrigin.z)};
-          for (const auto& p : ps) {
-            allPos.push_back(vec3{p.position.x + off.x, p.position.y + off.y, p.position.z + off.z});
-            allMass.push_back(p.mass);
-          }
-        }
-        if (allPos.empty()) continue;
-
-        // Big bodies, in this frame. Differenced in double per frame rather
-        // than uploaded once globally: a body near a distant cloud is the whole
-        // point, and in one shared frame its separation cancelled to noise.
-        {
-          std::vector<GPUBigBody> gpuBB(std::max(bbCount, 1));
-          for (int i = 0; i < bbCount; ++i) {
-            gpuBB[i].px   = (float)(bigBodies[i].position.x - frameOrigin.x);
-            gpuBB[i].py   = (float)(bigBodies[i].position.y - frameOrigin.y);
-            gpuBB[i].pz   = (float)(bigBodies[i].position.z - frameOrigin.z);
-            gpuBB[i].mass = (float)bigBodies[i].mass;
-          }
-          glBindBuffer(GL_SHADER_STORAGE_BUFFER, s_sharedBigBodySSBO);
-          glBufferData(GL_SHADER_STORAGE_BUFFER,
-                       std::max(bbCount, 1) * (GLsizeiptr)sizeof(GPUBigBody),
-                       gpuBB.data(), GL_DYNAMIC_DRAW);
-          glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
-        }
-
-        // Halo list: EVERY simulating cloud's halo, not just this frame's,
-        // centred on its LIVE centre of mass and placed in this frame by a
-        // double difference. The halo pulls with a 1/d falloff and the merge
-        // boost is built on distant galaxies falling together, so splitting the
-        // frames must not split the halos. Only built for 2+ clouds — a single
-        // cloud keeps the uniform path, identical to before.
-        int haloCount = 0;
-        if (sim.size() >= 2) {
-          std::vector<GPUHalo> halos;
-          halos.reserve(sim.size());
-          for (size_t ci = 0; ci < sim.size(); ++ci) {
-            const float vf = sim[ci]->renderedObject.haloVFlat;
-            // Only clouds with the halo toggle on contribute (and never a stale
-            // DM-particle cloud).
-            if (!sim[ci]->useDarkMatterHalo) continue;
-            if (sim[ci]->renderedObject.dmParticleCount > 0) continue;
-            if (!(vf > 0.0f) || !comOk[ci]) continue;
-            GPUHalo h{};
-            h.cx = (float)((sim[ci]->position.x - frameOrigin.x) + comLocal[ci].x);
-            h.cy = (float)((sim[ci]->position.y - frameOrigin.y) + comLocal[ci].y);
-            h.cz = (float)((sim[ci]->position.z - frameOrigin.z) + comLocal[ci].z);
-            h.vFlat = vf;
-            h.rCore = sim[ci]->renderedObject.haloRCore;
-            h.pad0  = (float)ci;   // owner id: the cloud this halo belongs to
-            halos.push_back(h);
-          }
-          haloCount = (int)halos.size();
-          if (haloCount > 0) {
-            glBindBuffer(GL_SHADER_STORAGE_BUFFER, s_sharedHaloSSBO);
-            glBufferData(GL_SHADER_STORAGE_BUFFER, haloCount * (GLsizeiptr)sizeof(GPUHalo),
-                         halos.data(), GL_DYNAMIC_DRAW);
-            glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
-          }
-        }
-
-        vec3 zeroOffset{0.0f, 0.0f, 0.0f};
-        s_sharedOctree.build(allPos.data(), allMass.data(), (int)allPos.size(), zeroOffset);
-
-        const auto& nodes = s_sharedOctree.nodes();
-        int nodeCount = (int)nodes.size();
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, s_sharedTreeSSBO);
-        glBufferData(GL_SHADER_STORAGE_BUFFER, nodeCount * (GLsizeiptr)sizeof(OctreeNodeGPU),
-                     nodes.data(), GL_DYNAMIC_DRAW);
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+        dvec3 frameOrigin{0, 0, 0};
+        int   nodeCount = 0, haloCount = 0;
+        if (!prepareFrame(frame, frameOrigin, nodeCount, haloCount)) continue;
 
         for (size_t k : frame) {
           if (s >= remaining[k]) continue;   // this cloud already finished its steps
@@ -675,8 +866,10 @@ void CloudObject::SimulateSharedForward(
       sim[k]->simDirty = true;
       sim[k]->playedStepYears = units::kDtYears * (double)renderer.simSpeed;
       sim[k]->timeframe++;
+      DynSum(*sim[k], renderer.simSpeed, bigBodies);
     }
   }
+  if (timeIt) paceMeasured((paceNow() - paceT0) / (double)(maxRem * Mframe));
 }
 
 // Remove the dark-matter tail (physics turned off / rebuilding chunks). The DM
@@ -703,17 +896,98 @@ void CloudObject::stripDarkMatter() {
 // particle cloud: physics, picking, RT and rim lighting all work on it.
 // If particles already exist (a demoted, previously-simulated galaxy) they are
 // the object's identity and are reused — regenerating would erase the result.
+// ── Galaxy preparation ────────────────────────────────────────────
+// Making a galaxy real was 12 to 16 ms of generating its stars and 25 to 31 ms
+// of working out each star's identity on its first draw, all inside one
+// frame. Both come from the recipe and the star count alone, so they are done
+// on another thread and the galaxy stays a stand-in until they are ready
+// (two or three frames). A few are kept at a time; one nobody asks for is the
+// first to make room.
+namespace {
+struct GalaxyPrepData {
+  std::vector<CloudParticle>   pts;
+  RenderedObject::IdentityPrep id;
+};
+struct GalaxyPrepSlot {
+  const CloudObject* owner = nullptr;
+  GalaxyDesc desc;
+  int        count = 0;
+  long       asked = 0;
+  std::future<GalaxyPrepData> job;
+};
+bool sameRecipe(const GalaxyDesc& a, const GalaxyDesc& b) {
+  return a.seed == b.seed && a.radius == b.radius && a.type == b.type && a.arms == b.arms &&
+         a.inclination == b.inclination && a.roll == b.roll &&
+         std::memcmp(&a.shape, &b.shape, sizeof(GalaxyShape)) == 0;
+}
+static_assert(std::is_trivially_copyable<GalaxyDesc>::value, "sameRecipe compares bytes");
+constexpr size_t kGalaxyPreps = 4;
+std::vector<GalaxyPrepSlot> gGalaxyPreps;
+long gGalaxyPrepTick = 0;
+GalaxyPrepData prepareGalaxy(GalaxyDesc d, int count) {
+  GalaxyPrepData out;
+  std::vector<vec3> pos, vel;
+  GenerateGalaxyStars(d, count, pos, &vel);
+  out.pts.reserve(pos.size());
+  for (size_t i = 0; i < pos.size(); ++i)
+    out.pts.push_back(CloudParticle{pos[i], vel[i], vec3{0,0,0}, 1.0f});
+  if (!out.pts.empty()) RenderedObject::PrepareIdentity(out.pts, out.id);
+  return out;
+}
+bool prepDone(GalaxyPrepSlot& s) {
+  return s.job.valid() && s.job.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+}
+}
+bool CloudObject::sGalaxyPrepAsync = true;
+
+bool CloudObject::GalaxyPrepReady(const CloudObject& c) {
+  const RenderedObject& ro = c.renderedObject;
+  if (!sGalaxyPrepAsync || !ro.isGalaxy || !ro.cloudParticles.empty()) return true;
+  const int count = std::max(ro.galaxyFullStars, 1);
+  ++gGalaxyPrepTick;
+  for (GalaxyPrepSlot& s : gGalaxyPreps) {
+    if (s.owner != &c) continue;
+    if (s.count == count && sameRecipe(s.desc, ro.galaxyDesc)) { s.asked = gGalaxyPrepTick; return prepDone(s); }
+    if (!prepDone(s)) return false;            // an old recipe's work, still going: wait it out
+    s.job = std::future<GalaxyPrepData>();
+    s.owner = nullptr;
+  }
+  GalaxyPrepSlot* use = nullptr;
+  for (GalaxyPrepSlot& s : gGalaxyPreps) if (!s.owner) { use = &s; break; }
+  if (!use && gGalaxyPreps.size() < kGalaxyPreps) { gGalaxyPreps.emplace_back(); use = &gGalaxyPreps.back(); }
+  if (!use) {                                  // full: the finished one asked for longest ago goes
+    for (GalaxyPrepSlot& s : gGalaxyPreps)
+      if (prepDone(s) && s.asked + 8 < gGalaxyPrepTick && (!use || s.asked < use->asked)) use = &s;
+    if (!use) return false;
+  }
+  use->owner = &c; use->count = count; use->asked = gGalaxyPrepTick;
+  std::memcpy(&use->desc, &ro.galaxyDesc, sizeof(GalaxyDesc));   // sameRecipe compares the shape byte for byte
+  use->job = std::async(std::launch::async, prepareGalaxy, ro.galaxyDesc, count);
+  static const bool dbg = std::getenv("PREP_DEBUG") != nullptr;
+  if (dbg) std::fprintf(stderr, "[prep] start %s (%d stars), %zu kept\n", c.name.c_str(), count, gGalaxyPreps.size());
+  return false;
+}
+
 void CloudObject::materializeGalaxy() {
+  PerfCpu perfScope("job: make galaxy real");
   RenderedObject& ro = renderedObject;
   if (ro.cloudParticles.empty()) {
-    std::vector<vec3> pos, vel;
-    GenerateGalaxyStars(ro.galaxyDesc, std::max(ro.galaxyFullStars, 1), pos, &vel);
-    if (pos.empty()) { simulatePhysics = false; return; }
-    std::vector<CloudParticle> pts;
-    pts.reserve(pos.size());
-    for (size_t i = 0; i < pos.size(); ++i)
-      pts.push_back(CloudParticle{pos[i], vel[i], vec3{0,0,0}, 1.0f});
-    ro.LoadCloudFromFormation(pts);
+    GalaxyPrepData prep;
+    bool have = false;
+    for (GalaxyPrepSlot& s : gGalaxyPreps) {
+      if (s.owner != this) continue;
+      if (s.count == std::max(ro.galaxyFullStars, 1) && sameRecipe(s.desc, ro.galaxyDesc) && s.job.valid()) {
+        prep = s.job.get();                    // ready, or waited for: the caller could not wait
+        have = true;
+      }
+      if (!s.job.valid() || prepDone(s)) { s.job = std::future<GalaxyPrepData>(); s.owner = nullptr; }
+      break;
+    }
+    if (!have) prep = prepareGalaxy(ro.galaxyDesc, std::max(ro.galaxyFullStars, 1));
+    if (std::getenv("PREP_DEBUG")) std::fprintf(stderr, "[prep] %s made real, %s\n", name.c_str(), have ? "from the worker" : "made here");
+    if (prep.pts.empty()) { simulatePhysics = false; return; }
+    ro.LoadCloudFromFormation(prep.pts);
+    ro.prepared = std::move(prep.id);
   } else {
     ro.cloudGpuDirty = true;
   }
@@ -745,8 +1019,11 @@ void CloudObject::Update(Renderer& renderer, const std::vector<PhysicsObjectStru
   // close enough to be rendered by the ordinary pipeline.
   const bool wantParticles = simulatePhysics || nearPromoted;
   if (wantParticles && renderedObject.isStarfield) {
-    if (renderedObject.isGalaxy || !renderedObject.cloudParticles.empty())
-      materializeGalaxy();
+    if (renderedObject.isGalaxy || !renderedObject.cloudParticles.empty()) {
+      // Ticking Simulate is a click and does not wait; coming near does, as a
+      // stand-in, until its stars are ready.
+      if (simulatePhysics || GalaxyPrepReady(*this)) materializeGalaxy();
+    }
     else if (simulatePhysics)
       simulatePhysics = false;   // catalogue starfield: no recipe, no velocities
     else
@@ -991,6 +1268,7 @@ CloudObject::CloudObject(const vec3& position, const std::string& formationPath)
   }
 
   // Load formation JSON
+  PerfCpu perfScope("job: formation file load");
   std::ifstream file(formationPath);
   if (!file.is_open()) {
     std::cerr << "[CloudObject] Failed to open formation file: " << formationPath << "\n";

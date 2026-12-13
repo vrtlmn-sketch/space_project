@@ -1173,6 +1173,7 @@ int Renderer::GalaxyCardState(RenderedObject& ro) {
   const double depth = -((double)camMatrix[6]*c[0] + (double)camMatrix[7]*c[1] + (double)camMatrix[8]*c[2]);
   if (depth < 0.5 * d) return 0;
   const bool uiHeld = ImGui::GetCurrentContext() && ImGui::IsAnyItemActive();
+  const int  cardBakesAFrame = !camMoving ? 2 : (OneOffTurn(1) ? 1 : 0);
   // Cards are only ever drawn FROM the real galaxy. One that is a stand-in
   // asks to be made real for a frame (cardWantsReal, read by main's promotion
   // pass), its card is drawn, and it goes back to being a stand-in with the
@@ -1196,7 +1197,7 @@ int Renderer::GalaxyCardState(RenderedObject& ro) {
                          cosA > 0.99863;
       if (uiHeld && isReal) return 0;                    // a setting is being dragged: the real one shows it live
       if (!fresh && !uiHeld) {
-        if (isReal && galaxyCardBakes < 2) return 2;
+        if (isReal && galaxyCardBakes < cardBakesAFrame) return 2;
         ro.cardWantsReal = true;
       }
       if (DrawGalaxyCard(g, c)) {
@@ -1211,7 +1212,7 @@ int Renderer::GalaxyCardState(RenderedObject& ro) {
     }
   }
   if (uiHeld) return 0;
-  if (isReal && galaxyCardBakes < 2) return 2;
+  if (isReal && galaxyCardBakes < cardBakesAFrame) return 2;
   ro.cardWantsReal = true;
   return 0;
 }
@@ -2069,6 +2070,19 @@ static GLuint packTextureArray(const std::vector<GLuint>& sources, int LW, int L
 //  - half resolution while the mouse is held (dragging a slider), full on release
 //  - a generated universe body waits until it is more than a dot on screen
 //  - a small body whose mesh was reset to a sphere (size change) is rebuilt
+void Renderer::NoteCameraMotion() {
+  static const bool on = []{ const char* e = std::getenv("BAKE_TURNS"); return !e || std::atoi(e) != 0; }();
+  double p[3];
+  for (int i = 0; i < 3; ++i) p[i] = gCamAnchor[i] - (double)cameraTranslate[i];
+  bool moved = (zoom != camWasZoom);
+  for (int i = 0; i < 3; ++i) moved = moved || p[i] != camWasPos[i];
+  for (int i = 0; i < 9; ++i) moved = moved || camMatrix[i] != camWasRot[i];
+  for (int i = 0; i < 3; ++i) camWasPos[i] = p[i];
+  for (int i = 0; i < 9; ++i) camWasRot[i] = camMatrix[i];
+  camWasZoom = zoom;
+  camMoving = on && moved;
+}
+
 void Renderer::UpdateProceduralSurfaces(std::vector<PhysicsObject>& physicsObjects) {
   const bool dragging = ImGui::IsMouseDown(ImGuiMouseButton_Left);
   bool baked = false;
@@ -2104,6 +2118,7 @@ void Renderer::UpdateProceduralSurfaces(std::vector<PhysicsObject>& physicsObjec
                            : 1e9;
       if (px < 3.0) continue;
     }
+    if (!OneOffTurn(0)) break;                   // the camera is moving and this frame is a picture's
     if (BakeSurface(o.surface, ro, small, o.visualRadius * activeSizeExag(), wantRes)) {
       o.surfaceBakedHash = h;
       o.surfaceBakedRes  = wantRes;
