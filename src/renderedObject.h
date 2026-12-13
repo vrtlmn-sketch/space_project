@@ -55,6 +55,7 @@ extern double gViewRotD[9];
 extern bool gPerf;
 void PerfMark(const char* name);
 void PerfFrame();
+struct PerfCpu { const char* name; double t0; explicit PerfCpu(const char* n); ~PerfCpu(); };   // the same without waiting for the GPU
 struct PerfScope { const char* name; double t0; explicit PerfScope(const char* n); ~PerfScope(); };
 extern int gSkyMode;
 extern std::function<void(int layer, int w, int h)> gSkyStore;

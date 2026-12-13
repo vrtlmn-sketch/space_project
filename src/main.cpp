@@ -605,14 +605,44 @@ static double GalaxyLeadYears(const Renderer& r, const CloudObject& g) {
   return (double)r.framesThisTick * units::kDtYears * (double)r.simSpeed;
 }
 
+// ── Sleeping galaxies ───────────────────────────────────────────────────────
+// A far galaxy that sits unchanged in the main view's kept far field
+// (Renderer::farCache) has nothing to do in a frame, and yet every loop over
+// the clouds still came to it: the draw order, the detail ladder, promotion,
+// the scene scale, the contents. With thousands of galaxies those visits were
+// most of what a frame cost before anything was drawn, and they grow with the
+// number of galaxies. While the kept field holds, they are on this list and
+// the loops walk the others. The list is made on the first frame a kept field
+// is reused, dropped with it, and checked a slice at a time in between; a
+// click or a key press puts every loop back to all clouds for two frames.
+// CLOUD_SLEEP=0 turns it off.
+struct CloudSleep {
+  bool     on{false};          // usable this frame
+  unsigned gen{0};             // the kept field it was made for (0 = none)
+  unsigned tried{0};           // the kept field it was last worked out for, made or not
+  size_t   n{0};               // clouds there were
+  std::vector<int> awake;      // clouds with work to do every frame, in list order
+  std::vector<int> asleep;     // the rest, furthest first
+  std::vector<int> entries;    // their places in the kept field
+  std::vector<Renderer::FarBody> far;   // and what the scene scale needs of them
+  std::vector<int> nearAsleep; // the nearest few universe galaxies among them (contents)
+  int      tail{-1};           // the nearest of them all
+  size_t   verify{0};
+  int      hold{0};
+};
+static CloudSleep gSleep;
+
 static void UpdateUniverseClusters(const Renderer& renderer, std::vector<std::unique_ptr<CloudObject>>& clouds,
                                    const std::vector<UniverseRecord>& records,
-                                   const double camT[3])
+                                   const double camT[3], const std::vector<int>* only)
 {
+  static std::vector<CloudObject*> list;
+  list.clear();
+  if (only) { for (int i : *only) if (i >= 0 && i < (int)clouds.size()) list.push_back(clouds[(size_t)i].get()); }
+  else for (auto& up : clouds) list.push_back(up.get());
   constexpr int kMaxClusters = 24;
   // Clusters that exist go round with their galaxy once it has been simulated.
-  for (auto& up : clouds) {
-    CloudObject* cl = up.get();
+  for (CloudObject* cl : list) {
     if (!cl || cl->uniClusterKey < 0) continue;
     int h = cl->uniClusterHost;
     auto isHost = [&](int i) { return i >= 0 && i < (int)clouds.size() && clouds[(size_t)i] &&
@@ -633,7 +663,7 @@ static void UpdateUniverseClusters(const Renderer& renderer, std::vector<std::un
   }
   const CloudObject* host = nullptr;
   double bestRel = 1e300;
-  for (const auto& c : clouds) {
+  for (const CloudObject* c : list) {
     if (!c || c->uniRecord < 0 || c->uniIndex < 0 || c->uniRecord >= (int)records.size()) continue;
     const UniverseRecord& rec = records[(size_t)c->uniRecord];
     if (rec.clustersPerGalaxy <= 0 && !(rec.centralBlackHoles && rec.variety > 0.0f)) continue;
@@ -643,7 +673,7 @@ static void UpdateUniverseClusters(const Renderer& renderer, std::vector<std::un
     const double dy = (c->position.y - gCamAnchor[1]) + camT[1];
     const double dz = (c->position.z - gCamAnchor[2]) + camT[2];
     const double rel = (dx * dx + dy * dy + dz * dz) / (R * R);
-    if (rel < 1.6 * 1.6 && rel < bestRel) { bestRel = rel; host = c.get(); }
+    if (rel < 1.6 * 1.6 && rel < bestRel) { bestRel = rel; host = c; }
   }
   if (!host) return;
 
@@ -754,7 +784,8 @@ static void UpdateUniverseContents(std::vector<PhysicsObject>& objects,
                                    std::vector<LineObject>& lines,
                                    const std::vector<std::unique_ptr<CloudObject>>& clouds,
                                    const std::vector<UniverseRecord>& records,
-                                   const double camT[3], float sizeExag, const Renderer& renderer)
+                                   const double camT[3], float sizeExag, const Renderer& renderer,
+                                   const CloudSleep* sleep)
 {
   int budget = 0;
   for (const auto& r : records)
@@ -809,14 +840,20 @@ static void UpdateUniverseContents(std::vector<PhysicsObject>& objects,
   // ── Galaxies worth looking at, nearest first ──
   struct Cand { double d2; int rec, gal; const CloudObject* c; };
   static std::vector<Cand> near;  near.clear();
-  for (const auto& c : clouds) {
-    if (!c || c->uniRecord < 0 || c->uniIndex < 0) continue;
-    if (c->uniRecord >= (int)records.size()) continue;
+  auto offer = [&](const CloudObject* c) {
+    if (!c || c->uniRecord < 0 || c->uniIndex < 0) return;
+    if (c->uniRecord >= (int)records.size()) return;
     const double dx = (c->position.x - gCamAnchor[0]) + camT[0];
     const double dy = (c->position.y - gCamAnchor[1]) + camT[1];
     const double dz = (c->position.z - gCamAnchor[2]) + camT[2];
-    near.push_back({dx*dx + dy*dy + dz*dz, c->uniRecord, c->uniIndex, c.get()});
-  }
+    near.push_back({dx*dx + dy*dy + dz*dz, c->uniRecord, c->uniIndex, c});
+  };
+  if (sleep) {
+    // Only the nearest few are ever scanned: the awake ones, and the nearest
+    // of the sleeping ones, which the list keeps for this.
+    for (int i : sleep->awake)      if (i >= 0 && i < (int)clouds.size()) offer(clouds[(size_t)i].get());
+    for (int i : sleep->nearAsleep) if (i >= 0 && i < (int)clouds.size()) offer(clouds[(size_t)i].get());
+  } else for (const auto& c : clouds) offer(c.get());
   std::sort(near.begin(), near.end(), [](const Cand& a, const Cand& b) { return a.d2 < b.d2; });
 
   struct Want { int rec, gal; GalaxyContent content; const CloudObject* c; };
@@ -1180,9 +1217,80 @@ static void UpdateUniverseContents(std::vector<PhysicsObject>& objects,
 
 // the only number anyone should have to think about is the galaxy's real size.
 static int gWarmPromotions = 0;   // galaxies made real or put back this frame (Renderer::warmWork)
+// What the detail ladder would make of this stand-in from here: the star
+// count it should go to next (its own count when it is content), its share of
+// the view, and where it is. Whether it is in view is the caller's question.
+struct LadderStep { int target; float frac; double dx, dy, dz, d; };
+static LadderStep GalaxyLadderStep(const RenderedObject& ro, const double camT[3], float fovDeg, int fbHeight)
+{
+  const int   MIN_LOD  = 64;    // the "one point" rung — enough to have a shape at all
+  const float STARS_PX = 4.0f;  // stars worth building per pixel it covers
+  const RenderedObject::StarChunk& sc = ro.starChunks[0];
+  // Camera-relative in double, as everywhere else at this scale.
+  double dx = (ro.coordinates.x + sc.center.x - gCamAnchor[0]) + camT[0];
+  double dy = (ro.coordinates.y + sc.center.y - gCamAnchor[1]) + camT[1];
+  double dz = (ro.coordinates.z + sc.center.z - gCamAnchor[2]) + camT[2];
+  double d  = std::sqrt(dx*dx + dy*dy + dz*dz);
+  double ang  = 2.0 * std::atan2((double)sc.extent, std::max(d, 1.0)) * 57.2957795;
+  // NB: fovDeg floored only against divide-by-zero, NOT at 1° — a 1° floor made
+  // the LOD blind to deep zoom, so a far galaxy's view share stayed tiny past 1°
+  // FOV and it never climbed its star count or promoted ("only LODs load").
+  float  frac = (float)(ang / (double)std::max(fovDeg, 1e-6f));   // share of the view
+
+  // How many stars are worth building: the disc it covers, at a few per pixel.
+  double rpx  = 0.5 * (double)frac * (double)std::max(fbHeight, 1);
+  double want = STARS_PX * 3.14159265 * rpx * rpx;
+
+  const int full = ro.galaxyFullStars;
+  const int cur  = std::max(ro.galaxyStarCount, 1);
+  const int low  = std::min(MIN_LOD, full);
+
+  // One rung per rebuild, with a 4x deadband between climbing and dropping so
+  // drifting around a boundary cannot thrash.
+  //
+  // EXCEPT for the galaxy you are actually looking at (it fills more than
+  // DOMINANT_FRAC of the view): that one goes straight to its target in a
+  // single rebuild, up and down. Doubling made it fade in over ~10 frames —
+  // the dust is drawn from every point but bright stars are the rare tail of
+  // the luminosity function, so a half-built galaxy reads as "glow, no
+  // stars". Jumping is also CHEAPER: the ladder's own final rung already
+  // costs a full build (4.9 ms), so the peak frame cost is unchanged while
+  // the total drops 2.3x — and the chunk frame is re-derived once instead of
+  // ten times, so the star colours settle once instead of churning.
+  // Small/distant galaxies keep doubling, which is what keeps flying cheap.
+  // Harness gate: LOD_JUMP=0 restores pure doubling (the old ramp).
+  static const float DOMINANT_FRAC = []{
+    const char* e = std::getenv("LOD_JUMP");
+    if (!e) return 0.15f;
+    float v = (float)std::atof(e);
+    return (v <= 0.0f) ? 1e9f : v;      // 0 = never dominant = old behaviour
+  }();
+  const bool dominant = (frac > DOMINANT_FRAC);
+  int target = cur;
+  if (dominant) {
+    target = std::clamp((int)std::min(want, (double)full), low, full);
+    // Same deadband, so sitting still cannot thrash between two counts.
+    if (target > cur && want <= cur * 1.5) target = cur;
+    if (target < cur && want >= cur * 0.35) target = cur;
+  }
+  else if (want > cur * 1.5 && cur < full) target = std::min(cur * 2, full);
+  else if (want < cur * 0.35 && cur > low) target = std::max(cur / 2, low);
+  return {target, frac, dx, dy, dz, d};
+}
+
+// The view share at which a galaxy is asked to be real (UpdateUniverseDetail).
+static float GalaxyPromoteLine()
+{
+  static const float kUseRealPipeline = []{
+    const char* e = std::getenv("NEAR_PIPE");
+    return e ? (float)std::atof(e) : 0.10f;
+  }();
+  return std::min(kUseRealPipeline, 0.02f);
+}
+
 static void UpdateUniverseDetail(std::vector<std::unique_ptr<CloudObject>>& clouds,
                                  const double camT[3], float fovDeg, int fbHeight,
-                                 const float fwd[3], float& behindShare)
+                                 const float fwd[3], float& behindShare, const std::vector<int>* only)
 {
   behindShare = 0.0f;
   // A galaxy is only worth detailing if it is actually IN the view cone. frac
@@ -1221,14 +1329,18 @@ static void UpdateUniverseDetail(std::vector<std::unique_ptr<CloudObject>>& clou
   static const char* envDetail = std::getenv("UNIVERSE_DETAIL");
   if (envDetail && std::atoi(envDetail) == 0) return;
 
-  const int   MIN_LOD  = 64;    // the "one point" rung — enough to have a shape at all
-  const float STARS_PX = 4.0f;  // stars worth building per pixel it covers
+  // Sleeping galaxies (CloudSleep) are left out: one is only asleep while the
+  // ladder wants no more stars for it and it is far too small to be made real.
+  static std::vector<CloudObject*> list;
+  list.clear();
+  if (only) { for (int i : *only) if (i >= 0 && i < (int)clouds.size()) list.push_back(clouds[(size_t)i].get()); }
+  else for (auto& up : clouds) list.push_back(up.get());
 
   CloudObject* rebuild = nullptr;
   int   rebuildTo = 0;
   float bestFrac  = -1.0f;
 
-  for (auto& c : clouds) {
+  for (CloudObject* c : list) {
     if (!c) continue;
     RenderedObject& ro = c->renderedObject;
     // The ladder follows isGalaxy (a render-cache concern), NOT universe
@@ -1241,61 +1353,15 @@ static void UpdateUniverseDetail(std::vector<std::unique_ptr<CloudObject>>& clou
     if (!ro.isStarfield || ro.simulatableParticleCount() > 0) continue;
     if (ro.cardRealShown) continue;     // its card is what is on screen: nothing to refine under it
     // (screen share is computed just below; the near/far switch uses it too)
-    const RenderedObject::StarChunk& sc = ro.starChunks[0];
-    // Camera-relative in double, as everywhere else at this scale.
-    double dx = (ro.coordinates.x + sc.center.x - gCamAnchor[0]) + camT[0];
-    double dy = (ro.coordinates.y + sc.center.y - gCamAnchor[1]) + camT[1];
-    double dz = (ro.coordinates.z + sc.center.z - gCamAnchor[2]) + camT[2];
-    double d  = std::sqrt(dx*dx + dy*dy + dz*dz);
-    double ang  = 2.0 * std::atan2((double)sc.extent, std::max(d, 1.0)) * 57.2957795;
-    // NB: fovDeg floored only against divide-by-zero, NOT at 1° — a 1° floor made
-    // the LOD blind to deep zoom, so a far galaxy's view share stayed tiny past 1°
-    // FOV and it never climbed its star count or promoted ("only LODs load").
-    float  frac = (float)(ang / (double)std::max(fovDeg, 1e-6f));   // share of the view
-    if (offScreen(dx, dy, dz, d, (double)sc.extent)) continue;      // not in the view cone
-
-    // How many stars are worth building: the disc it covers, at a few per pixel.
-    double rpx  = 0.5 * (double)frac * (double)std::max(fbHeight, 1);
-    double want = STARS_PX * 3.14159265 * rpx * rpx;
-
-    const int full = ro.galaxyFullStars;
-    const int cur  = std::max(ro.galaxyStarCount, 1);
-    const int low  = std::min(MIN_LOD, full);
-
-    // One rung per rebuild, with a 4x deadband between climbing and dropping so
-    // drifting around a boundary cannot thrash.
-    //
-    // EXCEPT for the galaxy you are actually looking at (it fills more than
-    // DOMINANT_FRAC of the view): that one goes straight to its target in a
-    // single rebuild, up and down. Doubling made it fade in over ~10 frames —
-    // the dust is drawn from every point but bright stars are the rare tail of
-    // the luminosity function, so a half-built galaxy reads as "glow, no
-    // stars". Jumping is also CHEAPER: the ladder's own final rung already
-    // costs a full build (4.9 ms), so the peak frame cost is unchanged while
-    // the total drops 2.3x — and the chunk frame is re-derived once instead of
-    // ten times, so the star colours settle once instead of churning.
-    // Small/distant galaxies keep doubling, which is what keeps flying cheap.
-    // Harness gate: LOD_JUMP=0 restores pure doubling (the old ramp).
-    static const float DOMINANT_FRAC = []{
-      const char* e = std::getenv("LOD_JUMP");
-      if (!e) return 0.15f;
-      float v = (float)std::atof(e);
-      return (v <= 0.0f) ? 1e9f : v;      // 0 = never dominant = old behaviour
-    }();
-    const bool dominant = (frac > DOMINANT_FRAC);
-    int target = cur;
-    if (dominant) {
-      target = std::clamp((int)std::min(want, (double)full), low, full);
-      // Same deadband, so sitting still cannot thrash between two counts.
-      if (target > cur && want <= cur * 1.5) target = cur;
-      if (target < cur && want >= cur * 0.35) target = cur;
-    }
-    else if (want > cur * 1.5 && cur < full) target = std::min(cur * 2, full);
-    else if (want < cur * 0.35 && cur > low) target = std::max(cur / 2, low);
+    const LadderStep st = GalaxyLadderStep(ro, camT, fovDeg, fbHeight);
+    const double dx = st.dx, dy = st.dy, dz = st.dz, d = st.d;
+    const float  frac = st.frac;
+    const int    target = st.target;
+    if (offScreen(dx, dy, dz, d, (double)ro.starChunks[0].extent)) continue;      // not in the view cone
     if (target == ro.galaxyStarCount) continue;
 
     // Nearest galaxy first: it is the one whose detail you can actually see.
-    if (frac > bestFrac) { bestFrac = frac; rebuild = c.get(); rebuildTo = target; }
+    if (frac > bestFrac) { bestFrac = frac; rebuild = c; rebuildTo = target; }
   }
 
   // ── Anything you can actually see uses the ORDINARY cloud pipeline ────────
@@ -1309,10 +1375,6 @@ static void UpdateUniverseDetail(std::vector<std::unique_ptr<CloudObject>>& clou
   // galaxies look unlike milky_way. Hysteresis stops boundary flip-flop.
   // Harness gate: NEAR_PIPE=<frac> moves the switch (0 = always stand-in,
   // 9 = always the real pipeline), so the two can be compared at one distance.
-  static const float kUseRealPipeline = []{
-    const char* e = std::getenv("NEAR_PIPE");
-    return e ? (float)std::atof(e) : 0.10f;
-  }();
   // Promote at most ONE galaxy — the single one you are actually looking at
   // (largest in-cone view share). Promoting EVERY galaxy the view cone touches
   // was the playback lag: each is a ~5 ms rebuild + a full particle cloud drawn
@@ -1323,7 +1385,6 @@ static void UpdateUniverseDetail(std::vector<std::unique_ptr<CloudObject>>& clou
   // quickly; promoting late left it a chunk stand-in for a beat before the real
   // particles built ("an LOD, then the galaxy a moment later"). It is still only
   // the ONE dominant galaxy, so the cost stays bounded.
-  constexpr float kPromoteEager = 0.02f;
   // SEVERAL may be real at once: the largest few in view. It used to be the
   // single largest, because each real galaxy was a full particle cloud drawn
   // every frame. With galaxies near enough to be discs that turned each one
@@ -1334,10 +1395,10 @@ static void UpdateUniverseDetail(std::vector<std::unique_ptr<CloudObject>>& clou
   // A galaxy stays real out of view, and until it is half the size it became
   // real at, so turning the camera or drifting about the line changes nothing.
   static const int kPromoteMax = []{ const char* e = std::getenv("NEAR_PROMOTE_MAX"); return e ? std::max(1, std::atoi(e)) : 6; }();
-  const float promoteLine = std::min(kUseRealPipeline, kPromoteEager);
+  const float promoteLine = GalaxyPromoteLine();
   static std::vector<std::pair<float, CloudObject*>> wantReal;
   wantReal.clear();
-  for (auto& c : clouds) {
+  for (CloudObject* c : list) {
     if (!c) continue;
     RenderedObject& ro = c->renderedObject;
     if (!ro.isGalaxy || ro.galaxyFullStars <= 0 || ro.galaxyFullStars > 2000000) continue;
@@ -1358,8 +1419,8 @@ static void UpdateUniverseDetail(std::vector<std::unique_ptr<CloudObject>>& clou
     double d   = std::sqrt(dx*dx + dy*dy + dz*dz);
     double ang = 2.0 * std::atan2(extent, std::max(d, 1.0)) * 57.2957795;
     float  frac = (float)(ang / (double)std::max(fovDeg, 1e-6f));
-    if (c->nearPromoted) { if (frac > 0.5f * promoteLine) wantReal.push_back({frac, c.get()}); }
-    else if (frac > promoteLine && !offScreen(dx, dy, dz, d, extent)) wantReal.push_back({frac, c.get()});
+    if (c->nearPromoted) { if (frac > 0.5f * promoteLine) wantReal.push_back({frac, c}); }
+    else if (frac > promoteLine && !offScreen(dx, dy, dz, d, extent)) wantReal.push_back({frac, c});
   }
   std::sort(wantReal.begin(), wantReal.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
   if ((int)wantReal.size() > kPromoteMax) wantReal.resize((size_t)kPromoteMax);
@@ -1367,25 +1428,25 @@ static void UpdateUniverseDetail(std::vector<std::unique_ptr<CloudObject>>& clou
   // Every request is cleared here; the ones not taken ask again when drawn.
   {
     CloudObject* forCard = nullptr;
-    for (auto& c : clouds) {
+    for (CloudObject* c : list) {
       if (!c || !c->renderedObject.cardWantsReal) continue;
       c->renderedObject.cardWantsReal = false;
       if (forCard || c->simulatePhysics || c->simDirty || !c->renderedObject.isGalaxy) continue;
       bool have = false;
-      for (const auto& w : wantReal) if (w.second == c.get()) { have = true; break; }
-      if (!have) forCard = c.get();
+      for (const auto& w : wantReal) if (w.second == c) { have = true; break; }
+      if (!have) forCard = c;
     }
     if (forCard) wantReal.push_back({0.0f, forCard});
   }
   bool builtOne = false;
-  for (auto& c : clouds) {
+  for (CloudObject* c : list) {
     if (!c) continue;
     RenderedObject& ro = c->renderedObject;
     if (!ro.isGalaxy || ro.galaxyFullStars <= 0) continue;
     if (c->simulatePhysics || c->simDirty) continue;
     bool want = false;
-    for (const auto& w : wantReal) if (w.second == c.get()) { want = true; break; }
-    if (want && !c->nearPromoted && c.get() != wantReal.back().second) { if (builtOne) continue; builtOne = true; }   // one new lasting one a frame
+    for (const auto& w : wantReal) if (w.second == c) { want = true; break; }
+    if (want && !c->nearPromoted && c != wantReal.back().second) { if (builtOne) continue; builtOne = true; }   // one new lasting one a frame
     if (want != c->nearPromoted) ++gWarmPromotions;
     c->nearPromoted = want;
   }
@@ -1412,11 +1473,72 @@ static void UpdateUniverseDetail(std::vector<std::unique_ptr<CloudObject>>& clou
 // The order is a separate index list on purpose. The clouds vector itself must
 // keep its order: selection and hover encode a cloud as -(2 + i), and delete /
 // respawn / keyframes all index straight into it.
-static void BuildCloudDrawOrder(const std::vector<std::unique_ptr<CloudObject>>& clouds,
-                                const double camT[3], std::vector<int>& out)
+// Make the list of sleeping galaxies for the main view's kept far field (see
+// CloudSleep). A galaxy sleeps when it is in that field as it stands, the
+// detail ladder does not want MORE stars for it wherever the camera turns, and
+// it is too small to be asked to be real. One the ladder would thin out a rung
+// sleeps too: the far field draws no more of its points than its size allows,
+// so the thinning shows nowhere, and it is done the next time the camera moves.
+static void BuildCloudSleep(CloudSleep& s, const std::vector<std::unique_ptr<CloudObject>>& clouds,
+                            const Renderer& renderer, float fovDeg, int fbHeight)
 {
-  out.resize(clouds.size());
-  for (size_t i = 0; i < clouds.size(); ++i) out[i] = (int)i;
+  s.gen = 0; s.n = clouds.size(); s.tail = -1; s.verify = 0;
+  s.tried = renderer.farCache[0].gen;
+  s.awake.clear(); s.asleep.clear(); s.entries.clear(); s.far.clear(); s.nearAsleep.clear();
+  const Renderer::FarCache& fc = renderer.farCache[0];
+  if (!fc.valid || fc.dirty || fc.baking) return;
+  const double* camT = renderer.cameraTranslate;
+  const float promoteLine = GalaxyPromoteLine();
+  struct Far { double d2; int i; };
+  static std::vector<Far> tmp;
+  tmp.clear();
+  for (int i = 0; i < (int)clouds.size(); ++i) {
+    const CloudObject* c = clouds[(size_t)i].get();
+    bool sleeps = false;
+    if (c) {
+      const RenderedObject& ro = c->renderedObject;
+      const double dx = (c->position.x - gCamAnchor[0]) + camT[0];
+      const double dy = (c->position.y - gCamAnchor[1]) + camT[1];
+      const double dz = (c->position.z - gCamAnchor[2]) + camT[2];
+      const double d2 = dx*dx + dy*dy + dz*dz;
+      if (ro.farGen[0] == fc.gen && c->farUnchanged() && c->uniClusterKey < 0 && !c->simDirty &&
+          !ro.cardWantsReal && !ro.cardRealShown && ro.isGalaxy && ro.galaxyFullStars > 0 &&
+          ro.simulatableParticleCount() == 0 &&
+          GalaxyLadderStep(ro, camT, fovDeg, fbHeight).target <= ro.galaxyStarCount) {
+        const double ang = 2.0 * std::atan2((double)ro.starChunks[0].extent, std::max(std::sqrt(d2), 1.0)) * 57.2957795;
+        if ((float)(ang / (double)std::max(fovDeg, 1e-6f)) <= promoteLine) { sleeps = true; tmp.push_back({d2, i}); }
+      }
+    }
+    if (!sleeps) s.awake.push_back(i);
+  }
+  if (tmp.size() < 32) { s.awake.clear(); return; }      // nothing worth a second list
+  std::stable_sort(tmp.begin(), tmp.end(), [](const Far& a, const Far& b) { return a.d2 > b.d2; });
+  for (const Far& t : tmp) {
+    const CloudObject* c = clouds[(size_t)t.i].get();
+    const RenderedObject& ro = c->renderedObject;
+    s.asleep.push_back(t.i);
+    s.entries.push_back(ro.farEntry[0]);
+    const dvec3& cc = ro.starChunks[0].center;
+    s.far.push_back({c->position, cc, ro.starChunks[0].extent});
+  }
+  for (size_t k = tmp.size(); k-- > 0 && s.nearAsleep.size() < 48; ) {
+    const CloudObject* c = clouds[(size_t)tmp[k].i].get();
+    if (c->uniRecord >= 0 && c->uniIndex >= 0) s.nearAsleep.push_back(tmp[k].i);
+  }
+  s.tail = tmp.back().i;
+  s.gen  = fc.gen;
+  if (gPerf) std::fprintf(stderr, "[sleep] %zu asleep, %zu awake\n", s.asleep.size(), s.awake.size());
+}
+
+static void BuildCloudDrawOrder(const std::vector<std::unique_ptr<CloudObject>>& clouds,
+                                const double camT[3], std::vector<int>& out,
+                                const std::vector<int>* only = nullptr)
+{
+  if (only) out = *only;
+  else {
+    out.resize(clouds.size());
+    for (size_t i = 0; i < clouds.size(); ++i) out[i] = (int)i;
+  }
 
   // Harness gate: CLOUD_DRAW_SORT=0 keeps the old list order so the difference
   // can be measured headlessly.
@@ -3027,10 +3149,41 @@ int main(int argc, char** argv) {
     // BEFORE the dynamics, the scene scale and the draw below, so a slot
     // assigned this frame gets a parent, can drive the clip planes, and is
     // drawn the same frame instead of a frame late.
+    // Which galaxies have nothing to do this frame (see CloudSleep).
+    {
+      static const bool sleepOn = []{ const char* e = std::getenv("CLOUD_SLEEP"); const char* o = std::getenv("CLOUD_DRAW_SORT");
+                                      return (!e || std::atoi(e) != 0) && !(o && std::atoi(o) == 0); }();
+      if (renderer.UiPoked()) { gSleep.hold = 2; gSleep.gen = 0; gSleep.tried = 0; }
+      bool ok = sleepOn && gSleep.hold <= 0 && renderer.FarCacheHolds(0);
+      if (gSleep.hold > 0) --gSleep.hold;
+      if (ok && (gSleep.tried != renderer.farCache[0].gen || gSleep.n != clouds.size()))
+        BuildCloudSleep(gSleep, clouds, renderer, renderer.zoom,
+                        renderer.viewportHeight() > 0 ? renderer.viewportHeight() : 1080);
+      ok = ok && gSleep.gen != 0 && gSleep.gen == renderer.farCache[0].gen && gSleep.n == clouds.size();
+      // A slice of them is looked at again each frame, so one that was changed
+      // by something other than a click or a key is found within a few frames.
+      if (ok) {
+        auto still = [&](int i) {
+          const CloudObject* c = (i >= 0 && i < (int)clouds.size()) ? clouds[(size_t)i].get() : nullptr;
+          return c && c->renderedObject.farGen[0] == gSleep.gen && c->farUnchanged();
+        };
+        const size_t n = gSleep.asleep.size(), step = std::max<size_t>(32, n / 16);
+        for (size_t k = 0; k < step && ok; ++k) ok = still(gSleep.asleep[gSleep.verify++ % n]);
+        ok = ok && still(gSleep.tail);
+        if (!ok) { gSleep.gen = 0; gSleep.tried = 0; }
+      }
+      gSleep.on = ok;
+    }
+    const CloudSleep* sleepSet = gSleep.on ? &gSleep : nullptr;
     UpdateUniverseContents(physicsObjects, lineObjects, clouds, universeRecords,
-                           renderer.cameraTranslate, renderer.activeSizeExag(), renderer);
+                           renderer.cameraTranslate, renderer.activeSizeExag(), renderer, sleepSet);
     PerfMark("e0: universe contents");
-    UpdateUniverseClusters(renderer, clouds, universeRecords, renderer.cameraTranslate);
+    UpdateUniverseClusters(renderer, clouds, universeRecords, renderer.cameraTranslate,
+                           sleepSet ? &sleepSet->awake : nullptr);
+    // (a cluster made just now is a new cloud: the list no longer fits, and the
+    // loops below go back to all of them until it is made again)
+    if (gSleep.on && gSleep.n != clouds.size()) gSleep.on = false;
+    sleepSet = gSleep.on ? &gSleep : nullptr;
 
     // Multi-scale regimes (dynamics.h): who orbits whom, what the current step
     // can resolve, and the parents-first update order the analytic bodies need.
@@ -3045,7 +3198,8 @@ int main(int argc, char** argv) {
     // draw against last frame's planes (which clipped a zoomed-in surface for a
     // frame: "clouds, then the planet", and teleports during playback).
     PerfMark("f: dynamics");
-    renderer.UpdateSceneScale(physicsObjects, clouds);
+    renderer.UpdateSceneScale(physicsObjects, clouds, sleepSet ? &sleepSet->awake : nullptr,
+                              sleepSet ? &sleepSet->far : nullptr);
 
     // Physics objects + trail lines, parents first
     // With the exploration camera locked to a body, step everything first, carry
@@ -3096,18 +3250,19 @@ int main(int argc, char** argv) {
     // so the change lands this frame rather than the next.
     { vec3 cf = renderer.CameraForward();
       float fwd[3] = { cf.x, cf.y, cf.z };
+      PerfCpu pc("universe detail");
       UpdateUniverseDetail(clouds, renderer.cameraTranslate, renderer.zoom,
                            renderer.viewportHeight() > 0 ? renderer.viewportHeight() : 1080,
-                           fwd, renderer.exploreLodBehind);
+                           fwd, renderer.exploreLodBehind, sleepSet ? &sleepSet->awake : nullptr);
       renderer.warmWork += gWarmPromotions; gWarmPromotions = 0; }
 
     // Step all GPU Barnes-Hut clouds together against one shared octree so
     // separate formations gravitate on each other, then draw each cloud.
-    CloudObject::SimulateSharedForward(clouds, physData, renderer);
-    dyn::TransportRigidClouds(physicsObjects, clouds, renderer);
+    { PerfCpu pc("simulate shared"); CloudObject::SimulateSharedForward(clouds, physData, renderer); }
+    { PerfCpu pc("transport rigid"); dyn::TransportRigidClouds(physicsObjects, clouds, renderer); }
     static std::vector<int> cloudDrawOrder;
     PerfMark("i: universe detail (LOD, promotion)");
-    BuildCloudDrawOrder(clouds, renderer.cameraTranslate, cloudDrawOrder);
+
     // Pass 1 of the two-pass lens: hold FRONT-of-hole particles back (they draw in
     // pass 2, on top of the lensed result); draw the back field now.
     // A far galaxy held in this view's kept batch is passed over whole (see
@@ -3127,13 +3282,44 @@ int main(int argc, char** argv) {
       }
     };
     renderer.FarCacheBeginPass(0);
+    // The sleeping galaxies are met in one go and never looked at one by one;
+    // only when this pass really is reusing the field they sleep in.
+    const bool sleepNow = gSleep.on && gSleep.n == clouds.size() && renderer.farCacheSlot == 0 &&
+                          renderer.farCache[0].valid && !renderer.farCache[0].baking &&
+                          renderer.farCache[0].gen == gSleep.gen;
+    { PerfCpu pc("draw order sort");
+      BuildCloudDrawOrder(clouds, renderer.cameraTranslate, cloudDrawOrder, sleepNow ? &gSleep.awake : nullptr); }
+    if (sleepNow) {
+      static std::vector<int> inView;
+      renderer.FarCacheMeetAsleep(gSleep.entries, inView);
+      for (int k : inView) {
+        CloudObject* c = clouds[(size_t)gSleep.asleep[(size_t)k]].get();
+        if (c && c->renderedObject.farGen[0] == gSleep.gen)
+          renderer.FarCacheNoteInView(c->renderedObject, gSleep.entries[(size_t)k]);
+      }
+    }
+    { PerfCpu pc("cloud loop");
     for (int ci : cloudDrawOrder)
       if (!farFrozen(clouds[ci].get())) clouds[ci]->Update(renderer, physData);
+    }
     // Phase 2: every cloud's dust over every cloud's light. Order-independent
     // (light is a sum, dust a product), so two colliding clouds no longer swap
     // which one darkens the other when the camera crosses their midplane.
     PerfMark("clouds: light");
     farDustLoop(cloudDrawOrder);
+    // The dust loop's last cloud is the nearest one. When that is a sleeping
+    // galaxy it leaves its dust scale behind, as it did from inside the loop.
+    if (sleepNow && gSleep.tail >= 0 && gSleep.tail < (int)clouds.size() && clouds[(size_t)gSleep.tail]) {
+      auto dist2 = [&](int i) {
+        const dvec3& p = clouds[(size_t)i]->position;
+        const double dx = (p.x - gCamAnchor[0]) + renderer.cameraTranslate[0],
+                     dy = (p.y - gCamAnchor[1]) + renderer.cameraTranslate[1],
+                     dz = (p.z - gCamAnchor[2]) + renderer.cameraTranslate[2];
+        return dx*dx + dy*dy + dz*dz;
+      };
+      if (cloudDrawOrder.empty() || dist2(gSleep.tail) <= dist2(cloudDrawOrder.back()))
+        renderer.FarFrozenDustTail(clouds[(size_t)gSleep.tail]->renderedObject);
+    }
     renderer.FarCacheEndPass();
     PerfMark("clouds: far field + dust");
 

@@ -834,7 +834,15 @@ bool Renderer::TryFarGalaxy(RenderedObject& ro) {
 // dust-density pass if it is in view (what being batched did for it before).
 void Renderer::FarCacheNote(FarCache& fc, RenderedObject& ro, int idx) {
   ++fc.seen;
-  if (idx < 0 || idx >= (int)fc.centres.size()) return;
+  if (!FarEntryInView(fc, idx)) return;
+  if (!fc.rep) fc.rep = &ro;     // the first one in view, as the per-frame batch takes
+  fc.drawFirst.push_back(fc.first[idx]);
+  fc.drawCount.push_back(fc.count[idx]);
+  if (realisticRasterView) rimClouds.push_back(&ro);
+}
+
+bool Renderer::FarEntryInView(const FarCache& fc, int idx) const {
+  if (idx < 0 || idx >= (int)fc.centres.size()) return false;
   // In view? The test the chunk draw makes (chunkVisibility).
   const float px = (float)((fc.centres[idx].x - gCamAnchor[0]) + cameraTranslate[0]);
   const float py = (float)((fc.centres[idx].y - gCamAnchor[1]) + cameraTranslate[1]);
@@ -846,11 +854,7 @@ void Renderer::FarCacheNote(FarCache& fc, RenderedObject& ro, int idx) {
   const float d = std::max(depth, 1e-6f);
   const float tanV = std::tan(zoom * 3.14159265358979f / 180.0f * 0.5f);
   const float tanH = tanV * ((fbHeight > 0) ? (float)fbWidth / (float)fbHeight : 1.7778f);
-  if (depth < -r || std::fabs(vx) > tanH * d + r || std::fabs(vy) > tanV * d + r) return;
-  if (!fc.rep) fc.rep = &ro;     // the first one in view, as the per-frame batch takes
-  fc.drawFirst.push_back(fc.first[idx]);
-  fc.drawCount.push_back(fc.count[idx]);
-  if (realisticRasterView) rimClouds.push_back(&ro);
+  return !(depth < -r || std::fabs(vx) > tanH * d + r || std::fabs(vy) > tanV * d + r);
 }
 
 
@@ -1421,15 +1425,7 @@ void Renderer::FarCacheBeginPass(int slot) {
   FarCache& fc = farCache[slot];
   const double cam[3] = {gCamAnchor[0] - cameraTranslate[0], gCamAnchor[1] - cameraTranslate[1],
                          gCamAnchor[2] - cameraTranslate[2]};
-  bool ok = fc.valid && !fc.dirty && fc.zoom == zoom && fc.w == fbWidth && fc.h == fbHeight &&
-            fc.realistic == realisticRasterView && fc.lensCount == gLfCount &&
-            fc.farStops == farGalaxyStops;
-  if (ok) {
-    const double dx = cam[0] - fc.camPos[0], dy = cam[1] - fc.camPos[1], dz = cam[2] - fc.camPos[2];
-    if (std::sqrt(dx*dx + dy*dy + dz*dz) > kFarCacheMove * fc.nearest) ok = false;
-  }
-  // Something in the UI is held: a setting may be changing under the batch.
-  if (ok && ImGui::GetCurrentContext() && ImGui::IsAnyItemActive()) ok = false;
+  const bool ok = FarCacheHolds(slot);
   fc.seen = 0;
   fc.rep  = nullptr;
   fc.drawn = false;
@@ -1442,6 +1438,55 @@ void Renderer::FarCacheBeginPass(int slot) {
   fc.camPos[0] = cam[0]; fc.camPos[1] = cam[1]; fc.camPos[2] = cam[2];
   fc.nearest = 0.0;
   fc.recs.clear(); fc.verts.clear(); fc.centres.clear(); fc.radii.clear(); fc.first.clear(); fc.count.clear();
+}
+
+bool Renderer::UiPoked() {
+  static bool was = false;
+  if (!ImGui::GetCurrentContext()) return false;
+  bool poke = was;
+  was = ImGui::IsAnyItemActive();
+  poke = poke || was;
+  for (int b = 0; b < 3 && !poke; ++b) poke = ImGui::IsMouseClicked(b) || ImGui::IsMouseReleased(b);
+  for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END && !poke; ++k)
+    poke = ImGui::IsKeyPressed((ImGuiKey)k, false) || ImGui::IsKeyReleased((ImGuiKey)k);
+  return poke;
+}
+
+bool Renderer::FarCacheHolds(int slot) const {
+  static const bool on = []{ const char* e = std::getenv("FAR_CACHE"); return !e || std::atoi(e) != 0; }();
+  if (!on || slot < 0 || slot > 1 || rayTracerView) return false;
+  const FarCache& fc = farCache[slot];
+  const double cam[3] = {gCamAnchor[0] - cameraTranslate[0], gCamAnchor[1] - cameraTranslate[1],
+                         gCamAnchor[2] - cameraTranslate[2]};
+  bool ok = fc.valid && !fc.dirty && fc.zoom == zoom && fc.w == fbWidth && fc.h == fbHeight &&
+            fc.realistic == realisticRasterView && fc.lensCount == gLfCount &&
+            fc.farStops == farGalaxyStops;
+  if (ok) {
+    const double dx = cam[0] - fc.camPos[0], dy = cam[1] - fc.camPos[1], dz = cam[2] - fc.camPos[2];
+    if (std::sqrt(dx*dx + dy*dy + dz*dz) > kFarCacheMove * fc.nearest) ok = false;
+  }
+  // Something in the UI is held: a setting may be changing under the batch.
+  if (ok && ImGui::GetCurrentContext() && ImGui::IsAnyItemActive()) ok = false;
+  return ok;
+}
+
+void Renderer::FarCacheMeetAsleep(const std::vector<int>& entries, std::vector<int>& inView) {
+  inView.clear();
+  if (farCacheSlot < 0) return;
+  FarCache& fc = farCache[farCacheSlot];
+  fc.seen += (int)entries.size();
+  for (int k = 0; k < (int)entries.size(); ++k)
+    if (FarEntryInView(fc, entries[(size_t)k])) inView.push_back(k);
+}
+
+void Renderer::FarCacheNoteInView(RenderedObject& ro, int entry) {
+  if (farCacheSlot < 0) return;
+  FarCache& fc = farCache[farCacheSlot];
+  if (entry < 0 || entry >= (int)fc.centres.size()) return;
+  if (!fc.rep) fc.rep = &ro;
+  fc.drawFirst.push_back(fc.first[entry]);
+  fc.drawCount.push_back(fc.count[entry]);
+  if (realisticRasterView) rimClouds.push_back(&ro);
 }
 
 void Renderer::FarCacheEndPass() {
@@ -4477,7 +4522,8 @@ static std::string PrettyTexLabel(const std::string& filename) {
 // clip planes lag one frame behind a fast camera, so a zoomed-in surface was
 // clipped for a frame while its atmosphere shell still showed ("clouds, then the
 // planet") and objects appeared to teleport during animation playback.
-void Renderer::UpdateSceneScale(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds) {
+void Renderer::UpdateSceneScale(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds,
+                                const std::vector<int>* only, const std::vector<FarBody>* far) {
   // ── Adaptive near plane: 10% of the nearest object's surface distance ──
   // ── Scene scale: the nearest SURFACE, over EVERYTHING in the scene ────────
   // One rule for every project. This used to consider only physics objects,
@@ -4521,7 +4567,11 @@ void Renderer::UpdateSceneScale(std::vector<PhysicsObject>& physicsObjects, std:
       if (d < nearestSurface) { nearestSurface = d; nearestIsField = false; }
       considerForward(dx, dy, dz, orad, false);
     }
-    for (const auto& cl : clouds) {
+    const size_t nLoop = only ? only->size() : clouds.size();
+    for (size_t li = 0; li < nLoop; ++li) {
+      const size_t ci = only ? (size_t)(*only)[li] : li;
+      if (ci >= clouds.size()) continue;
+      const auto& cl = clouds[ci];
       if (!cl) continue;
       const RenderedObject& ro = cl->renderedObject;
       const double cx = (cl->position.x - gCamAnchor[0]) + cameraTranslate[0];
@@ -4550,6 +4600,17 @@ void Renderer::UpdateSceneScale(std::vector<PhysicsObject>& physicsObjects, std:
         largestFieldRad = std::max(largestFieldRad, rad);
         considerForward(dx, dy, dz, rad, true);
       }
+    }
+    // The sleeping galaxies, from the list: the same sums as the chunk above.
+    if (only && far) for (const FarBody& fb : *far) {
+      const double dx = (fb.pos.x - gCamAnchor[0]) + cameraTranslate[0] + fb.off.x;
+      const double dy = (fb.pos.y - gCamAnchor[1]) + cameraTranslate[1] + fb.off.y;
+      const double dz = (fb.pos.z - gCamAnchor[2]) + cameraTranslate[2] + fb.off.z;
+      double d = std::sqrt(dx*dx + dy*dy + dz*dz) - (double)fb.ext;
+      if (d < fb.ext * 0.25) d = fb.ext * 0.25;
+      if (d < nearestSurface) { nearestSurface = d; nearestIsField = true; }
+      largestFieldRad = std::max(largestFieldRad, (double)fb.ext);
+      considerForward(dx, dy, dz, (double)fb.ext, true);
     }
     if (nearestSurface > 1e29) nearestSurface = 3.0;   // empty scene
     // Adaptive planes. The FAR plane used to be a fixed 1e10, so with a near of

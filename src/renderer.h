@@ -325,6 +325,14 @@ public:
   bool FarKept(const RenderedObject& ro) const;   // in this view's kept batch
   bool FarFrozen(RenderedObject& ro);  // the same, and counts it as met this frame: nothing else to do for it
   void FarFrozenDustTail(RenderedObject& ro);
+  bool UiPoked();                      // a control is held or was just let go, or a button or key went down or up this frame
+  bool FarCacheHolds(int slot) const;  // a pass of this view begun now would reuse its kept field
+  // Galaxies main has put to sleep (CloudSleep in main.cpp): all counted as
+  // met in one go, and the places in the list of those in view come back.
+  void FarCacheMeetAsleep(const std::vector<int>& entries, std::vector<int>& inView);
+  void FarCacheNoteInView(RenderedObject& ro, int entry);
+  // A sleeping galaxy as the scene scale needs it: where, and how big.
+  struct FarBody { dvec3 pos, off; float ext; };
   // ── Galaxy cards: a mid-sized galaxy drawn once and shown as a picture ─────
   // A generated galaxy too big for the far batch and still well short of
   // filling the view is twenty draws over its stars every frame for a picture
@@ -416,6 +424,7 @@ private:
   void SkyFillLayer(int layer);
   void SkyDrop();
   void FarCacheNote(FarCache& fc, RenderedObject& ro, int idx);
+  bool FarEntryInView(const FarCache& fc, int idx) const;
   void PrepCloudLook(RenderedObject& ro);
   // Solid bodies drawn this frame, whose screen discs cancel the dust glow.
   // Camera-relative and in DOUBLE: an absolute world float quantises to ~1e8 AU
@@ -2130,7 +2139,9 @@ public:
   void DrawUI(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, const SceneCallbacks& cb);
   // Near/far planes + focus distance + deep-zoom forward target. Call once per
   // frame BEFORE objects draw so the clip planes never lag the camera.
-  void UpdateSceneScale(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds);
+  // only + far: look at these clouds alone, and take the rest from the list.
+  void UpdateSceneScale(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds,
+                        const std::vector<int>* only = nullptr, const std::vector<FarBody>* far = nullptr);
 
   // Draw startup modal — returns true while modal is still open
   bool DrawStartupModal();

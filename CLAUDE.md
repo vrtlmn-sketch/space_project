@@ -2113,6 +2113,45 @@ and a frame only redoes each record's camera-relative centre
   one-galaxy-at-a-time path (`FAR_BATCH=0`), while the per-frame batch draws
   the same records black. Milky Way matches all three.
 
+## Sleeping galaxies: the loops do not visit what the kept far field holds
+
+Keeping the far field took the DRAWING of far galaxies out of a frame, but every
+loop over the clouds still came to each of them: the draw order sort, the detail
+ladder, promotion, the scene scale, the contents scan, the frozen test. That is
+cost per galaxy per frame for nothing, and it is what grows when the universe
+is made denser.
+
+`CloudSleep` (`gSleep`, main.cpp) is the list of galaxies that sit unchanged in
+the MAIN view's kept field. While it stands, those loops walk `awake` only, and
+the renderer is told of the sleepers in one call (`FarCacheMeetAsleep`, then
+`FarCacheNoteInView` for the ones in view). Measured on the saved Milky Way
+view: 2010 of 2042 clouds asleep, detail 0.94 -> 0.02 ms, sort 0.47 -> 0.
+
+- **Made on the first frame a kept field is reused** (`FarCacheHolds(0)` at the
+  top of the frame), so a moving camera, which rebuilds the field every frame,
+  never pays for the list. Dropped when the field's `gen` or the cloud count
+  changes.
+- **A galaxy sleeps only if** it is in the field as it stands
+  (`farUnchanged`), the ladder does not want MORE stars for it wherever the
+  camera turns (`GalaxyLadderStep`), and it is under the promote line. One the
+  ladder would thin 128 -> 64 sleeps too: the far field draws
+  `min(count, cap)` points, so the thinning shows nowhere, and it is done the
+  next time the camera moves.
+- **Three guards against a change nobody announced:** a click, a key or a held
+  control (`Renderer::UiPoked`) puts every loop back to all clouds for two
+  frames and drops the list; a sixteenth of the sleepers is re-tested each
+  frame; and the cloud loop re-checks the field and the count after
+  `FarCacheBeginPass`, because the camera can move mid-frame.
+- What each loop still needs of a sleeper is kept on the list: its centre and
+  extent for the scene scale (`Renderer::FarBody`), the 48 nearest for the
+  contents scan, and the nearest of all for the dust loop's "last cloud leaves
+  its dust scale" upload.
+- The Cinematic View's pass and every capture use their own full order.
+  `CLOUD_SLEEP=0` turns it off.
+- **Anything new that loops the clouds every frame should take the awake list.**
+- Not per galaxy, and still every frame: `UpdateUniverseContents` works out
+  the contents of the 48 nearest galaxies again each frame (~0.9 ms).
+
 ## Distant Galaxies and Real Stars: two brightness dials, in stops
 
 Light & Exposure -> Advanced, saved in projects (`farGalaxyStops`,

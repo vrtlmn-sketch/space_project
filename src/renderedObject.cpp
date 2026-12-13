@@ -59,6 +59,8 @@ void PerfMark(const char* name) {
 }
 PerfScope::PerfScope(const char* n) : name(n), t0(0.0) { if (gPerf) { glFinish(); t0 = perfNow(); } }
 PerfScope::~PerfScope() { if (gPerf) { glFinish(); perfAdd(std::string("    ") + name, perfNow() - t0); } }
+PerfCpu::PerfCpu(const char* n) : name(n), t0(gPerf ? perfNow() : 0.0) {}
+PerfCpu::~PerfCpu() { if (gPerf) perfAdd(std::string("    ") + name, perfNow() - t0); }
 void PerfFrame() {
   if (!gPerf || ++gPerfFrames < 60) return;
   double total = 0.0;
