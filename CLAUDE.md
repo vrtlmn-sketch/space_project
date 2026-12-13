@@ -2684,6 +2684,36 @@ first frame had it too; it is not a simulation matter.
 - Measured on one first-frame still from outside: mean 20.59 off, 20.48 at
   3.5. Not measured: the frame cost, the view from inside.
 
+## A dust puff covers its star's share too (uDustShare, 2026-12-13)
+
+Dust is drawn only at stars, and a puff is one set size (about 0.35 of the
+dust scale in radius). Counted from the Milky Way's file, the dust-drawing
+stars inside one puff's footprint: 14 inside 5 kly, 5 at 5 to 10, 1.6 at 10 to
+20, under 1 past 20. And only some carry dust: every star on an arm's edge,
+about one in thirteen elsewhere. So past the middle each puff stood alone: rows
+of equal dots ("a contrail"), each too small to show any of the Filaments
+pattern, whose cell is 1.25 of the dust scale.
+
+- In the dust pass a puff is at least `DUST_SHARE` (default **1**, 0 = off)
+  gaps wide, the gap being to the next star that CARRIES dust: `aSpacing`
+  (the glow's attribute 9) over the square root of the carrying share, which
+  is 1 on an arm's edge and worked out from Coverage elsewhere. The same dust
+  over the larger area (`vDust /= g*g`); `DUST_SHARE_MAX` (6) caps the growth.
+- **Join copies fade out where a puff is widened** (g 1.15 to 1.8). That is
+  what pays for it: measured with a moving camera, the dust pass 16.1 ->
+  16.9 ms.
+- At 1 the mid-disc dot rows dissolve into faint soft dust and an arm-edge
+  puff barely changes. Above 1 it loses detail (the user's words); they picked
+  1 by eye.
+- Tried first and taken out: always-on rods along the rotation (long shapes
+  spinning in the middle, and slower), and pushing the shared pattern about
+  with a slow field plus a regional level (random slabs over the bulge, dust
+  12% thinner, and it did nothing for the dots).
+- **Patch Size is the wrong test for dotted lanes.** It only decides which
+  stars carry dust away from an arm's edge; the arm-edge lane does not go
+  through it.
+- Stand-ins and clouds under 2000 stars have no spacing and are unchanged.
+
 ## Accretion disk = a cloud
 
 `templates/formations/accretion_disk_30k.json` (spawn it onto a hole): thin

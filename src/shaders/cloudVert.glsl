@@ -22,6 +22,7 @@ layout (location = 7) in vec4 aDustA;
 layout (location = 9) in float aSpacing;  // how far apart the stars are around this one (the radius that holds one); 0 = not measured
 layout (location = 8) in vec4 aDustB;
 uniform float uDustLive;
+uniform vec2  uDustShare;         // x: a dust puff is at least this many gaps between dust-carrying stars wide (0 = its set size), y: the most it may grow
 uniform vec4  uDustMix;           // x = the second anchor's share, z = how wide a scattered patch is spread
 uniform int uExplicit;
 
@@ -869,6 +870,23 @@ void main() {
       // the edge. Only as far as the cloud is flat: a round one has no lanes.
       vDustThin    = uLaneThin * (1.0 - (frozen ? uWeaveAxis.w : uDustAxisQ));
       gl_PointSize = max(gl_PointSize * (1.0 - 0.5 * vDustThin), 1.0);
+      // A puff covers its star's share of the cloud. A puff is a set size,
+      // and past the middle of a galaxy the stars that carry dust are further
+      // apart than that: each puff then stood alone, and a lane was a row of
+      // equal dots, too small to show any of the shared pattern. So a puff is
+      // at least as wide as the gap to the next star that carries dust (all
+      // of them along an arm's edge, the pattern's share elsewhere), with the
+      // same dust over the larger area. Where stars are close nothing changes.
+      if (frozen && uDustShare.x > 0.0 && aSpacing > 0.0) {
+        float thrG  = 0.85 - clamp(uDustCoverage, 0.0, 1.0) * 0.7;
+        float fracG = clamp(1.0 / (1.0 + exp(1.7 * (thrG - 0.45) / 0.13)), 0.03, 1.0);   // about the share of stars the pattern gives dust to
+        float frac  = mix(1.0, fracG, clamp((laneW - laneE) / max(0.5 * laneW, 1e-4), 0.0, 1.0));
+        float need  = 2.0 * uDustShare.x * aSpacing / sqrt(frac) * uProj[1][1] / gl_Position.w * (uViewportH * 0.5) * ps;
+        float g     = clamp(min(need, 0.25 * uViewportH * ps) / gl_PointSize, 1.0, max(uDustShare.y, 1.0));
+        if (uDustCopy > 0) vDust *= 1.0 - smoothstep(1.15, 1.8, g);   // a widened puff reaches its neighbours itself: no copies to join them
+        gl_PointSize *= g;
+        vDust /= g * g;
+      }
       // ── Filaments ──────────────────────────────────────────────────────────
       // Each puff used to be carved by its own noise, so nothing could be
       // larger or longer than one puff: a galaxy's dust was a scatter of round

@@ -1571,6 +1571,15 @@ void RenderedObject::setCloudPlacementUniforms(const double cameraTranslate[3])
     const bool live = dustLive && !isStarfield && anchorVbo[0] != 0 && anchorVbo[1] != 0;
     GLint l = ulocCached(program, "uDustLive"); if (l >= 0) glUniform1f(l, live ? 1.0f : 0.0f);
     l = ulocCached(program, "uDustMix");        if (l >= 0) glUniform4f(l, live ? dustMix : 0.0f, 0.0f, dustWide, dustLong);
+    // A dust puff covers its star's share (cloudVert, uDustShare). The
+    // spacing is of ALL the stars; dust is drawn from the first softRef.
+    static const float shareK = []{ const char* e = std::getenv("DUST_SHARE");     return e ? (float)std::atof(e) : 1.0f; }();   // 0 = every puff its set size
+    static const float shareM = []{ const char* e = std::getenv("DUST_SHARE_MAX"); return e ? (float)std::atof(e) : 6.0f; }();
+    const double nAll = (double)std::max(1, starCount());
+    const double nDst = (softRef > 0 && (double)softRef < nAll) ? (double)softRef : nAll;
+    const double qd   = std::clamp((double)dustAxisQ, 0.0, 1.0);
+    l = ulocCached(program, "uDustShare");
+    if (l >= 0) glUniform2f(l, isStarfield ? 0.0f : shareK * (float)std::pow(nAll / nDst, 1.0 / 3.0 + (1.0 - qd) / 6.0), shareM);
   }
   double ox = (coordinates.x - gCamAnchor[0]) + cameraTranslate[0];
   double oy = (coordinates.y - gCamAnchor[1]) + cameraTranslate[1];
