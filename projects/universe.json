@@ -486,7 +486,7 @@
         "zoom": 1.0425719665363431e-05
       }
     ],
-    "cineSSAA": 1.5,
+    "cineSSAA": 1.0,
     "cinematicFullscreen": true,
     "cinematicRaster": true,
     "cinematicViewEnabled": true,

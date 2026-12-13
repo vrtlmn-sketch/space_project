@@ -98,6 +98,7 @@ uniform float uGasStrength;        // glowing-gas emission near hot stars (0 = o
 // position) rendered as reddened Beer-Lambert extinction. Thin dust warms the
 // light (brown), thicker → deep red, thick → black. Same field, same sliders.
 uniform float uDustStrength;   // overall dust amount
+uniform float uDustDepth;      // optical depth of one full dust sprite (cloudFrag)
 uniform float uDustReddening;  // warm→red tilt
 uniform float uDustCoverage;   // how much of the field is dusty (fills the lanes)
 uniform float uDustContrast;   // sharpens lanes / packs dust into dense cores
@@ -1181,6 +1182,9 @@ void main() {
   if (uDustMapOn != 0 && uCloudPass == 1 && gl_PointSize > 0.0 && gl_Position.w > 1e-6) {
     vec2  uv = (gl_Position.xy / gl_Position.w * 0.5 + 0.5) * uDustMapScale;
     float dd = textureLod(uDustMap, uv, 0.0).r;
+    // 2 = the map is the dust as drawn, what it lets through: red is dimmed
+    // by exp(-depth) and nothing else, so the depth is read back from it.
+    if (uDustMapOn == 2) dd = -log(max(dd, 1e-5)) / max(uDustStrength * uDustDepth, 1e-6);
     if (!(uFrontSel == 2 && knot <= 0.0))
       vDistGain *= mix(1.0, exp(-uDustHide * dd), 1.0 - uDustAxisQ);
   }

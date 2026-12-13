@@ -10075,7 +10075,9 @@ void Renderer::DrawPipWindow() {
   if (pipColorTex == 0) return;
 
   ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar;
-  ImGui::Begin("Cinematic View", nullptr, flags);
+  // Hidden behind another tab or collapsed, nothing of it is on screen, and
+  // the pass that fills it is skipped from the next frame on (main.cpp).
+  pipVisible = ImGui::Begin("Cinematic View", nullptr, flags);
 
   // ── View source: Freecam or a spawned camera ──
   if (secondaryCameraSource >= (int)sceneCameras.size()) secondaryCameraSource = -1;

@@ -3656,6 +3656,9 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
   // views are untouched. Without this a distant promoted or hand-made cloud
   // rendered as a stack of 8px+ lobes — a bloated ball, the same bug the chunk
   // path already had fixed.
+  // How much of the view the cloud takes up: 1 = its radius is the view's
+  // height, and anything the camera is inside of counts as filling it.
+  float cloudViewShare = 0.0f;
   if (!isStarfield) {
     GLint spLoc = ulocCached(program, "uChunkScreenPx");
     if (spLoc >= 0) {
@@ -3669,6 +3672,8 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
           float tanV = std::tan(fovDeg * 3.14159265358979f / 180.0f * 0.5f);
           screenPx = cloudBoundRadius / (tanV * depth) * 0.5f * (float)fbHeight;
         }
+        cloudViewShare = (px*px + py*py + pz*pz <= cloudBoundRadius * cloudBoundRadius) ? 1e9f
+                       : (fbHeight > 0 ? screenPx / (float)fbHeight : 0.0f);
       }
       // 0 = inactive (camera inside/behind the cloud, or radius unknown).
       glUniform1f(spLoc, screenPx);
@@ -3730,6 +3735,117 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     { static const float mp = []{ const char* e = std::getenv("MIN_PT"); return e ? (float)std::atof(e) : 3.2f; }();
       GLint ml = ulocCached(program, "uMinPt"); if (ml >= 0) glUniform1f(ml, mp); }
 
+    // The soft passes (glow, gas, dust) are where nearly all the pixels go,
+    // and none of them holds detail a pixel wide. A cloud that takes up a
+    // good part of the view draws them into a smaller target and lays the
+    // result over the scene in one step; the star points stay at full size.
+    // The target is three quarters of the VIEW's size, so under supersampling
+    // it is a smaller share of the buffer, and a view already drawn small
+    // (exploration) gets none. Scene depth is copied down, so a planet in
+    // front still hides what is behind it.
+    struct LowRes { GLuint fbo = 0, light = 0, dust = 0, depth = 0, prog = 0, vao = 0; int W = 0, H = 0; GLint depthFmt = 0; };
+    static LowRes lr;
+    static const float lowEnv = []{ const char* e = std::getenv("CLOUD_LOWRES"); return e ? (float)std::atof(e) : -1.0f; }();
+    const float lowK = (lowEnv >= 0.0f) ? lowEnv : std::clamp(0.75f / std::max(cinePixelScale, 1e-3f), 0.5f, 1.0f);
+    GLint prevFbo = 0, prevVp[4] = {0, 0, 0, 0};
+    GLfloat prevClear[4] = {0, 0, 0, 0};
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prevFbo);
+    glGetIntegerv(GL_VIEWPORT, prevVp);
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClear);
+    // Not with a black hole bending the picture: the bent sprites are sized
+    // by the height they are drawn at and come out differently when small.
+    bool low = !isStarfield && lowK < 0.999f && cloudViewShare > 0.10f && prevFbo != 0 && gLfCount == 0;
+    GLint sceneDepthFmt = 0;
+    if (low) {
+      GLint type = GL_NONE, name = 0;
+      glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &type);
+      if (type != GL_NONE) glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &name);
+      if (type == GL_TEXTURE)           glGetTextureLevelParameteriv((GLuint)name, 0, GL_TEXTURE_INTERNAL_FORMAT, &sceneDepthFmt);
+      else if (type == GL_RENDERBUFFER) glGetNamedRenderbufferParameteriv((GLuint)name, GL_RENDERBUFFER_INTERNAL_FORMAT, &sceneDepthFmt);
+      if (sceneDepthFmt == 0) low = false;
+    }
+    static const float lowEnvL = []{ const char* e = std::getenv("CLOUD_LOWRES_L"); return e ? (float)std::atof(e) : -1.0f; }();
+    // The glow and the gas are the softest of them and go a third smaller still.
+    const float lowKL = (lowEnvL >= 0.0f) ? lowEnvL : lowK * 0.67f;
+    int lw = 1, lh = 1, lowDepthW = 0, lowDepthH = 0;
+    float lowKNow = 1.0f;
+    // Start drawing into the small target: `dustTarget` picks which of its two
+    // pictures (the dust's is kept for the star points to read afterwards).
+    auto lowBegin = [&](bool dustTarget) {
+      lowKNow = dustTarget ? lowK : lowKL;
+      lw = std::max(1, (int)std::lround((float)prevVp[2] * lowKNow));
+      lh = std::max(1, (int)std::lround((float)prevVp[3] * lowKNow));
+      if (!lr.fbo) {
+        glGenFramebuffers(1, &lr.fbo);
+        glGenTextures(1, &lr.light); glGenTextures(1, &lr.dust); glGenTextures(1, &lr.depth);
+        glGenVertexArrays(1, &lr.vao);
+        const char* vsrc = "#version 460 core\nout vec2 vUV;\nvoid main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); vUV = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }\n";
+        const char* fsrc = "#version 460 core\nin vec2 vUV;\nout vec4 FragColor;\nuniform sampler2D uTex;\nuniform vec2 uScale;\nuniform vec2 uMax;\nvoid main(){ FragColor = vec4(texture(uTex, min(vUV * uScale, uMax)).rgb, 1.0); }\n";
+        const GLuint vs = glCreateShader(GL_VERTEX_SHADER), fs = glCreateShader(GL_FRAGMENT_SHADER);
+        glShaderSource(vs, 1, &vsrc, nullptr); glCompileShader(vs);
+        glShaderSource(fs, 1, &fsrc, nullptr); glCompileShader(fs);
+        lr.prog = glCreateProgram(); glAttachShader(lr.prog, vs); glAttachShader(lr.prog, fs); glLinkProgram(lr.prog);
+        glDeleteShader(vs); glDeleteShader(fs);
+      }
+      if (lw > lr.W || lh > lr.H || lr.depthFmt != sceneDepthFmt) {
+        lr.W = std::max(lr.W, lw); lr.H = std::max(lr.H, lh); lr.depthFmt = sceneDepthFmt;
+        for (GLuint t : {lr.light, lr.dust}) {
+          glBindTexture(GL_TEXTURE_2D, t);
+          glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, lr.W, lr.H, 0, GL_RGBA, GL_FLOAT, nullptr);
+          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
+        glBindTexture(GL_TEXTURE_2D, lr.depth);
+        glTexImage2D(GL_TEXTURE_2D, 0, sceneDepthFmt, lr.W, lr.H, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        lowDepthW = lowDepthH = 0;
+      }
+      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, lr.fbo);
+      glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dustTarget ? lr.dust : lr.light, 0);
+      glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, lr.depth, 0);
+      if (lowDepthW != lw || lowDepthH != lh) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)prevFbo);
+        glBlitFramebuffer(prevVp[0], prevVp[1], prevVp[0] + prevVp[2], prevVp[1] + prevVp[3], 0, 0, lw, lh, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+        lowDepthW = lw; lowDepthH = lh;
+      }
+      glViewport(0, 0, lw, lh);
+      const float cv = dustTarget ? 1.0f : 0.0f;
+      glClearColor(cv, cv, cv, 1.0f);
+      glClear(GL_COLOR_BUFFER_BIT);
+      glClearColor(prevClear[0], prevClear[1], prevClear[2], prevClear[3]);
+      glUniform1f(ulocCached(program, "uCinePixelScale"), 1.0f);
+      glUniform1f(ulocCached(program, "uViewportH"), (float)lh);
+      glUniform1f(ulocCached(program, "uFwScale"), lowKNow);   // keep the detail the full-size picture would have
+    };
+    // Back to the scene, and lay the small picture over it: added for light,
+    // multiplied for dust.
+    auto lowEnd = [&](bool dustTarget) {
+      glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFbo);
+      glViewport(prevVp[0], prevVp[1], prevVp[2], prevVp[3]);
+      const GLboolean hadDepth = glIsEnabled(GL_DEPTH_TEST);
+      glDisable(GL_DEPTH_TEST);
+      glUseProgram(lr.prog);
+      glActiveTexture(GL_TEXTURE10);
+      glBindTexture(GL_TEXTURE_2D, dustTarget ? lr.dust : lr.light);
+      glActiveTexture(GL_TEXTURE0);
+      glUniform1i(glGetUniformLocation(lr.prog, "uTex"), 10);
+      glUniform2f(glGetUniformLocation(lr.prog, "uScale"), (float)lw / (float)lr.W, (float)lh / (float)lr.H);
+      glUniform2f(glGetUniformLocation(lr.prog, "uMax"), ((float)lw - 0.5f) / (float)lr.W, ((float)lh - 0.5f) / (float)lr.H);
+      if (dustTarget) glBlendFunc(GL_ZERO, GL_SRC_COLOR); else glBlendFunc(GL_ONE, GL_ONE);
+      glBindVertexArray(lr.vao);
+      glDrawArrays(GL_TRIANGLES, 0, 3);
+      glBindVertexArray(vao);
+      glUseProgram(program);
+      if (hadDepth) glEnable(GL_DEPTH_TEST);
+      glUniform1f(ulocCached(program, "uCinePixelScale"), cinePixelScale);
+      glUniform1f(ulocCached(program, "uViewportH"), (float)fbHeight);
+      glUniform1f(ulocCached(program, "uFwScale"), 1.0f);
+    };
+
     // 0. Where this cloud's dust lies on screen, for the star points drawn
     //    over it to read.
     //    A star cannot tell from its own place that a neighbour's dust covers
@@ -3743,7 +3859,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     // are darkened by the dust itself. So it is made in the dust phase.
     const bool dustMap = drawDust && frontSplit && !isStarfield && hideEnv > 0.0f && dustAxisQ < 0.85f;
     glUniform1i(ulocCached(program, "uDustMapOn"), 0);
-    if (dustMap) {
+    if (dustMap && !low) {
       static GLuint mapFbo = 0, mapTex = 0;
       static int    mapW = 0, mapH = 0;
       const int mw = std::max(1, fbWidth / 2), mh = std::max(1, fbHeight / 2);
@@ -3759,11 +3875,6 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glBindTexture(GL_TEXTURE_2D, 0);
       }
-      GLint prevFbo = 0, prevVp[4] = {0, 0, 0, 0};
-      GLfloat prevClear[4] = {0, 0, 0, 0};
-      glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prevFbo);
-      glGetIntegerv(GL_VIEWPORT, prevVp);
-      glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClear);
       glBindFramebuffer(GL_FRAMEBUFFER, mapFbo);
       glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, mapTex, 0);
       glViewport(0, 0, mw, mh);
@@ -3805,6 +3916,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     if (drawLight) {
       glBlendFunc(GL_ONE, GL_ONE);
       if (passLoc >= 0) glUniform1i(passLoc, 0);
+      if (low) lowBegin(false);
       if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
       else {
         glDrawArrays(GL_POINTS, 0, nStars);
@@ -3824,6 +3936,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
         else             glDrawArrays(GL_POINTS, 0, nStars);
       }
+      if (low) lowEnd(false);
 
       // 3. Star cores — the resolved (bright) individual stars only. With
       //    Stars in Front, the ones on the camera's side of the dust wait and
@@ -3843,6 +3956,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     //    light so bright stars still show through the gaps. In the two-phase
     //    scene draw this runs in a separate call, after EVERY cloud's light.
     if (drawDust) {
+      if (low) lowBegin(true);
       glBlendFunc(GL_ZERO, GL_SRC_COLOR);
       if (passLoc >= 0) glUniform1i(passLoc, 3);
       if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
@@ -3861,17 +3975,38 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         }
       }
 
+      if (low) {
+        lowEnd(true);
+        // The star points drawn over the dust read how much of it lies at
+        // their own spot from the dust's picture (cloudVert, uDustMap).
+        if (dustMap) {
+          glActiveTexture(GL_TEXTURE9);
+          glBindTexture(GL_TEXTURE_2D, lr.dust);
+          glActiveTexture(GL_TEXTURE0);
+          glUniform1i(ulocCached(program, "uDustMap"), 9);
+          glUniform2f(ulocCached(program, "uDustMapScale"), (float)lw / (float)lr.W, (float)lh / (float)lr.H);
+          glUniform1f(ulocCached(program, "uDustHide"), hideEnv);
+          glUniform1i(ulocCached(program, "uDustMapOn"), 2);
+        }
+      }
       // The gas seeded along arm edges, over the dust lane it sits beside.
       if (cineGasStrength > 0.0f && !isStarfield) {
+        if (low) lowBegin(false);
         glBlendFunc(GL_ONE, GL_ONE);
         if (passLoc >= 0) glUniform1i(passLoc, 4);
         glUniform1i(ulocCached(program, "uGasSel"), 2);
         glDrawArrays(GL_POINTS, 0, nStars);
         glUniform1i(ulocCached(program, "uGasSel"), 0);
+        if (low) lowEnd(false);
       }
 
       // The bulge's glow on the camera's side of the dust, over it (cloudVert,
       // Core Glow). The draw holds only the few wide sprites of the bulge.
+      // Drawn straight onto the scene even when the rest is drawn small: each
+      // sprite adds a sliver to a middle that is already bright, and the
+      // scene's 16-bit floats round part of every sliver away. Summed apart
+      // from the scene first, none of it is lost, and the middle came out 8%
+      // brighter, enough to pull the exposure of the whole picture down.
       if (cineCoreGlow > 0.0f && !isStarfield) {
         glBlendFunc(GL_ONE, GL_ONE);
         if (passLoc >= 0) glUniform1i(passLoc, 0);

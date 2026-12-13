@@ -3178,6 +3178,14 @@ int main(int argc, char** argv) {
       c->renderedObject.uploadRenderMode(c->renderMode);
       renderer.UploadCloudLook(c->renderedObject);
     };
+    // A far galaxy is skipped or put in the batch before any of its uploads,
+    // as CloudObject::Update does: there are thousands, and the uploads are
+    // some forty calls each for a galaxy that then draws nothing of its own.
+    auto drawCloudRO = [&](CloudObject* c){
+      if (renderer.TryFarGalaxy(c->renderedObject)) return;
+      uploadCloudRO(c);
+      renderer.Draw(c->renderedObject);
+    };
 
     // ── Recording: capture the SECONDARY-view camera (freecam or a spawned
     // camera) as an RT frame, independent of the primary view. Re-accumulate
@@ -3205,7 +3213,7 @@ int main(int argc, char** argv) {
         // the RECORD camera (BeginRecordCamera swaps it in).
         static std::vector<int> recOrder;
         BuildCloudDrawOrder(clouds, renderer.cameraTranslate, recOrder);
-        for (int ci : recOrder) { uploadCloudRO(clouds[ci].get()); renderer.Draw(clouds[ci]->renderedObject); }
+        for (int ci : recOrder) drawCloudRO(clouds[ci].get());
         for (int ci : recOrder) renderer.DrawCloudDust(clouds[ci]->renderedObject);
         for (auto& obj : physicsObjects) {
           renderer.DrawAtmosphere(obj);
@@ -3268,7 +3276,7 @@ int main(int argc, char** argv) {
       // Same far-to-near order as the live view and recordings (see above).
       static std::vector<int> snapOrder;
       BuildCloudDrawOrder(clouds, renderer.cameraTranslate, snapOrder);
-      for (int ci : snapOrder) { uploadCloudRO(clouds[ci].get()); renderer.Draw(clouds[ci]->renderedObject); }
+      for (int ci : snapOrder) drawCloudRO(clouds[ci].get());
       for (int ci : snapOrder) renderer.DrawCloudDust(clouds[ci]->renderedObject);
       for (auto& obj : physicsObjects) {
         renderer.DrawAtmosphere(obj);
@@ -3653,7 +3661,7 @@ int main(int argc, char** argv) {
                                      RtObjectType(o.shaderType), o.data.velocity, o.data.color);
         std::vector<int> cmpOrder;
         BuildCloudDrawOrder(clouds, renderer.cameraTranslate, cmpOrder);
-        for (int ci : cmpOrder) { uploadCloudRO(clouds[ci].get()); renderer.Draw(clouds[ci]->renderedObject); }
+        for (int ci : cmpOrder) drawCloudRO(clouds[ci].get());
         for (int ci : cmpOrder) renderer.DrawCloudDust(clouds[ci]->renderedObject);
         for (auto& obj : physicsObjects) {
           renderer.DrawAtmosphere(obj);
@@ -3834,7 +3842,7 @@ cp.planetsPerSystem = 4;
     // ── Secondary (PiP) render pass ─────────────────────────────────────────
     // Renders the OTHER view (rasterizer or raytracer) into the PiP FBO.
     // BeginSecondaryPass flips rayTracerView and binds the FBO.
-    if (!renderer.exploring()) {
+    if (!renderer.exploring() && renderer.pipVisible) {
     renderer.BeginSecondaryPass();
     computeLensFraming(renderer.GetFbHeight());   // lens framing for the SECONDARY (cinematic) camera
 
@@ -3854,7 +3862,7 @@ cp.planetsPerSystem = 4;
       grid->Update(renderer, physData);
     static std::vector<int> secOrder;
     BuildCloudDrawOrder(clouds, renderer.cameraTranslate, secOrder);
-    for (int ci : secOrder) { uploadCloudRO(clouds[ci].get()); renderer.Draw(clouds[ci]->renderedObject); }
+    for (int ci : secOrder) drawCloudRO(clouds[ci].get());
     for (int ci : secOrder) renderer.DrawCloudDust(clouds[ci]->renderedObject);
     for (auto& obj : physicsObjects) {
       renderer.DrawAtmosphere(obj);
@@ -3906,7 +3914,7 @@ cp.planetsPerSystem = 4;
       }
       static std::vector<int> prevOrder;
       BuildCloudDrawOrder(clouds, renderer.cameraTranslate, prevOrder);
-      for (int ci : prevOrder) { uploadCloudRO(clouds[ci].get()); renderer.Draw(clouds[ci]->renderedObject); }
+      for (int ci : prevOrder) drawCloudRO(clouds[ci].get());
       for (int ci : prevOrder) renderer.DrawCloudDust(clouds[ci]->renderedObject);
       for (auto& obj : physicsObjects) {
         renderer.DrawAtmosphere(obj);

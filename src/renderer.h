@@ -625,6 +625,9 @@ private:
   // ── PiP (Picture-in-Picture) secondary view FBO ──
   GLuint pipFBO{0};
   GLuint pipColorTex{0};
+public:
+  bool pipVisible = true;   // the Cinematic View window showed its contents last frame
+private:
   GLuint pipDepthRBO{0};
   int    pipWidth{0}, pipHeight{0};
 
@@ -1866,7 +1869,7 @@ public:
     std::strncpy(imagePathBuf, path, sizeof(imagePathBuf) - 1);
     imagePathBuf[sizeof(imagePathBuf) - 1] = '\0';
   }
-  float cineSSAA{1.5f};                      // supersample factor for the Performant view (1 = off) — anti-flicker
+  float cineSSAA{1.0f};                      // supersample factor for the Performant view (1 = off) — anti-flicker
 
   // Public spawn/grid forms (accessed from main.cpp)
   SpawnFormState spawnForm{};

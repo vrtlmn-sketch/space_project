@@ -19986,7 +19986,7 @@
     "camZ": 3.3419904808634118,
     "camZoom": 45.0,
     "cameraKeyframes": [],
-    "cineSSAA": 1.5,
+    "cineSSAA": 1.0,
     "cinematicFullscreen": true,
     "cinematicRaster": true,
     "cinematicViewEnabled": true,

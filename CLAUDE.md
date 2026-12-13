@@ -2040,6 +2040,52 @@ universe (absent = 0); the volumetric Nebula objects are separate and remain.
 status, known bugs, and the agreed next step. Read it before touching universe
 generation.
 
+## A large cloud's soft passes are drawn SMALL and laid over the scene
+
+Glow, gas and dust (and their Join copies) are where nearly every pixel of a
+galaxy goes: about twenty sprite draws, each pixel running noise. Measured from
+the Milky Way project's saved view on the Renoir iGPU: 49 ms a frame with them
+drawn straight into the scene, 25 ms drawn small (both at supersampling 1.5).
+
+`renderCloud` (the `LowRes` block) draws them into a shared smaller target and
+lays the result over the scene in one step: added for light, multiplied for
+dust. Dust is at 0.75 of the VIEW's size, glow and gas a third smaller again.
+Star points, grain and hosted stars stay at full size. Scene depth is blitted
+down, so a planet in front still hides them. `CLOUD_LOWRES=<k>` /
+`CLOUD_LOWRES_L=<k>` set the two scales (share of the buffer); 1 = off.
+
+- **Only a cloud filling over 10% of the view height, or one the camera is
+  inside.** A small cloud would pay three full-screen composites for nothing.
+- **Not with a black hole lens in the scene** (`gLfCount > 0`): the bent
+  sprites are sized by the height they are drawn at and blackhole.json came out
+  visibly different. It is byte-identical with the gate.
+- **The bulge glow over the dust is drawn straight onto the scene.** Summed in
+  its own target first it came out brighter (the scene's 16-bit floats round
+  part of each faint sprite away when added to an already bright middle), the
+  centre rose 8%, and auto exposure pulled the WHOLE picture down 6%. Found by
+  bisecting the passes; a mean alone only said "dimmer".
+- **Torn Edges' pixel filter is told the scale** (`uFwScale`), so it keeps the
+  detail the full-size picture would have.
+- **The separate dust-map pre-pass is gone on this path.** Star points over the
+  dust read the dust picture itself (`uDustMapOn == 2`): its red channel is
+  dimmed by exp(-depth) and nothing else (`dustExtTilt` leaves red at 1), so the
+  depth is `-log(red) / (uDustStrength * uDustDepth)`. A cloud not on the small
+  path still draws the old map.
+- The measured result against drawing directly, same view: no pixel over 24
+  levels apart, mean 23.89 both.
+
+**Where the rest of a frame goes** (same view, the galaxy's own passes removed):
+about 19 ms, of which the 2000-galaxy universe is ~13 ms of per-galaxy CPU and
+draw calls and the second (Cinematic View) pass ~4.5 ms. Post processing is
+1-2 ms. The second pass is skipped while its window is hidden (`pipVisible`).
+Batching far galaxies in the plain view was tried and bought nothing.
+
+**Supersampling is OFF by default** (`cineSSAA` 1.0, 2026-12-13, at the user's
+request; every project file was set to 1.0). It cost 2.25x the galaxy's pixels
+for a difference the user could not see, and at 1.5 a view with a lit planet in
+front of the galaxy came out about 45% DARKER than the same view at 1.0 or in a
+Snap (untraced; it is in the exposure, not in the passes above).
+
 ## Sprite sizes are a FRACTION OF RENDER HEIGHT, not absolute pixels
 
 Brightness in this renderer comes from sprites OVERLAPPING (see "Light falls off

@@ -931,7 +931,7 @@ ProjectData ProjectSerializer::Load(const std::string& path)
     st.dustPhaseG         = s.value("dustPhaseG",         0.05f);
     st.dustSkinDepth      = s.value("dustSkinDepth",      8.0f);
     st.dustSkinContrast   = s.value("dustSkinContrast",   SceneSettings{}.dustSkinContrast);
-    st.cineSSAA           = s.value("cineSSAA",           1.5f);
+    st.cineSSAA           = s.value("cineSSAA",           SceneSettings{}.cineSSAA);
     st.dustDetail         = s.value("dustDetail",         SceneSettings{}.dustDetail);
 
     // Simulation

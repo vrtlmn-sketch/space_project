@@ -343,7 +343,7 @@ struct SceneSettings {
   float dustPhaseG{0.05f};
   float dustSkinDepth{8.0f};
   float dustSkinContrast{6.5f};
-  float cineSSAA{1.5f};
+  float cineSSAA{1.0f};
   int   dustDetail{14000};
 
   // Simulation

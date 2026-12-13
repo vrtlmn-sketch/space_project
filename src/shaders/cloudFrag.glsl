@@ -49,6 +49,7 @@ in float vDust;             // dust density at this particle (0 = not dusty)
 uniform int   uGasSel;
 uniform float uDustWeave;      // Filaments look (0 = each puff its own shape)
 uniform float uDustTear;       // Torn Edges look
+uniform float uFwScale;        // pixel size of this target against the full-size picture (0 or 1 = the same)
 uniform float uPointSharp;     // Sharp Points look
 flat in float vGasW;
 flat in float vDustThin;
@@ -253,10 +254,14 @@ void main() {
             // Carve this sprite with FBM (seeded per sprite) into a wisp with a
             // soft edge — not a smooth disc. Many overlap into cloud volumes.
             float env  = smoothstep(1.0, 0.1, r2);             // round envelope
-            float n    = fbm2(lfCoord * 3.8 + vSeed);    // per-sprite billow
             // Low floor → the noise carves the shape (irregular wisp), not the
             // circle, so even an isolated puff never reads as a red disc.
-            float dens = smoothstep(0.34, 0.82, env * (0.18 + 0.95 * n));
+            // With Filaments at full the result below replaces it outright.
+            float dens = 0.0;
+            if (uDustWeave < 1.0) {
+                float n = fbm2(lfCoord * 3.8 + vSeed);    // per-sprite billow
+                dens = smoothstep(0.34, 0.82, env * (0.18 + 0.95 * n));
+            }
             float veil = 0.0;
             // Filaments: the puff is only a soft window, and what it shows is
             // the cloud's one shared pattern. Overlapping puffs add up to that
@@ -279,7 +284,7 @@ void main() {
                 // a fade. Detail finer than a pixel is left out: it would
                 // only shimmer.
                 if (uDustTear > 0.0) {
-                    float fw = length(fwidth(pv)) * 3.7;
+                    float fw = length(fwidth(pv)) * 3.7 * (uFwScale > 0.0 ? uFwScale : 1.0);
                     float hf = (vnoise3(pv * 3.7 + 2.3) - 0.5) * (1.0 - smoothstep(0.35, 0.9, fw))
                              + 0.5 * (vnoise3(pv * 8.3 + 5.9) - 0.5) * (1.0 - smoothstep(0.35, 0.9, fw * 2.24));
                     pat += 0.46 * uDustTear * hf;
@@ -332,7 +337,7 @@ void main() {
             // filaments, additive. H-alpha pink/red with a cooler blue hint from
             // the ionising star — brightest where hot stars cluster.
             float env  = smoothstep(1.0, 0.05, r2);
-            float n    = fbm2_lite(lfCoord * 3.0 + vSeed);
+            float n    = (uDustWeave < 1.0) ? fbm2_lite(lfCoord * 3.0 + vSeed) : 0.0;
             // Filaments: carved from the cloud's shared pattern, as the dust
             // is, so gas sprites side by side join into one ragged patch.
             if (uDustWeave > 0.0)
