@@ -56,6 +56,8 @@ static std::unique_ptr<CloudObject> buildCloudFromData(const CloudData& cd,
       vec3{cd.sizeX, cd.sizeY, cd.sizeZ});
   }
   cloud->formationFile      = cd.formationFile;   // keep bare filename, not full path
+  if (cd.softRef > 0)    cloud->renderedObject.softRef    = cd.softRef;      // else what its formation file says
+  if (cd.lightCount > 0) cloud->renderedObject.lightCount = cd.lightCount;
   cloud->computeMethod      = static_cast<CloudComputeMethod>(cd.computeMethod);
   cloud->barnesHutTheta     = cd.theta;
   cloud->useDarkMatterHalo  = cd.useDarkMatterHalo;
@@ -216,6 +218,13 @@ static void buildScene(
 }
 
 // ─── Galaxy level of detail ─────────────────────────────────────
+// How many stars a universe's galaxy has (GalaxyStarCount: by its size).
+// UNIVERSE_EVEN=1 gives every galaxy starsPerGalaxy, as it was, for an A/B.
+static int UniGalaxyStars(const GalaxyDesc& g, int starsPerGalaxy) {
+  static const bool even = []{ const char* e = std::getenv("UNIVERSE_EVEN"); return e && std::atoi(e) != 0; }();
+  return even ? starsPerGalaxy : GalaxyStarCount(g, starsPerGalaxy);
+}
+
 // A galaxy HAS galaxyFullStars stars — that is what the user asked for and it
 // never changes. What changes is how many are actually built right now: a
 // stand-in of one point, then a few stars, then more, up to the full galaxy when
@@ -1771,8 +1780,13 @@ int main(int argc, char** argv) {
       // The galaxy HAS starsPerGalaxy stars. It is BUILT at the cheapest rung —
       // spawning 800 galaxies at full size would cost gigabytes, and almost all
       // of them are a few pixels wide. The LOD climbs as you approach.
-      cloud->renderedObject.galaxyFullStars = up.starsPerGalaxy;
-      cloud->renderedObject.BuildGalaxyStarfield(g, std::min(up.starsPerGalaxy, 128));
+      cloud->renderedObject.galaxyFullStars = UniGalaxyStars(g, up.starsPerGalaxy);
+      // A giant's extra stars are finer detail and more points, not more
+      // light: its dust, gas and glow are those of starsPerGalaxy stars
+      // (renderCloud, softRef). A dwarf has fewer of everything.
+      cloud->renderedObject.softRef         = up.starsPerGalaxy;
+      cloud->renderedObject.lightCount      = (cloud->renderedObject.galaxyFullStars > up.starsPerGalaxy) ? up.starsPerGalaxy : 0;
+      cloud->renderedObject.BuildGalaxyStarfield(g, std::min(cloud->renderedObject.galaxyFullStars, 128));
       cloud->renderedObject.setupShaders("src/shaders/cloudVert.glsl", "src/shaders/cloudFrag.glsl");
       cloud->simulatePhysics = (gi < testPhys) || (gi == testPhysIdx); // universes never simulate by default
       cloud->rotationDeg = testRot;
@@ -2375,6 +2389,8 @@ int main(int argc, char** argv) {
       cd.scale = c->scale;
       cd.haloVFlat = c->renderedObject.haloVFlat;
       cd.haloRCore = c->renderedObject.haloRCore;
+      cd.softRef    = c->renderedObject.softRef;
+      cd.lightCount = c->renderedObject.lightCount;
       cd.haloSet   = true;
       cd.rotation = c->rotationDeg;
       cd.simulatePhysics = c->simulatePhysics;
@@ -2434,7 +2450,7 @@ int main(int argc, char** argv) {
           c->renderedObject.look.any() ||
           c->computeMethod != CloudComputeMethod::BarnesHutGPU ||
           c->barnesHutTheta != 0.5f ||
-          c->renderedObject.galaxyFullStars != rec.starsPerGalaxy ||
+          c->renderedObject.galaxyFullStars != UniGalaxyStars(c->renderedObject.galaxyDesc, rec.starsPerGalaxy) ||
           c->simulatePhysics || !c->keyframes.empty() || dataIdentity ||
           !c->formationFile.empty();
         if (!edited) continue;

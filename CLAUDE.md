@@ -1094,9 +1094,63 @@ before, so a formation or tool that sets nothing is unchanged):
 - **Spurs must be wide and soft.** At 0.008 to 0.016 of the radius they drew as
   bright straight dashes stencilled on the disc; 0.022 to 0.04 reads as arm.
 - `tools/make_formation.cpp` holds the Milky Way's recipe (4 arms, 2 minor,
-  winding 4.0, bar 0.10, bulge 0.11) and rewrites the baked formation. At
+  winding 4.0, bar 0.10, bulge 0.11) and writes the baked formation
+  (`milky_way_real_60k.json`; the 20k file is its first 20 000 stars). At
   winding 4.7 (the real 12 degrees) the arms read as concentric rings.
 - This changed every universe spiral in every project, on purpose.
+
+## More stars than the soft passes draw (softRef, 2026-12-13)
+
+Spreading 20 000 stars over the wide disc left each arm with too few to show,
+and the count had only ever been picked by eye. What a count costs is not the
+stars: it is the soft sprites, each of which is a set size (glow a set number
+of pixels, dust and gas a set share of the cloud). Three times the stars at
+the same sprite size is the same picture, brighter and thicker, at three times
+the fill. The same stars with smaller glow is a sharper picture that falls
+apart into blobs. So the two are changed together, and only for the glow:
+
+- `RenderedObject::softRef` says the particles are in no order (the
+  generator's own draws), so the first part of them is the same cloud,
+  thinner. A cloud with MORE particles than that draws its **dust and gas
+  from the first softRef only**: what they cost and look like is unchanged.
+- **Star points are drawn from all of them**, and Star Grain (copies that
+  stand in for stars the cloud does not have) is cut by the same ratio, so
+  about as many points are drawn as before.
+- **The glow** (`renderCloud`, top; `uHazeFine`, `uSoftGain` in cloudVert): no
+  lobe is wider than 16% of the cloud's rms radius (`HAZE_FINE=<k>`), a lobe
+  that shrinks is brightened by the area it lost, and as many particles are
+  drawn as that pays for (softRef / shrink^2, at most all). Fill and
+  smoothness stay what softRef lobes of full size were; the light lies where
+  the stars are. Seen from inside or close, a lobe is already small against
+  the cloud and nothing shrinks: glow, dust and gas are then exactly those of
+  a softRef cloud. Under 3% of the view (rms radius) it is off, 8% full.
+- `lightCount` is how many stars the glow and gas are worth in LIGHT (0 = all
+  of them; `LIGHT_COUNT=<n>` for an A/B). The far-field dim uses it too.
+- `SOFT_REF=0` draws every pass from every particle.
+- Set by a formation file (`"softRef"`, `"lightCount"` at its top; the Milky
+  Way: 60 000 stars, softRef 20 000, light of all 60 000) and saved on a
+  cloud only when set. Hand-made clouds and old formations have neither and
+  are unchanged. The cloud creator does not set it yet.
+- **Under auto exposure a brighter galaxy is not a brighter picture.** With
+  the Milky Way large in the view its own middle sets the exposure, so three
+  times the glow came out as the same image. What the light changes is the
+  galaxy against its neighbours, the planets and the real stars.
+- A simulating 60 000 star cloud costs three times the 20 000 one in physics
+  and recorded frames. Paused, it does not.
+- Measured (PERF=1, exploration, the Milky Way at 20 000 against 60 000):
+  29.7 -> 30.8 ms a frame from close above the disc, 25.6 -> 26.5 from
+  outside at an angle.
+
+**Universe galaxies have a star count by size** (`GalaxyStarCount`,
+universeGen.cpp): starsPerGalaxy times 1.5 x radius / 40 000 ly, held between
+0.4 and 3. The middle galaxy of a universe gets about starsPerGalaxy, a dwarf
+0.4 of it (and is fainter: brightness is points drawn), a giant three times.
+Each is made with softRef = starsPerGalaxy, and a galaxy over that has
+lightCount = starsPerGalaxy: its extra stars are points and a finer glow, not
+more light. With the light they were 3x brighter, and the neighbours of the
+Milky Way, already brighter than it, pulled the exposure down until it was
+nearly black. `UNIVERSE_EVEN=1` gives every galaxy starsPerGalaxy again. The
+radius was already spread from 5 000 to 148 000 ly.
 
 ## A galaxy is held together by its HALO, not by its stars or a black hole
 
@@ -2307,6 +2361,11 @@ whole costs. Averages print every 60 frames. Marks run through the main loop
 (main.cpp) and `EndFrame`. `EXPLORE_MODE=1` puts the harness in exploration at
 frame 1, and `COMPARE_FRAMES=100000` with a `timeout` keeps it on live frames
 (captures do not use the far cache, cards or sky pictures).
+
+**A harness window the compositor shows nowhere gets one frame a second**, and
+the total is then all `(wait for display)` (seen: 1085 ms a frame, 968 of it
+waiting). The rows are still right, but 60 frames take a minute and the first
+report is the warm-up. `vblank_mode=0` in the environment lifts it.
 
 Measured 2026-12-13, saved Milky Way view, exploration, 1200x800: 47.6 ms with
 `SKY_PICTURE=0`, 31.9 ms with it. What the first run found that nobody had

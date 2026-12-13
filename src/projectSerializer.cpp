@@ -289,6 +289,8 @@ bool ProjectSerializer::Save(const std::string& path,
       {"dataFile",          cloud.dataFile}
     });
     if (cloud.look.any()) cloudsArr.back()["look"] = cloudLookToJson(cloud.look);
+    if (cloud.softRef > 0)    cloudsArr.back()["softRef"]    = cloud.softRef;
+    if (cloud.lightCount > 0) cloudsArr.back()["lightCount"] = cloud.lightCount;
   }
   root["clouds"] = cloudsArr;
 
@@ -705,6 +707,8 @@ ProjectData ProjectSerializer::Load(const std::string& path)
     cd.haloSet            = c.contains("haloVFlat");
     cd.haloVFlat          = c.value("haloVFlat",          0.0f);
     cd.haloRCore          = c.value("haloRCore",          0.0f);
+    cd.softRef            = c.value("softRef",            0);
+    cd.lightCount         = c.value("lightCount",         0);
     cd.simulatePhysics    = c.value("simulatePhysics",    true);
     if (c.contains("keyframes")) cd.keyframes = jsonToKeyframes(c["keyframes"]);
     cd.name           = c.value("name",           std::string{});

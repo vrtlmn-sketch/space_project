@@ -1522,7 +1522,7 @@ void RenderedObject::renderCloudDustDensity(const double cameraTranslate[3], con
   // 7.29 -> 9.14 inside a galaxy). That is a LOOK change, and the look is the
   // contract — it needs explicit sign-off, not a drive-by fix. Keep this call
   // byte-identical to the signed-off behaviour until then.
-  glDrawArrays(GL_POINTS, 0, bufferSize);
+  glDrawArrays(GL_POINTS, 0, (softRef > 0 && !isStarfield) ? std::min(bufferSize, softRef) : bufferSize);
   glEnable(GL_DEPTH_TEST);
   // The post chain (bloom/tonemap) relies on overwrite semantics — leaking
   // additive blending here makes every later pass ACCUMULATE frame over frame
@@ -3058,7 +3058,8 @@ void RenderedObject::uploadDustParams(float strength, float reddening, float dar
     // in a slab one rms across and q of that thick. HAZE_SMOOTH scales the
     // effect for an A/B; 0 = off.
     { static const float hs = []{ const char* e = std::getenv("HAZE_SMOOTH"); return e ? (float)std::atof(e) : 1.0f; }();
-      const double n = isStarfield ? 0.0 : (double)particles().size();
+      // (seen from among its stars a cloud's glow is drawn from its first softRef particles)
+      const double n = isStarfield ? 0.0 : (double)((softRef > 0) ? std::min(particles().size(), (size_t)softRef) : particles().size());
       const double q = std::clamp((double)dustAxisQ, 0.02, 1.0);
       const float gap = (n > 8.0 && cloudRmsRadius > 0.0f)
           ? (float)((double)cloudRmsRadius * std::cbrt(4.0 * 3.14159265 * q / n)) : 0.0f;
@@ -3846,7 +3847,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       GLint pdLoc = ulocCached(program, "uPointDim");
       if (pdLoc >= 0)
         glUniform1f(pdLoc, (screenPx > 0.0f)
-                             ? FarFieldDim(16.0 * (double)screenPx * (double)screenPx, bufferSize, cineFarFalloff)
+                             ? FarFieldDim(16.0 * (double)screenPx * (double)screenPx, (lightCount > 0) ? lightCount : bufferSize, cineFarFalloff)
                                  * ((isGalaxy && farRefDist > 0.0) ? MidGalaxyDim(screenPx) : 1.0f)
                              : 1.0f);
     }
@@ -3866,6 +3867,56 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
   // view adds the DM as gray dots.
   const int nStars = std::min(bufferSize, std::max(0, starCount()));
   const int nDM    = bufferSize - nStars;
+
+  // ── A cloud with more particles than the soft passes need (softRef) ──────
+  // Glow is the sum of lobes of a set size on screen, so its cost goes with
+  // particles x lobe area, and so does how smooth it is. More particles at the
+  // same lobe size is the same picture, brighter, at several times the cost.
+  // The same number of particles at a smaller lobe is a sharper picture that
+  // falls apart into blobs. Both together is what there is to gain: a cloud
+  // with k times softRef particles may shrink its lobes by sqrt(k), down to a
+  // set share of its own size, and each lobe is brightened by the area it
+  // lost, so the light is where the stars are and not smeared over the gaps
+  // between arms. That only shows while the cloud is seen from outside. From
+  // inside it the lobes are their full size, the first softRef particles
+  // carry the glow, and nothing costs or looks different from a cloud of
+  // softRef particles. SOFT_REF=0 draws everything from every particle.
+  int   nSoft = nStars, nHaze = nStars;
+  float hazeFineCap = 0.0f, hazeFineMin = 1.0f;
+  {
+    static const bool on = []{ const char* e = std::getenv("SOFT_REF"); return !e || std::atoi(e) != 0; }();
+    static const float capK = []{ const char* e = std::getenv("HAZE_FINE"); return e ? (float)std::atof(e) : 0.16f; }();
+    if (on && softRef > 0 && !isStarfield && nStars > softRef) {
+      nSoft = softRef;
+      const float kMin = std::sqrt((float)softRef / (float)nStars);
+      const double dx = (coordinates.x - gCamAnchor[0]) + cameraTranslate[0];
+      const double dy = (coordinates.y - gCamAnchor[1]) + cameraTranslate[1];
+      const double dz = (coordinates.z - gCamAnchor[2]) + cameraTranslate[2];
+      const double d  = std::sqrt(dx*dx + dy*dy + dz*dz);
+      const float tanV  = std::tan(fovDeg * 3.14159265358979f / 180.0f * 0.5f);
+      // its rms radius as a share of the view's height
+      const float share = (d > 1e-20 && tanV > 1e-9f) ? (float)((double)cloudRmsRadius / ((double)tanV * d) * 0.5) : 1e9f;
+      // Too small in the view to have arms to show: as it was, so nothing far
+      // away changes brightness.
+      const float ft   = std::clamp((share - 0.03f) / 0.05f, 0.0f, 1.0f);
+      const float fade = ft * ft * (3.0f - 2.0f * ft);
+      const float refH = (gSpriteRefHeight > 0.0f) ? gSpriteRefHeight : (float)fbHeight / std::max(cinePixelScale, 1e-3f);
+      const float lobe = 19.0f * (0.3f + cineHazeSpread * 0.03f) / std::max(refH, 1.0f);   // a middling lobe, share of the view's height
+      const float kC   = std::clamp(capK * share / std::max(lobe, 1e-9f), kMin, 1.0f);
+      const float kEff = 1.0f + (kC - 1.0f) * fade;
+      nHaze = std::clamp((int)std::lround((float)softRef / (kEff * kEff)), softRef, nStars);
+      hazeFineCap = capK * cloudRmsRadius;
+      hazeFineMin = 1.0f + (0.8f * kMin - 1.0f) * fade;
+    }
+  }
+  static const int lightEnv = []{ const char* e = std::getenv("LIGHT_COUNT"); return e ? std::atoi(e) : 0; }();   // an A/B of a softRef cloud's light
+  const int lightN = (lightEnv > 0 && softRef > 0) ? lightEnv : lightCount;
+  const float hazeGain = (!isStarfield && nHaze > 0 && (lightN > 0 || nHaze != nStars))
+                       ? (float)(lightN > 0 ? lightN : nStars) / (float)nHaze : 1.0f;
+  { GLint l = ulocCached(program, "uHazeFine"); if (l >= 0) glUniform2f(l, hazeFineCap, hazeFineMin);
+    const float gasGain = (!isStarfield && nSoft > 0 && nSoft != nStars)
+                        ? (float)(lightN > 0 ? lightN : nStars) / (float)nSoft : 1.0f;
+    l = ulocCached(program, "uSoftGain");       if (l >= 0) glUniform2f(l, hazeGain, gasGain); }
 
   if (realisticShading) {
     const bool drawLight = (cloudDrawPhase != CloudDrawPhase::Dust);
@@ -3888,8 +3939,12 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     // from its star (cloudVert, uGrainCopy). Points only, so it costs a few
     // small sprites a star and none of the glow, dust or gas.
     static const float grainEnv = []{ const char* e = std::getenv("GRAIN"); return e ? (float)std::atof(e) : -1.0f; }();
-    const int grainCopies = isStarfield ? 0
-                          : std::clamp((int)std::lround((grainEnv >= 0.0f ? grainEnv : cineGrain) * 4.0f), 0, 8);
+    // Grain stands in for stars the cloud does not have. One that has them
+    // needs that much less of it, and the points drawn stay about as many.
+    int grainCopies = isStarfield ? 0
+                    : std::clamp((int)std::lround((grainEnv >= 0.0f ? grainEnv : cineGrain) * 4.0f), 0, 8);
+    if (nSoft < nStars && grainCopies > 0)
+      grainCopies = std::max(1, (int)std::lround((float)grainCopies * (float)nSoft / (float)nStars));
     const GLint grainLoc = ulocCached(program, "uGrainCopy");
     auto drawGrain = [&]() {
       for (int k = 1; k <= grainCopies; ++k) { glUniform1i(grainLoc, k); glDrawArrays(GL_POINTS, 0, nStars); }
@@ -4078,13 +4133,13 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       glUniform1f(ulocCached(program, "uViewportH"), (float)mh);
       glUniform1i(ulocCached(program, "uDensityOnly"), 1);
       if (passLoc >= 0) glUniform1i(passLoc, 3);
-      glDrawArrays(GL_POINTS, 0, nStars);
+      glDrawArrays(GL_POINTS, 0, nSoft);
       static const float joinEnv = []{ const char* e = std::getenv("LANE_JOIN"); return e ? (float)std::atof(e) : -1.0f; }();
       const float join = joinEnv >= 0.0f ? joinEnv : cineLaneJoin;
       if (join > 0.0f) {
         const GLint cl = ulocCached(program, "uDustCopy");
         glUniform1f(ulocCached(program, "uLaneJoin"), join);
-        for (int k = 1; k <= 4; ++k) { glUniform1i(cl, k); glDrawArrays(GL_POINTS, 0, nStars); }
+        for (int k = 1; k <= 4; ++k) { glUniform1i(cl, k); glDrawArrays(GL_POINTS, 0, nSoft); }
         glUniform1i(cl, 0);
       }
       glUniform1i(ulocCached(program, "uDensityOnly"), 0);
@@ -4115,13 +4170,13 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       else {
       if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
       else {
-        glDrawArrays(GL_POINTS, 0, nStars);
+        glDrawArrays(GL_POINTS, 0, nHaze);
         // Join Glow: each puff of glow in the disc three times more, at three
         // distances along the way the cloud turns, ahead of its star or behind,
         // so separate blobs run together (cloudVert, uDustCopy in pass 0).
         if (glowJoinNow() > 0.0f) {
           const GLint cl = ulocCached(program, "uDustCopy");
-          for (int k = 1; k <= 3; ++k) { glUniform1i(cl, k); glDrawArrays(GL_POINTS, 0, nStars); }
+          for (int k = 1; k <= 3; ++k) { glUniform1i(cl, k); glDrawArrays(GL_POINTS, 0, nHaze); }
           glUniform1i(cl, 0);
         }
       }
@@ -4130,7 +4185,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       if (cineGasStrength > 0.0f) {
         if (passLoc >= 0) glUniform1i(passLoc, 4);
         if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
-        else             glDrawArrays(GL_POINTS, 0, nStars);
+        else             glDrawArrays(GL_POINTS, 0, nSoft);
       }
       }
       if (low) lowEnd(false, 0);
@@ -4163,7 +4218,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       else if (skyBake && !low) {}
       else if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
       else {
-        glDrawArrays(GL_POINTS, 0, nStars);
+        glDrawArrays(GL_POINTS, 0, nSoft);
         // Join Lanes: each dust sprite again, fainter, one and two steps ahead
         // of its star along the way the cloud turns and one and two behind, so
         // patches that sat apart along a lane meet (cloudVert, uDustCopy).
@@ -4172,7 +4227,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         if (join > 0.0f) {
           const GLint cl = ulocCached(program, "uDustCopy"), jl = ulocCached(program, "uLaneJoin");
           glUniform1f(jl, join);
-          for (int k = 1; k <= 4; ++k) { glUniform1i(cl, k); glDrawArrays(GL_POINTS, 0, nStars); }
+          for (int k = 1; k <= 4; ++k) { glUniform1i(cl, k); glDrawArrays(GL_POINTS, 0, nSoft); }
           glUniform1i(cl, 0);
         }
       }
@@ -4199,7 +4254,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         else {
         if (passLoc >= 0) glUniform1i(passLoc, 4);
         glUniform1i(ulocCached(program, "uGasSel"), 2);
-        glDrawArrays(GL_POINTS, 0, nStars);
+        glDrawArrays(GL_POINTS, 0, nSoft);
         glUniform1i(ulocCached(program, "uGasSel"), 0);
         }
         if (low) lowEnd(false, 2);
@@ -4216,7 +4271,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         glBlendFunc(GL_ONE, GL_ONE);
         if (passLoc >= 0) glUniform1i(passLoc, 0);
         glUniform1i(ulocCached(program, "uBulgeSel"), 1);
-        glDrawArrays(GL_POINTS, 0, nStars);
+        glDrawArrays(GL_POINTS, 0, nHaze);
         glUniform1i(ulocCached(program, "uBulgeSel"), 0);
       }
 

@@ -93,6 +93,7 @@ struct CloudData {
   // Dark-matter halo (see RenderedObject::haloVFlat). haloSet = the file had
   // the keys; absent = fit from the particles' velocities at load.
   float haloVFlat{0.0f}, haloRCore{0.0f};
+  int   softRef{0}, lightCount{0};   // RenderedObject::softRef / lightCount; saved only when set
   bool  haloSet{false};
   std::vector<CameraKeyframe> keyframes;
   std::string name;            // display name ("" = "Cloud N")

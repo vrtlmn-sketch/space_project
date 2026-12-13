@@ -173,6 +173,13 @@ void GenerateUniverseGalaxies(const UniverseParams& p, std::vector<GalaxyDesc>& 
   }
 }
 
+int GalaxyStarCount(const GalaxyDesc& d, int starsPerGalaxy) {
+  if (starsPerGalaxy <= 0) return starsPerGalaxy;
+  const double ly = (double)d.radius / LY_AU;
+  const double k  = std::clamp(1.5 * ly / 40000.0, 0.4, 3.0);
+  return std::max((int)std::lround((double)starsPerGalaxy * k), std::min(starsPerGalaxy, 2000));
+}
+
 // The spiral recipe is a transcription of generate_milky_way_real.py — the
 // sample whose look is signed off — parameterised by GalaxyShape. Same
 // two-component exponential disc, same arm weighting, same arm-tied cluster

@@ -728,6 +728,16 @@ void GenerateMeshGrid(float cellSize, int radius, bool showX = true, bool showY 
   // view (gray) and never in the pretty/RT views. count 0 = analytic halo (old
   // behaviour). Softening for the (heavy, sparse) DM is stored separately so a
   // close DM pass cannot fling anything; 0 until DM is generated.
+  // ── More particles than the soft passes draw ───────────────────────────
+  // softRef > 0 says the particles are in no order (a generator's own draws),
+  // so any first part of them is the same cloud, thinner. A cloud with MORE
+  // than softRef particles then draws its dust and gas from the first softRef
+  // only, which is what they cost and look like today, and its glow from as
+  // many as its lobes have shrunk to pay for (renderCloud). Star points are
+  // drawn from all of them. lightCount is the number of particles its glow is
+  // worth in light, whatever the number drawn (0 = its own count).
+  int   softRef{0};
+  int   lightCount{0};
   int   dmParticleCount{0};
   float dmSoftening2{0.0f};
   int   starCount() const { return (int)cloudParticles.size() - dmParticleCount; }

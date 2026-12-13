@@ -2,11 +2,11 @@
   "clouds": [
     {
       "computeMethod": 1,
-      "count": 20000,
+      "count": 60000,
       "dataFile": "",
       "description": "The Milky Way, our home galaxy: a barred spiral about 100,000 light-years across holding a few hundred billion stars. The Sun sits in the Orion Arm, some 26,000 light-years from the centre.",
       "enabled": true,
-      "formationFile": "milky_way_real_20k.json",
+      "formationFile": "milky_way_real_60k.json",
       "haloRCore": 30029498.0,
       "haloVFlat": 46.0,
       "keyframes": [],

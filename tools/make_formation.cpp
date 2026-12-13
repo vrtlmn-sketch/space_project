@@ -80,7 +80,14 @@ int main(int argc, char** argv) {
   s.spurAtR     = (float)(26000.0 * LY);
   s.spurAtTheta = 1.5707963f;
 
-  const int N = 20000;
+  // The renderer draws dust and gas from the first kSoft of them and the glow
+  // from as many as it can pay for (RenderedObject::softRef), so the count is
+  // what the star points and the view from outside get; argv[2] overrides
+  // it. The first 20 000 are the same stars at any count. argv[3] is the
+  // number of stars its glow is worth in light (0 = all of them).
+  const int kSoft = 20000;
+  const int N = (argc > 2) ? std::atoi(argv[2]) : 60000;
+  const int kLight = (argc > 3) ? std::atoi(argv[3]) : 0;
   std::vector<vec3> pos, vel;
   GenerateGalaxyStars(d, N, pos, &vel);
   if ((int)pos.size() != N || (int)vel.size() != N) {
@@ -88,20 +95,23 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  FILE* f = std::fopen("templates/formations/milky_way_real_20k.json", "w");
+  char path[160];
+  std::snprintf(path, sizeof path, "templates/formations/milky_way_real_%dk.json", N / 1000);
+  FILE* f = std::fopen(path, "w");
   if (!f) { std::perror("open"); return 1; }
-  std::fprintf(f, "{\n \"name\": \"Milky Way (real scale) 20K\",\n");
+  std::fprintf(f, "{\n \"name\": \"Milky Way (real scale) %dK\",\n", N / 1000);
   std::fprintf(f, " \"description\": \"Spiral galaxy at REAL scale: 50,000 ly disc radius in AU units "
                   "(1 ly = 63241 AU). Barred SBbc with a bulge, two major and two minor arms and spurs between them, from the in-program generator "
                   "(universeGen.cpp, seed %u). Centre it on Sagittarius A*; the Sun then sits inside "
-                  "the disc at 26,000 ly. Flat rotation curve ~46 AU/yr. 20K particles.\",\n", d.seed);
+                  "the disc at 26,000 ly. Flat rotation curve ~46 AU/yr. %dK particles.\",\n", d.seed, N / 1000);
+  if (N > kSoft)  std::fprintf(f, " \"softRef\": %d,\n", kSoft);
+  if (kLight > 0) std::fprintf(f, " \"lightCount\": %d,\n", kLight);
   std::fprintf(f, " \"particleMass\": 1.0,\n \"particles\": [\n");
   for (int i = 0; i < N; ++i) {
     const vec3& p = pos[(size_t)i];
     const vec3& v = vel[(size_t)i];
     std::fprintf(f,
-      "  {\"position\": [%.4f, %.4f, %.4f], \"velocity\": [%.4f, %.4f, %.4f], "
-      "\"acceleration\": [0.0, 0.0, 0.0]}%s\n",
+      "  {\"position\": [%.9g, %.9g, %.9g], \"velocity\": [%.4f, %.4f, %.4f]}%s\n",
       (double)p.x, -(double)p.z, (double)p.y,        // (x, y, z) -> (x, -z, y)
       (double)v.x, -(double)v.z, (double)v.y,
       (i + 1 < N) ? "," : "");
@@ -119,7 +129,7 @@ int main(int argc, char** argv) {
     r2 += rr*rr; z2 += y*y; if (rr > rmax) rmax = rr;
   }
   const double Ln = std::sqrt(Lx*Lx + Ly*Ly + Lz*Lz);
-  std::printf("wrote 20000 particles\n");
+  std::printf("wrote %d particles to %s\n", N, path);
   std::printf("  L axis        %.3f %.3f %.3f   (must be 0 1 0 to match Sol)\n", Lx/Ln, Ly/Ln, Lz/Ln);
   std::printf("  outer radius  %.0f ly\n", rmax / LY);
   std::printf("  rms radius    %.0f ly\n", std::sqrt(r2/N) / LY);

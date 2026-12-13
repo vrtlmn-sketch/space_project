@@ -258,6 +258,13 @@ void GenerateClusterParticles(const GalaxyDesc& g, const GalaxyCluster& c,
 // look toward it from the project's own, so at Variety 0 nothing changes.
 CloudLook GalaxyLookFromSeed(uint32_t seed, float& amount, float& temperature);
 
+// How many stars ONE galaxy has, by its size: starsPerGalaxy is what the
+// middle galaxy of a universe gets (27 000 ly in radius), a dwarf has 0.4 of
+// it and a giant (80 000 ly and up) three times it. Brightness here is points
+// drawn, so a dwarf is also fainter; what a giant's extra stars buy is set
+// where the galaxy is made (softRef, lightCount).
+int GalaxyStarCount(const GalaxyDesc& d, int starsPerGalaxy);
+
 // Star positions for ONE galaxy, in galaxy-local AU. Deterministic in desc.seed,
 // and a proper PREFIX: the first N stars are identical at any count, which is
 // what lets the LOD ladder rebuild a galaxy denser without re-rolling it.

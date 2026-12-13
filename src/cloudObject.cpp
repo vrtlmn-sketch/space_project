@@ -1027,6 +1027,8 @@ CloudObject::CloudObject(const vec3& position, const std::string& formationPath)
   }
 
   renderedObject.LoadCloudFromFormation(cloudData);
+  renderedObject.softRef    = root.value("softRef", 0);
+  renderedObject.lightCount = root.value("lightCount", 0);
   renderedObject.setupShaders("src/shaders/cloudVert.glsl", "src/shaders/cloudFrag.glsl");
   // frameStore is lazy-init'd in ensureFrameStore() once particle count is known
 }

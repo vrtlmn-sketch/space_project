@@ -59,6 +59,8 @@ uniform float uCinePixelScale; // point-size scale so sprites keep apparent size
 uniform float uStarSize;       // artistic scale on resolved star cores (1 = legacy)
 uniform float uUnresolvedStrength; // star-haze brightness (RT parity)
 uniform float uUnresolvedSize;     // star-haze spread (RT parity)
+uniform vec2  uHazeFine;           // x: the widest a glow lobe may be, in world units (0 = no limit); y: the most it may shrink
+uniform vec2  uSoftGain;           // for a cloud whose glow and gas are drawn from part of its particles: light per glow lobe, per gas sprite
 uniform float uViewportH;          // framebuffer height (px) → perspective dust sizing
 // Render height the sprite sizes below are calibrated at. Sizes and their
 // clamps are multiplied by uViewportH/uSpriteRefH so a sprite keeps the same
@@ -728,6 +730,7 @@ void main() {
     else               vGasW = mix(1.0, 0.45, 1.0 - uDustAxisQ);
     bool  ruby = knotPink && knot > 0.0 && uGasSel != 2;
     if (ruby) vGasW = mix(1.0, 3.0, 1.0 - uDustAxisQ);
+    if (frozen && uSoftGain.y > 0.0) vGasW *= uSoftGain.y;
     // Seen along a flat cloud's disc, every gas cloud in it lines up behind
     // the last and the whole band of glow goes pink. From there each one
     // counts for less; seen from above nothing changes.
@@ -878,6 +881,20 @@ void main() {
     // capped-away light by the area ratio (as this once did, up to 48x) held
     // the TOTAL constant instead, so a galaxy grew brighter per pixel the
     // further away it got and ended up outshining nearby stars.
+    // A cloud with particles to spare draws a finer glow (renderCloud,
+    // softRef): no lobe wider than a set share of the cloud, each brightened
+    // by the area it gave up, so its light is the same and lies where the
+    // stars are. Real particles only; a stand-in is drawn as it was.
+    if (frozen) {
+      if (uHazeFine.x > 0.0 && gl_Position.w > 1e-20) {
+        float capPx = uHazeFine.x * uProj[1][1] / gl_Position.w * (uViewportH * 0.5) * ps;
+        float want  = max(min(sz, capPx), sz * uHazeFine.y);
+        float k     = want / sz;
+        vUnresGain /= k * k;
+        sz = want;
+      }
+      if (uSoftGain.x > 0.0) vUnresGain *= uSoftGain.x;
+    }
     if (uChunkScreenPx > 0.0) sz = min(sz, max(uChunkScreenPx, 1.0));
     gl_PointSize = sz;
   }
