@@ -19,6 +19,7 @@ layout (location = 6) in vec4 aExplicit;
 // at the star. w = its crowding then, packed as aHashPos.w is, plus 512 x
 // how scattered its neighbours are (0..63).
 layout (location = 7) in vec4 aDustA;
+layout (location = 9) in float aSpacing;  // how far apart the stars are around this one (the radius that holds one); 0 = not measured
 layout (location = 8) in vec4 aDustB;
 uniform float uDustLive;
 uniform vec4  uDustMix;           // x = the second anchor's share, z = how wide a scattered patch is spread
@@ -68,6 +69,7 @@ uniform float uCinePixelScale; // point-size scale so sprites keep apparent size
 uniform float uStarSize;       // artistic scale on resolved star cores (1 = legacy)
 uniform float uUnresolvedStrength; // star-haze brightness (RT parity)
 uniform float uUnresolvedSize;     // star-haze spread (RT parity)
+uniform float uHazeLocal;          // a glow lobe is at least this many star spacings across (0 = off)
 uniform vec2  uHazeFine;           // x: the widest a glow lobe may be, in world units (0 = no limit); y: the most it may shrink
 uniform vec2  uSoftGain;           // for a cloud whose glow and gas are drawn from part of its particles: light per glow lobe, per gas sprite
 uniform float uViewportH;          // framebuffer height (px) → perspective dust sizing
@@ -453,7 +455,8 @@ void main() {
     if (rl > 0.0) {
       rv /= rl;
       vec3 pv = mix(aDustA.xyz, aDustB.xyz, uDustMix.x);
-      dPull = rv * pv.x + cross(ta, rv) * pv.y + ta * pv.z;
+      // not all to the same length: a lane of equal pieces reads as a chain
+      dPull = (rv * pv.x + cross(ta, rv) * pv.y + ta * pv.z) * mix(0.55, 1.0, hash13(idPos / idScale + 31.7));
     }
   }
   float dLong = 1.0 + length(dPull);
@@ -895,6 +898,7 @@ void main() {
           gl_PointSize = sz0 * kS;
           vDustStr = vec3(ts.x, -ts.y, kS);     // the sprite's own y runs down
           vDust   /= kS;
+          vDust   *= 3.14159 / (4.0 * (1.0 - 1.0 / kS) + 3.14159 / kS);   // a rod holds more than the ellipse of its length and width
         }
       }
       if (uDustWeave > 0.0) weaveBasis(idPos + grainD, idScale, frozen, ps);   // a copy reads the pattern where it sits
@@ -963,6 +967,29 @@ void main() {
         sz = want;
       }
       if (uSoftGain.x > 0.0) vUnresGain *= uSoftGain.x;
+      // A lobe covers its star's share of the cloud. A lobe is a set size on
+      // screen, so where the stars are closer than that they pile into one
+      // smooth light, and where they are further apart (the outer disc,
+      // between arms) each stood alone as a round dot. So a lobe is at least
+      // a few star spacings wide, measured where this star is, with the same
+      // light over the larger area. In a flat cloud it grows in the cloud's
+      // plane only: as thick as it was, or as the cloud is flat, whichever is
+      // more, or the thin edge of a disc would swell into a halo.
+      if (uHazeLocal > 0.0 && aSpacing > 0.0 && uExplicit == 0 && gl_Position.w > 1e-20) {
+        float need = 2.0 * uHazeLocal * aSpacing * uProj[1][1] / gl_Position.w * (uViewportH * 0.5) * ps;
+        need = min(need, min(8.0 * sz, 0.25 * uViewportH * ps));
+        if (need > sz) {
+          float flatK = max(sz / need, uWeaveAxis.w);
+          vec3  tw = uCloudRot * uWeaveAxis.xyz;
+          vec2  ts = vec2(dot(vec3(uViewRot[0][0], uViewRot[1][0], uViewRot[2][0]), tw),
+                          dot(vec3(uViewRot[0][1], uViewRot[1][1], uViewRot[2][1]), tw));
+          float t2 = clamp(dot(ts, ts), 0.0, 1.0);
+          float f  = sqrt(flatK * flatK * t2 + (1.0 - t2));     // its height on screen, against its width
+          vUnresGain *= (sz * sz) / (need * need * f);
+          if (f < 0.999 && t2 > 1e-8) { ts = normalize(ts); vDustStr = vec3(ts.x, -ts.y, 1.0 / f); }
+          sz = need;
+        }
+      }
     }
     if (uChunkScreenPx > 0.0) sz = min(sz, max(uChunkScreenPx, 1.0));
     gl_PointSize = sz;

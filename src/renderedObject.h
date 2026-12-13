@@ -226,7 +226,7 @@ private:
   unsigned int hashVbo{0};
   bool         hashDirty{true};      // particle set redefined → recapture
 public:
-  struct IdentityPrep { std::vector<float> ident; float structure{1.0f}; float rms{0.0f}; float axis[4]{0, 0, 1, 1}; };
+  struct IdentityPrep { std::vector<float> ident; std::vector<float> spacing; float structure{1.0f}; float rms{0.0f}; float axis[4]{0, 0, 1, 1}; };
 private:
   // Dust once the stars have moved (cloudVert, uDustLive). Two ANCHORS, each
   // a per-star measurement taken at a set frame: xyz = how the star's
@@ -404,6 +404,12 @@ public:
   float cineGlowJoin{0.0f};      // Join Glow look
   float cineDustFlat{0.0f}, cineDustTear{0.0f}, cinePointSharp{0.0f};   // Flat Dust, Torn Edges, Sharp Points
   mutable float dustStructure{1.0f};   // how much of its patchy dust a cloud keeps (buildFrozenIdentity)
+  // How far apart the stars are around each star (the radius that holds one,
+  // from the same counts the crowding is measured on): a glow lobe is drawn
+  // at least a few of these wide, so where stars are few the glow is a sheet
+  // and not separate dots (cloudVert, uHazeLocal). Attribute 9.
+  mutable std::vector<float> identSpacing;
+  unsigned int spaceVbo{0};
   float glowJoinNow() const;
   float cineLaneJoin{0.0f};      // Join Lanes look
   float cineLaneThin{0.0f};      // Thin Lanes look

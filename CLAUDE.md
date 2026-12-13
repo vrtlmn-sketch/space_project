@@ -2634,10 +2634,55 @@ and the user asked what happens in a collision or a cloud that does not turn.
 - An unstepped cloud, and the frame the identities froze on, are
   byte-identical to before. `DUST_LIVE=0` = the labels alone.
   `DUST_PERIOD=<k>` = how far apart the anchors are.
+- **A drawn-out puff is a ROD, and ends where the pattern thins.** As an
+  ellipse every one had the same outline, so a lane's edge was a row of equal
+  arcs and a thin lane a chain of lens shapes ("the shape is predictable").
+  The fragment draws a rod with round ends (the same width all along: a row of
+  rods has a straight edge), shrinks it where the shared pattern is thin
+  (neighbours read the same pattern, so the edge is the pattern's), and each
+  star takes 55% to 100% of the measured length. The rod holds more than the
+  ellipse and its depth is cut by that ratio. All gated on `vDustStr.z > 1`.
 - Not measured: the frame cost (stretched and spread puffs cover more pixels
   as a run goes on). Not run: a collision.
 - The stellar arms themselves still wind up (they are material arms). A
   rotating spiral term in the halo force would stop that; not built.
+
+## A glow lobe covers its star's share of the cloud (uHazeLocal, 2026-12-13)
+
+A glow lobe is a set size on screen. Where the stars are closer together than
+that the lobes pile into one smooth light; where they are further apart (the
+outer disc, between arms, the rim seen edge on) each stood alone, and the
+galaxy read as "a bunch of little dots except where there is more glow". The
+first frame had it too; it is not a simulation matter.
+
+- **Every star knows how far apart the stars around it are** (`identSpacing`,
+  attribute 9): the radius that holds one star, from the counts
+  `buildFrozenIdentity` already makes (the blurred plane grid for a flat
+  cloud, the 3D grid for a round one, blended by flatness). A lobe is drawn at
+  least `HAZE_LOCAL` of these across (default **7.5**, set by the user by eye;
+  0 = off), with the same light over the larger area (`vUnresGain`). No more
+  than 8x its own size or a quarter of the view.
+- Dense places already exceed that and are untouched, so arms keep their
+  contrast: it is the adaptive kernel of a particle code, nothing more.
+- **In a flat cloud a lobe grows in the cloud's plane only**: as thick as it
+  was, or as the cloud is flat (q), whichever is more. Grown round, the thin
+  edge of a disc seen edge on would swell into a halo. The sprite holds the
+  width and the fragment squeezes it across the plane (`vDustStr`, which the
+  glow pass borrows from the dust pass; z > 1 means squeezed).
+- The spacing is of ALL the stars; the glow is drawn from `nHaze` of them, so
+  the uniform carries (n / nHaze)^(1/3 to 1/2 by flatness).
+- **The lobe falls to zero AT its rim**: `(exp(-1.4 r2) - 0.246597) *
+  1.845769`. It used to be cut off at a quarter of its peak, so every lone
+  lobe was a disc with an edge. The factor keeps its light at 1.69063 over the
+  unit disc, the number `vUnresGain` is worked out from, so the resolved-cut
+  transfer is still exact. This is on every cloud, stand-ins included.
+- This overrides the note under "Glow seen from among the stars" that the
+  separate puffs of the outer arms are the outside view's look: the user asked
+  for them gone. That rule (the cloud's MEAN spacing, from inside only) is
+  still there and the larger of the two wins.
+- A cloud under 2000 stars measures no spacing and is drawn as before.
+- Measured on one first-frame still from outside: mean 20.59 off, 20.48 at
+  3.5. Not measured: the frame cost, the view from inside.
 
 ## Accretion disk = a cloud
 

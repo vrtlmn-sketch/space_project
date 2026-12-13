@@ -253,9 +253,14 @@ void main() {
         if (r2 > 1.0) discard;
 
         if (uCloudPass == 3) {
-            if (vDustStr.z > 1.0) {   // a puff drawn out the way its stars were: full length, its own width
-                float pa = dot(pc, vDustStr.xy), pb = dot(pc, vec2(-vDustStr.y, vDustStr.x)) * vDustStr.z;
-                r2 = pa * pa + pb * pb;
+            if (vDustStr.z > 1.0) {
+                // A puff drawn out the way its stars were: full length, its
+                // own width, and the same width all along (a rod with round
+                // ends, not an ellipse): a row of ellipses has a scalloped
+                // edge, a row of rods a straight one.
+                float pa = max(abs(dot(pc, vDustStr.xy)) - (1.0 - 1.0 / vDustStr.z), 0.0);
+                float pb = dot(pc, vec2(-vDustStr.y, vDustStr.x));
+                r2 = (pa * pa + pb * pb) * vDustStr.z * vDustStr.z;
                 if (r2 > 1.0) discard;
             }
             // Carve this sprite with FBM (seeded per sprite) into a wisp with a
@@ -276,6 +281,11 @@ void main() {
             // and what is left is lanes with thin, see-through edges.
             if (uDustWeave > 0.0) {
                 float pat  = fbm3w(vDustO + pc.x * vDustU + pc.y * vDustV);
+                // A drawn-out puff ends where the shared pattern thins, not on
+                // its own outline: neighbours read the same pattern, so the
+                // edge of a lane is the pattern's and not a row of puff ends.
+                if (vDustStr.z > 1.0)
+                    r2 = min(r2 * (1.0 + 2.2 * clamp((vDustStr.z - 1.0) / 0.6, 0.0, 1.0) * max(0.62 - pat, 0.0)), 1.0);
                 float win  = (1.0 - r2) * (1.0 - r2);
                 // Veins: thin creases at a sixth of the lane scale, which only
                 // show where the broad pattern is already near its edge.
@@ -386,7 +396,18 @@ void main() {
         } else {
             // Unresolved-star haze: wide dim lobe, brightness from uUnresolvedStrength.
             // Thousands overlap → density-driven volumetric glow the dust carves into.
-            float halo = exp(-r2 * 1.4);
+            // The lobe falls to nothing AT its rim. Cut off where exp(-1.4) still
+            // leaves a quarter of its peak, every lobe was a disc with an edge,
+            // and where lobes are few (the rim of a galaxy seen edge on) the
+            // glow ended in a row of round bumps. Raised by 1.3906 so the light
+            // of a lobe is what it was (1.69063 over the unit disc, the number
+            // vUnresGain is worked out from).
+            if (vDustStr.z > 1.0) {   // a lobe spread in a flat cloud's plane: its width, and thin across the plane
+                float pa = dot(pc, vDustStr.xy) * vDustStr.z, pb = dot(pc, vec2(-vDustStr.y, vDustStr.x));
+                r2 = pa * pa + pb * pb;
+                if (r2 > 1.0) discard;
+            }
+            float halo = (exp(-r2 * 1.4) - 0.246597) * 1.845769;
             // vUnresGain is 1 for a star that also draws a core, and >1 for one
             // the resolve cut skipped — so raising the cut TRADES sparkle for a
             // smooth sheet at constant total light, instead of just dimming.

@@ -860,6 +860,7 @@ void RenderedObject::buildFrozenIdentity(std::vector<float>& out) const
     out[i*4+2] = UVObjectMeshBuffer[i*3+2]; out[i*4+3] = 1.0f;
   }
   dustStructure = 1.0f;
+  identSpacing.assign(n, 0.0f);
   const size_t ns = std::min(n, (size_t)std::max(0, starCount()));
   if (ns < 2000) return;
   double c[3] = {0, 0, 0};
@@ -1011,6 +1012,15 @@ void RenderedObject::buildFrozenIdentity(std::vector<float>& out) const
     }
     const float r = co > 1e-12f ? f / co : 1.0f;
     out[i*4+3] = r; sum += r;
+    {
+      // The radius that holds one star here: of a ball for a round cloud, of
+      // a disc in the cloud's plane for a flat one.
+      double uv[2]; planeUV(i, uv);
+      const double d0 = pl[(size_t)planeCell(uv[1]) * M + planeCell(uv[0])];
+      const double h3 = (2.0 * half / N) * std::cbrt(3.0 / (4.0 * 3.14159265358979 * std::max((double)f, 1e-3)));
+      const double h2 = (2.0 * half / M) * std::sqrt(1.0 / (3.14159265358979 * std::max(d0, 1e-4)));
+      identSpacing[i] = (float)(h3 + (h2 - h3) * (double)flatW);
+    }
   }
   const float mean = (float)(sum / (double)ns);
   if (!(mean > 0.0f)) return;
@@ -1098,6 +1108,7 @@ void RenderedObject::PrepareIdentity(const std::vector<CloudParticle>& pts, Iden
   scratch->measureCloudExtent();
   scratch->buildFrozenIdentity(out.ident);
   out.structure = scratch->dustStructure;
+  out.spacing.swap(scratch->identSpacing);
   out.rms       = scratch->cloudRmsRadius;
   out.axis[0] = scratch->dustAxis[0]; out.axis[1] = scratch->dustAxis[1];
   out.axis[2] = scratch->dustAxis[2]; out.axis[3] = scratch->dustAxisQ;
@@ -2735,6 +2746,7 @@ void RenderedObject::releaseCloudGlObjects()
   if (rimVbo)        { glDeleteBuffers(1, &rimVbo); rimVbo = 0; rimVboCount = 0; }
   if (hashVbo)       { glDeleteBuffers(1, &hashVbo); hashVbo = 0; }
   for (unsigned int& v : anchorVbo) if (v) { glDeleteBuffers(1, &v); v = 0; }
+  if (spaceVbo)      { glDeleteBuffers(1, &spaceVbo); spaceVbo = 0; }
   if (ssboParticles) { glDeleteBuffers(1, &ssboParticles); ssboParticles = 0; }
   if (ssboObjects)   { glDeleteBuffers(1, &ssboObjects); ssboObjects = 0; }
   hasBeenRendered = false;
@@ -2841,6 +2853,11 @@ void RenderedObject::setupRender()
       glBindBuffer(GL_ARRAY_BUFFER, hashVbo);
       glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
       glEnableVertexAttribArray(3);
+      // Attribute 9 = how far apart the stars are around each (see identSpacing).
+      if (!spaceVbo) glGenBuffers(1, &spaceVbo);
+      glBindBuffer(GL_ARRAY_BUFFER, spaceVbo);
+      glVertexAttribPointer(9, 1, GL_FLOAT, GL_FALSE, sizeof(float), (void*)0);
+      glEnableVertexAttribArray(9);
       // Attributes 7, 8 = the two dust anchors (see anchorVbo in the header).
       for (int a = 0; a < 2; ++a) {
         if (!anchorVbo[a]) glGenBuffers(1, &anchorVbo[a]);
@@ -3879,6 +3896,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
           prepared.rms == cloudRmsRadius && prepared.axis[0] == dustAxis[0] && prepared.axis[1] == dustAxis[1] &&
           prepared.axis[2] == dustAxis[2] && prepared.axis[3] == dustAxisQ) {
         ident.swap(prepared.ident);
+        identSpacing.swap(prepared.spacing);
         if (prepEnv == 3) {
           std::vector<float> here; buildFrozenIdentity(here);
           size_t bad = 0, badW = 0; double worst = 0;
@@ -3891,6 +3909,15 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         buildFrozenIdentity(ident);
       }
       prepared.ident = std::vector<float>();
+      prepared.spacing = std::vector<float>();
+      {
+        identSpacing.resize(ident.size() / 4, 0.0f);
+        if (!spaceVbo) glGenBuffers(1, &spaceVbo);
+        glBindBuffer(GL_ARRAY_BUFFER, spaceVbo);
+        glBufferData(GL_ARRAY_BUFFER, identSpacing.size()*sizeof(float), identSpacing.data(), GL_STATIC_DRAW);
+        identSpacing = std::vector<float>();
+        glBindBuffer(GL_ARRAY_BUFFER, hashVbo);
+      }
       glBufferData(GL_ARRAY_BUFFER, ident.size()*sizeof(float), ident.data(), GL_STATIC_DRAW);
       {
         // Both dust anchors start as the frozen identity: nothing has moved.
@@ -4033,6 +4060,16 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
   const int lightN = (lightEnv > 0 && softRef > 0) ? lightEnv : lightCount;
   const float hazeGain = (!isStarfield && nHaze > 0 && (lightN > 0 || nHaze != nStars))
                        ? (float)(lightN > 0 ? lightN : nStars) / (float)nHaze : 1.0f;
+  {
+    // A glow lobe is at least this many star spacings across (cloudVert,
+    // uHazeLocal). The spacing is of ALL the stars; the glow is drawn from
+    // nHaze of them, which lie that much further apart.
+    static const float localK = []{ const char* e = std::getenv("HAZE_LOCAL"); return e ? (float)std::atof(e) : 7.5f; }();
+    const double thin = (nHaze > 0) ? (double)nStars / (double)nHaze : 1.0;
+    const double q    = std::clamp((double)dustAxisQ, 0.0, 1.0);
+    const float  hl   = isStarfield ? 0.0f : localK * (float)std::pow(thin, 1.0 / 3.0 + (1.0 - q) / 6.0);
+    GLint l = ulocCached(program, "uHazeLocal"); if (l >= 0) glUniform1f(l, hl);
+  }
   { GLint l = ulocCached(program, "uHazeFine"); if (l >= 0) glUniform2f(l, hazeFineCap, hazeFineMin);
     const float gasGain = (!isStarfield && nSoft > 0 && nSoft != nStars)
                         ? (float)(lightN > 0 ? lightN : nStars) / (float)nSoft : 1.0f;
