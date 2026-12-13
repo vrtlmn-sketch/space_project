@@ -2188,17 +2188,26 @@ static float FarFieldDim(double wantSamples, int drawnSamples, float falloff)
 // are gone; out there the galaxies are what there is to see, so all of them
 // come up and grow, the way stars do for a camera inside a galaxy.
 double gGalaxyVoid = 0.0;
+float  gFarGalaxyStops = 0.0f;
+float  gRealStarStops  = 0.0f;
 static float NearGalaxyLift(float dim, double want, int drawn, double dist, double ref,
                             float& screenPx)
 {
   if (!(ref > 0.0) || !(dist > 0.0) || drawn <= 0) return dim;
+  // Distant Galaxies: full for a galaxy a few pixels across, gone by the size
+  // it nears the real pipeline at, so there is no step at that handover.
+  float farGain = 1.0f;
+  if (gFarGalaxyStops != 0.0f) {
+    const float t = std::clamp((std::log(std::max(screenPx, 1e-6f)) - std::log(4.0f)) / (std::log(36.0f) - std::log(4.0f)), 0.0f, 1.0f);
+    farGain = std::pow(2.0f, gFarGalaxyStops * (1.0f - t * t * (3.0f - 2.0f * t)));
+  }
   const double near = std::clamp(ref / dist, 0.0, 1.0);
   static const double kVoid = []{ const char* e = std::getenv("GALAXY_VOID_GAIN"); return e ? std::atof(e) : 3.0; }();
   const double v = std::clamp(gGalaxyVoid, 0.0, 1.0);
   screenPx = std::max(screenPx, (float)std::min(3.0 + 3.0 * v, (1.0 + 2.0 * near) * (1.0 + v)));
-  if (want >= 8.0) return dim;
+  if (want >= 8.0) return dim * farGain;
   static const double kLift = []{ const char* e = std::getenv("NEAR_GALAXY_GAIN"); return e ? std::atof(e) : 3.0; }();
-  return std::max(dim, (float)(std::min(1.0, 8.0 / (double)drawn) * near * kLift)) * (float)(1.0 + kVoid * v);
+  return std::max(dim, (float)(std::min(1.0, 8.0 / (double)drawn) * near * kLift)) * (float)(1.0 + kVoid * v) * farGain;
 }
 
 // One chunk against the view: is any of it on screen, and if so how much it is
@@ -3652,6 +3661,7 @@ void RenderedObject::drawHostedStars()
   glBufferData(GL_ARRAY_BUFFER, hostedStars.size() * sizeof(float), hostedStars.data(), GL_STREAM_DRAW);
   const float ident[9] = {1,0,0, 0,1,0, 0,0,1};
   glUniform1i(ulocCached(program, "uExplicit"), 1);
+  glUniform1f(ulocCached(program, "uRealStarLift"), gRealStarStops * 0.30103f);
   glUniform3f(ulocCached(program, "uCloudOrigin"), 0.0f, 0.0f, 0.0f);
   glUniformMatrix3fv(ulocCached(program, "uCloudRot"), 1, GL_TRUE, ident);
   glUniform1f(ulocCached(program, "uChunkExtent"), 0.0f);

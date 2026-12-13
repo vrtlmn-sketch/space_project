@@ -2113,6 +2113,22 @@ and a frame only redoes each record's camera-relative centre
   one-galaxy-at-a-time path (`FAR_BATCH=0`), while the per-frame batch draws
   the same records black. Milky Way matches all three.
 
+## Distant Galaxies and Real Stars: two brightness dials, in stops
+
+Light & Exposure -> Advanced, saved in projects (`farGalaxyStops`,
+`realStarStops`). Defaults **+5.8** and **+3.0**, set by the user by eye
+(2026-12-13); 0 is exactly the look before they existed.
+
+- **Distant Galaxies** multiplies a universe galaxy's far dim in
+  `NearGalaxyLift` (so only galaxies with `farRefDist > 0`), full under 4 px of
+  radius and gone by 36 px, so nothing steps at the handover to the real
+  pipeline. It is part of the kept far field's key.
+- **Real Stars** adds to the log of a hosted real star's light at the camera
+  (`uRealStarLift`, cloudVert), so brighter means larger AND stronger and the
+  near ones lift out of the background first.
+- The Milky Way project holds 229 real stars (the Big Dipper included), not
+  the 28 an old commit message mentions.
+
 ## Sprite sizes are a FRACTION OF RENDER HEIGHT, not absolute pixels
 
 Brightness in this renderer comes from sprites OVERLAPPING (see "Light falls off

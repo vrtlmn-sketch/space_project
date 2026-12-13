@@ -1929,6 +1929,8 @@ int main(int argc, char** argv) {
     renderer.spikeThreshold     = s.spikeThreshold;
     renderer.starFieldStops     = s.starFieldStops;
     renderer.pointObjectStops   = s.pointObjectStops;
+    renderer.farGalaxyStops     = s.farGalaxyStops;
+    renderer.realStarStops      = s.realStarStops;
     renderer.glareLimit         = s.glareLimit;
     renderer.ppGrain            = s.ppGrain;
     renderer.ppClip             = s.ppClip;
@@ -2375,6 +2377,8 @@ int main(int argc, char** argv) {
     s.spikeThreshold     = renderer.spikeThreshold;
     s.starFieldStops     = renderer.starFieldStops;
     s.pointObjectStops   = renderer.pointObjectStops;
+    s.farGalaxyStops     = renderer.farGalaxyStops;
+    s.realStarStops      = renderer.realStarStops;
     s.glareLimit         = renderer.glareLimit;
     s.ppGrain            = renderer.ppGrain;
     s.ppClip             = renderer.ppClip;

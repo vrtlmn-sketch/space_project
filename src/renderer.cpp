@@ -743,6 +743,8 @@ void Renderer::UploadCloudLook(RenderedObject& ro) {
 // FAR_SKIP=0 / FAR_BATCH=0 switch the two off for an A/B.
 bool Renderer::TryFarGalaxy(RenderedObject& ro) {
   if (farRefFn && farRefFrame != aeFrameCounter) { farRefFrame = aeFrameCounter; farRefFn(); }
+  gFarGalaxyStops = farGalaxyStops;
+  gRealStarStops  = realStarStops;
   if (rayTracerView || ro.meshType != MeshType::cloud) return false;
   // Still in the kept far field, but something about it changed and it came
   // down the ordinary path: the kept one draws for this frame, stale, and is
@@ -847,7 +849,8 @@ void Renderer::FarCacheBeginPass(int slot) {
   const double cam[3] = {gCamAnchor[0] - cameraTranslate[0], gCamAnchor[1] - cameraTranslate[1],
                          gCamAnchor[2] - cameraTranslate[2]};
   bool ok = fc.valid && !fc.dirty && fc.zoom == zoom && fc.w == fbWidth && fc.h == fbHeight &&
-            fc.realistic == realisticRasterView && fc.lensCount == gLfCount;
+            fc.realistic == realisticRasterView && fc.lensCount == gLfCount &&
+            fc.farStops == farGalaxyStops;
   if (ok) {
     const double dx = cam[0] - fc.camPos[0], dy = cam[1] - fc.camPos[1], dz = cam[2] - fc.camPos[2];
     if (std::sqrt(dx*dx + dy*dy + dz*dz) > kFarCacheMove * fc.nearest) ok = false;
@@ -862,7 +865,7 @@ void Renderer::FarCacheBeginPass(int slot) {
   ++fc.gen;
   if (fc.gen == 0) fc.gen = 1;
   fc.valid = false; fc.baking = true; fc.dirty = false; fc.vertsFresh = true;
-  fc.zoom = zoom; fc.w = fbWidth; fc.h = fbHeight; fc.realistic = realisticRasterView; fc.lensCount = gLfCount;
+  fc.zoom = zoom; fc.w = fbWidth; fc.h = fbHeight; fc.realistic = realisticRasterView; fc.lensCount = gLfCount; fc.farStops = farGalaxyStops;
   fc.camPos[0] = cam[0]; fc.camPos[1] = cam[1]; fc.camPos[2] = cam[2];
   fc.nearest = 0.0;
   fc.recs.clear(); fc.verts.clear(); fc.centres.clear(); fc.radii.clear(); fc.first.clear(); fc.count.clear();
@@ -5708,6 +5711,26 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
       ImGui::SetTooltip("How bright a far planet or star that is only a dot comes out, against\n"
                         "the star field. 0 = exactly star brightness; a little above 0 = barely\n"
                         "brighter than the stars. Resolved planets are unaffected.");
+    PropLabel("Distant Galaxies");
+    {
+      char lbl[48];
+      std::snprintf(lbl, sizeof(lbl), "%+.1f stops", farGalaxyStops);
+      ImGui::SliderFloat("##fargalstops", &farGalaxyStops, -4.0f, 10.0f, lbl, ImGuiSliderFlags_NoRoundToFormat);
+    }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Extra light for a universe's galaxies while they are too small to\n"
+                        "resolve. Fades out as a galaxy grows on screen, so one you fly up to\n"
+                        "is unchanged. Each stop doubles. 0 = as before.");
+    PropLabel("Real Stars");
+    {
+      char lbl[48];
+      std::snprintf(lbl, sizeof(lbl), "%+.1f stops", realStarStops);
+      ImGui::SliderFloat("##realstarstops", &realStarStops, -4.0f, 10.0f, lbl, ImGuiSliderFlags_NoRoundToFormat);
+    }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("How bright real stars look from where you are: brighter means larger\n"
+                        "and stronger, so the near ones stand out from the background first.\n"
+                        "Each stop doubles. 0 = as before.");
     PropLabel("Reflected Glare");
     {
       char lbl[48];

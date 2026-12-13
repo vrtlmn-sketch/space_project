@@ -52,6 +52,7 @@ uniform int  uHasViewCentre;  // 1 = use it (deep zoom); 0 = float rotate here
 
 uniform int   uRealistic;    // 0 = nav look, 1 = Cinematic Performant (RT-like)
 uniform int   uRenderMode;   // 0 = Point, 1 = Nebula
+uniform float uRealStarLift;   // Real Stars: added to the log10 of a real star's light at the camera
 uniform float uTemperature;  // Kelvin (whole-cloud base)
 uniform int   uCloudPass;    // 0 = haze, 1 = core, 3 = dust (reddened extinction)
 uniform float uCinePixelScale; // point-size scale so sprites keep apparent size under SSAA
@@ -661,7 +662,7 @@ void main() {
           // pixels and twenty times over white for the brightest in the sky.
           float sraw = pow(uDepthRef / max(camDist, 1e-20), uDepthG);
           float amp  = max(aExplicit.w * sraw * sraw, 1e-9);
-          float lf   = 2.0 * log(amp) * 0.4342945;             // log10 of the light reaching the camera
+          float lf   = 2.0 * log(amp) * 0.4342945 + uRealStarLift;             // log10 of the light reaching the camera
           float t    = clamp((lf - 1.7) / 3.8, 0.0, 1.0);
           gl_PointSize = max((1.6 + 7.4 * t * t) * ps * rs, 1.0);
           vSeed        = gl_PointSize / ps;   // display pixels: the fragment keeps the bright core a point (cloudFrag)

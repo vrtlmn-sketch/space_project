@@ -304,7 +304,7 @@ public:
   struct FarCache {
     unsigned int gen{0};
     bool valid{false}, baking{false}, dirty{false}, vertsFresh{false}, drawn{false};
-    float zoom{0}; int w{0}, h{0}; bool realistic{false}; int lensCount{0};
+    float zoom{0}; int w{0}, h{0}; bool realistic{false}; int lensCount{0}; float farStops{0};
     double camPos[3]{0, 0, 0}, nearest{0};
     int seen{0};
     std::vector<RenderedObject::FarGalaxyRecord> recs;
@@ -924,6 +924,8 @@ public:
   // dimming plus this many stops. 0 = exactly star scale. Applied only to the dot,
   // fading out by the mesh handover so resolving into a disc never pops. Not saved.
   float pointObjectStops{1.7f};
+  float farGalaxyStops{5.8f};    // Distant Galaxies, stops
+  float realStarStops{3.0f};     // Real Stars, stops
   float glareLimit{6.0f};
   // Post Processing (tonemapFrag): sensor grain, a sky-glow gradient, darker
   // corners and colour fringing toward the edges. All 0 = off. Saved.

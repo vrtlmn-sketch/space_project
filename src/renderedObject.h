@@ -90,6 +90,8 @@ extern unsigned gLfLutTex;       // RG32F deflection table, built by lensfwd::De
 // that is what the vertex shader offsets from.
 void uploadLensForwardUniforms(unsigned program, double cx, double cy, double cz);
 
+extern float  gFarGalaxyStops; // Distant Galaxies (stops): extra light for a galaxy too small to resolve
+extern float  gRealStarStops;  // Real Stars (stops): extra apparent brightness for hosted real stars
 extern double gGalaxyVoid;   // 0 inside a galaxy, 1 out in the open (see NearGalaxyLift)
 
 class RenderedObject {

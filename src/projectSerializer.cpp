@@ -448,6 +448,8 @@ bool ProjectSerializer::Save(const std::string& path,
     s["spikeThreshold"]    = settings.spikeThreshold;
     s["starFieldStops"]    = settings.starFieldStops;
     s["pointObjectStops"]  = settings.pointObjectStops;
+    s["farGalaxyStops"]    = settings.farGalaxyStops;
+    s["realStarStops"]     = settings.realStarStops;
     s["glareLimit"]        = settings.glareLimit;
     s["ppGrain"] = settings.ppGrain;
     s["ppClip"] = settings.ppClip;
@@ -896,6 +898,8 @@ ProjectData ProjectSerializer::Load(const std::string& path)
     st.spikeThreshold     = s.value("spikeThreshold",     SceneSettings{}.spikeThreshold);
     st.starFieldStops     = s.value("starFieldStops",     SceneSettings{}.starFieldStops);
     st.pointObjectStops   = s.value("pointObjectStops",   SceneSettings{}.pointObjectStops);
+    st.farGalaxyStops     = s.value("farGalaxyStops",     SceneSettings{}.farGalaxyStops);
+    st.realStarStops      = s.value("realStarStops",      SceneSettings{}.realStarStops);
     st.glareLimit         = s.value("glareLimit",         SceneSettings{}.glareLimit);
     st.ppGrain            = s.value("ppGrain",            SceneSettings{}.ppGrain);
     st.ppClip             = s.value("ppClip",             SceneSettings{}.ppClip);
