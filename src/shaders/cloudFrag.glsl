@@ -50,7 +50,6 @@ uniform int   uGasSel;
 uniform float uDustWeave;      // Filaments look (0 = each puff its own shape)
 uniform float uDustTear;       // Torn Edges look
 uniform float uPointSharp;     // Sharp Points look
-flat in vec3 vDustFlat;
 flat in float vGasW;
 flat in float vDustThin;
 flat in float vDustEdge;
@@ -251,13 +250,6 @@ void main() {
         if (r2 > 1.0) discard;
 
         if (uCloudPass == 3) {
-            // Flat Dust: the puff is a disc lying in the cloud's plane, so its
-            // outline is squashed along that plane's normal as seen here.
-            if (vDustFlat.z < 0.999) {
-                vec2 fp = pc + vDustFlat.xy * dot(pc, vDustFlat.xy) * (1.0 / vDustFlat.z - 1.0);
-                r2 = dot(fp, fp);
-                if (r2 > 1.0) discard;
-            }
             // Carve this sprite with FBM (seeded per sprite) into a wisp with a
             // soft edge — not a smooth disc. Many overlap into cloud volumes.
             float env  = smoothstep(1.0, 0.1, r2);             // round envelope

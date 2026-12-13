@@ -192,7 +192,6 @@ out float vSeed;    // per-dust-cloud seed → unique billowing FBM shape in the
 flat out float vGasW;       // how much of its light a gas sprite keeps (see the gas pass)
 flat out float vDustThin;   // Thin Lanes, already weighted by how flat the cloud is
 flat out float vDustEdge;   // on an arm's inner edge: the pattern carves less, so the lane stays whole
-flat out vec3 vDustFlat;   // xy = the cloud plane's normal on the sprite, z = how far the sprite is squashed along it (1 = round)
 flat out vec3 vDustO;
 flat out vec3 vDustU;
 flat out vec3 vDustV;
@@ -768,14 +767,6 @@ void main() {
     // The lane along an arm's inner edge. Every star there carries dust, so
     // it runs unbroken the length of the arm; away from an edge the dust
     // thins to make it stand out.
-    // Seen along the disc, every lane between the camera and the far side
-    // stacks up and the whole band goes black, so the lane counts for less the
-    // closer to edge-on this star is seen.
-    {
-      vec3  vd = center + offset;
-      float fo = abs(dot(vd / max(length(vd), 1e-20), uCloudRot * uDustAxis));
-      armEdge *= mix(0.15, 1.0, smoothstep(0.08, 0.45, fo));
-    }
     // Torn Edges: patches of dust that lie apart from any lane are thinned,
     // so what is left reads as lanes with branches and not lanes plus spots.
     if (frozen) lane *= mix(1.0, 0.5 + 0.5 * clamp(armEdge * 4.0, 0.0, 1.0), uDustTear * (1.0 - uWeaveAxis.w));
@@ -789,31 +780,11 @@ void main() {
       lane *= mix(1.0, 1.0 - smoothstep(0.9, 1.9, hOff), (1.0 - (frozen ? uWeaveAxis.w : uDustAxisQ)) * uDustSettle);
     }
     vDustEdge = armEdge;
-    vDustFlat = vec3(0.0, 0.0, 1.0);
     if (uDustStrength > 0.0 && lane > 0.04 && gl_Position.w > 1e-4) {
       vDust = lane;
-      // Flat Dust: a patch of dust in a flat cloud is a disc lying in the
-      // cloud's plane, so on screen it is squashed along the plane's normal
-      // by how steeply the plane is seen: round from above, a sliver from
-      // the side. The same dust is seen through a longer path, so it is
-      // deeper for being narrower.
-      if (uDustFlat > 0.0 && frozen) {
-        vec3  nW = uCloudRot * uDustAxis;
-        vec2  nS = vec2( dot(vec3(uViewRot[0][0], uViewRot[1][0], uViewRot[2][0]), nW),
-                        -dot(vec3(uViewRot[0][1], uViewRot[1][1], uViewRot[2][1]), nW));
-        float nl = length(nS);
-        vec3  fd = center + offset;
-        float co = abs(dot(fd / max(length(fd), 1e-20), nW));
-        float ratio = mix(1.0, mix(0.28, 1.0, co), uDustFlat * (1.0 - uWeaveAxis.w));
-        if (nl > 1e-4) { vDustFlat = vec3(nS / nl, ratio); vDust *= inversesqrt(ratio); }
-      }
       if (uDustCopy > 0) {
         // fainter than the patch it links, and none where the cloud is round
         float jw = ((uDustCopy <= 2) ? 0.42 : 0.26) * uLaneJoin * (1.0 - (frozen ? uWeaveAxis.w : uDustAxisQ));
-        // Seen along the disc the links stack up behind each other and close
-        // the band over, so from there they count for less.
-        vec3  jd = center + offset;
-        jw *= mix(0.45, 1.0, smoothstep(0.08, 0.45, abs(dot(jd / max(length(jd), 1e-20), uCloudRot * uDustAxis))));
         // and they stay off an arm's bright body: laid across it they made
         // the dark band wider than the arm it borders
         jw *= mix(1.0, clamp(armEdge * 2.5, 0.0, 1.0), clamp(arm * 1.5, 0.0, 1.0));
