@@ -36,6 +36,9 @@ static GLint ulocCached(GLuint program, const char* name)
 
 float RenderedObject::sZNear = 0.001f;
 double gCamAnchor[3] = {0.0, 0.0, 0.0};
+int gSkyMode = 0;
+std::function<void(int, int, int)> gSkyStore;
+std::function<void(int, int, int)> gSkyFill;
 double gViewRotD[9]  = {1,0,0, 0,1,0, 0,0,1};   // row-major double view rotation
 int    gLensDustToBuffer = 0;
 
@@ -3881,7 +3884,9 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClear);
     // Not with a black hole bending the picture: the bent sprites are sized
     // by the height they are drawn at and come out differently when small.
-    bool low = !isStarfield && lowK < 0.999f && cloudViewShare > 0.10f && prevFbo != 0 && gLfCount == 0;
+    // (A tile of the sky picture looks where the camera is not looking, so
+    // how much of that view the cloud takes up says nothing: gSkyMode 1.)
+    bool low = !isStarfield && lowK < 0.999f && (cloudViewShare > 0.10f || gSkyMode == 1) && prevFbo != 0 && gLfCount == 0;
     GLint sceneDepthFmt = 0;
     if (low) {
       GLint type = GL_NONE, name = 0;
@@ -3891,6 +3896,10 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       else if (type == GL_RENDERBUFFER) glGetNamedRenderbufferParameteriv((GLuint)name, GL_RENDERBUFFER_INTERNAL_FORMAT, &sceneDepthFmt);
       if (sceneDepthFmt == 0) low = false;
     }
+    // The sky picture works on the small layers and nothing else: without
+    // them a cloud is drawn as always, and a picture asked for is not made.
+    const int  sky     = low ? gSkyMode : 0;
+    const bool skyBake = gSkyMode == 1;
     static const float lowEnvL = []{ const char* e = std::getenv("CLOUD_LOWRES_L"); return e ? (float)std::atof(e) : -1.0f; }();
     // The glow and the gas are the softest of them and go a third smaller still.
     const float lowKL = (lowEnvL >= 0.0f) ? lowEnvL : lowK * 0.67f;
@@ -3935,8 +3944,14 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dustTarget ? lr.dust : lr.light, 0);
       glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, lr.depth, 0);
       if (lowDepthW != lw || lowDepthH != lh) {
+        if (sky == 1) {
+          // A picture of the sky has nothing in front of it.
+          GLboolean dm = GL_FALSE; glGetBooleanv(GL_DEPTH_WRITEMASK, &dm);
+          glDepthMask(GL_TRUE); glClearDepth(0.0); glClear(GL_DEPTH_BUFFER_BIT); glDepthMask(dm);
+        } else {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)prevFbo);
         glBlitFramebuffer(prevVp[0], prevVp[1], prevVp[0] + prevVp[2], prevVp[1] + prevVp[3], 0, 0, lw, lh, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+        }
         lowDepthW = lw; lowDepthH = lh;
       }
       glViewport(0, 0, lw, lh);
@@ -3950,7 +3965,24 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     };
     // Back to the scene, and lay the small picture over it: added for light,
     // multiplied for dust.
-    auto lowEnd = [&](bool dustTarget) {
+    // The layer just begun, from the sky picture in place of its sprites.
+    auto skyFill = [&](int layer) {
+      if (gSkyFill) gSkyFill(layer, lw, lh);
+      glUseProgram(program);
+      glBindVertexArray(vao);
+      glEnable(GL_BLEND);
+    };
+    auto lowEnd = [&](bool dustTarget, int layer) {
+      if (sky == 1) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, lr.fbo);
+        if (gSkyStore) gSkyStore(layer, lw, lh);
+        glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFbo);
+        glViewport(prevVp[0], prevVp[1], prevVp[2], prevVp[3]);
+        glUniform1f(ulocCached(program, "uCinePixelScale"), cinePixelScale);
+        glUniform1f(ulocCached(program, "uViewportH"), (float)fbHeight);
+        glUniform1f(ulocCached(program, "uFwScale"), 1.0f);
+        return;
+      }
       glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFbo);
       glViewport(prevVp[0], prevVp[1], prevVp[2], prevVp[3]);
       const GLboolean hadDepth = glIsEnabled(GL_DEPTH_TEST);
@@ -3986,7 +4018,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     // are darkened by the dust itself. So it is made in the dust phase.
     const bool dustMap = drawDust && frontSplit && !isStarfield && hideEnv > 0.0f && dustAxisQ < 0.85f;
     glUniform1i(ulocCached(program, "uDustMapOn"), 0);
-    if (dustMap && !low) {
+    if (dustMap && !low && !skyBake) {
       static GLuint mapFbo = 0, mapTex = 0;
       static int    mapW = 0, mapH = 0;
       const int mw = std::max(1, fbWidth / 2), mh = std::max(1, fbHeight / 2);
@@ -4044,6 +4076,9 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       glBlendFunc(GL_ONE, GL_ONE);
       if (passLoc >= 0) glUniform1i(passLoc, 0);
       if (low) lowBegin(false);
+      if (sky == 2) skyFill(0);
+      else if (skyBake && !low) {}
+      else {
       if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
       else {
         glDrawArrays(GL_POINTS, 0, nStars);
@@ -4063,11 +4098,14 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
         else             glDrawArrays(GL_POINTS, 0, nStars);
       }
-      if (low) lowEnd(false);
+      }
+      if (low) lowEnd(false, 0);
 
       // 3. Star cores — the resolved (bright) individual stars only. With
       //    Stars in Front, the ones on the camera's side of the dust wait and
       //    are drawn after it (5), so every star is still drawn exactly once.
+      if (!skyBake) {
+      glBlendFunc(GL_ONE, GL_ONE);
       if (passLoc >= 0) glUniform1i(passLoc, 1);
       glUniform1f(ulocCached(program, "uFrontAmt"), frontAmt);
       glUniform1i(ulocCached(program, "uFrontSel"), frontSplit ? 1 : 0);
@@ -4075,6 +4113,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       else           { glDrawArrays(GL_POINTS, 0, nStars); drawGrain(); }
       glUniform1i(ulocCached(program, "uFrontSel"), 0);
       if (!hostedStars.empty()) drawHostedStars();
+      }
     }
 
     // 4. Dust — drawn LAST (multiplicative) so it genuinely COVERS the stars and
@@ -4086,7 +4125,9 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       if (low) lowBegin(true);
       glBlendFunc(GL_ZERO, GL_SRC_COLOR);
       if (passLoc >= 0) glUniform1i(passLoc, 3);
-      if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
+      if (sky == 2) skyFill(1);
+      else if (skyBake && !low) {}
+      else if (isStarfield) drawStarfieldChunks(viewRot, fovDeg, fbWidth, fbHeight, cameraTranslate);
       else {
         glDrawArrays(GL_POINTS, 0, nStars);
         // Join Lanes: each dust sprite again, fainter, one and two steps ahead
@@ -4103,7 +4144,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       }
 
       if (low) {
-        lowEnd(true);
+        lowEnd(true, 1);
         // The star points drawn over the dust read how much of it lies at
         // their own spot from the dust's picture (cloudVert, uDustMap).
         if (dustMap) {
@@ -4117,14 +4158,17 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         }
       }
       // The gas seeded along arm edges, over the dust lane it sits beside.
-      if (cineGasStrength > 0.0f && !isStarfield) {
+      if (cineGasStrength > 0.0f && !isStarfield && (low || !skyBake)) {
         if (low) lowBegin(false);
         glBlendFunc(GL_ONE, GL_ONE);
+        if (sky == 2) skyFill(2);
+        else {
         if (passLoc >= 0) glUniform1i(passLoc, 4);
         glUniform1i(ulocCached(program, "uGasSel"), 2);
         glDrawArrays(GL_POINTS, 0, nStars);
         glUniform1i(ulocCached(program, "uGasSel"), 0);
-        if (low) lowEnd(false);
+        }
+        if (low) lowEnd(false, 2);
       }
 
       // The bulge's glow on the camera's side of the dust, over it (cloudVert,
@@ -4134,7 +4178,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       // scene's 16-bit floats round part of every sliver away. Summed apart
       // from the scene first, none of it is lost, and the middle came out 8%
       // brighter, enough to pull the exposure of the whole picture down.
-      if (cineCoreGlow > 0.0f && !isStarfield) {
+      if (cineCoreGlow > 0.0f && !isStarfield && !skyBake) {
         glBlendFunc(GL_ONE, GL_ONE);
         if (passLoc >= 0) glUniform1i(passLoc, 0);
         glUniform1i(ulocCached(program, "uBulgeSel"), 1);
@@ -4143,7 +4187,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       }
 
       // 5. The stars on the camera's side of the dust, over it.
-      if (frontSplit) {
+      if (frontSplit && !skyBake) {
         glBlendFunc(GL_ONE, GL_ONE);
         if (passLoc >= 0) glUniform1i(passLoc, 1);
         glUniform1f(ulocCached(program, "uFrontAmt"), frontAmt);

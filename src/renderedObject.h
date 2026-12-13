@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <cstdlib>
 #include <vector>
 #include <cmath>
@@ -42,6 +43,14 @@ extern double gCamAnchor[3];
 // precise transverse part to the shader. Set by the Renderer each time the
 // camera matrix is finalised.
 extern double gViewRotD[9];
+// The sky picture (Renderer::Sky): how renderCloud treats its small soft
+// layers. 0 = drawn as always; 1 = ONLY they are drawn, and each is handed to
+// gSkyStore instead of being laid over the scene; 2 = they are not drawn but
+// filled by gSkyFill from pictures made earlier. Layers: 0 glow and gas,
+// 1 dust, 2 the gas drawn over the dust.
+extern int gSkyMode;
+extern std::function<void(int layer, int w, int h)> gSkyStore;
+extern std::function<void(int layer, int w, int h)> gSkyFill;
 
 // Black-hole occlusion cull for the cloud pass (set by the renderer when a hole is
 // lensing): particles behind the hole and inside its silhouette are discarded, so
@@ -314,6 +323,7 @@ public:
   int          farBakedN{0}, farBakedCap{0};   // the points it went in with, and the most its size allowed
   bool         cardWantsReal{false}; // asks to be real particles for a frame so its card can be drawn (main: the promotion pass)
   bool         cardRealShown{false}; // its card is what is on screen: the stand-in under it need not be refined
+  bool         skyShow{false};      // this frame its soft layers come from the sky picture (set in the light phase, read in the dust phase)
   bool         cardOk{false};       // set by its cloud: nothing but the camera changes how it looks
   bool         farFreezable{false}; // set by its cloud: nothing moves it between frames
   // Called on any one batched galaxy (they share the program and every
@@ -691,6 +701,7 @@ void GenerateMeshGrid(float cellSize, int radius, bool showX = true, bool showY 
   // Plummer softening^2 for this cloud's gravity: a quarter of the mean
   // inter-particle spacing, floored at the historic constant 0.001 AU^2 so a
   // small formation simulates exactly as it always did.
+  bool  positionsDirty() const { return cloudGpuDirty; }   // its points changed since they were last sent to the GPU
   float rmsRadius() const { return 0.5f * cloudRmsRadius; }   // cloudRmsRadius is 2x RMS
   // The cloud's own principal-axis shape, for the dust layer (see
   // measureDustShape). dustFlatten = 1 and dustScaleH = 0 mean 'no preferred

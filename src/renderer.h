@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <map>
 #include <cstdlib>
 #include <cstdio>
@@ -345,6 +346,7 @@ public:
     struct Face {
       GLuint light{0}, white{0}; int w{0}, h{0};
       bool ok{false};
+      float gain{1.0f};            // the star-field gain it was drawn with; shown at today's by a multiply
       double dist{0}, dir[3]{0, 0, 0}, right[3]{0, 0, 0}, up[3]{0, 0, 0}, hx{0}, hy{0};
     };
     Face face[2];
@@ -355,7 +357,7 @@ public:
     double sizeK{0};               // pixels per unit of angle it was drawn at (view height, zoom and distance in one)
     float pixScale{0};
     float temp{0}; vec3 rot{}; unsigned epoch{0};
-    float gain{0}, voidV{0}, farStops{0}, nearStops{0};
+    float farStops{0}, nearStops{0};
     unsigned long long used{0};
   };
   static constexpr int kCardFadeFrames = 14;
@@ -368,6 +370,51 @@ public:
 private:
   bool DrawGalaxyCard(const GalaxyCard& gc, const double c[3]);
   bool DrawCardFace(const GalaxyCard::Face& f, const double c[3], float weight);
+
+  // ── The sky picture ────────────────────────────────────────────────────────
+  // The glow, gas and dust of the cloud the camera is in (or close beside) are
+  // where a frame's pixels go, and from a camera that is not travelling
+  // through the cloud they do not change: beside a planet the galaxy is a
+  // backdrop. So they are drawn ONCE, as tiles looking out in fixed
+  // directions from where the camera is, and each frame the small soft layers
+  // renderCloud would have drawn are filled from the tiles instead (gSkyMode).
+  // Star points, real stars and everything else are drawn live as always.
+  // A tile is the ordinary view turned to its direction, so every size in it
+  // is what the real frame has; each pixel takes the tile it is nearest the
+  // middle of. Tiles are made one a frame while the camera holds still, for
+  // the view first and then round it; turning inside what is made is free.
+  // Dropped when the camera has moved far enough for the cloud to shift, on a
+  // zoom or size change (drawn live until it settles), and on any edit.
+  // Main view only. SKY_PICTURE=0 = off.
+  struct SkyTile {
+    GLuint tex[3]{0, 0, 0};
+    bool   ok{false};
+    int    cell{-1};
+    float  f[3]{0, 0, 0}, r[3]{0, 0, 0}, u[3]{0, 0, 0};
+    float  gain{1.0f};
+    unsigned long long used{0};
+  };
+  static constexpr int kSkyTiles = 16;
+  struct Sky {
+    const RenderedObject* owner{nullptr};
+    unsigned long long ownerSeen{0}, noTryUntil{0};
+    double reach{0.0};
+    SkyTile tiles[kSkyTiles];
+    std::vector<std::array<float, 3>> grid;
+    float zoom{0.0f}, pixScale{0.0f}; int fbW{0}, fbH{0};
+    unsigned epoch{0}; float temp{0.0f}; vec3 rot{}; dvec3 pos{}; size_t count{0};
+    double cam[3]{0, 0, 0}, hold[3]{0, 0, 0};
+    int    still{0};
+    int    show[kSkyTiles]; int nShow{0};
+  };
+  Sky  sky;
+  bool skyBaking{false};
+  SkyTile* skyBakeTile{nullptr};
+  bool skyBakeGot[3]{false, false, false};
+  void SkyBeforeLight(RenderedObject& ro);
+  void SkyBakeTile(RenderedObject& ro, SkyTile& t, int cell);
+  void SkyFillLayer(int layer);
+  void SkyDrop();
   void FarCacheNote(FarCache& fc, RenderedObject& ro, int idx);
   void PrepCloudLook(RenderedObject& ro);
   // Solid bodies drawn this frame, whose screen discs cancel the dust glow.

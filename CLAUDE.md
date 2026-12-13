@@ -2202,6 +2202,32 @@ once under 0.3% of its light is left. `uHazeGap.x` is the cloud's star spacing
   telescope: zoomed far into a galaxy counts as being among its stars.
 - Not for stand-ins (`uChunkExtent > 0`) or real stars.
 
+## The sky picture: the home cloud's soft layers are drawn once, as tiles
+
+`Renderer::Sky` (renderer.h; `SkyBeforeLight`, `SkyBakeTile`, `SkyFillLayer`),
+hooked in `Renderer::Draw` before a cloud's light phase. For the cloud the
+camera is in or within 4 reaches of, the three small soft layers of
+`renderCloud` (glow+gas, dust, gas over the dust) are kept as tiles looking out
+in fixed directions, and `gSkyMode` tells `renderCloud` what to do with those
+layers: 0 draw, 1 draw ONLY them and hand each to `gSkyStore`, 2 fill them with
+`gSkyFill`. Star points, real stars, bulge glow stay live. UNTESTED by me when
+written (2026-12-13): the user asked to try it by hand.
+
+- A tile is the ordinary view turned to a grid direction (same trick as the
+  card bake), so sizes match the real frame. Each pixel takes the covering
+  tile it is nearest the middle of (hard partition, no blending: blended dust
+  would come out lighter at seams).
+- One tile a frame, only after the camera has held still 12 frames; the view
+  first, then round it; 16 tiles at most. Dropped on movement past
+  1.3e-3 of the distance to the nearest part, any zoom / size / look change,
+  or moved points (`positionsDirty`). Shown only at the zoom it was made at.
+- Light is shown at today's `StarScaleGain()` by a multiply, like the cards.
+- Main view only (`farCacheSlot == 0`); needs the low-res path to be active.
+  `SKY_PICTURE=0` = off.
+- Also: cards no longer rebake on star-field gain or void changes (gain is
+  applied when shown), and the dust-density pass skips far batched galaxies
+  (`RIM_FAR=1` restores).
+
 ## Sprite sizes are a FRACTION OF RENDER HEIGHT, not absolute pixels
 
 Brightness in this renderer comes from sprites OVERLAPPING (see "Light falls off
