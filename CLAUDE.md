@@ -2132,8 +2132,8 @@ Light & Exposure -> Advanced, saved in projects (`farGalaxyStops`,
 ## Galaxy cards: a mid-sized galaxy is drawn once and shown as a picture
 
 `Renderer::GalaxyCard` (renderer.h, `GalaxyCardState` / `GalaxyCardBake` /
-`DrawGalaxyCard`). A generated galaxy from about 6 px of radius up to 60% of the
-view height is drawn ONCE through the ordinary pipeline and then laid on a card
+`DrawGalaxyCard`). A generated galaxy from 2.5 px of radius until its disc is
+about 80% of the view height is drawn ONCE through the ordinary pipeline and then laid on a card
 standing in space where the galaxy is. Live views only (it rides the far
 cache's pass slots); off with a lens in the scene. `GALAXY_CARDS=0` = off.
 
@@ -2154,9 +2154,13 @@ cache's pass slots); off with a lens in the scene. `GALAXY_CARDS=0` = off.
   goes back to a stand-in with the card over it (`cardRealShown`, which also
   keeps the LOD ladder off it). So every galaxy in the range shows its real
   structure and only the picture is kept.
-- **A card stays up until its replacement is drawn**, even out of date.
-  Rebake at 12% distance change, 3 degrees round, or a change of view size,
-  zoom, exposure lift, void or the brightness dials; two bakes a frame at most.
+- **A card stays up until its replacement is drawn**, even out of date, and
+  the new face FADES IN over the old (two faces, `kCardFadeFrames`). Rebake at
+  a 10% change of on-screen size (`sizeK`: view height, zoom and distance in
+  one; an exact zoom compare rebaked on every zoom tick), 3 degrees round, or
+  a change of exposure lift, void or the brightness dials; two bakes a frame.
+- **What makes a card good is how FAR the galaxy is (over 4 reaches), not how
+  small it looks**, so a far galaxy zoomed to fill the view is still a card.
   While a UI item is held the real ones draw live and `galaxyCardEpoch` marks
   every card for a redraw on release.
 - **Up to six galaxies are real at once** (`NEAR_PROMOTE_MAX`), and one stays
@@ -2171,6 +2175,11 @@ cache's pass slots); off with a lens in the scene. `GALAXY_CARDS=0` = off.
   BOUNDING radius until the galaxy fills the view (the visible part is a few
   times smaller than the bounding radius, which is why a first version ending
   at 80 px did nothing), in the stand-in, the real path and so the cards.
+- **Zoom is a telescope for star points** (`zoomNear` in `PrepCloudLook`):
+  below a 38.5 degree view, the Depth reference and the outside-the-galaxy
+  measure are scaled by the magnification, so a far galaxy's points come back
+  as it is zoomed into. They shrink with true distance, so without it a
+  galaxy 2 Mly off was glow and dust at any zoom, card or not.
 - milky_way.json carries a second universe, a "local group": 40 galaxies in
   12 Mly, seed 142555, three of them Andromeda-sized at 1.9 to 2.5 Mly.
 

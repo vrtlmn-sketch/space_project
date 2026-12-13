@@ -687,7 +687,12 @@ void Renderer::PrepCloudLook(RenderedObject& ro) {
   ro.cineStarSize     = LookValue(ro, CloudLook::StarSize);
   ro.cineBlazeMax     = std::pow(2.0f, LookValue(ro, CloudLook::NearStarStops));
   ro.cineDepth        = LookValue(ro, CloudLook::Depth);
-  ro.cineDepthRef     = (ro.cineDepth > 0.0f) ? DepthRef() : 0.0f;
+  // A zoomed view is a telescope: what it magnifies looks that much nearer, so
+  // a far galaxy's star points come back as it is zoomed into, where they
+  // would otherwise stay as fine as its true distance makes them at any zoom.
+  // Nothing changes at or wider than the ordinary view.
+  const float zoomNear = std::min(1.0f, std::tan(zoom * 3.14159265f / 360.0f) / 0.34922f);
+  ro.cineDepthRef     = (ro.cineDepth > 0.0f) ? DepthRef() / std::max(zoomNear, 1e-6f) : 0.0f;
   if (!(ro.cineDepthRef > 0.0f)) ro.cineDepth = 0.0f;
   // How far outside this cloud the camera is, for the star points of a cloud
   // seen from outside (cloudVert): 0 inside its reach, 1 from two reaches out.
@@ -699,7 +704,8 @@ void Renderer::PrepCloudLook(RenderedObject& ro) {
       const double rx = (ro.coordinates.x - gCamAnchor[0]) + cameraTranslate[0],
                    ry = (ro.coordinates.y - gCamAnchor[1]) + cameraTranslate[1],
                    rz = (ro.coordinates.z - gCamAnchor[2]) + cameraTranslate[2];
-      const double dr = std::sqrt(rx*rx + ry*ry + rz*rz) / reach;
+      const double dr0 = std::sqrt(rx*rx + ry*ry + rz*rz) / reach;
+      const double dr  = (dr0 > 0.8) ? std::max(0.8, dr0 * (double)zoomNear) : dr0;   // outside it: as near as the zoom makes it look
       const double t  = std::clamp((dr - 0.8) / 1.2, 0.0, 1.0);
       // ...and from 1 to 2 as the camera backs away from two reaches to six:
       // the further off the galaxy is, the finer its points.
@@ -873,7 +879,7 @@ int Renderer::GalaxyCardState(RenderedObject& ro) {
   if (!(d > 4.0 * reach)) return 0;
   const double tanV = std::tan((double)zoom * 3.14159265358979 / 360.0);
   const double rpx  = reach / d * (double)fbHeight / (2.0 * tanV);
-  if (rpx < 6.0 || 3.2 * rpx + 32.0 > 0.6 * (double)fbHeight) return 0;
+  if (rpx < 2.5 || 2.4 * rpx + 34.0 > (double)fbHeight) return 0;    // up to the whole view: it is how FAR it is that makes a card good, not how small
   // Behind the camera or well off to one side: the ordinary path's own
   // culling deals with it.
   const double depth = -((double)camMatrix[6]*c[0] + (double)camMatrix[7]*c[1] + (double)camMatrix[8]*c[2]);
@@ -892,13 +898,15 @@ int Renderer::GalaxyCardState(RenderedObject& ro) {
     GalaxyCard& g = it->second;
     if (g.seed == ro.galaxyDesc.seed &&
         g.pos.x == ro.coordinates.x && g.pos.y == ro.coordinates.y && g.pos.z == ro.coordinates.z) {
-      const double cosA = (c[0]*g.dir[0] + c[1]*g.dir[1] + c[2]*g.dir[2]) / d;
-      const bool fresh = g.zoom == zoom && g.fbW == fbWidth && g.fbH == fbHeight && g.pixScale == currentPixelScale &&
+      const GalaxyCard::Face& f = g.face[g.cur];
+      const double cosA  = (c[0]*f.dir[0] + c[1]*f.dir[1] + c[2]*f.dir[2]) / d;
+      const double sizeK = (double)fbHeight / (2.0 * tanV * d);
+      const bool fresh = std::fabs(sizeK / g.sizeK - 1.0) < 0.10 && g.pixScale == currentPixelScale &&
                          g.temp == ro.cachedTemperature &&
                          g.rot.x == ro.rotationDeg.x && g.rot.y == ro.rotationDeg.y && g.rot.z == ro.rotationDeg.z &&
                          g.gain == StarScaleGain() && std::fabs(g.voidV - (float)gGalaxyVoid) < 0.02f &&
                          g.farStops == farGalaxyStops && g.nearStops == nearGalaxyStops && g.epoch == galaxyCardEpoch &&
-                         std::fabs(d / g.dist - 1.0) < 0.12 && cosA > 0.99863;
+                         cosA > 0.99863;
       if (uiHeld && isReal) return 0;                    // a setting is being dragged: the real one shows it live
       if (!fresh && !uiHeld) {
         if (isReal && galaxyCardBakes < 2) return 2;
@@ -928,16 +936,21 @@ void Renderer::GalaxyCardBake(RenderedObject& ro) {
   const double d    = std::sqrt(c[0]*c[0] + c[1]*c[1] + c[2]*c[2]);
   const double tanV = std::tan((double)zoom * 3.14159265358979 / 360.0);
   const double rpx  = (double)ro.galaxyDesc.radius / d * (double)fbHeight / (2.0 * tanV);
-  int half = (int)std::ceil(1.6 * rpx + 16.0);
+  int half = (int)std::ceil(1.2 * rpx + 16.0);
   int bw = 2 * half, bh = 2 * half;
   if ((fbWidth  - bw) & 1) ++bw;         // the crop stays on whole pixels
   if ((fbHeight - bh) & 1) ++bh;
   if (farCacheSlot < 0 || ro.isStarfield || bw > fbWidth || bh > fbHeight) { Draw(ro); return; }
 
   GalaxyCard& g = galaxyCards[farCacheSlot][&ro];
-  if (!g.light) { glGenTextures(1, &g.light); glGenTextures(1, &g.white); }
-  if (g.w != bw || g.h != bh) {
-    for (GLuint t : {g.light, g.white}) {
+  const bool same = g.valid && g.seed == ro.galaxyDesc.seed &&
+                    g.pos.x == ro.coordinates.x && g.pos.y == ro.coordinates.y && g.pos.z == ro.coordinates.z;
+  if (same) { g.cur ^= 1; g.fadeFrom = aeFrameCounter; }      // the old face stays, to fade out under the new one
+  else      { g.face[g.cur ^ 1].ok = false; g.fadeFrom = 0; }
+  GalaxyCard::Face& F = g.face[g.cur];
+  if (!F.light) { glGenTextures(1, &F.light); glGenTextures(1, &F.white); }
+  if (F.w != bw || F.h != bh) {
+    for (GLuint t : {F.light, F.white}) {
       glBindTexture(GL_TEXTURE_2D, t);
       glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, bw, bh, 0, GL_RGBA, GL_FLOAT, nullptr);
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -946,12 +959,13 @@ void Renderer::GalaxyCardBake(RenderedObject& ro) {
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     }
     glBindTexture(GL_TEXTURE_2D, 0);
-    g.w = bw; g.h = bh;
+    F.w = bw; F.h = bh;
   }
+  F.ok = false;
   g.valid = false;
 
   float face[9];
-  CardFaceRot(c, face, g.right, g.up, g.dir);
+  CardFaceRot(c, face, F.right, F.up, F.dir);
   static GLuint fbo = 0;
   if (!fbo) glGenFramebuffers(1, &fbo);
   GLint prevFbo = 0, prevVp[4] = {0, 0, 0, 0};
@@ -969,7 +983,7 @@ void Renderer::GalaxyCardBake(RenderedObject& ro) {
   bool ok = true;
   for (int pass = 0; pass < 2 && ok; ++pass) {
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pass == 0 ? g.light : g.white, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pass == 0 ? F.light : F.white, 0);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) { ok = false; break; }
     glViewport(-(fbWidth - bw) / 2, -(fbHeight - bh) / 2, fbWidth, fbHeight);
     const float bg = (pass == 0) ? 0.0f : 1.0f;
@@ -995,10 +1009,11 @@ void Renderer::GalaxyCardBake(RenderedObject& ro) {
   ++galaxyCardBakes;
   if (!ok) { Draw(ro); return; }
 
-  g.pos = ro.coordinates; g.seed = ro.galaxyDesc.seed; g.dist = d;
-  g.hx = d * tanV * (double)bw / (double)fbHeight;
-  g.hy = d * tanV * (double)bh / (double)fbHeight;
-  g.zoom = zoom; g.fbW = fbWidth; g.fbH = fbHeight; g.pixScale = currentPixelScale;
+  g.pos = ro.coordinates; g.seed = ro.galaxyDesc.seed; F.dist = d;
+  F.hx = d * tanV * (double)bw / (double)fbHeight;
+  F.hy = d * tanV * (double)bh / (double)fbHeight;
+  F.ok = true;
+  g.sizeK = (double)fbHeight / (2.0 * tanV * d); g.pixScale = currentPixelScale;
   g.temp = ro.cachedTemperature; g.rot = ro.rotationDeg;
   g.gain = StarScaleGain(); g.voidV = (float)gGalaxyVoid; g.farStops = farGalaxyStops; g.nearStops = nearGalaxyStops; g.epoch = galaxyCardEpoch;
   g.used = aeFrameCounter;
@@ -1010,12 +1025,25 @@ void Renderer::GalaxyCardBake(RenderedObject& ro) {
 }
 
 bool Renderer::DrawGalaxyCard(const GalaxyCard& g, const double c[3]) {
+  const GalaxyCard::Face& now = g.face[g.cur];
+  const GalaxyCard::Face& old = g.face[g.cur ^ 1];
+  if (!now.ok) return false;
+  if (old.ok && g.fadeFrom > 0 && aeFrameCounter < g.fadeFrom + (unsigned long long)kCardFadeFrames) {
+    float t = (float)(aeFrameCounter - g.fadeFrom) / (float)kCardFadeFrames;
+    t = t * t * (3.0f - 2.0f * t);
+    if (t < 1.0f && !DrawCardFace(old, c, 1.0f - t)) return DrawCardFace(now, c, 1.0f);
+    return DrawCardFace(now, c, std::max(t, 0.02f));
+  }
+  return DrawCardFace(now, c, 1.0f);
+}
+
+bool Renderer::DrawCardFace(const GalaxyCard::Face& g, const double c[3], float weight) {
   static GLuint prog = 0, vao = 0, vbo = 0;
   if (!prog) {
     const char* vs = "#version 430 core\nlayout(location=0) in vec4 aClip; layout(location=1) in vec2 aUv; out vec2 uv;\n"
                      "void main(){ uv = aUv; gl_Position = aClip; }\n";
-    const char* fs = "#version 430 core\nuniform sampler2D uLight; uniform sampler2D uWhite; uniform int uMode; in vec2 uv; out vec4 o;\n"
-                     "void main(){ vec2 e = min(uv, 1.0 - uv); float fade = smoothstep(0.0, 0.06, min(e.x, e.y));\n"
+    const char* fs = "#version 430 core\nuniform sampler2D uLight; uniform sampler2D uWhite; uniform int uMode; uniform float uW; in vec2 uv; out vec4 o;\n"
+                     "void main(){ vec2 e = min(uv, 1.0 - uv); float fade = smoothstep(0.0, 0.06, min(e.x, e.y)) * uW;\n"
                      "  vec3 L = texture(uLight, uv).rgb; vec3 T = clamp(texture(uWhite, uv).rgb - L, 0.0, 1.0);\n"
                      "  o = (uMode == 0) ? vec4(mix(vec3(1.0), T, fade), 1.0) : vec4(L * fade, 0.0); }\n";
     const GLuint v = glCreateShader(GL_VERTEX_SHADER);   glShaderSource(v, 1, &vs, nullptr); glCompileShader(v);
@@ -1060,6 +1088,7 @@ bool Renderer::DrawGalaxyCard(const GalaxyCard& g, const double c[3]) {
   glUniform1i(glGetUniformLocation(prog, "uLight"), 0);
   glUniform1i(glGetUniformLocation(prog, "uWhite"), 1);
   const GLint modeLoc = glGetUniformLocation(prog, "uMode");
+  glUniform1f(glGetUniformLocation(prog, "uW"), weight);
   // The cloud passes' own state: tested against what is in front, never
   // written, and at the far plane, which is the cleared depth.
   glEnable(GL_DEPTH_TEST);
@@ -1094,7 +1123,7 @@ void Renderer::FarCacheBeginPass(int slot) {
     auto& cards = galaxyCards[slot];
     for (auto it = cards.begin(); it != cards.end(); ) {
       if (it->second.used + 600 < aeFrameCounter) {
-        if (it->second.light) { glDeleteTextures(1, &it->second.light); glDeleteTextures(1, &it->second.white); }
+        for (auto& f : it->second.face) if (f.light) { glDeleteTextures(1, &f.light); glDeleteTextures(1, &f.white); }
         it = cards.erase(it);
       } else ++it;
     }

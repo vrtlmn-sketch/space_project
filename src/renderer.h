@@ -340,16 +340,25 @@ public:
   // shows its real look while only its picture is kept. Live views only.
   // GALAXY_CARDS=0 turns it off.
   struct GalaxyCard {
-    GLuint light{0}, white{0}; int w{0}, h{0};
+    // Two faces: the one in use and the one before it, which the new one
+    // fades in over (kCardFadeFrames) so a redraw is never a jump.
+    struct Face {
+      GLuint light{0}, white{0}; int w{0}, h{0};
+      bool ok{false};
+      double dist{0}, dir[3]{0, 0, 0}, right[3]{0, 0, 0}, up[3]{0, 0, 0}, hx{0}, hy{0};
+    };
+    Face face[2];
+    int  cur{0};
+    unsigned long long fadeFrom{0};
     bool valid{false};
     dvec3 pos{}; unsigned seed{0};
-    double dist{0}, dir[3]{0, 0, 0};
-    double right[3]{0, 0, 0}, up[3]{0, 0, 0}, hx{0}, hy{0};
-    float zoom{0}; int fbW{0}, fbH{0}; float pixScale{0};
+    double sizeK{0};               // pixels per unit of angle it was drawn at (view height, zoom and distance in one)
+    float pixScale{0};
     float temp{0}; vec3 rot{}; unsigned epoch{0};
     float gain{0}, voidV{0}, farStops{0}, nearStops{0};
     unsigned long long used{0};
   };
+  static constexpr int kCardFadeFrames = 14;
   std::unordered_map<const RenderedObject*, GalaxyCard> galaxyCards[2];
   unsigned galaxyCardEpoch{0};
   int  galaxyCardBakes{0};
@@ -358,6 +367,7 @@ public:
   void GalaxyCardBake(RenderedObject& ro);
 private:
   bool DrawGalaxyCard(const GalaxyCard& gc, const double c[3]);
+  bool DrawCardFace(const GalaxyCard::Face& f, const double c[3], float weight);
   void FarCacheNote(FarCache& fc, RenderedObject& ro, int idx);
   void PrepCloudLook(RenderedObject& ro);
   // Solid bodies drawn this frame, whose screen discs cancel the dust glow.
