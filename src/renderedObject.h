@@ -91,6 +91,8 @@ extern unsigned gLfLutTex;       // RG32F deflection table, built by lensfwd::De
 void uploadLensForwardUniforms(unsigned program, double cx, double cy, double cz);
 
 extern float  gFarGalaxyStops; // Distant Galaxies (stops): extra light for a galaxy too small to resolve
+extern float  gNearGalaxyStops; // Nearby Galaxies (stops): a universe galaxy that is a small disc, not a dot and not yet large
+extern float  gNearGalaxyViewH;
 extern float  gRealStarStops;  // Real Stars (stops): extra apparent brightness for hosted real stars
 extern double gGalaxyVoid;   // 0 inside a galaxy, 1 out in the open (see NearGalaxyLift)
 
@@ -245,6 +247,7 @@ public:
   // that possible; it used to be discarded once the stars were built.
   GalaxyDesc galaxyDesc{};
   bool  isGalaxy{false};       // built by BuildGalaxyStarfield, so regenerable
+  float galaxyChunkExtent{0.0f};   // its stand-in's half-size, remembered while it is real particles (the promotion choice)
   // A galaxy HAS galaxyFullStars stars — that is what the user asked for and what
   // the UI reports. galaxyStarCount is only how many are currently built: an LOD
   // stand-in, never larger than full, chosen from screen coverage alone. The user
@@ -309,6 +312,9 @@ public:
   int          farEntry[2]{0, 0};   // and its place in it
   unsigned int farGen[2]{0, 0};     // the bake of each kept far field this galaxy is in (0 = none)
   int          farBakedN{0}, farBakedCap{0};   // the points it went in with, and the most its size allowed
+  bool         cardWantsReal{false}; // asks to be real particles for a frame so its card can be drawn (main: the promotion pass)
+  bool         cardRealShown{false}; // its card is what is on screen: the stand-in under it need not be refined
+  bool         cardOk{false};       // set by its cloud: nothing but the camera changes how it looks
   bool         farFreezable{false}; // set by its cloud: nothing moves it between frames
   // Called on any one batched galaxy (they share the program and every
   // scene-wide setting). drawLight / drawDust mirror the two cloud phases.

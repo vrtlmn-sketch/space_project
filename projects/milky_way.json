@@ -20095,6 +20095,25 @@
       "seed": 82947291,
       "starsPerGalaxy": 15000,
       "variety": 0.30000001192092896
+    },
+    {
+      "bodyEdits": [],
+      "centralBlackHoles": true,
+      "clustering": 1.0,
+      "clustersPerGalaxy": 2,
+      "galaxyCount": 40,
+      "liveObjectBudget": 64,
+      "nebulaVolumeRes": 48,
+      "nebulaePerGalaxy": 2,
+      "overrides": [],
+      "planetsPerSystem": 4,
+      "popElliptical": 0.27000001072883606,
+      "popIrregular": 0.15000000596046448,
+      "popSpiral": 0.5799999833106995,
+      "radiusGly": 0.012000000104308128,
+      "seed": 142555,
+      "starsPerGalaxy": 20000,
+      "variety": 0.30000001192092896
     }
   ]
 }

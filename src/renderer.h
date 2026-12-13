@@ -324,7 +324,40 @@ public:
   bool FarKept(const RenderedObject& ro) const;   // in this view's kept batch
   bool FarFrozen(RenderedObject& ro);  // the same, and counts it as met this frame: nothing else to do for it
   void FarFrozenDustTail(RenderedObject& ro);
+  // ── Galaxy cards: a mid-sized galaxy drawn once and shown as a picture ─────
+  // A generated galaxy too big for the far batch and still well short of
+  // filling the view is twenty draws over its stars every frame for a picture
+  // that only changes when the camera has gone some way round or toward it.
+  // It is drawn ONCE through the ordinary pipeline, looking straight at it,
+  // into two small pictures (on black and on white: the first is its light as
+  // its own dust leaves it, their difference is what its dust lets through),
+  // and each frame those are laid on a card standing in space where the galaxy
+  // is: what is behind is multiplied by the one and the other is added.
+  // Redrawn when the camera is 12% nearer or further, has gone 3 degrees
+  // round it, or anything it was drawn with changes; two redraws a frame at
+  // most. It is always drawn from the REAL galaxy: a stand-in is made real
+  // for one frame for it (cardWantsReal), so every galaxy in this size range
+  // shows its real look while only its picture is kept. Live views only.
+  // GALAXY_CARDS=0 turns it off.
+  struct GalaxyCard {
+    GLuint light{0}, white{0}; int w{0}, h{0};
+    bool valid{false};
+    dvec3 pos{}; unsigned seed{0};
+    double dist{0}, dir[3]{0, 0, 0};
+    double right[3]{0, 0, 0}, up[3]{0, 0, 0}, hx{0}, hy{0};
+    float zoom{0}; int fbW{0}, fbH{0}; float pixScale{0};
+    float temp{0}; vec3 rot{}; unsigned epoch{0};
+    float gain{0}, voidV{0}, farStops{0}, nearStops{0};
+    unsigned long long used{0};
+  };
+  std::unordered_map<const RenderedObject*, GalaxyCard> galaxyCards[2];
+  unsigned galaxyCardEpoch{0};
+  int  galaxyCardBakes{0};
+  bool galaxyCardBaking{false};
+  int  GalaxyCardState(RenderedObject& ro);   // 0 the ordinary draw, 1 its card is down, 2 call GalaxyCardBake after its uploads
+  void GalaxyCardBake(RenderedObject& ro);
 private:
+  bool DrawGalaxyCard(const GalaxyCard& gc, const double c[3]);
   void FarCacheNote(FarCache& fc, RenderedObject& ro, int idx);
   void PrepCloudLook(RenderedObject& ro);
   // Solid bodies drawn this frame, whose screen discs cancel the dust glow.
@@ -926,6 +959,7 @@ public:
   float pointObjectStops{1.7f};
   float farGalaxyStops{5.8f};    // Distant Galaxies, stops
   float realStarStops{3.0f};     // Real Stars, stops
+  float nearGalaxyStops{-2.0f};  // Nearby Galaxies, stops
   float glareLimit{6.0f};
   // Post Processing (tonemapFrag): sensor grain, a sky-glow gradient, darker
   // corners and colour fringing toward the edges. All 0 = off. Saved.

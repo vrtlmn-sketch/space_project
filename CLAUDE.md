@@ -2129,6 +2129,51 @@ Light & Exposure -> Advanced, saved in projects (`farGalaxyStops`,
 - The Milky Way project holds 229 real stars (the Big Dipper included), not
   the 28 an old commit message mentions.
 
+## Galaxy cards: a mid-sized galaxy is drawn once and shown as a picture
+
+`Renderer::GalaxyCard` (renderer.h, `GalaxyCardState` / `GalaxyCardBake` /
+`DrawGalaxyCard`). A generated galaxy from about 6 px of radius up to 60% of the
+view height is drawn ONCE through the ordinary pipeline and then laid on a card
+standing in space where the galaxy is. Live views only (it rides the far
+cache's pass slots); off with a lens in the scene. `GALAXY_CARDS=0` = off.
+
+- **The bake faces the galaxy and crops the middle.** The whole view is drawn
+  with the view rotation turned to the galaxy and
+  `glViewport(-(W-bw)/2, -(H-bh)/2, W, H)` on a small target, so every size in
+  the shaders is what it is in the real frame. The card is the plane facing
+  the bake direction, so panning stretches it as perspective would.
+- **Two pictures, on black and on white.** Every cloud pass is an add or a
+  multiply, so black gives the light as its own dust leaves it and
+  white minus black is what the dust lets through. The card multiplies what is
+  behind by the one and adds the other, in the LIGHT phase at the galaxy's
+  place in the far-to-near order: nearer clouds' dust still covers it, and its
+  own dust only darkens what is behind it (the ordinary path also darkens
+  nearer clouds that overlap it).
+- **Always drawn from the REAL galaxy.** A stand-in sets `cardWantsReal`;
+  main's promotion pass makes it real for one frame; the card is baked; it
+  goes back to a stand-in with the card over it (`cardRealShown`, which also
+  keeps the LOD ladder off it). So every galaxy in the range shows its real
+  structure and only the picture is kept.
+- **A card stays up until its replacement is drawn**, even out of date.
+  Rebake at 12% distance change, 3 degrees round, or a change of view size,
+  zoom, exposure lift, void or the brightness dials; two bakes a frame at most.
+  While a UI item is held the real ones draw live and `galaxyCardEpoch` marks
+  every card for a redraw on release.
+- **Up to six galaxies are real at once** (`NEAR_PROMOTE_MAX`), and one stays
+  real out of view and down to half the size it was promoted at. It was ONE,
+  and with near galaxies each turned into its stand-in and back as another
+  became the largest. Their size is measured the SAME way in both states
+  (`galaxyChunkExtent`): measured two ways, two similar galaxies traded the
+  promotion every few frames.
+- **Nearby Galaxies** (`nearGalaxyStops`, default -2): a galaxy is brightest to
+  the pixel when it is a small disc (most points per pixel), so neighbours
+  outshone the galaxy the camera is beside. The dial acts from 16 px of
+  BOUNDING radius until the galaxy fills the view (the visible part is a few
+  times smaller than the bounding radius, which is why a first version ending
+  at 80 px did nothing), in the stand-in, the real path and so the cards.
+- milky_way.json carries a second universe, a "local group": 40 galaxies in
+  12 Mly, seed 142555, three of them Andromeda-sized at 1.9 to 2.5 Mly.
+
 ## Sprite sizes are a FRACTION OF RENDER HEIGHT, not absolute pixels
 
 Brightness in this renderer comes from sprites OVERLAPPING (see "Light falls off

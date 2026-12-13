@@ -802,13 +802,17 @@ void CloudObject::Update(Renderer& renderer, const std::vector<PhysicsObjectStru
     renderedObject.uploadNebulaScatterScale(nebulaScatterScale);
     renderedObject.uploadParticleSizeSpread(particleSizeSpread);
     renderedObject.farFreezable = keyframes.empty() && uniClusterKey < 0;
+    renderedObject.cardOk = renderedObject.farFreezable && uniIndex >= 0 && renderMode == 0;
     if (renderer.TryFarGalaxy(renderedObject)) return;
+    const int card = renderer.GalaxyCardState(renderedObject);
+    if (card == 1) return;
     renderedObject.uploadTemperature(drawTemperature());
     renderedObject.uploadRenderMode(renderMode);
     renderedObject.uploadNebulaScatterScale(nebulaScatterScale);
     renderedObject.uploadParticleSizeSpread(particleSizeSpread);
     renderer.UploadCloudLook(renderedObject);
-    renderer.Draw(renderedObject);
+    if (card == 2) renderer.GalaxyCardBake(renderedObject);
+    else           renderer.Draw(renderedObject);
     return;
   }
 

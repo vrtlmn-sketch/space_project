@@ -1233,6 +1233,7 @@ static void UpdateUniverseDetail(std::vector<std::unique_ptr<CloudObject>>& clou
     // recipe is no longer the truth, so the ladder must never rebuild them
     // from the desc (it would erase the simulation).
     if (!ro.isStarfield || ro.simulatableParticleCount() > 0) continue;
+    if (ro.cardRealShown) continue;     // its card is what is on screen: nothing to refine under it
     // (screen share is computed just below; the near/far switch uses it too)
     const RenderedObject::StarChunk& sc = ro.starChunks[0];
     // Camera-relative in double, as everywhere else at this scale.
@@ -1317,8 +1318,19 @@ static void UpdateUniverseDetail(std::vector<std::unique_ptr<CloudObject>>& clou
   // particles built ("an LOD, then the galaxy a moment later"). It is still only
   // the ONE dominant galaxy, so the cost stays bounded.
   constexpr float kPromoteEager = 0.02f;
-  CloudObject* promoteTarget = nullptr;
-  float bestPromoteFrac = std::min(kUseRealPipeline, kPromoteEager);
+  // SEVERAL may be real at once: the largest few in view. It used to be the
+  // single largest, because each real galaxy was a full particle cloud drawn
+  // every frame. With galaxies near enough to be discs that turned each one
+  // into its stand-in and back as the camera moved and another became the
+  // largest, and the two do not look alike. A real galaxy of this size is
+  // now drawn once and shown as a card (Renderer::GalaxyCard), so what several
+  // cost is their builds, and those are still one a frame.
+  // A galaxy stays real out of view, and until it is half the size it became
+  // real at, so turning the camera or drifting about the line changes nothing.
+  static const int kPromoteMax = []{ const char* e = std::getenv("NEAR_PROMOTE_MAX"); return e ? std::max(1, std::atoi(e)) : 6; }();
+  const float promoteLine = std::min(kUseRealPipeline, kPromoteEager);
+  static std::vector<std::pair<float, CloudObject*>> wantReal;
+  wantReal.clear();
   for (auto& c : clouds) {
     if (!c) continue;
     RenderedObject& ro = c->renderedObject;
@@ -1327,24 +1339,48 @@ static void UpdateUniverseDetail(std::vector<std::unique_ptr<CloudObject>>& clou
     const RenderedObject::StarChunk* sc =
         ro.starChunks.empty() ? nullptr : &ro.starChunks[0];
     double extent = sc ? (double)sc->extent : (double)ro.galaxyDesc.radius;
+    // The SAME size whether it is the stand-in or the real particles. Measured
+    // two ways, two galaxies of similar size each looked the larger while it
+    // was the stand-in, and they traded the promotion every few frames.
     dvec3 cen; double rad = extent;
-    if (!sc) { c->boundsEstimate(cen, rad); extent = rad; }
+    if (sc) ro.galaxyChunkExtent = sc->extent;
+    else if (ro.galaxyChunkExtent > 0.0f) extent = (double)ro.galaxyChunkExtent;
+    else { c->boundsEstimate(cen, rad); extent = rad; }
     double dx = (c->position.x - gCamAnchor[0]) + camT[0];
     double dy = (c->position.y - gCamAnchor[1]) + camT[1];
     double dz = (c->position.z - gCamAnchor[2]) + camT[2];
     double d   = std::sqrt(dx*dx + dy*dy + dz*dz);
     double ang = 2.0 * std::atan2(extent, std::max(d, 1.0)) * 57.2957795;
     float  frac = (float)(ang / (double)std::max(fovDeg, 1e-6f));
-    if (offScreen(dx, dy, dz, d, extent)) continue;                 // not in the view cone
-    if (frac > bestPromoteFrac) { bestPromoteFrac = frac; promoteTarget = c.get(); }
+    if (c->nearPromoted) { if (frac > 0.5f * promoteLine) wantReal.push_back({frac, c.get()}); }
+    else if (frac > promoteLine && !offScreen(dx, dy, dz, d, extent)) wantReal.push_back({frac, c.get()});
   }
+  std::sort(wantReal.begin(), wantReal.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+  if ((int)wantReal.size() > kPromoteMax) wantReal.resize((size_t)kPromoteMax);
+  // One more, for a frame: a stand-in whose card is due (Renderer::GalaxyCard).
+  // Every request is cleared here; the ones not taken ask again when drawn.
+  {
+    CloudObject* forCard = nullptr;
+    for (auto& c : clouds) {
+      if (!c || !c->renderedObject.cardWantsReal) continue;
+      c->renderedObject.cardWantsReal = false;
+      if (forCard || c->simulatePhysics || c->simDirty || !c->renderedObject.isGalaxy) continue;
+      bool have = false;
+      for (const auto& w : wantReal) if (w.second == c.get()) { have = true; break; }
+      if (!have) forCard = c.get();
+    }
+    if (forCard) wantReal.push_back({0.0f, forCard});
+  }
+  bool builtOne = false;
   for (auto& c : clouds) {
     if (!c) continue;
     RenderedObject& ro = c->renderedObject;
     if (!ro.isGalaxy || ro.galaxyFullStars <= 0) continue;
     if (c->simulatePhysics || c->simDirty) continue;
-    if (c.get() == promoteTarget)      c->nearPromoted = true;
-    else if (c->nearPromoted)          c->nearPromoted = false;   // only the dominant stays real
+    bool want = false;
+    for (const auto& w : wantReal) if (w.second == c.get()) { want = true; break; }
+    if (want && !c->nearPromoted && c.get() != wantReal.back().second) { if (builtOne) continue; builtOne = true; }   // one new lasting one a frame
+    c->nearPromoted = want;
   }
 
   // One rebuild per frame. A full 50k-star galaxy costs ~4.9 ms to generate,
@@ -1931,6 +1967,7 @@ int main(int argc, char** argv) {
     renderer.pointObjectStops   = s.pointObjectStops;
     renderer.farGalaxyStops     = s.farGalaxyStops;
     renderer.realStarStops      = s.realStarStops;
+    renderer.nearGalaxyStops    = s.nearGalaxyStops;
     renderer.glareLimit         = s.glareLimit;
     renderer.ppGrain            = s.ppGrain;
     renderer.ppClip             = s.ppClip;
@@ -2379,6 +2416,7 @@ int main(int argc, char** argv) {
     s.pointObjectStops   = renderer.pointObjectStops;
     s.farGalaxyStops     = renderer.farGalaxyStops;
     s.realStarStops      = renderer.realStarStops;
+    s.nearGalaxyStops    = renderer.nearGalaxyStops;
     s.glareLimit         = renderer.glareLimit;
     s.ppGrain            = renderer.ppGrain;
     s.ppClip             = renderer.ppClip;
@@ -3204,8 +3242,11 @@ int main(int argc, char** argv) {
     // some forty calls each for a galaxy that then draws nothing of its own.
     auto drawCloudRO = [&](CloudObject* c){
       if (renderer.TryFarGalaxy(c->renderedObject)) return;
+      const int card = renderer.GalaxyCardState(c->renderedObject);
+      if (card == 1) return;
       uploadCloudRO(c);
-      renderer.Draw(c->renderedObject);
+      if (card == 2) renderer.GalaxyCardBake(c->renderedObject);
+      else           renderer.Draw(c->renderedObject);
     };
 
     // ── Recording: capture the SECONDARY-view camera (freecam or a spawned

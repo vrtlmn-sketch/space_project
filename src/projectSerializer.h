@@ -304,6 +304,7 @@ struct SceneSettings {
   float pointObjectStops{1.7f};
   float farGalaxyStops{5.8f};
   float realStarStops{3.0f};
+  float nearGalaxyStops{-2.0f};
   // Limits on how far over white things may go. glareLimit: times over white,
   // on the exposed image, a pixel may feed into bloom and spikes (0 = off).
   // nearStarStops: most a star particle right next to the camera may gain in

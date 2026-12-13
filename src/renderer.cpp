@@ -745,7 +745,10 @@ bool Renderer::TryFarGalaxy(RenderedObject& ro) {
   if (farRefFn && farRefFrame != aeFrameCounter) { farRefFrame = aeFrameCounter; farRefFn(); }
   gFarGalaxyStops = farGalaxyStops;
   gRealStarStops  = realStarStops;
+  gNearGalaxyStops = nearGalaxyStops;
+  gNearGalaxyViewH = (float)fbHeight;
   if (rayTracerView || ro.meshType != MeshType::cloud) return false;
+  if (galaxyCardBaking) return false;
   // Still in the kept far field, but something about it changed and it came
   // down the ordinary path: the kept one draws for this frame, stale, and is
   // rebuilt for the next.
@@ -840,11 +843,262 @@ void Renderer::FarCacheNote(FarCache& fc, RenderedObject& ro, int idx) {
   if (realisticRasterView) rimClouds.push_back(&ro);
 }
 
+
+// ── Galaxy cards (see GalaxyCard in renderer.h) ───────────────────────────────
+static void CardFaceRot(const double c[3], float rot[9], double right[3], double up[3], double dir[3]) {
+  const double l = std::sqrt(c[0]*c[0] + c[1]*c[1] + c[2]*c[2]);
+  dir[0] = c[0] / l; dir[1] = c[1] / l; dir[2] = c[2] / l;
+  double ax = 0.0, ay = 1.0, az = 0.0;
+  if (std::fabs(dir[1]) > 0.9) { ax = 1.0; ay = 0.0; }
+  double sx = ay*dir[2] - az*dir[1], sy = az*dir[0] - ax*dir[2], sz = ax*dir[1] - ay*dir[0];
+  const double sl = std::sqrt(sx*sx + sy*sy + sz*sz);
+  right[0] = sx / sl; right[1] = sy / sl; right[2] = sz / sl;
+  up[0] = dir[1]*right[2] - dir[2]*right[1];
+  up[1] = dir[2]*right[0] - dir[0]*right[2];
+  up[2] = dir[0]*right[1] - dir[1]*right[0];
+  for (int i = 0; i < 3; ++i) { rot[i] = (float)right[i]; rot[3 + i] = (float)up[i]; rot[6 + i] = (float)-dir[i]; }
+}
+
+int Renderer::GalaxyCardState(RenderedObject& ro) {
+  static const bool on = []{ const char* e = std::getenv("GALAXY_CARDS"); return !e || std::atoi(e) != 0; }();
+  if (!on || galaxyCardBaking || farCacheSlot < 0 || rayTracerView || !realisticRasterView || gLfCount > 0) return 0;
+  ro.cardRealShown = false;
+  if (ro.meshType != MeshType::cloud || !ro.isGalaxy || !ro.cardOk || ro.look.any()) return 0;
+  const double reach = (double)ro.galaxyDesc.radius;
+  if (!(reach > 0.0) || fbHeight <= 0) return 0;
+  const double c[3] = {(ro.coordinates.x - gCamAnchor[0]) + cameraTranslate[0],
+                       (ro.coordinates.y - gCamAnchor[1]) + cameraTranslate[1],
+                       (ro.coordinates.z - gCamAnchor[2]) + cameraTranslate[2]};
+  const double d = std::sqrt(c[0]*c[0] + c[1]*c[1] + c[2]*c[2]);
+  if (!(d > 4.0 * reach)) return 0;
+  const double tanV = std::tan((double)zoom * 3.14159265358979 / 360.0);
+  const double rpx  = reach / d * (double)fbHeight / (2.0 * tanV);
+  if (rpx < 6.0 || 3.2 * rpx + 32.0 > 0.6 * (double)fbHeight) return 0;
+  // Behind the camera or well off to one side: the ordinary path's own
+  // culling deals with it.
+  const double depth = -((double)camMatrix[6]*c[0] + (double)camMatrix[7]*c[1] + (double)camMatrix[8]*c[2]);
+  if (depth < 0.5 * d) return 0;
+  const bool uiHeld = ImGui::GetCurrentContext() && ImGui::IsAnyItemActive();
+  // Cards are only ever drawn FROM the real galaxy. One that is a stand-in
+  // asks to be made real for a frame (cardWantsReal, read by main's promotion
+  // pass), its card is drawn, and it goes back to being a stand-in with the
+  // card over it. Until then the stand-in draws; once a card exists it stays
+  // up, even out of date, until its replacement is drawn, so a galaxy never
+  // turns into its stand-in and back.
+  const bool isReal = !ro.isStarfield;
+  auto& cards = galaxyCards[farCacheSlot];
+  auto it = cards.find(&ro);
+  if (it != cards.end() && it->second.valid) {
+    GalaxyCard& g = it->second;
+    if (g.seed == ro.galaxyDesc.seed &&
+        g.pos.x == ro.coordinates.x && g.pos.y == ro.coordinates.y && g.pos.z == ro.coordinates.z) {
+      const double cosA = (c[0]*g.dir[0] + c[1]*g.dir[1] + c[2]*g.dir[2]) / d;
+      const bool fresh = g.zoom == zoom && g.fbW == fbWidth && g.fbH == fbHeight && g.pixScale == currentPixelScale &&
+                         g.temp == ro.cachedTemperature &&
+                         g.rot.x == ro.rotationDeg.x && g.rot.y == ro.rotationDeg.y && g.rot.z == ro.rotationDeg.z &&
+                         g.gain == StarScaleGain() && std::fabs(g.voidV - (float)gGalaxyVoid) < 0.02f &&
+                         g.farStops == farGalaxyStops && g.nearStops == nearGalaxyStops && g.epoch == galaxyCardEpoch &&
+                         std::fabs(d / g.dist - 1.0) < 0.12 && cosA > 0.99863;
+      if (uiHeld && isReal) return 0;                    // a setting is being dragged: the real one shows it live
+      if (!fresh && !uiHeld) {
+        if (isReal && galaxyCardBakes < 2) return 2;
+        ro.cardWantsReal = true;
+      }
+      if (DrawGalaxyCard(g, c)) {
+        g.used = aeFrameCounter;
+        ro.farBatched = false;
+        ro.cloudFarHandled = true;
+        ro.cardRealShown = true;
+        if (std::find(rimClouds.begin(), rimClouds.end(), &ro) == rimClouds.end()) rimClouds.push_back(&ro);
+        return 1;
+      }
+      return 0;
+    }
+  }
+  if (uiHeld) return 0;
+  if (isReal && galaxyCardBakes < 2) return 2;
+  ro.cardWantsReal = true;
+  return 0;
+}
+
+void Renderer::GalaxyCardBake(RenderedObject& ro) {
+  const double c[3] = {(ro.coordinates.x - gCamAnchor[0]) + cameraTranslate[0],
+                       (ro.coordinates.y - gCamAnchor[1]) + cameraTranslate[1],
+                       (ro.coordinates.z - gCamAnchor[2]) + cameraTranslate[2]};
+  const double d    = std::sqrt(c[0]*c[0] + c[1]*c[1] + c[2]*c[2]);
+  const double tanV = std::tan((double)zoom * 3.14159265358979 / 360.0);
+  const double rpx  = (double)ro.galaxyDesc.radius / d * (double)fbHeight / (2.0 * tanV);
+  int half = (int)std::ceil(1.6 * rpx + 16.0);
+  int bw = 2 * half, bh = 2 * half;
+  if ((fbWidth  - bw) & 1) ++bw;         // the crop stays on whole pixels
+  if ((fbHeight - bh) & 1) ++bh;
+  if (farCacheSlot < 0 || ro.isStarfield || bw > fbWidth || bh > fbHeight) { Draw(ro); return; }
+
+  GalaxyCard& g = galaxyCards[farCacheSlot][&ro];
+  if (!g.light) { glGenTextures(1, &g.light); glGenTextures(1, &g.white); }
+  if (g.w != bw || g.h != bh) {
+    for (GLuint t : {g.light, g.white}) {
+      glBindTexture(GL_TEXTURE_2D, t);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, bw, bh, 0, GL_RGBA, GL_FLOAT, nullptr);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    g.w = bw; g.h = bh;
+  }
+  g.valid = false;
+
+  float face[9];
+  CardFaceRot(c, face, g.right, g.up, g.dir);
+  static GLuint fbo = 0;
+  if (!fbo) glGenFramebuffers(1, &fbo);
+  GLint prevFbo = 0, prevVp[4] = {0, 0, 0, 0};
+  GLfloat prevClear[4] = {0, 0, 0, 0};
+  glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prevFbo);
+  glGetIntegerv(GL_VIEWPORT, prevVp);
+  glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClear);
+  float savedCam[9]; double savedRot[9];
+  for (int i = 0; i < 9; ++i) { savedCam[i] = camMatrix[i]; savedRot[i] = gViewRotD[i]; camMatrix[i] = face[i]; gViewRotD[i] = (double)face[i]; }
+
+  // The whole view is drawn as if the camera faced the galaxy, and only its
+  // middle lands in the picture: every size in the shaders is what it is in
+  // the real frame.
+  galaxyCardBaking = true;
+  bool ok = true;
+  for (int pass = 0; pass < 2 && ok; ++pass) {
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pass == 0 ? g.light : g.white, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) { ok = false; break; }
+    glViewport(-(fbWidth - bw) / 2, -(fbHeight - bh) / 2, fbWidth, fbHeight);
+    const float bg = (pass == 0) ? 0.0f : 1.0f;
+    glClearColor(bg, bg, bg, 0.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    Draw(ro);
+    if (ro.cloudLightDrawn) {
+      ro.cloudLightDrawn = false;
+      if (ro.realisticShading) {
+        PrepCloudLook(ro);
+        UploadCloudLook(ro);
+        ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::Dust;
+        ro.renderCloud(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight);
+        ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::All;
+      }
+    }
+  }
+  galaxyCardBaking = false;
+  for (int i = 0; i < 9; ++i) { camMatrix[i] = savedCam[i]; gViewRotD[i] = savedRot[i]; }
+  glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFbo);
+  glViewport(prevVp[0], prevVp[1], prevVp[2], prevVp[3]);
+  glClearColor(prevClear[0], prevClear[1], prevClear[2], prevClear[3]);
+  ++galaxyCardBakes;
+  if (!ok) { Draw(ro); return; }
+
+  g.pos = ro.coordinates; g.seed = ro.galaxyDesc.seed; g.dist = d;
+  g.hx = d * tanV * (double)bw / (double)fbHeight;
+  g.hy = d * tanV * (double)bh / (double)fbHeight;
+  g.zoom = zoom; g.fbW = fbWidth; g.fbH = fbHeight; g.pixScale = currentPixelScale;
+  g.temp = ro.cachedTemperature; g.rot = ro.rotationDeg;
+  g.gain = StarScaleGain(); g.voidV = (float)gGalaxyVoid; g.farStops = farGalaxyStops; g.nearStops = nearGalaxyStops; g.epoch = galaxyCardEpoch;
+  g.used = aeFrameCounter;
+  g.valid = true;
+  if (!DrawGalaxyCard(g, c)) { g.valid = false; Draw(ro); return; }
+  ro.farBatched = false;
+  ro.cloudFarHandled = true;
+  ro.cardRealShown = true;
+}
+
+bool Renderer::DrawGalaxyCard(const GalaxyCard& g, const double c[3]) {
+  static GLuint prog = 0, vao = 0, vbo = 0;
+  if (!prog) {
+    const char* vs = "#version 430 core\nlayout(location=0) in vec4 aClip; layout(location=1) in vec2 aUv; out vec2 uv;\n"
+                     "void main(){ uv = aUv; gl_Position = aClip; }\n";
+    const char* fs = "#version 430 core\nuniform sampler2D uLight; uniform sampler2D uWhite; uniform int uMode; in vec2 uv; out vec4 o;\n"
+                     "void main(){ vec2 e = min(uv, 1.0 - uv); float fade = smoothstep(0.0, 0.06, min(e.x, e.y));\n"
+                     "  vec3 L = texture(uLight, uv).rgb; vec3 T = clamp(texture(uWhite, uv).rgb - L, 0.0, 1.0);\n"
+                     "  o = (uMode == 0) ? vec4(mix(vec3(1.0), T, fade), 1.0) : vec4(L * fade, 0.0); }\n";
+    const GLuint v = glCreateShader(GL_VERTEX_SHADER);   glShaderSource(v, 1, &vs, nullptr); glCompileShader(v);
+    const GLuint f = glCreateShader(GL_FRAGMENT_SHADER); glShaderSource(f, 1, &fs, nullptr); glCompileShader(f);
+    prog = glCreateProgram(); glAttachShader(prog, v); glAttachShader(prog, f); glLinkProgram(prog);
+    glDeleteShader(v); glDeleteShader(f);
+    glGenVertexArrays(1, &vao); glGenBuffers(1, &vbo);
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, 24 * sizeof(float), nullptr, GL_STREAM_DRAW);
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(1); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(4 * sizeof(float)));
+    glBindVertexArray(0);
+  }
+  const double tanV = std::tan((double)zoom * 3.14159265358979 / 360.0);
+  const double tanH = tanV * (double)fbWidth / (double)std::max(fbHeight, 1);
+  const double dNow = std::sqrt(c[0]*c[0] + c[1]*c[1] + c[2]*c[2]);
+  float v[24];
+  double minX = 1e30, maxX = -1e30, minY = 1e30, maxY = -1e30;
+  for (int k = 0; k < 4; ++k) {
+    const double sx = (k & 1) ? 1.0 : -1.0, sy = (k & 2) ? 1.0 : -1.0;
+    double p[3];
+    for (int i = 0; i < 3; ++i) p[i] = c[i] + sx * g.hx * g.right[i] + sy * g.hy * g.up[i];
+    const double vx = (double)camMatrix[0]*p[0] + (double)camMatrix[1]*p[1] + (double)camMatrix[2]*p[2];
+    const double vy = (double)camMatrix[3]*p[0] + (double)camMatrix[4]*p[1] + (double)camMatrix[5]*p[2];
+    const double w  = -((double)camMatrix[6]*p[0] + (double)camMatrix[7]*p[1] + (double)camMatrix[8]*p[2]);
+    if (!(w > 1e-3 * dNow)) return false;
+    // Positions go down as a share of the distance so they fit a float.
+    const double x = vx / tanH / dNow, y = vy / tanV / dNow, ww = w / dNow;
+    v[k*6+0] = (float)x; v[k*6+1] = (float)y; v[k*6+2] = 0.0f; v[k*6+3] = (float)ww;
+    v[k*6+4] = (k & 1) ? 1.0f : 0.0f; v[k*6+5] = (k & 2) ? 1.0f : 0.0f;
+    minX = std::min(minX, x / ww); maxX = std::max(maxX, x / ww);
+    minY = std::min(minY, y / ww); maxY = std::max(maxY, y / ww);
+  }
+  if (maxX < -1.0 || minX > 1.0 || maxY < -1.0 || minY > 1.0) return true;    // out of view: nothing to lay down
+  glUseProgram(prog);
+  glBindVertexArray(vao);
+  glBindBuffer(GL_ARRAY_BUFFER, vbo);
+  glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(v), v);
+  glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, g.white);
+  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, g.light);
+  glUniform1i(glGetUniformLocation(prog, "uLight"), 0);
+  glUniform1i(glGetUniformLocation(prog, "uWhite"), 1);
+  const GLint modeLoc = glGetUniformLocation(prog, "uMode");
+  // The cloud passes' own state: tested against what is in front, never
+  // written, and at the far plane, which is the cleared depth.
+  glEnable(GL_DEPTH_TEST);
+  glEnable(GL_DEPTH_CLAMP);
+  glDepthFunc(GL_GEQUAL);
+  glDepthMask(GL_FALSE);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_ZERO, GL_SRC_COLOR);
+  glUniform1i(modeLoc, 0);
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  glBlendFunc(GL_ONE, GL_ONE);
+  glUniform1i(modeLoc, 1);
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glDisable(GL_BLEND);
+  glDepthMask(GL_TRUE);
+  glDisable(GL_DEPTH_CLAMP);
+  glDepthFunc(GL_GREATER);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  glBindVertexArray(0);
+  return true;
+}
+
 void Renderer::FarCacheBeginPass(int slot) {
   static const bool on = []{ const char* e = std::getenv("FAR_CACHE"); return !e || std::atoi(e) != 0; }();
   farCacheSlot = -1;
   if (!on || slot < 0 || slot > 1 || rayTracerView) return;
   farCacheSlot = slot;
+  galaxyCardBakes = 0;
+  if (slot == 0 && ImGui::GetCurrentContext() && ImGui::IsAnyItemActive()) ++galaxyCardEpoch;   // every card is redrawn once the control is let go
+  if ((aeFrameCounter & 255) == 0) {                 // drop the pictures of galaxies long out of use
+    auto& cards = galaxyCards[slot];
+    for (auto it = cards.begin(); it != cards.end(); ) {
+      if (it->second.used + 600 < aeFrameCounter) {
+        if (it->second.light) { glDeleteTextures(1, &it->second.light); glDeleteTextures(1, &it->second.white); }
+        it = cards.erase(it);
+      } else ++it;
+    }
+  }
   FarCache& fc = farCache[slot];
   const double cam[3] = {gCamAnchor[0] - cameraTranslate[0], gCamAnchor[1] - cameraTranslate[1],
                          gCamAnchor[2] - cameraTranslate[2]};
@@ -5721,6 +5975,17 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
       ImGui::SetTooltip("Extra light for a universe's galaxies while they are too small to\n"
                         "resolve. Fades out as a galaxy grows on screen, so one you fly up to\n"
                         "is unchanged. Each stop doubles. 0 = as before.");
+    PropLabel("Nearby Galaxies");
+    {
+      char lbl[48];
+      std::snprintf(lbl, sizeof(lbl), "%+.1f stops", nearGalaxyStops);
+      ImGui::SliderFloat("##neargalstops", &nearGalaxyStops, -10.0f, 4.0f, lbl, ImGuiSliderFlags_NoRoundToFormat);
+    }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("A universe's galaxies from the size of a small disc until they come\n"
+                        "to fill the view. A galaxy is brighter to the pixel the smaller it\n"
+                        "is drawn; lower this so the neighbours do not outshine the galaxy\n"
+                        "you are beside. Dots in the far field are untouched. 0 = as before.");
     PropLabel("Real Stars");
     {
       char lbl[48];

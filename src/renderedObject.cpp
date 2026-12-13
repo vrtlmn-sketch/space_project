@@ -2190,16 +2190,37 @@ static float FarFieldDim(double wantSamples, int drawnSamples, float falloff)
 double gGalaxyVoid = 0.0;
 float  gFarGalaxyStops = 0.0f;
 float  gRealStarStops  = 0.0f;
+float  gNearGalaxyStops = 0.0f;
+
+// Nearby Galaxies. A galaxy's light is its points, and a galaxy some tens of
+// pixels across holds the most points to the pixel it ever will: smaller and
+// its count is cut to its size, larger and the same count is spread thinner.
+// So the galaxies next door outshone the one the camera is beside. This is
+// the dial on that: nothing under 4 px (the far field is untouched), all of
+// it from 16 px of bounding radius, and gone again only as the galaxy comes
+// to fill the view (bounding radius a quarter to the whole of the view's
+// height; the part you see is a few times smaller than that), so a galaxy
+// flown into arrives as it always did.
+float gNearGalaxyViewH = 1080.0f;
+static float MidGalaxyDim(float screenPx) {
+  if (gNearGalaxyStops == 0.0f || !(screenPx > 4.0f)) return 1.0f;
+  const float k = std::pow(2.0f, gNearGalaxyStops);
+  auto smooth = [](float t) { t = std::clamp(t, 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); };
+  const float in  = smooth((std::log(screenPx) - std::log(4.0f)) / (std::log(16.0f) - std::log(4.0f)));
+  const float h   = std::max(gNearGalaxyViewH, 1.0f);
+  const float out = smooth((std::log(screenPx) - std::log(0.25f * h)) / (std::log(1.0f * h) - std::log(0.25f * h)));
+  return 1.0f + (k - 1.0f) * in * (1.0f - out);
+}
 static float NearGalaxyLift(float dim, double want, int drawn, double dist, double ref,
                             float& screenPx)
 {
   if (!(ref > 0.0) || !(dist > 0.0) || drawn <= 0) return dim;
   // Distant Galaxies: full for a galaxy a few pixels across, gone by the size
   // it nears the real pipeline at, so there is no step at that handover.
-  float farGain = 1.0f;
+  float farGain = MidGalaxyDim(screenPx);
   if (gFarGalaxyStops != 0.0f) {
     const float t = std::clamp((std::log(std::max(screenPx, 1e-6f)) - std::log(4.0f)) / (std::log(36.0f) - std::log(4.0f)), 0.0f, 1.0f);
-    farGain = std::pow(2.0f, gFarGalaxyStops * (1.0f - t * t * (3.0f - 2.0f * t)));
+    farGain *= std::pow(2.0f, gFarGalaxyStops * (1.0f - t * t * (3.0f - 2.0f * t)));
   }
   const double near = std::clamp(ref / dist, 0.0, 1.0);
   static const double kVoid = []{ const char* e = std::getenv("GALAXY_VOID_GAIN"); return e ? std::atof(e) : 3.0; }();
@@ -3779,6 +3800,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       if (pdLoc >= 0)
         glUniform1f(pdLoc, (screenPx > 0.0f)
                              ? FarFieldDim(16.0 * (double)screenPx * (double)screenPx, bufferSize, cineFarFalloff)
+                                 * ((isGalaxy && farRefDist > 0.0) ? MidGalaxyDim(screenPx) : 1.0f)
                              : 1.0f);
     }
   }
