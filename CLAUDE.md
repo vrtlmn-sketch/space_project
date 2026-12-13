@@ -666,7 +666,8 @@ The current defaults ARE the tuned milky_way look (2026-09-13): rtExposure 0.56,
 bloom 1.2, unresolvedStrength 3.4, unresolvedSize 63.37, spikeStrength 1.38,
 spikeLength 0.4205, spikeDecay 0.30, spikeSecondary 0.40, spikeChroma 0.30,
 spikeThreshold 0.21, starLumSpread 1.84, resolvedCut 0, popColour 0,
-farFalloff 0.08, edgeLight 0.45, background 0.005/0.005/0.030 at level 1.2.
+farFalloff 0.08, edgeLight 2.5 (was 0.45 until dust was lit as a body, see
+"Edge Light lights dust as a BODY"), background 0.005/0.005/0.030 at level 1.2.
 Verified: stripping those keys from a project renders the same image the
 explicit values do.
 
@@ -2713,6 +2714,34 @@ pattern, whose cell is 1.25 of the dust scale.
   stars carry dust away from an arm's edge; the arm-edge lane does not go
   through it.
 - Stand-ins and clouds under 2000 stars have no spacing and are unchanged.
+
+## Edge Light lights dust as a BODY (uEdgeVol, 2026-12-13)
+
+Edge Light was a line one to three pixels wide where a dust edge faced
+brighter light on screen (still there: untick **Lit As A Body**, or
+`EDGE_VOL=0`). A lit cloud is bright on the side the light comes from and
+shades off into itself, so in the tonemap, all in the picture's plane:
+
+- **Which way the light lies** is the slope of the blurred starlight over a
+  wide step (6 texels each way), so the clumps of a region are lit from one
+  side. Where no side is brighter, only thin dust glows.
+- **The dust in the way** is added up along that direction in the dust map,
+  four taps (2, 5, 10, 18 texels x Light Reach), and the light left is
+  `exp(-Shadow Depth x that)`, red reaching further than blue. It falls on the
+  dust that is at the pixel (`dens`), so thin dust is lit less, not skipped.
+- 9 texture taps against the outline's 13. Not timed.
+- **The baked surface term (`vRim`, G/R of the dust map) only shades it**
+  (0.45 + 0.55 x). Kept as the gate it is for the outline (0.15 + 0.85 x), the
+  lit side came out a quarter of the outline's strength and the user saw
+  nothing: that term is near zero for most dust.
+- Defaults are the user's, set by eye: Edge Light **2.5**, Light Reach
+  **0.25**, Shadow Depth **10** (a narrow lit side that dies fast), saved in
+  projects (`edgeBody`, `edgeReach`, `edgeShadow`). A project that stores its
+  own Edge Light keeps it: at the old 0.45 the lit side is faint.
+- Tried and taken out at the user's word: lighting only dust above a set
+  darkness ("it shouldn't skip the thin stuff").
+- The sliders in that panel show 0 to 1 across their range, not the value:
+  the defaults read 0.50, 0.00 and 1.00.
 
 ## Accretion disk = a cloud
 

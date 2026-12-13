@@ -221,7 +221,10 @@ struct SceneSettings {
   float rtExposure{0.24f};
   float bloomStrength{0.825f};
   float bloomThreshold{0.0f};
-  float edgeLightStrength{0.45f};
+  float edgeLightStrength{2.5f};
+  bool  edgeBody{true};
+  float edgeReach{0.25f};
+  float edgeShadow{10.0f};
   float spikeStrength{1.38f};
   int   spikeCount{6};
   float spikeAngle{0.0f};

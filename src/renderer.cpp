@@ -6703,6 +6703,15 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
     if (!dustLightLive) ImGui::EndDisabled();
     norm01("Edge Light", "##edgelight", &edgeLightStrength, 0.0f, 5.0f, false);
     ImGui::TextDisabled("Screen-space rim on dust edges facing bright stars (performant view).");
+    PropLabel("Lit As A Body");
+    ImGui::Checkbox("##edgebody", &edgeBody);
+    ImGui::TextDisabled("Dust has a lit side that shades off into it, and clumps shadow\neach other. Off = a thin line along the lit edge only.");
+    if (!edgeBody) ImGui::BeginDisabled();
+    norm01("Light Reach",  "##edgereach",  &edgeReach,  0.25f, 4.0f, false);
+    ImGui::TextDisabled("How far toward the light dust in the way is looked for:\nhigher = a wider lit side and longer shadows.");
+    norm01("Shadow Depth", "##edgeshadow", &edgeShadow, 0.5f, 10.0f, false);
+    ImGui::TextDisabled("How fast light dies inside dust: lower = it reaches deeper.");
+    if (!edgeBody) ImGui::EndDisabled();
 
     ImGui::Spacing();
     ImGui::SeparatorText("Nebula Gas");
@@ -12345,6 +12354,12 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
   glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, bloomTex[2]); glUniform1i(tmLocSpike, 2);
   glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, rimOn ? dustDensTex : 0); glUniform1i(tmLocDustDens, 3);
   glUniform1f(tmLocEdgeLight, rimOn ? edgeLightStrength : 0.0f);
+  {
+    // Dust lit as a body (tonemapFrag, uEdgeVol). EDGE_VOL=0 = the outline alone, as before.
+    static const int volEnv = []{ const char* e = std::getenv("EDGE_VOL"); return e ? std::atoi(e) : -1; }();
+    const GLint l = glGetUniformLocation(tonemapProgram, "uEdgeVol");
+    if (l >= 0) glUniform3f(l, (volEnv >= 0 ? volEnv != 0 : edgeBody) ? 1.0f : 0.0f, edgeReach, edgeShadow);
+  }
   glUniform2f(tmLocTexelD, 1.0f / (float)bw, 1.0f / (float)bh);
   // Solid-body screen discs (planets + their atmosphere shells): the tonemap
   // suppresses dust glow inside them so nothing shines THROUGH a planet.

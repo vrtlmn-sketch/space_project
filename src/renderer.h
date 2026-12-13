@@ -1135,7 +1135,10 @@ public:
   float dustSkinContrast{6.5f}; // opacity per clump radius → how hard shape is exposed
   int   dustDetail{14000};        // target # of points the dust samples (fixed resolution)
   float dustSampleFrac{1.0f};    // computed each frame = dustDetail / cloud points sent
-  float edgeLightStrength{0.45f}; // screen-space rim light on dust edges (0 = off)
+  float edgeLightStrength{2.5f};  // screen-space rim light on dust edges (0 = off)
+  bool  edgeBody{true};           // dust is lit as a body (a lit side shading off into it), not only along its outline (tonemapFrag, uEdgeVol)
+  float edgeReach{0.25f};         // how far toward the light the dust in the way is looked for
+  float edgeShadow{10.0f};        // how fast the light dies inside dust
   float dustCenter[3]{0,0,0};    // primary cloud centre (camera-relative) — anchors the clump pattern
   float bhSchwarzschildRadius{0.05f}; // BH Schwarzschild radius sent to geodesic shaders
   // ── Time step vs playback ──

@@ -409,6 +409,9 @@ bool ProjectSerializer::Save(const std::string& path,
     s["bloomStrength"]     = settings.bloomStrength;
     s["bloomThreshold"]    = settings.bloomThreshold;
     s["edgeLightStrength"] = settings.edgeLightStrength;
+    s["edgeBody"]   = settings.edgeBody;
+    s["edgeReach"]  = settings.edgeReach;
+    s["edgeShadow"] = settings.edgeShadow;
     s["spikeStrength"]     = settings.spikeStrength;
     s["spikeCount"]        = settings.spikeCount;
     s["spikeAngle"]        = settings.spikeAngle;
@@ -862,6 +865,9 @@ ProjectData ProjectSerializer::Load(const std::string& path)
     st.bloomStrength      = s.value("bloomStrength",      SceneSettings{}.bloomStrength);
     st.bloomThreshold     = s.value("bloomThreshold",     SceneSettings{}.bloomThreshold);
     st.edgeLightStrength  = s.value("edgeLightStrength",  SceneSettings{}.edgeLightStrength);
+    st.edgeBody   = s.value("edgeBody",   SceneSettings{}.edgeBody);
+    st.edgeReach  = s.value("edgeReach",  SceneSettings{}.edgeReach);
+    st.edgeShadow = s.value("edgeShadow", SceneSettings{}.edgeShadow);
     st.spikeStrength      = s.value("spikeStrength",      SceneSettings{}.spikeStrength);
     st.spikeCount         = s.value("spikeCount",         SceneSettings{}.spikeCount);
     st.spikeAngle         = s.value("spikeAngle",         SceneSettings{}.spikeAngle);

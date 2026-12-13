@@ -7,6 +7,7 @@ uniform sampler2D uBloom;        // blurred bright pass
 uniform sampler2D uSpike;        // diffraction-spike streaks
 uniform sampler2D uDustDens;     // screen-space dust density (sharp: wisp texture)
 uniform float     uEdgeLight;    // thin rim-light strength (0 = off)
+uniform vec3      uEdgeVol;      // x > 0: dust is lit as a body, not only along its outline; y = how far the light is followed (texels), z = how fast it dies inside the dust
 uniform vec2      uTexelD;       // texel of the density/bloom maps
 uniform int       uOccCount;     // solid-body screen discs (planets + atmo)
 uniform vec4      uOccDiscs[8];  // (px, py, radius_px, used) — glow suppressed inside
@@ -70,7 +71,46 @@ void main() {
   vec3 slight = bloom / (0.30 + dot(bloom, vec3(0.333)));
 
   vec3 rim = vec3(0.0);
-  if (uEdgeLight > 0.0) {
+  if (uEdgeLight > 0.0 && uEdgeVol.x > 0.0) {
+    // Dust lit as a BODY. The outline version below draws a thin line where
+    // an edge faces the light. A lit cloud is bright on the side the light
+    // comes from and shades off into itself, and a clump behind another (as
+    // the light goes) stays dark. So: which way the light lies is taken from
+    // the starlight over a wide step, so every clump in a region is lit from
+    // the same side; the dust between this pixel and the light is added up
+    // along that way in the dust map (four taps, all in the picture's plane);
+    // and the light that is left falls on the dust that is here. Red gets
+    // further in than blue, so the lit side warms as it deepens.
+    vec2  dc   = texture(uDustDens, vUV).rg;
+    float dens = 1.0 - exp(-dc.r * 0.6);
+    if (dens > 0.002) {
+      vec2  wt    = uTexelD * 6.0;
+      float lum_l = dot(texture(uBloom, vUV - vec2(wt.x, 0.0)).rgb, vec3(0.333));
+      float lum_r = dot(texture(uBloom, vUV + vec2(wt.x, 0.0)).rgb, vec3(0.333));
+      float lum_b = dot(texture(uBloom, vUV - vec2(0.0, wt.y)).rgb, vec3(0.333));
+      float lum_t = dot(texture(uBloom, vUV + vec2(0.0, wt.y)).rgb, vec3(0.333));
+      vec2  gradL = vec2(lum_r - lum_l, lum_t - lum_b);   // points toward the light
+      float gl    = length(gradL);
+      float wdir  = smoothstep(0.04, 0.30, gl / (0.25 * (lum_l + lum_r + lum_b + lum_t) + 1e-6));
+      const vec3 ext = vec3(0.75, 1.0, 1.35);
+      // Light from all round (no side is brighter): only thin dust glows.
+      vec3 sh = exp(-2.5 * dens * ext);
+      if (wdir > 0.0) {
+        vec2  st = gradL / gl * uTexelD * uEdgeVol.y;
+        float t  = 0.15 * (1.0 - exp(-texture(uDustDens, vUV + st *  2.0).r * 0.6))
+                 + 0.20 * (1.0 - exp(-texture(uDustDens, vUV + st *  5.0).r * 0.6))
+                 + 0.28 * (1.0 - exp(-texture(uDustDens, vUV + st * 10.0).r * 0.6))
+                 + 0.37 * (1.0 - exp(-texture(uDustDens, vUV + st * 18.0).r * 0.6));
+        sh = mix(sh, exp(-uEdgeVol.z * t * ext), wdir);
+      }
+      float worldLit = clamp(dc.g / max(dc.r, 1e-4), 0.0, 1.0);
+      // The shadow above already says which side is lit, so the baked
+      // surface term (near zero for most dust) only shades it, and does not
+      // gate it as it does the outline: gated, the lit side was a quarter of
+      // the outline's strength and could not be seen.
+      rim = slight * dens * sh * (0.45 + 0.55 * worldLit) * uEdgeLight * 1.6 * vec3(1.0, 0.86, 0.72);
+    }
+  } else if (uEdgeLight > 0.0) {
     // Overlapping sprites SUM in the density map (values 0..20+); compress to
     // 0..1 so edges/shell work on optical thickness, not raw sprite count.
     // Multi-scale gradient: up close a cloud edge widens over many texels and
