@@ -1275,7 +1275,8 @@ public:
   double      warmStart{0.0};
   float       warmBest{1.0f}, warmFade{0.0f};
   static constexpr double kWarmMaxSec = 12.0;
-  void        BeginSceneWarmup();
+  bool        warmHideMenu{false};              // program start: the menu waits too, so it opens over a world
+  void        BeginSceneWarmup(bool hideMenu = false);
   void        StepSceneWarmup();
   void        StartLaunchAnim(double seconds);
   void        StepLaunchAnim();

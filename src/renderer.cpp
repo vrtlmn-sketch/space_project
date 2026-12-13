@@ -3411,7 +3411,8 @@ void Renderer::StartLaunchAnim(double seconds) {
   launchAnim   = true;
 }
 
-void Renderer::BeginSceneWarmup() {
+void Renderer::BeginSceneWarmup(bool hideMenu) {
+  warmHideMenu = hideMenu;
   sceneWarming = true; warmFrames = 0; warmCalm = 0; warmWork = 0;
   warmBest = 1.0f; warmFade = 1.0f; warmStart = ImGui::GetTime();
 }
@@ -3431,14 +3432,15 @@ void Renderer::StepSceneWarmup() {
     warmFade = std::max(0.0f, warmFade - std::min(dt, 0.05f) / 0.7f);
   }
   warmWork = 0;
-  if (!(warmFade > 0.0f)) return;
+  if (!(warmFade > 0.0f)) { warmHideMenu = false; return; }
   ImGuiViewport* vp = ImGui::GetMainViewport();
   const int a = (int)(255.0f * warmFade);
   // Under the opening menu's text; over everything once the menu is gone,
   // where it says what it is waiting for.
-  ImDrawList* dl = launchMenu ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
+  const bool under = launchMenu && !warmHideMenu;
+  ImDrawList* dl = under ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
   dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), IM_COL32(0, 0, 0, a));
-  if (!launchMenu && sceneWarming) {
+  if (!under && sceneWarming) {
     ImFont* font = exploreFont ? exploreFont : ImGui::GetFont();
     const float sz = Em(20.0f);
     const ImVec2 ts = font->CalcTextSizeA(sz, FLT_MAX, 0.0f, "Loading");
@@ -5194,7 +5196,7 @@ void Renderer::DrawExplorationUI(std::vector<PhysicsObject>& physicsObjects,
       StepExplorePlay(physicsObjects, clouds);
       StepExploreTravel(physicsObjects, clouds);
     }
-    DrawLaunchMenu(cb);
+    if (!(warmHideMenu && sceneWarming)) DrawLaunchMenu(cb);
     DrawSettingsPanel();
     DrawQuitDialog(cb);
     if (exploreFont) ImGui::PopFont();

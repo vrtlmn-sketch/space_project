@@ -2637,7 +2637,7 @@ int main(int argc, char** argv) {
           if (renderer.projectList[i].file == loadPath) renderer.launchSel = i;
         renderer.launchMenu = true;
         renderer.launchAnimPending = true;      // started once the scene scale is known
-        renderer.BeginSceneWarmup();
+        renderer.BeginSceneWarmup(true);
       }
     } else {
       // SC::Empty → create grid with defaults
