@@ -120,6 +120,17 @@ public:
   int uniClusterKey{-1};
   // The temperature it is drawn with: a universe galaxy that has not been
   // given one takes its seeded colour, by the same amount as its seeded look.
+  // Nothing about this galaxy has changed since it went into a kept far field
+  // (Renderer::farCache), so a frame can pass over it without an Update.
+  bool farUnchanged() const {
+    const RenderedObject& ro = renderedObject;
+    return !simulatePhysics && !nearPromoted && !demoteToChunks && keyframes.empty() &&
+           ro.isStarfield && ro.starChunks.size() == 1 && ro.starBudgetOverride == ro.starChunks[0].count &&
+           std::min(ro.starChunks[0].count, ro.farBakedCap) == ro.farBakedN &&
+           position.x == ro.coordinates.x && position.y == ro.coordinates.y && position.z == ro.coordinates.z &&
+           rotationDeg.x == ro.rotationDeg.x && rotationDeg.y == ro.rotationDeg.y && rotationDeg.z == ro.rotationDeg.z &&
+           drawTemperature() == ro.cachedTemperature && renderMode == ro.cachedRenderMode && !ro.look.any();
+  }
   float drawTemperature() const {
     const RenderedObject& ro = renderedObject;
     if (ro.seedLookAmount > 0.0f && temperature == 4500.f)

@@ -3042,13 +3042,30 @@ int main(int argc, char** argv) {
     BuildCloudDrawOrder(clouds, renderer.cameraTranslate, cloudDrawOrder);
     // Pass 1 of the two-pass lens: hold FRONT-of-hole particles back (they draw in
     // pass 2, on top of the lensed result); draw the back field now.
+    // A far galaxy held in this view's kept batch is passed over whole (see
+    // Renderer::farCache); everything else updates and draws as always.
+    auto farFrozen = [&](CloudObject* c) {
+      return renderer.FarKept(c->renderedObject) && c->farUnchanged() && renderer.FarFrozen(c->renderedObject);
+    };
+    auto farDustLoop = [&](const std::vector<int>& order) {
+      renderer.FlushFarGalaxies();   // the far field goes down before any cloud's dust, as it always has
+      for (size_t k = 0; k < order.size(); ++k) {
+        RenderedObject& ro = clouds[order[k]]->renderedObject;
+        if (renderer.FarKept(ro) && !ro.cloudFarHandled && !ro.cloudLightDrawn) {
+          if (k + 1 == order.size()) renderer.FarFrozenDustTail(ro);
+          continue;
+        }
+        renderer.DrawCloudDust(ro);
+      }
+    };
+    renderer.FarCacheBeginPass(0);
     for (int ci : cloudDrawOrder)
-      clouds[ci]->Update(renderer, physData);
+      if (!farFrozen(clouds[ci].get())) clouds[ci]->Update(renderer, physData);
     // Phase 2: every cloud's dust over every cloud's light. Order-independent
     // (light is a sum, dust a product), so two colliding clouds no longer swap
     // which one darkens the other when the camera crosses their midplane.
-    for (int ci : cloudDrawOrder)
-      renderer.DrawCloudDust(clouds[ci]->renderedObject);
+    farDustLoop(cloudDrawOrder);
+    renderer.FarCacheEndPass();
 
     // Scale the RT dust influence radius to the primary cloud's size (world
     // units) so dust works whether the cloud spans 1 AU or 26,000 ly.
@@ -3862,8 +3879,10 @@ cp.planetsPerSystem = 4;
       grid->Update(renderer, physData);
     static std::vector<int> secOrder;
     BuildCloudDrawOrder(clouds, renderer.cameraTranslate, secOrder);
-    for (int ci : secOrder) drawCloudRO(clouds[ci].get());
-    for (int ci : secOrder) renderer.DrawCloudDust(clouds[ci]->renderedObject);
+    renderer.FarCacheBeginPass(1);
+    for (int ci : secOrder) if (!farFrozen(clouds[ci].get())) drawCloudRO(clouds[ci].get());
+    farDustLoop(secOrder);
+    renderer.FarCacheEndPass();
     for (auto& obj : physicsObjects) {
       renderer.DrawAtmosphere(obj);
       renderer.DrawRings(obj);

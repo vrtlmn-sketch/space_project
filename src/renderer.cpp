@@ -744,6 +744,15 @@ void Renderer::UploadCloudLook(RenderedObject& ro) {
 bool Renderer::TryFarGalaxy(RenderedObject& ro) {
   if (farRefFn && farRefFrame != aeFrameCounter) { farRefFrame = aeFrameCounter; farRefFn(); }
   if (rayTracerView || ro.meshType != MeshType::cloud) return false;
+  // Still in the kept far field, but something about it changed and it came
+  // down the ordinary path: the kept one draws for this frame, stale, and is
+  // rebuilt for the next.
+  if (FarKept(ro)) {
+    FarCache& fc = farCache[farCacheSlot];
+    fc.dirty = true;
+    FarCacheNote(fc, ro, ro.farEntry[farCacheSlot]);
+    if (ro.isStarfield && ro.isGalaxy && ro.starChunks.size() == 1) return true;
+  }
   if (!ro.isStarfield || !ro.isGalaxy || ro.starChunks.size() != 1) return false;
   static const bool allowSkip  = []{ const char* e = std::getenv("FAR_SKIP");  return !e || std::atoi(e) != 0; }();
   static const bool allowBatch = []{ const char* e = std::getenv("FAR_BATCH"); return !e || std::atoi(e) != 0; }();
@@ -760,6 +769,34 @@ bool Renderer::TryFarGalaxy(RenderedObject& ro) {
   // out of it and draws alone, through the ordinary path with its own values
   // (one draw call, as every galaxy cost before batching). It may still be
   // skipped when off screen.
+  ro.realisticShading = realisticRasterView;
+  // Building a kept far field: every far galaxy that can be batched goes in,
+  // in view or not.
+  if (farCacheSlot >= 0 && farCache[farCacheSlot].baking && allowBatch && ro.farFreezable && !ro.look.any()) {
+    FarCache& fc = farCache[farCacheSlot];
+    RenderedObject::FarBake fb{};
+    const int v0 = (int)fc.verts.size();
+    const auto br = ro.probeFarGalaxy(camMatrix, zoom, fbWidth, fbHeight, cameraTranslate,
+                                      LookValue(ro, CloudLook::FarFalloff), dustInfluence, reach, false, true,
+                                      fc.recs, fc.verts, &fb);
+    if (br == RenderedObject::FarGalaxyResult::Batched) {
+      const double d = std::sqrt(fb.cx * fb.cx + fb.cy * fb.cy + fb.cz * fb.cz);
+      if (fc.centres.empty() || d < fc.nearest) fc.nearest = d;
+      fc.centres.push_back({fb.cx - cameraTranslate[0] + gCamAnchor[0],
+                            fb.cy - cameraTranslate[1] + gCamAnchor[1],
+                            fb.cz - cameraTranslate[2] + gCamAnchor[2]});
+      fc.radii.push_back(fb.r);
+      fc.first.push_back(v0);
+      fc.count.push_back((int)fc.verts.size() - v0);
+      ro.farEntry[farCacheSlot] = (int)fc.centres.size() - 1;
+      ro.farGen[farCacheSlot] = fc.gen;
+      ro.farBakedN = fb.n; ro.farBakedCap = fb.cap;
+      ro.farBatched = true;
+      ro.cloudFarHandled = true;
+      FarCacheNote(fc, ro, (int)fc.centres.size() - 1);
+      return true;
+    }
+  }
   const auto r = ro.probeFarGalaxy(camMatrix, zoom, fbWidth, fbHeight, cameraTranslate,
                                    LookValue(ro, CloudLook::FarFalloff),
                                    dustInfluence, reach, allowSkip,
@@ -778,14 +815,106 @@ bool Renderer::TryFarGalaxy(RenderedObject& ro) {
   return true;
 }
 
+// A galaxy of the kept far field, met this frame: counted, and entered for the
+// dust-density pass if it is in view (what being batched did for it before).
+void Renderer::FarCacheNote(FarCache& fc, RenderedObject& ro, int idx) {
+  ++fc.seen;
+  if (idx < 0 || idx >= (int)fc.centres.size()) return;
+  // In view? The test the chunk draw makes (chunkVisibility).
+  const float px = (float)((fc.centres[idx].x - gCamAnchor[0]) + cameraTranslate[0]);
+  const float py = (float)((fc.centres[idx].y - gCamAnchor[1]) + cameraTranslate[1]);
+  const float pz = (float)((fc.centres[idx].z - gCamAnchor[2]) + cameraTranslate[2]);
+  const float vx = camMatrix[0]*px + camMatrix[1]*py + camMatrix[2]*pz;
+  const float vy = camMatrix[3]*px + camMatrix[4]*py + camMatrix[5]*pz;
+  const float depth = -(camMatrix[6]*px + camMatrix[7]*py + camMatrix[8]*pz);
+  const float r = fc.radii[idx];
+  const float d = std::max(depth, 1e-6f);
+  const float tanV = std::tan(zoom * 3.14159265358979f / 180.0f * 0.5f);
+  const float tanH = tanV * ((fbHeight > 0) ? (float)fbWidth / (float)fbHeight : 1.7778f);
+  if (depth < -r || std::fabs(vx) > tanH * d + r || std::fabs(vy) > tanV * d + r) return;
+  if (!fc.rep) fc.rep = &ro;     // the first one in view, as the per-frame batch takes
+  fc.drawFirst.push_back(fc.first[idx]);
+  fc.drawCount.push_back(fc.count[idx]);
+  if (realisticRasterView) rimClouds.push_back(&ro);
+}
+
+void Renderer::FarCacheBeginPass(int slot) {
+  static const bool on = []{ const char* e = std::getenv("FAR_CACHE"); return !e || std::atoi(e) != 0; }();
+  farCacheSlot = -1;
+  if (!on || slot < 0 || slot > 1 || rayTracerView) return;
+  farCacheSlot = slot;
+  FarCache& fc = farCache[slot];
+  const double cam[3] = {gCamAnchor[0] - cameraTranslate[0], gCamAnchor[1] - cameraTranslate[1],
+                         gCamAnchor[2] - cameraTranslate[2]};
+  bool ok = fc.valid && !fc.dirty && fc.zoom == zoom && fc.w == fbWidth && fc.h == fbHeight &&
+            fc.realistic == realisticRasterView && fc.lensCount == gLfCount;
+  if (ok) {
+    const double dx = cam[0] - fc.camPos[0], dy = cam[1] - fc.camPos[1], dz = cam[2] - fc.camPos[2];
+    if (std::sqrt(dx*dx + dy*dy + dz*dz) > kFarCacheMove * fc.nearest) ok = false;
+  }
+  // Something in the UI is held: a setting may be changing under the batch.
+  if (ok && ImGui::GetCurrentContext() && ImGui::IsAnyItemActive()) ok = false;
+  fc.seen = 0;
+  fc.rep  = nullptr;
+  fc.drawn = false;
+  fc.drawFirst.clear(); fc.drawCount.clear();
+  if (ok) return;
+  ++fc.gen;
+  if (fc.gen == 0) fc.gen = 1;
+  fc.valid = false; fc.baking = true; fc.dirty = false; fc.vertsFresh = true;
+  fc.zoom = zoom; fc.w = fbWidth; fc.h = fbHeight; fc.realistic = realisticRasterView; fc.lensCount = gLfCount;
+  fc.camPos[0] = cam[0]; fc.camPos[1] = cam[1]; fc.camPos[2] = cam[2];
+  fc.nearest = 0.0;
+  fc.recs.clear(); fc.verts.clear(); fc.centres.clear(); fc.radii.clear(); fc.first.clear(); fc.count.clear();
+}
+
+void Renderer::FarCacheEndPass() {
+  FlushFarGalaxies();        // a view whose every cloud is in the kept batch has no dust call to do it
+  if (farCacheSlot >= 0) {
+    FarCache& fc = farCache[farCacheSlot];
+    if (fc.baking) { fc.baking = false; fc.valid = true; }
+    // A galaxy of it that was not met this frame has gone: rebuild next frame.
+    else if (fc.valid && fc.seen != (int)fc.centres.size()) fc.dirty = true;
+  }
+  farCacheSlot = -1;
+}
+
+bool Renderer::FarKept(const RenderedObject& ro) const {
+  if (farCacheSlot < 0) return false;
+  const FarCache& fc = farCache[farCacheSlot];
+  return fc.valid && ro.farGen[farCacheSlot] == fc.gen;
+}
+
+bool Renderer::FarFrozen(RenderedObject& ro) {
+  if (!FarKept(ro)) return false;
+  FarCacheNote(farCache[farCacheSlot], ro, ro.farEntry[farCacheSlot]);
+  return true;
+}
+
+// The dust loop ends on this galaxy, and the dust-density pass reads the dust
+// scale the loop's last cloud left on the shared program (see DrawCloudDust).
+void Renderer::FarFrozenDustTail(RenderedObject& ro) {
+  if (!realisticRasterView || rayTracerView) return;
+  dustLoopInfluence = ro.ownDustInfluence(dustInfluence);
+  ro.uploadDustInfluenceOnly(dustLoopInfluence);
+}
+
 void Renderer::FlushFarGalaxies() {
-  if (farGalaxyRep && !farGalaxyRecs.empty()) {
-    RenderedObject& rep = *farGalaxyRep;
-    lookProjectOnly = true;          // whatever look the representative has, the batch draws with the project's
-    PrepCloudLook(rep);
-    UploadCloudLook(rep);
-    lookProjectOnly = false;
-    rep.renderFarGalaxyBatch(farGalaxyRecs, farGalaxyVerts, cameraTranslate, camMatrix, zoom, fbWidth, fbHeight);
+  if (farCacheSlot >= 0) {
+    FarCache& fc = farCache[farCacheSlot];
+    if (!fc.drawn && fc.rep && !fc.recs.empty()) {
+      fc.drawn = true;
+      RenderedObject::updateFarCacheRecords(fc.recs, fc.centres, cameraTranslate);
+      RenderedObject& rep = *fc.rep;
+      lookProjectOnly = true;
+      PrepCloudLook(rep);
+      UploadCloudLook(rep);
+      lookProjectOnly = false;
+      rep.renderFarGalaxyBatch(fc.recs, fc.verts, cameraTranslate, camMatrix, zoom, fbWidth, fbHeight,
+                               !realisticRasterView, farCacheSlot, fc.vertsFresh, &fc.drawFirst, &fc.drawCount);
+      fc.vertsFresh = false;
+      fc.rep = nullptr;
+    }
   }
   farGalaxyRecs.clear();
   farGalaxyVerts.clear();

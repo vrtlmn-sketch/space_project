@@ -26,6 +26,7 @@ uniform float uGasStrength;        // glowing-gas emission brightness
 // full-brightness stars and outshone everything nearby.
 // It arrives through the vertex shader, which reads it from a uniform or, for
 // the far-galaxy batch, from that galaxy's table entry.
+flat in float vBaseT;
 flat in float vPointDim;
 #define uPointDim vPointDim
 // Brightness of the whole star field (star points, haze, glowing gas) against
@@ -393,8 +394,8 @@ void main() {
     }
 
     vec3 col;
-    if (uTemperature > 100.0)
-        col = blackbody(uTemperature);
+    if (vBaseT > 100.0)
+        col = blackbody(vBaseT);
     else
         col = vec3(0.75, 0.68, 0.55); // warm dusty grey fallback
 

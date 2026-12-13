@@ -3385,7 +3385,7 @@ RenderedObject::FarGalaxyResult RenderedObject::probeFarGalaxy(
     const float viewRot[9], float fovDeg, int fbWidth, int fbHeight,
     const double cameraTranslate[3], float farFalloff, float dustInfluenceFallback,
     float spriteReach, bool allowSkip, bool allowBatch,
-    std::vector<FarGalaxyRecord>& recs, std::vector<FarGalaxyVert>& verts)
+    std::vector<FarGalaxyRecord>& recs, std::vector<FarGalaxyVert>& verts, FarBake* bake)
 {
   if (!isStarfield || !isGalaxy || starChunks.size() != 1 || bufferSize <= 0 || !program)
     return FarGalaxyResult::Normal;
@@ -3401,6 +3401,32 @@ RenderedObject::FarGalaxyResult RenderedObject::probeFarGalaxy(
   const bool hasRot = (rotationDeg.x != 0.0f || rotationDeg.y != 0.0f || rotationDeg.z != 0.0f);
   if (hasRot) EulerDegToMat3d(rotationDeg, rotD);
 
+  // For a bake the view is turned to face the galaxy, so what it is given
+  // (points, size, brightness) does not depend on where in the frame it was
+  // when the bake happened to run.
+  float faceRot[9];
+  if (bake) {
+    double lx = sc.center.x, ly = sc.center.y, lz = sc.center.z;
+    if (hasRot) {
+      const double rx = rotD[0]*lx + rotD[1]*ly + rotD[2]*lz, ry = rotD[3]*lx + rotD[4]*ly + rotD[5]*lz,
+                   rz = rotD[6]*lx + rotD[7]*ly + rotD[8]*lz;
+      lx = rx; ly = ry; lz = rz;
+    }
+    double fx = ox + lx, fy = oy + ly, fz = oz + lz;
+    const double fl = std::sqrt(fx*fx + fy*fy + fz*fz);
+    if (!(fl > 0.0)) return FarGalaxyResult::Normal;
+    fx /= fl; fy /= fl; fz /= fl;
+    double ax = 0.0, ay = 1.0, az = 0.0;
+    if (std::fabs(fy) > 0.9) { ax = 1.0; ay = 0.0; }
+    double sx = ay*fz - az*fy, sy = az*fx - ax*fz, sz = ax*fy - ay*fx;
+    const double sl = std::sqrt(sx*sx + sy*sy + sz*sz);
+    sx /= sl; sy /= sl; sz /= sl;
+    const double ux = fy*sz - fz*sy, uy = fz*sx - fx*sz, uz = fx*sy - fy*sx;
+    faceRot[0] = (float)sx;  faceRot[1] = (float)sy;  faceRot[2] = (float)sz;
+    faceRot[3] = (float)ux;  faceRot[4] = (float)uy;  faceRot[5] = (float)uz;
+    faceRot[6] = (float)-fx; faceRot[7] = (float)-fy; faceRot[8] = (float)-fz;
+    viewRot = faceRot;
+  }
   ChunkVis cv;
   const bool visible = chunkVisibility(sc, ox, oy, oz, hasRot, rotD, viewRot, tanH, tanV,
                                        fbWidth, fbHeight, cv);
@@ -3428,6 +3454,7 @@ RenderedObject::FarGalaxyResult RenderedObject::probeFarGalaxy(
   }
 
   if (!allowBatch) return FarGalaxyResult::Normal;
+  if (!realisticShading && cachedRenderMode != 0) return FarGalaxyResult::Normal;   // the plain view batches solid points only
   // The count the chunk draw would settle on for a galaxy whose budget is its
   // own star count: min(built, screen-area cap).
   if (starBudgetOverride != sc.count || sc.first != 0) return FarGalaxyResult::Normal;
@@ -3471,20 +3498,36 @@ RenderedObject::FarGalaxyResult RenderedObject::probeFarGalaxy(
                      (unsigned short)i, gal});
   lastVisibleChunks = 1;
   lastDrawnStars    = n;
+  if (bake) { bake->cx = cv.cx; bake->cy = cv.cy; bake->cz = cv.cz; bake->r = cv.r; bake->n = n; bake->cap = cv.cap; }
   return FarGalaxyResult::Batched;
 }
 
 void RenderedObject::renderFarGalaxyBatch(const std::vector<FarGalaxyRecord>& recs,
                                           const std::vector<FarGalaxyVert>& verts,
                                           const double cameraTranslate[3], const float viewRot[9],
-                                          float fovDeg, int fbWidth, int fbHeight)
+                                          float fovDeg, int fbWidth, int fbHeight,
+                                          bool nav, int cacheSlot, bool uploadVerts,
+                                          const std::vector<int>* firsts, const std::vector<int>* counts)
 {
   if (recs.empty() || verts.empty() || !program) return;
-  static GLuint bVao = 0, bVbo = 0, bSsbo = 0;
+  // A kept far field holds every far galaxy, and draws the ones in view.
+  const bool some = firsts && counts;
+  if (some && firsts->empty() && !uploadVerts) return;
+  auto drawPoints = [&](GLsizei all) {
+    if (!some) glDrawArrays(GL_POINTS, 0, all);
+    else if (!firsts->empty())
+      glMultiDrawArrays(GL_POINTS, firsts->data(), counts->data(), (GLsizei)firsts->size());
+  };
+  // One set of buffers for the batch built every frame, and one for each kept
+  // far field, whose points are sent once and stay on the GPU.
+  static GLuint sVao[3] = {0, 0, 0}, sVbo[3] = {0, 0, 0}, bSsbo = 0;
+  const int bi = (cacheSlot >= 0 && cacheSlot < 2) ? cacheSlot + 1 : 0;
+  GLuint& bVao = sVao[bi];
+  GLuint& bVbo = sVbo[bi];
+  if (!bSsbo) glGenBuffers(1, &bSsbo);
   if (!bVao) {
     glGenVertexArrays(1, &bVao);
     glGenBuffers(1, &bVbo);
-    glGenBuffers(1, &bSsbo);
     glBindVertexArray(bVao);
     glBindBuffer(GL_ARRAY_BUFFER, bVbo);
     glVertexAttribPointer(0, 3, GL_SHORT, GL_TRUE, sizeof(FarGalaxyVert), (void*)0);
@@ -3496,7 +3539,8 @@ void RenderedObject::renderFarGalaxyBatch(const std::vector<FarGalaxyRecord>& re
   }
   glBindVertexArray(bVao);
   glBindBuffer(GL_ARRAY_BUFFER, bVbo);
-  glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(verts.size() * sizeof(FarGalaxyVert)), verts.data(), GL_STREAM_DRAW);
+  if (bi == 0)          glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(verts.size() * sizeof(FarGalaxyVert)), verts.data(), GL_STREAM_DRAW);
+  else if (uploadVerts) glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(verts.size() * sizeof(FarGalaxyVert)), verts.data(), GL_STATIC_DRAW);
   glBindBuffer(GL_SHADER_STORAGE_BUFFER, bSsbo);
   glBufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)(recs.size() * sizeof(FarGalaxyRecord)), recs.data(), GL_STREAM_DRAW);
   glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 9, bSsbo);
@@ -3506,6 +3550,24 @@ void RenderedObject::renderFarGalaxyBatch(const std::vector<FarGalaxyRecord>& re
   const GLint batchLoc = ulocCached(program, "uBatch");
   const GLint passLoc  = ulocCached(program, "uCloudPass");
   if (batchLoc >= 0) glUniform1i(batchLoc, 1);
+
+  // The plain view: one draw of solid two-pixel points, in the state
+  // renderCloud's own plain branch draws a point cloud in.
+  if (nav) {
+    glUniform1i(ulocCached(program, "uRealistic"), 0);
+    glUniform1i(ulocCached(program, "uRenderMode"), 0);
+    glUniform1i(ulocCached(program, "uDMDraw"), 0);
+    glEnable(GL_DEPTH_CLAMP);
+    glDepthFunc(GL_GEQUAL);
+    glPointSize(2);
+    drawPoints((GLsizei)verts.size());
+    glDisable(GL_DEPTH_CLAMP);
+    glDepthFunc(GL_GREATER);
+    if (batchLoc >= 0) glUniform1i(batchLoc, 0);
+    glBindVertexArray(0);
+    return;
+  }
+  glUniform1i(ulocCached(program, "uRealistic"), 1);
 
   // Same state and pass order as renderCloud's realistic branch: every light
   // pass, then the dust. The caller runs this after every cloud's light and
@@ -3518,16 +3580,16 @@ void RenderedObject::renderFarGalaxyBatch(const std::vector<FarGalaxyRecord>& re
   glDepthMask(GL_FALSE);
   glBlendFunc(GL_ONE, GL_ONE);
   if (passLoc >= 0) glUniform1i(passLoc, 0);
-  glDrawArrays(GL_POINTS, 0, count);
+  drawPoints(count);
   if (cineGasStrength > 0.0f) {
     if (passLoc >= 0) glUniform1i(passLoc, 4);
-    glDrawArrays(GL_POINTS, 0, count);
+    drawPoints(count);
   }
   if (passLoc >= 0) glUniform1i(passLoc, 1);
-  glDrawArrays(GL_POINTS, 0, count);
+  drawPoints(count);
   glBlendFunc(GL_ZERO, GL_SRC_COLOR);
   if (passLoc >= 0) glUniform1i(passLoc, 3);
-  glDrawArrays(GL_POINTS, 0, count);
+  drawPoints(count);
   glDisable(GL_BLEND);
   glDepthMask(GL_TRUE);
   glDisable(GL_PROGRAM_POINT_SIZE);
@@ -3536,6 +3598,29 @@ void RenderedObject::renderFarGalaxyBatch(const std::vector<FarGalaxyRecord>& re
 
   if (batchLoc >= 0) glUniform1i(batchLoc, 0);
   glBindVertexArray(0);
+}
+
+void RenderedObject::updateFarCacheRecords(std::vector<FarGalaxyRecord>& recs, const std::vector<dvec3>& centres,
+                                           const double cameraTranslate[3])
+{
+  const double* R = gViewRotD;
+  const size_t n = std::min(recs.size(), centres.size());
+  for (size_t i = 0; i < n; ++i) {
+    FarGalaxyRecord& g = recs[i];
+    const double cx = (centres[i].x - gCamAnchor[0]) + cameraTranslate[0];
+    const double cy = (centres[i].y - gCamAnchor[1]) + cameraTranslate[1];
+    const double cz = (centres[i].z - gCamAnchor[2]) + cameraTranslate[2];
+    g.c0[0] = (float)cx; g.c0[1] = (float)cy; g.c0[2] = (float)cz;
+    g.v0[0] = (float)(R[0]*cx + R[1]*cy + R[2]*cz);
+    g.v0[1] = (float)(R[3]*cx + R[4]*cy + R[5]*cz);
+    g.v0[2] = (float)(R[6]*cx + R[7]*cy + R[8]*cz);
+    for (int h = 0; h < 4; ++h) {
+      if (h >= gLfCount) { g.l0[h] = 0.0f; continue; }
+      const double rx = cx - gLfHoleRelD[h][0], ry = cy - gLfHoleRelD[h][1], rz = cz - gLfHoleRelD[h][2];
+      g.l0[h] = (float)(rx * (double)gLfHoleDirW[h * 3 + 0] + ry * (double)gLfHoleDirW[h * 3 + 1]
+                      + rz * (double)gLfHoleDirW[h * 3 + 2]);
+    }
+  }
 }
 
 void RenderedObject::uploadDustInfluenceOnly(float influence)

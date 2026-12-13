@@ -288,7 +288,44 @@ private:
   std::vector<RenderedObject::FarGalaxyRecord> farGalaxyRecs;
   std::vector<RenderedObject::FarGalaxyVert>   farGalaxyVerts;
   RenderedObject* farGalaxyRep{nullptr};
+public:
+  // ── The far field, kept between frames ─────────────────────────────────────
+  // A universe's far galaxies were tested, sorted and packed into the batch
+  // again every frame, in both views, though from one frame to the next
+  // nothing about them changes but the camera's turn. Each live view (0 the
+  // main one, 1 the Cinematic View's) keeps its batch: the points stay on the
+  // GPU, the records are kept, and a frame only redoes each record's
+  // camera-relative position. A galaxy in the kept batch is passed over
+  // before any of its own per-frame work (FarFrozen).
+  // It is rebuilt when the camera has moved kFarCacheMove of the way to the
+  // nearest galaxy in it (their sizes and brightness follow distance), when
+  // the view's size or zoom changes, while anything in the UI is being
+  // dragged, and when a galaxy in it changes or goes. FAR_CACHE=0 turns it off.
+  struct FarCache {
+    unsigned int gen{0};
+    bool valid{false}, baking{false}, dirty{false}, vertsFresh{false}, drawn{false};
+    float zoom{0}; int w{0}, h{0}; bool realistic{false}; int lensCount{0};
+    double camPos[3]{0, 0, 0}, nearest{0};
+    int seen{0};
+    std::vector<RenderedObject::FarGalaxyRecord> recs;
+    std::vector<RenderedObject::FarGalaxyVert>   verts;
+    std::vector<dvec3> centres;
+    std::vector<float> radii;
+    std::vector<int>   first, count;           // each galaxy's run of points in verts
+    std::vector<int>   drawFirst, drawCount;   // the runs in view this frame
+    RenderedObject* rep{nullptr};      // any galaxy of it met THIS frame; never kept across frames
+  };
+  static constexpr double kFarCacheMove = 1e-3;
+  FarCache farCache[2];
+  int      farCacheSlot{-1};
+  void FarCacheBeginPass(int slot);    // main: before a live view's cloud loop
+  void FarCacheEndPass();              // and after its dust loop
   void FlushFarGalaxies();
+  bool FarKept(const RenderedObject& ro) const;   // in this view's kept batch
+  bool FarFrozen(RenderedObject& ro);  // the same, and counts it as met this frame: nothing else to do for it
+  void FarFrozenDustTail(RenderedObject& ro);
+private:
+  void FarCacheNote(FarCache& fc, RenderedObject& ro, int idx);
   void PrepCloudLook(RenderedObject& ro);
   // Solid bodies drawn this frame, whose screen discs cancel the dust glow.
   // Camera-relative and in DOUBLE: an absolute world float quantises to ~1e8 AU

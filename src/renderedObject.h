@@ -288,18 +288,34 @@ public:
   struct FarGalaxyRecord { float c0[4], r0[4], r1[4], r2[4], v0[4], d0[4], d1[4], l0[4]; };
   struct FarGalaxyVert   { short x, y, z; unsigned short vid; unsigned int gal; };
   enum class FarGalaxyResult { Normal, Skipped, Batched };
+  struct FarBake { double cx, cy, cz; float r; int n, cap; };   // see the kept far field, below
   FarGalaxyResult probeFarGalaxy(const float viewRot[9], float fovDeg, int fbWidth, int fbHeight,
                                  const double cameraTranslate[3], float farFalloff,
                                  float dustInfluenceFallback, float spriteReach,
                                  bool allowSkip, bool allowBatch,
                                  std::vector<FarGalaxyRecord>& recs,
-                                 std::vector<FarGalaxyVert>& verts);
+                                 std::vector<FarGalaxyVert>& verts,
+                                 FarBake* bake = nullptr);
+  // ── The far field, kept between frames (Renderer::farCache) ───────────────
+  // With `bake` given, probeFarGalaxy takes the galaxy as if the camera were
+  // looking straight at it, whether or not it is in view, and reports where
+  // it is: its record and points then stay good until the camera has moved a
+  // real share of the way to it. Each frame only the camera-relative parts
+  // of the records are redone (updateFarCacheRecords).
+  static void updateFarCacheRecords(std::vector<FarGalaxyRecord>& recs, const std::vector<dvec3>& centres,
+                                    const double cameraTranslate[3]);
+  int          farEntry[2]{0, 0};   // and its place in it
+  unsigned int farGen[2]{0, 0};     // the bake of each kept far field this galaxy is in (0 = none)
+  int          farBakedN{0}, farBakedCap{0};   // the points it went in with, and the most its size allowed
+  bool         farFreezable{false}; // set by its cloud: nothing moves it between frames
   // Called on any one batched galaxy (they share the program and every
   // scene-wide setting). drawLight / drawDust mirror the two cloud phases.
   void  renderFarGalaxyBatch(const std::vector<FarGalaxyRecord>& recs,
                              const std::vector<FarGalaxyVert>& verts,
                              const double cameraTranslate[3], const float viewRot[9],
-                             float fovDeg, int fbWidth, int fbHeight);
+                             float fovDeg, int fbWidth, int fbHeight,
+                             bool nav = false, int cacheSlot = -1, bool uploadVerts = true,
+                             const std::vector<int>* firsts = nullptr, const std::vector<int>* counts = nullptr);
   void  uploadDustInfluenceOnly(float influence);
   void  cacheAppearance(float kelvin, int mode) { cachedTemperature = kelvin; cachedRenderMode = mode; }
   std::vector<short> farPrefix;      // the chunk's first stars (int16 xyz), kept for the batch

@@ -183,6 +183,7 @@ void loadPerObject() {
 #define uCloudRms      bCloudRms
 #define LF_DELTA0(h)   bLfDelta0[h]
 
+flat out float vBaseT;    // the cloud's own temperature: one per galaxy in a batch, which a uniform cannot be
 flat out float vPointDim;  // per-object far-field dim, forwarded to the fragment shader
 out vec3  vColor;   // per-particle blackbody colour (stars)
 out float vMag;     // per-particle magnitude (0..1, log-ish)
@@ -413,6 +414,7 @@ void main() {
   float h1 = hash13(hp + vec3(0.3, 1.1, 5.5));    // temperature selector
   float h2 = hash13(hp + vec3(11.0, 2.0, 7.7));   // luminosity selector
 
+  vBaseT = uTemperature;
   float baseT = (uTemperature > 100.0) ? uTemperature : 5000.0;
   // Broad, realistic stellar colours: mostly cool (orange/red), a hot blue-white
   // minority (young stars). pow() skews the population toward the cool end so the

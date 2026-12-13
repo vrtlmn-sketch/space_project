@@ -2086,6 +2086,33 @@ for a difference the user could not see, and at 1.5 a view with a lit planet in
 front of the galaxy came out about 45% DARKER than the same view at 1.0 or in a
 Snap (untraced; it is in the exposure, not in the passes above).
 
+## The far field is KEPT between frames
+
+A universe's far galaxies were tested, sorted and packed into the far batch
+again every frame, in both views, though nothing about them changes from one
+frame to the next but the camera. `Renderer::farCache` keeps the batch for each
+LIVE view (0 main, 1 Cinematic View): points stay on the GPU, records are kept,
+and a frame only redoes each record's camera-relative centre
+(`updateFarCacheRecords`). A galaxy in it is passed over before its `Update`
+(`farFrozen` in main.cpp, `CloudObject::farUnchanged`).
+
+- **Rebuilt when** the camera has moved `kFarCacheMove` (1e-3) of the way to
+  the nearest kept galaxy (size and brightness follow distance), zoom or view
+  size changes, any UI item is held, or a galaxy in it changes or goes.
+- **The bake faces each galaxy** (`faceRot` in `probeFarGalaxy`), so what it is
+  given does not depend on where in the frame it was; every batchable far
+  galaxy goes in, in view or not, and each frame draws the ones in view.
+- **Captures do not use it** (Snap, recording, preview, `--compare`), so the
+  harness capture is byte-identical with it on. `FAR_CACHE=0` turns it off.
+- **Any site that loops the live clouds must use `farFrozen` + `farDustLoop`
+  between `FarCacheBeginPass` / `FarCacheEndPass`**; the dust loop flushes the
+  far field first and keeps the "last cloud leaves its dust scale" upload.
+- The plain view batches too (solid 2 px points); the cloud's temperature
+  reaches the fragment shader as `vBaseT` because a uniform cannot be per galaxy.
+- **Known, unexplained:** in a universe-only view the kept field matches the
+  one-galaxy-at-a-time path (`FAR_BATCH=0`), while the per-frame batch draws
+  the same records black. Milky Way matches all three.
+
 ## Sprite sizes are a FRACTION OF RENDER HEIGHT, not absolute pixels
 
 Brightness in this renderer comes from sprites OVERLAPPING (see "Light falls off

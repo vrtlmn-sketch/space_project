@@ -801,6 +801,7 @@ void CloudObject::Update(Renderer& renderer, const std::vector<PhysicsObjectStru
     renderedObject.cacheAppearance(drawTemperature(), renderMode);
     renderedObject.uploadNebulaScatterScale(nebulaScatterScale);
     renderedObject.uploadParticleSizeSpread(particleSizeSpread);
+    renderedObject.farFreezable = keyframes.empty() && uniClusterKey < 0;
     if (renderer.TryFarGalaxy(renderedObject)) return;
     renderedObject.uploadTemperature(drawTemperature());
     renderedObject.uploadRenderMode(renderMode);
