@@ -225,6 +225,27 @@ private:
   // star must keep its colour across LOD rungs, which a position hash gives.
   unsigned int hashVbo{0};
   bool         hashDirty{true};      // particle set redefined → recapture
+public:
+  struct IdentityPrep { std::vector<float> ident; float structure{1.0f}; float rms{0.0f}; float axis[4]{0, 0, 1, 1}; };
+private:
+  // Dust once the stars have moved (cloudVert, uDustLive). Two ANCHORS, each
+  // a per-star measurement taken at a set frame: xyz = how the star's
+  // neighbours have been drawn out, w = its crowding and how scattered they
+  // are. CloudObject::updateLiveDust owns the schedule and the numbers; this
+  // holds the buffers.
+  unsigned int anchorVbo[2]{0, 0};
+  std::vector<float> anchorBuf[2];   // CPU copy, only once a cloud has been stepped
+  bool         anchorSend[2]{false, false};
+  float        anchorStruct[2]{1.0f, 1.0f};
+  std::vector<float> frozenCrowd;    // the frozen identity's crowding, to start an anchor from
+  unsigned     identityGen{0};       // counts the freezes
+  bool         movedSinceFreeze{false};
+  bool         dustLive{false};
+  float        dustMix{0.0f};        // share of the second anchor
+  float        dustWide{1.8f};       // how much wider a patch whose stars have scattered is drawn
+  float        dustLong{2.5f};       // how many times longer than wide a puff drawn out by the rotation may get
+  float        frozenStructure{1.0f};
+  bool         identSmooth{false};   // buildFrozenIdentity reads its plane grids between cells (anchors only)
   float        hashScale{0.0f};      // frozen ownDustInfluence for the hash + dust lane
 
   unsigned int ssboParticles{};
@@ -719,8 +740,7 @@ void GenerateMeshGrid(float cellSize, int radius, bool showX = true, bool showY 
   void  buildFrozenIdentity(std::vector<float>& out) const;
   void  measureDustShape(double cx, double cy, double cz, size_t np);
   void  measureCloudExtent();
-  struct IdentityPrep { std::vector<float> ident; float structure{1.0f}; float rms{0.0f}; float axis[4]{0, 0, 1, 1}; };
-  static void PrepareIdentity(const std::vector<CloudParticle>& pts, IdentityPrep& out);
+  static void PrepareIdentity(const std::vector<CloudParticle>& pts, IdentityPrep& out, bool smooth = false);
   IdentityPrep prepared;     // taken by the first draw if it is of these particles
   float dustAxis[3]{0.0f, 0.0f, 1.0f};
   float dustFlatten{1.0f};   // 1 = isotropic; lower = dust sits closer to the plane

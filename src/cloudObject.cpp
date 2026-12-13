@@ -1,6 +1,7 @@
 #include <chrono>
 #include <future>
 #include "cloudObject.h"
+#include <unordered_map>
 #include "units.h"
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -1052,6 +1053,304 @@ void CloudObject::materializeGalaxy() {
             << ro.cloudParticles.size() << " particles\n";
 }
 
+// ── Dust once the stars have moved ────────────────────────────────
+// Every dust value is a label a star was given on the first frame of a
+// simulation and carries from then on. The stars of a patch or a lane do not
+// stay together: a rotating cloud draws them out along the rotation (the Milky
+// Way: threefold in 90 Myr at the Sun, in 18 Myr at 5 kly), a collision draws
+// them into tails, and stars with motion of their own (a bulge's) simply go
+// their separate ways. The puffs are round and a set size, so stars drawn
+// apart stop overlapping and a lane ends as a row of balls.
+//
+// Renewing the pattern was built twice and both made dust appear and
+// disappear: read where each star is now, a star crossing a patch turns its
+// puff on and off (3 s of play, inside the pattern's rotation); renewed in two
+// alternating copies, each star's dust swings between two unrelated readings.
+// Taking the patches away as they came apart left the galaxy bare.
+//
+// So the labels stay, and the PUFF follows what happened to its stars. For
+// each star, the stars that stood around it at the freeze (twelve, from
+// within one patch) are found once. From where they are now, the best single
+// stretch-and-turn that takes the old arrangement to the new one is fitted
+// (least squares, 3x3), and:
+//  - its longest direction, and how much longer than the rest, is how the
+//    neighbourhood was drawn out: the puff is drawn out the same way (up to
+//    DUST_LONG, 2.5) and thinned in depth by as much, so the row of balls is
+//    a lane again, with the same dust;
+//  - what the fit leaves over is how SCATTERED the neighbours are: the puff
+//    of a patch is drawn wider (up to DUST_WIDE, 1.8) and fainter, and a lane
+//    along an arm is let go on such a star.
+// Nothing here knows about rotation or galaxies: a cloud that does not turn
+// measures no stretch, a tidal tail measures one along the tail.
+//
+// Also, the lane along an arm is a measure of the stars around
+// (buildFrozenIdentity), so it is measured again of the stars as they stand
+// and added to the one the stars carry.
+//
+// All of it comes as two measurements (the ANCHORS) a few Myr apart, each
+// taken again while its share of the blend is zero. They are of the same
+// stars a moment apart and nearly equal, so the blend is a drift, not a swing.
+// A direction is kept against the star's own place (out, round, up about the
+// cloud's axis), so between measurements it turns with the star. The anchors
+// are a function of the FRAME (positions come from the recording), so
+// scrubbing shows what playing showed. Who a star is (colour, brightness)
+// stays frozen. An unstepped cloud, and the frame the identities froze on,
+// take the frozen path exactly. DUST_LIVE=0 = off (the labels alone).
+static const int kDustNbr = 12;
+
+void CloudObject::measureDustPull(const std::vector<CloudParticle>& pts, int k) {
+  RenderedObject& ro = renderedObject;
+  const size_t n = ro.cloudParticles.size();
+  std::vector<float>& buf = ro.anchorBuf[k];
+  anchorRho[k].assign(n, 0);
+  for (size_t i = 0; i < n; ++i) buf[i*4] = buf[i*4+1] = buf[i*4+2] = 0.0f;
+  if (pts.size() != n || dustRest.size() != n * 3 || dustNbr.size() != dustCount * kDustNbr) return;
+  const double ax[3] = {ro.weaveAxis[0], ro.weaveAxis[1], ro.weaveAxis[2]};
+  const std::vector<float>& other = ro.anchorBuf[1 - k];
+  const double longMax = std::max(0.0, (double)ro.dustLong - 1.0);
+  for (size_t i = 0; i < dustCount; ++i) {
+    const uint32_t* nb = &dustNbr[i * kDustNbr];
+    if (nb[0] == ~0u) continue;
+    double A[3][3] = {{0,0,0},{0,0,0},{0,0,0}}, B[3][3] = {{0,0,0},{0,0,0},{0,0,0}};
+    double dX[kDustNbr][3], dx[kDustNbr][3]; int m = 0;
+    const double xi[3] = {pts[i].position.x, pts[i].position.y, pts[i].position.z};
+    for (int j = 0; j < kDustNbr && nb[j] != ~0u; ++j, ++m) {
+      const size_t q = nb[j];
+      const double xq[3] = {pts[q].position.x, pts[q].position.y, pts[q].position.z};
+      for (int c = 0; c < 3; ++c) { dX[m][c] = (double)dustRest[q*3+c] - (double)dustRest[i*3+c]; dx[m][c] = xq[c] - xi[c]; }
+      for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) { A[r][c] += dX[m][r] * dX[m][c]; B[r][c] += dx[m][r] * dX[m][c]; }
+    }
+    // A thin disc's neighbours lie nearly in a plane and say nothing across
+    // it: lean the fit toward "unchanged" by a little, in every direction.
+    const double reg = 0.05 * (A[0][0] + A[1][1] + A[2][2]) / 3.0;
+    if (!(reg > 0.0)) continue;
+    for (int c = 0; c < 3; ++c) { A[c][c] += reg; B[c][c] += reg; }
+    double inv[3][3];
+    const double det = A[0][0]*(A[1][1]*A[2][2] - A[1][2]*A[2][1]) - A[0][1]*(A[1][0]*A[2][2] - A[1][2]*A[2][0]) + A[0][2]*(A[1][0]*A[2][1] - A[1][1]*A[2][0]);
+    if (!(std::fabs(det) > 0.0)) continue;
+    inv[0][0] = (A[1][1]*A[2][2] - A[1][2]*A[2][1]) / det; inv[0][1] = (A[0][2]*A[2][1] - A[0][1]*A[2][2]) / det; inv[0][2] = (A[0][1]*A[1][2] - A[0][2]*A[1][1]) / det;
+    inv[1][0] = (A[1][2]*A[2][0] - A[1][0]*A[2][2]) / det; inv[1][1] = (A[0][0]*A[2][2] - A[0][2]*A[2][0]) / det; inv[1][2] = (A[0][2]*A[1][0] - A[0][0]*A[1][2]) / det;
+    inv[2][0] = (A[1][0]*A[2][1] - A[1][1]*A[2][0]) / det; inv[2][1] = (A[0][1]*A[2][0] - A[0][0]*A[2][1]) / det; inv[2][2] = (A[0][0]*A[1][1] - A[0][1]*A[1][0]) / det;
+    double F[3][3];
+    for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) F[r][c] = B[r][0]*inv[0][c] + B[r][1]*inv[1][c] + B[r][2]*inv[2][c];
+    double res = 0.0, tot = 0.0;
+    for (int j = 0; j < m; ++j) for (int r = 0; r < 3; ++r) {
+      const double e = dx[j][r] - (F[r][0]*dX[j][0] + F[r][1]*dX[j][1] + F[r][2]*dX[j][2]);
+      res += e * e; tot += dx[j][r] * dx[j][r];
+    }
+    const double rho = tot > 0.0 ? std::clamp(res / tot, 0.0, 1.0) : 0.0;
+    anchorRho[k][i] = (uint8_t)std::lround(rho * 63.0);
+    // F F^T: what the neighbourhood looks like now. Its longest direction.
+    double C[3][3];
+    for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) C[r][c] = F[r][0]*F[c][0] + F[r][1]*F[c][1] + F[r][2]*F[c][2];
+    double v[3] = {C[0][0] + 0.61*C[0][1] + 0.37*C[0][2], C[1][0] + 0.61*C[1][1] + 0.37*C[1][2], C[2][0] + 0.61*C[2][1] + 0.37*C[2][2]};
+    double lam = 0.0;
+    for (int it = 0; it < 24; ++it) {
+      const double l = std::sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]);
+      if (!(l > 0.0)) break;
+      for (double& u : v) u /= l;
+      const double w[3] = {C[0][0]*v[0] + C[0][1]*v[1] + C[0][2]*v[2], C[1][0]*v[0] + C[1][1]*v[1] + C[1][2]*v[2], C[2][0]*v[0] + C[2][1]*v[1] + C[2][2]*v[2]};
+      lam = v[0]*w[0] + v[1]*w[1] + v[2]*w[2];
+      v[0] = w[0]; v[1] = w[1]; v[2] = w[2];
+    }
+    const double vl = std::sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]);
+    const double detF = F[0][0]*(F[1][1]*F[2][2] - F[1][2]*F[2][1]) - F[0][1]*(F[1][0]*F[2][2] - F[1][2]*F[2][0]) + F[0][2]*(F[1][0]*F[2][1] - F[1][1]*F[2][0]);
+    if (!(vl > 0.0) || !(lam > 0.0) || !(std::fabs(detF) > 1e-9)) continue;
+    // longer than the neighbourhood's own size now, so a cloud that only swelled measures none
+    const double t = std::clamp((rho - 0.3) / 0.4, 0.0, 1.0);
+    const double amount = std::clamp(std::sqrt(lam) / std::cbrt(std::fabs(detF)) - 1.0, 0.0, longMax) * (1.0 - t * t * (3.0 - 2.0 * t));
+    // against the star's own place: out, round, up
+    const double ap = ax[0]*xi[0] + ax[1]*xi[1] + ax[2]*xi[2];
+    double rv[3] = {xi[0] - ax[0]*ap, xi[1] - ax[1]*ap, xi[2] - ax[2]*ap};
+    const double rl = std::sqrt(rv[0]*rv[0] + rv[1]*rv[1] + rv[2]*rv[2]);
+    if (!(rl > 0.0) || !(amount > 0.0)) continue;
+    for (double& u : rv) u /= rl;
+    const double tv[3] = {ax[1]*rv[2] - ax[2]*rv[1], ax[2]*rv[0] - ax[0]*rv[2], ax[0]*rv[1] - ax[1]*rv[0]};
+    double o[3] = {(v[0]*rv[0] + v[1]*rv[1] + v[2]*rv[2]) / vl * amount, (v[0]*tv[0] + v[1]*tv[1] + v[2]*tv[2]) / vl * amount,
+                   (v[0]*ax[0] + v[1]*ax[1] + v[2]*ax[2]) / vl * amount};
+    // a direction has no sign; give it the other anchor's, or the blend of the two cancels
+    if (other.size() == n * 4 && o[0]*other[i*4] + o[1]*other[i*4+1] + o[2]*other[i*4+2] < 0.0) for (double& u : o) u = -u;
+    buf[i*4] = (float)o[0]; buf[i*4+1] = (float)o[1]; buf[i*4+2] = (float)o[2];
+  }
+}
+
+bool CloudObject::particlesAtFrame(long frame, std::vector<CloudParticle>& out) const {
+  const RenderedObject& ro = renderedObject;
+  const size_t n = ro.cloudParticles.size();
+  if (frame == (long)timeframe) { out = ro.cloudParticles; return true; }
+  const ParticleSnapshot* snaps = nullptr;
+  if (frame == 0 && initialSnaps.size() == n) snaps = initialSnaps.data();
+  else if (frame > 0 && frameStore && (size_t)frame <= frameStore->totalFrames() &&
+           frameStore->recordSize() == n * sizeof(ParticleSnapshot))
+    snaps = static_cast<const ParticleSnapshot*>(frameStore->get((size_t)frame - 1));
+  if (!snaps) return false;
+  out.resize(n);
+  for (size_t i = 0; i < n; ++i)
+    out[i] = CloudParticle{snaps[i].position, snaps[i].velocity, vec3{0, 0, 0}, ro.cloudParticles[i].mass};
+  return true;
+}
+
+void CloudObject::updateLiveDust() {
+  static const bool on = []{ const char* e = std::getenv("DUST_LIVE"); return !e || std::atoi(e) != 0; }();
+  RenderedObject& ro = renderedObject;
+  const double yrs = playedYears();
+  const long   f   = (long)timeframe;
+  if (identitySeen != ro.identityGen) {            // frozen in the draw that followed the last look
+    const bool first = identitySeen == ~0u;
+    identitySeen  = ro.identityGen;
+    identityYears = first ? yrs : dustPrevYears;
+    identityFrame = first ? f : dustPrevFrame;
+  }
+  if (!ro.movedSinceFreeze) { identityYears = yrs; identityFrame = f; }
+  dustPrevYears = yrs; dustPrevFrame = f;
+  const size_t n = ro.cloudParticles.size();
+  const bool live = on && !ro.isStarfield && ro.movedSinceFreeze && yrs != identityYears && playedStepYears > 0.0 &&
+                    n > 0 && ro.frozenCrowd.size() == n;
+  if (!live) {
+    ro.dustLive = false;
+    anchorFrame[0] = anchorFrame[1] = -1;
+    crowdOwed[0] = crowdOwed[1] = -1;
+    return;
+  }
+  static const float wide = []{ const char* e = std::getenv("DUST_WIDE"); return e ? (float)std::atof(e) : 1.8f; }();
+  static const float lng  = []{ const char* e = std::getenv("DUST_LONG"); return e ? (float)std::atof(e) : 2.5f; }();
+  ro.dustWide = wide;
+  ro.dustLong = lng;
+  const double a[3] = {ro.weaveAxis[0], ro.weaveAxis[1], ro.weaveAxis[2]};
+  if (patternGen != ro.identityGen || dustRest.size() != n * 3) {
+    PerfCpu perfScope("job: dust neighbours");
+    double L = 0.0, I = 0.0, v2 = 0.0, m = 0.0;
+    for (const CloudParticle& p : ro.cloudParticles) {
+      const double r[3] = {p.position.x, p.position.y, p.position.z};
+      const double v[3] = {p.velocity.x, p.velocity.y, p.velocity.z};
+      const double ra   = r[0]*a[0] + r[1]*a[1] + r[2]*a[2];
+      L  += (double)p.mass * ((r[1]*v[2] - r[2]*v[1]) * a[0] + (r[2]*v[0] - r[0]*v[2]) * a[1] + (r[0]*v[1] - r[1]*v[0]) * a[2]);
+      I  += (double)p.mass * (r[0]*r[0] + r[1]*r[1] + r[2]*r[2] - ra*ra);
+      v2 += (double)p.mass * (v[0]*v[0] + v[1]*v[1] + v[2]*v[2]);
+      m  += (double)p.mass;
+    }
+    patternOmega = (I > 0.0) ? L / I : 0.0;      // only turns the grid the arm lanes are measured on
+    patternSpeed = (m > 0.0) ? std::sqrt(v2 / m) : 0.0;
+    patternGen   = ro.identityGen;
+    // Where the stars stood at the freeze, and who stood around each: up to
+    // kDustNbr of the stars within one patch, taken evenly from all of them.
+    std::vector<CloudParticle> rest;
+    if (!particlesAtFrame(identityFrame, rest)) rest = ro.cloudParticles;
+    dustRest.resize(n * 3);
+    for (size_t i = 0; i < n; ++i) { dustRest[i*3] = rest[i].position.x; dustRest[i*3+1] = rest[i].position.y; dustRest[i*3+2] = rest[i].position.z; }
+    dustCount = (ro.softRef > 0 && (size_t)ro.softRef < n) ? (size_t)ro.softRef : n;
+    dustNbr.assign(dustCount * kDustNbr, ~0u);
+    const double R = 2.0 * (double)ro.hashScale;
+    if (R > 0.0) {
+      auto key = [&](long long x, long long y, long long z) {
+        return (uint64_t)((x + (1 << 20)) & 0x1FFFFF) << 42 | (uint64_t)((y + (1 << 20)) & 0x1FFFFF) << 21 | (uint64_t)((z + (1 << 20)) & 0x1FFFFF);
+      };
+      std::unordered_map<uint64_t, std::vector<uint32_t>> cells;
+      cells.reserve(n);
+      for (size_t i = 0; i < n; ++i)
+        cells[key((long long)std::floor(dustRest[i*3] / R), (long long)std::floor(dustRest[i*3+1] / R), (long long)std::floor(dustRest[i*3+2] / R))].push_back((uint32_t)i);
+      std::vector<uint32_t> cand;
+      for (size_t i = 0; i < dustCount; ++i) {
+        cand.clear();
+        const long long cx = (long long)std::floor(dustRest[i*3] / R), cy = (long long)std::floor(dustRest[i*3+1] / R), cz = (long long)std::floor(dustRest[i*3+2] / R);
+        for (long long z = cz - 1; z <= cz + 1; ++z) for (long long y = cy - 1; y <= cy + 1; ++y) for (long long x = cx - 1; x <= cx + 1; ++x) {
+          auto it = cells.find(key(x, y, z));
+          if (it == cells.end()) continue;
+          for (uint32_t q : it->second) {
+            if (q == i) continue;
+            const double dx = (double)dustRest[q*3] - dustRest[i*3], dy = (double)dustRest[q*3+1] - dustRest[i*3+1], dz = (double)dustRest[q*3+2] - dustRest[i*3+2];
+            if (dx*dx + dy*dy + dz*dz < R * R) cand.push_back(q);
+          }
+        }
+        if (cand.size() < 4) continue;                       // too few to say anything: the plain label
+        const size_t take = std::min(cand.size(), (size_t)kDustNbr);
+        for (size_t j = 0; j < take; ++j) dustNbr[i * kDustNbr + j] = cand[j * cand.size() / take];
+      }
+    }
+    anchorFrame[0] = anchorFrame[1] = -1;
+    crowdOwed[0] = crowdOwed[1] = -1;
+    crowdJob.reset();
+  }
+  // The stars of a frame, turned back by how far the cloud has turned as a
+  // whole by then: the grid the arm lanes are measured on goes round with it.
+  auto turnBack = [&](long frame, std::vector<CloudParticle>& pts) {
+    const double ang = std::fmod(patternOmega * (playedBase + (double)frame * playedStepYears), 6.283185307179586);
+    const double c = std::cos(ang), s = std::sin(ang);
+    for (CloudParticle& q : pts) {
+      const double p[3] = {q.position.x, q.position.y, q.position.z};
+      const double ap   = a[0]*p[0] + a[1]*p[1] + a[2]*p[2];
+      const double cr[3] = {a[1]*p[2] - a[2]*p[1], a[2]*p[0] - a[0]*p[2], a[0]*p[1] - a[1]*p[0]};
+      q.position = vec3{(float)(p[0]*c - cr[0]*s + a[0]*ap*(1.0 - c)), (float)(p[1]*c - cr[1]*s + a[1]*ap*(1.0 - c)),
+                        (float)(p[2]*c - cr[2]*s + a[2]*ap*(1.0 - c))};
+    }
+  };
+  auto pack = [&](int k) {
+    std::vector<float>& buf = ro.anchorBuf[k];
+    for (size_t i = 0; i < n; ++i) buf[i*4 + 3] = anchorCrowd[k][i] + 512.0f * (float)anchorRho[k][i];
+    ro.anchorSend[k] = true;
+  };
+  // How far apart the two measurements are, in recorded frames.
+  static const double periodK = []{ const char* e = std::getenv("DUST_PERIOD"); return e ? std::atof(e) : 3.0; }();
+  long N = 128;
+  if (patternSpeed > 0.0)
+    N = (long)std::clamp(periodK * (double)ro.hashScale / (patternSpeed * playedStepYears), 8.0, 1.0e6);
+  N += N & 1;                                         // even, so the half period is a whole frame
+  const long want[2] = { (f / N) * N, (f < N / 2) ? 0 : ((f - N / 2) / N) * N + N / 2 };
+  ro.dustMix = (float)std::fabs(2.0 * (double)(f % N) / (double)N - 1.0);   // 1 just as the first anchor is retaken, 0 as the second is
+
+  for (int k = 0; k < 2; ++k) {
+    if (anchorFrame[k] == want[k]) continue;
+    PerfCpu perfScope("job: dust anchor");
+    std::vector<float>& buf = ro.anchorBuf[k];
+    const bool had = buf.size() == n * 4 && anchorCrowd[k].size() == n;
+    const bool atFreeze = want[k] == identityFrame;   // the frozen measure IS this frame's
+    if (!had) { buf.assign(n * 4, 0.0f); anchorCrowd[k] = ro.frozenCrowd; ro.anchorStruct[k] = ro.frozenStructure; }
+    if (atFreeze) { anchorCrowd[k] = ro.frozenCrowd; ro.anchorStruct[k] = ro.frozenStructure; }
+    // else the crowding is the last one's until its own is measured; its share is zero now
+    std::vector<CloudParticle> pts;
+    if (!particlesAtFrame(want[k], pts)) pts = ro.cloudParticles;    // not in the recording any more: as they stand
+    measureDustPull(pts, k);
+    anchorFrame[k] = want[k];
+    crowdOwed[k]   = atFreeze ? -1 : want[k];
+    if (!atFreeze && !sGalaxyPrepAsync) {              // a capture or a recording: measured now
+      turnBack(want[k], pts);
+      RenderedObject::IdentityPrep id;
+      RenderedObject::PrepareIdentity(pts, id, true);
+      if (id.ident.size() == n * 4) {
+        for (size_t i = 0; i < n; ++i) anchorCrowd[k][i] = id.ident[i*4 + 3];
+        ro.anchorStruct[k] = id.structure;
+      }
+      crowdOwed[k] = -1;
+    }
+    pack(k);
+  }
+  if (crowdJob && crowdJob->wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    const RenderedObject::IdentityPrep id = crowdJob->get();
+    const int k = crowdJobAnchor;
+    if (crowdGen == ro.identityGen && anchorFrame[k] == crowdJobFrame && id.ident.size() == n * 4 &&
+        ro.anchorBuf[k].size() == n * 4 && anchorCrowd[k].size() == n && anchorRho[k].size() == n) {
+      for (size_t i = 0; i < n; ++i) anchorCrowd[k][i] = id.ident[i*4 + 3];
+      ro.anchorStruct[k] = id.structure;
+      pack(k);
+      if (crowdOwed[k] == crowdJobFrame) crowdOwed[k] = -1;
+    }
+    crowdJob.reset();
+  }
+  for (int k = 0; k < 2 && !crowdJob; ++k) {
+    if (crowdOwed[k] < 0 || crowdOwed[k] != anchorFrame[k]) continue;
+    std::vector<CloudParticle> pts;
+    if (!particlesAtFrame(crowdOwed[k], pts)) pts = ro.cloudParticles;
+    turnBack(crowdOwed[k], pts);
+    crowdJobAnchor = k;
+    crowdJobFrame  = crowdOwed[k];
+    crowdGen       = ro.identityGen;
+    crowdJob = std::make_shared<std::future<RenderedObject::IdentityPrep>>(std::async(std::launch::async,
+      [](std::vector<CloudParticle> p) { RenderedObject::IdentityPrep id; RenderedObject::PrepareIdentity(p, id, true); return id; },
+      std::move(pts)));
+  }
+  ro.dustLive = true;
+}
+
 // ── Update ──────────────────────────────────────────────────────────────────
 void CloudObject::Update(Renderer& renderer, const std::vector<PhysicsObjectStructure>& physicsObjects){
   // Identity/render transitions. Enabling physics on a chunk-rendered galaxy
@@ -1060,6 +1359,7 @@ void CloudObject::Update(Renderer& renderer, const std::vector<PhysicsObjectStru
   // the object's identity (what you simulated is what you keep seeing).
   // Particles are wanted either because the cloud simulates, or because it is
   // close enough to be rendered by the ordinary pipeline.
+  updateLiveDust();
   const bool wantParticles = simulatePhysics || nearPromoted;
   if (wantParticles && renderedObject.isStarfield) {
     if (renderedObject.isGalaxy || !renderedObject.cloudParticles.empty()) {

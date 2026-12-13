@@ -919,7 +919,24 @@ void RenderedObject::buildFrozenIdentity(std::vector<float>& out) const
     uv[1] = d[0]*e2[0] + d[1]*e2[1] + d[2]*e2[2];
   };
   auto planeCell = [&](double v) { return std::clamp((int)((v + half) * invM), 0, M - 1); };
-  for (size_t i = 0; i < ns; ++i) { double uv[2]; planeUV(i, uv); pl[(size_t)planeCell(uv[1]) * M + planeCell(uv[0])] += 1.0f; }
+  // Between cells, for a measure that is taken again and again of moving
+  // stars (identSmooth): read at the nearest cell, a star's value steps each
+  // time it crosses into the next one.
+  auto planeC = [&](double v) { return std::clamp((v + half) * invM - 0.5, 0.0, (double)M - 1.001); };
+  auto planeS = [&](const std::vector<float>& g, double cx, double cy) -> float {
+    cx = std::clamp(cx, 0.0, (double)M - 1.001); cy = std::clamp(cy, 0.0, (double)M - 1.001);
+    const int x0 = (int)cx, y0 = (int)cy; const float fx = (float)(cx - x0), fy = (float)(cy - y0);
+    const float* r0 = &g[(size_t)y0 * M + x0]; const float* r1 = r0 + M;
+    return (r0[0] + (r0[1] - r0[0]) * fx) * (1.0f - fy) + (r1[0] + (r1[1] - r1[0]) * fx) * fy;
+  };
+  for (size_t i = 0; i < ns; ++i) {
+    double uv[2]; planeUV(i, uv);
+    if (!identSmooth) { pl[(size_t)planeCell(uv[1]) * M + planeCell(uv[0])] += 1.0f; continue; }
+    const double cx = planeC(uv[0]), cy = planeC(uv[1]);
+    const int x0 = (int)cx, y0 = (int)cy; const float fx = (float)(cx - x0), fy = (float)(cy - y0);
+    pl[(size_t)y0*M + x0] += (1-fx)*(1-fy); pl[(size_t)y0*M + x0+1] += fx*(1-fy);
+    pl[(size_t)(y0+1)*M + x0] += (1-fx)*fy; pl[(size_t)(y0+1)*M + x0+1] += fx*fy;
+  }
   auto blur2 = [&](std::vector<float>& v, int r) {
     for (int pass = 0; pass < 2; ++pass) {
       for (int a = 0; a < M; ++a) for (int i = 0; i < M; ++i) {
@@ -950,17 +967,21 @@ void RenderedObject::buildFrozenIdentity(std::vector<float>& out) const
     double uv[2]; planeUV(i, uv);
     const double rl = std::sqrt(uv[0]*uv[0] + uv[1]*uv[1]);
     const int x = planeCell(uv[0]), y = planeCell(uv[1]);
-    const float d0 = pl[(size_t)y*M + x], dw = plWide[(size_t)y*M + x];
+    const double pcx = planeC(uv[0]), pcy = planeC(uv[1]);
+    const float d0 = identSmooth ? planeS(pl, pcx, pcy) : pl[(size_t)y*M + x];
+    const float dw = identSmooth ? planeS(plWide, pcx, pcy) : plWide[(size_t)y*M + x];
     if (!(rl > 0.0) || d0 <= 1e-9f || dw <= 1e-9f) return 0.0f;
     const float rel = d0 / dw;                       // how crowded, in the plane
     crowd = crowd + (std::clamp(rel, 0.0f, 3.0f) - crowd) * flatW;
     // On the FLANK, not inside: the lane runs beside the bright part of an
     // arm, where the stars are still thickening, and stops where they are thick.
     auto flank = [&](const std::vector<float>& g, double step, bool inside) -> float {
-      const float dc = g[(size_t)y*M + x];
+      const float dc = identSmooth ? planeS(g, pcx, pcy) : g[(size_t)y*M + x];
       if (dc <= 1e-9f) return 0.0f;
       const double sx = uv[0] / rl * step, sy = uv[1] / rl * step;
-      auto smp = [&](double ox, double oy) { return g[(size_t)std::clamp((int)(y + oy + 0.5), 0, M-1) * M + std::clamp((int)(x + ox + 0.5), 0, M-1)]; };
+      auto smp = [&](double ox, double oy) {
+        if (identSmooth) return planeS(g, pcx + ox, pcy + oy);
+        return g[(size_t)std::clamp((int)(y + oy + 0.5), 0, M-1) * M + std::clamp((int)(x + ox + 0.5), 0, M-1)]; };
       const double gr = (smp(sx, sy) - smp(-sx, -sy)) / dc;      // relative rise outward
       const float  rl2 = dc / dw;
       const float  a0 = std::clamp((rl2 - 0.45f) / 0.30f, 0.0f, 1.0f), a1 = std::clamp((rl2 - 1.10f) / 0.50f, 0.0f, 1.0f);
@@ -1069,9 +1090,10 @@ void RenderedObject::measureCloudExtent()
 // the particles alone so another thread can do it before the cloud is made
 // (CloudObject's galaxy preparation). The same code on the same numbers, so
 // the answer is the one the draw would have got.
-void RenderedObject::PrepareIdentity(const std::vector<CloudParticle>& pts, IdentityPrep& out)
+void RenderedObject::PrepareIdentity(const std::vector<CloudParticle>& pts, IdentityPrep& out, bool smooth)
 {
   auto scratch = std::make_unique<RenderedObject>();
+  scratch->identSmooth = smooth;
   scratch->LoadCloudFromFormation(pts);
   scratch->measureCloudExtent();
   scratch->buildFrozenIdentity(out.ident);
@@ -1534,6 +1556,11 @@ void RenderedObject::updateCloudDustLight(float dustInfluence, float dustClumpSc
 // main draw and the dust-density pass so neither depends on leftover state.
 void RenderedObject::setCloudPlacementUniforms(const double cameraTranslate[3])
 {
+  {
+    const bool live = dustLive && !isStarfield && anchorVbo[0] != 0 && anchorVbo[1] != 0;
+    GLint l = ulocCached(program, "uDustLive"); if (l >= 0) glUniform1f(l, live ? 1.0f : 0.0f);
+    l = ulocCached(program, "uDustMix");        if (l >= 0) glUniform4f(l, live ? dustMix : 0.0f, 0.0f, dustWide, dustLong);
+  }
   double ox = (coordinates.x - gCamAnchor[0]) + cameraTranslate[0];
   double oy = (coordinates.y - gCamAnchor[1]) + cameraTranslate[1];
   double oz = (coordinates.z - gCamAnchor[2]) + cameraTranslate[2];
@@ -2707,6 +2734,7 @@ void RenderedObject::releaseCloudGlObjects()
   if (vbo)           { glDeleteBuffers(1, &vbo); vbo = 0; }
   if (rimVbo)        { glDeleteBuffers(1, &rimVbo); rimVbo = 0; rimVboCount = 0; }
   if (hashVbo)       { glDeleteBuffers(1, &hashVbo); hashVbo = 0; }
+  for (unsigned int& v : anchorVbo) if (v) { glDeleteBuffers(1, &v); v = 0; }
   if (ssboParticles) { glDeleteBuffers(1, &ssboParticles); ssboParticles = 0; }
   if (ssboObjects)   { glDeleteBuffers(1, &ssboObjects); ssboObjects = 0; }
   hasBeenRendered = false;
@@ -2813,6 +2841,13 @@ void RenderedObject::setupRender()
       glBindBuffer(GL_ARRAY_BUFFER, hashVbo);
       glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
       glEnableVertexAttribArray(3);
+      // Attributes 7, 8 = the two dust anchors (see anchorVbo in the header).
+      for (int a = 0; a < 2; ++a) {
+        if (!anchorVbo[a]) glGenBuffers(1, &anchorVbo[a]);
+        glBindBuffer(GL_ARRAY_BUFFER, anchorVbo[a]);
+        glVertexAttribPointer(7 + (GLuint)a, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
+        glEnableVertexAttribArray(7 + (GLuint)a);
+      }
     }
   }
 
@@ -3138,7 +3173,7 @@ void RenderedObject::uploadDustParams(float strength, float reddening, float dar
       l = ulocCached(program, "uDustTear");   if (l >= 0) glUniform1f(l, t[1]);
       l = ulocCached(program, "uPointSharp"); if (l >= 0) glUniform1f(l, t[2]);
     }
-    l = ulocCached(program, "uDustStruct"); if (l >= 0) glUniform1f(l, starChunks.empty() ? dustStructure : 1.0f);
+    l = ulocCached(program, "uDustStruct"); if (l >= 0) glUniform1f(l, starChunks.empty() ? (dustLive ? anchorStruct[0] + (anchorStruct[1] - anchorStruct[0]) * dustMix : dustStructure) : 1.0f);
     l = ulocCached(program, "uCoreGlow"); if (l >= 0) glUniform1f(l, cg >= 0.0f ? cg : cineCoreGlow); }
   { static const float e = []{ const char* v = std::getenv("ARM_BIAS"); return v ? (float)std::atof(v) : -1.0f; }();
     l = ulocCached(program, "uArmBias");      if (l >= 0) glUniform1f(l, e >= 0.0f ? e : cineArmBias); }
@@ -3825,6 +3860,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     glBufferData(GL_ARRAY_BUFFER, UVObjectMeshBuffer.size()*sizeof(float),
                  &UVObjectMeshBuffer[0], GL_STATIC_DRAW);
     cloudGpuDirty = false;
+    if (!hashDirty) movedSinceFreeze = true;
     measureCloudExtent();
     // Freeze the star identities: the same positions and the same scale the
     // live hash would use RIGHT NOW, so an unmoved cloud renders identically.
@@ -3856,6 +3892,23 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       }
       prepared.ident = std::vector<float>();
       glBufferData(GL_ARRAY_BUFFER, ident.size()*sizeof(float), ident.data(), GL_STATIC_DRAW);
+      {
+        // Both dust anchors start as the frozen identity: nothing has moved.
+        frozenCrowd.resize(ident.size() / 4);
+        for (size_t i = 0; i < frozenCrowd.size(); ++i) frozenCrowd[i] = ident[i*4 + 3];
+        for (int a = 0; a < 2; ++a) {
+          if (!anchorVbo[a]) glGenBuffers(1, &anchorVbo[a]);
+          glBindBuffer(GL_ARRAY_BUFFER, anchorVbo[a]);
+          glBufferData(GL_ARRAY_BUFFER, ident.size()*sizeof(float), ident.data(), GL_DYNAMIC_DRAW);
+          anchorBuf[a]    = std::vector<float>();
+          anchorSend[a]   = false;
+          anchorStruct[a] = dustStructure;
+        }
+        frozenStructure  = dustStructure;
+        movedSinceFreeze = false;
+        dustLive         = false;
+        ++identityGen;
+      }
       hashScale = std::max(cloudRmsRadius * 0.04f, 1e-6f);
       // The Filaments pattern lives in these frozen positions, so it is wound
       // about the axis they had. Following the live measurement instead moves
@@ -3868,6 +3921,13 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
   // Every draw below fetches aRim; see uploadRimFactors for why this cannot wait
   // for the bake.
   if (!isStarfield && rimVboCount < (size_t)bufferSize) uploadRimFactors();
+  for (int a = 0; a < 2; ++a) {
+    if (!anchorSend[a]) continue;
+    anchorSend[a] = false;
+    if (isStarfield || !anchorVbo[a] || anchorBuf[a].size() != (UVObjectMeshBuffer.size() / 3) * 4) continue;
+    glBindBuffer(GL_ARRAY_BUFFER, anchorVbo[a]);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, anchorBuf[a].size()*sizeof(float), anchorBuf[a].data());
+  }
 
   uploadCloudFrameUniforms(cameraTranslate, fbHeight);
   const GLint dmDrawLoc = ulocCached(program, "uDMDraw");

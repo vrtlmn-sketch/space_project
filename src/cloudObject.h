@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <string>
 #include <memory>
+#include <future>
+#include <cstdint>
 #include "renderedObject.h"
 #include "mathStructs.h"
 #include "renderer.h"
@@ -166,6 +168,29 @@ public:
   // How long this cloud has been simulated, for what rides round it by formula
   // (a galaxy's nebulae and clusters). Follows the playhead back and forth.
   double playedBase{0.0}, playedStepYears{0.0};
+  // Dust that follows the stars as they stand (updateLiveDust).
+  double   patternOmega{0.0};        // how fast the cloud turns as a whole, rad/yr about its axis
+  double   patternSpeed{0.0};        // rms speed of its particles, AU/yr
+  unsigned patternGen{~0u};          // the identity freeze the two, and dustRate, were measured for
+  std::vector<float>    dustRest;    // where each star stood when the identities froze (x, y, z)
+  std::vector<uint32_t> dustNbr;     // kDustNbr stars that stood around it then; ~0u = none
+  size_t   dustCount{0};             // how many of the stars carry dust puffs (the first so many)
+  std::vector<float>    anchorCrowd[2];   // per anchor: the crowding measure, and how scattered (0..63)
+  std::vector<uint8_t>  anchorRho[2];
+  void measureDustPull(const std::vector<CloudParticle>& pts, int k);
+  unsigned identitySeen{~0u};        // the freeze identityYears / identityFrame belong to
+  double   identityYears{0.0};       // years played when the identities froze
+  long     identityFrame{0};
+  double   dustPrevYears{0.0};       // ...as of the last look, which is when a freeze since then happened
+  long     dustPrevFrame{0};
+  long     anchorFrame[2]{-1, -1};   // the recorded frame each dust anchor was taken at
+  long     crowdOwed[2]{-1, -1};     // ...and the frame its crowding is still to be measured for
+  int      crowdJobAnchor{0};
+  long     crowdJobFrame{-1};
+  unsigned crowdGen{0};
+  std::shared_ptr<std::future<RenderedObject::IdentityPrep>> crowdJob;
+  void updateLiveDust();
+  bool particlesAtFrame(long frame, std::vector<CloudParticle>& out) const;
   double playedYears() const { return playedBase + (double)timeframe * playedStepYears; }
   dvec3  uniClusterLocal{};      // a cluster's generated place in its galaxy
   int    uniClusterHost{-1};     // and where that galaxy is in the cloud list (checked before use)

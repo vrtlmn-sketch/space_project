@@ -55,6 +55,7 @@ uniform float uPointSharp;     // Sharp Points look
 flat in float vGasW;
 flat in float vDustThin;
 flat in float vDustEdge;
+flat in vec3  vDustStr;
 flat in vec3 vDustO;
 flat in vec3 vDustU;
 flat in vec3 vDustV;
@@ -252,6 +253,11 @@ void main() {
         if (r2 > 1.0) discard;
 
         if (uCloudPass == 3) {
+            if (vDustStr.z > 1.0) {   // a puff drawn out the way its stars were: full length, its own width
+                float pa = dot(pc, vDustStr.xy), pb = dot(pc, vec2(-vDustStr.y, vDustStr.x)) * vDustStr.z;
+                r2 = pa * pa + pb * pb;
+                if (r2 > 1.0) discard;
+            }
             // Carve this sprite with FBM (seeded per sprite) into a wisp with a
             // soft edge — not a smooth disc. Many overlap into cloud volumes.
             float env  = smoothstep(1.0, 0.1, r2);             // round envelope

@@ -2570,6 +2570,75 @@ still rejected on sight: thin exact arcs lost the OVERLAP between fat sprites
 that makes dust saturated and the foreground opaque. A test that checks total
 light cannot see an overlap change. Same lesson as the rejected `uSampleWeight`.
 
+## Dust under simulation: the labels stay, the PUFF follows its stars
+
+Every dust value is a label a star gets when its identity freezes, and carries
+through a simulation. The stars of a patch or a lane do not stay together: the
+Milky Way's rotation draws them out threefold in 90 Myr at the Sun and in
+18 Myr at 5 kly, and bulge stars (0.7 of the rotation speed, any direction)
+leave their patch in about 4 Myr. Puffs are round and a set size, so a lane
+ends as a row of balls and the bulge's dust as little circles going round the
+middle. It only showed once a halo-held galaxy took a step every frame.
+
+Three cures were built first, and the first two looked right in a still and
+wrong in motion:
+
+- **Read the pattern where each star is NOW** (in a frame turning with the
+  cloud): inside the pattern's own rotation a star crosses a patch in ~3 s of
+  play and its puff turns on and off. Dust appearing and disappearing.
+- **Renew the labels in two alternating copies** (the flow-map trick): each
+  star's dust swings between two unrelated readings once a period. Same
+  complaint, plus new balls. **Anything that renews a pattern on moving stars
+  makes dust appear from nowhere.**
+- **Let patches fade as they come apart**: nothing pops, and the galaxy is
+  nearly bare after 2400 steps. Too much of the look is in the patches.
+
+What ships (`CloudObject::updateLiveDust`, `measureDustPull`; `dLive` in
+cloudVert): the labels stay, and each puff's SHAPE follows what happened to
+its stars, measured and not assumed. For each star the twelve that stood
+around it at the freeze (from within one patch, 2 x the dust scale) are found
+once. From where they are now, the one stretch-and-turn that best takes the old
+arrangement to the new is fitted (least squares, 3x3, leaned 5% toward
+"unchanged" because a thin disc's neighbours say nothing across it), and:
+
+- its longest direction, over the neighbourhood's own size now, is how the
+  stars were drawn out. The puff is drawn out the same way (up to `DUST_LONG`,
+  2.5) and thinned in depth by what it gained on screen: the sprite grows to
+  hold the long axis and the fragment keeps the width (`vDustStr`).
+- what the fit leaves over is how SCATTERED they are. A scattered patch's puff
+  is drawn wider and fainter (up to `DUST_WIDE`, 1.8, depth over its square),
+  and a lane along an arm is let go on such a star.
+- the arm-edge lane is also measured again of the stars as they stand
+  (`buildFrozenIdentity` on a worker, read between grid cells: `identSmooth`)
+  and joined to the carried one by a max.
+
+Nothing in it knows about rotation, which is the point: the first version of
+the stretch took its direction and rate from the rotation at the first frame,
+and the user asked what happens in a collision or a cloud that does not turn.
+
+- **Two ANCHORS** (attributes 7, 8), measurements a few Myr apart, blended
+  with triangle shares and each taken again while its share is zero. They are
+  of the same stars a moment apart and nearly equal, so the blend is a drift;
+  the same machinery on unrelated values is the swing above.
+- Anchor frames are a function of the recorded FRAME (positions come from the
+  recording), so scrubbing shows what playing showed.
+- A direction is stored against the star's own place (out, round, up about
+  the cloud's axis) so it turns with the star between measurements, and given
+  the other anchor's sign: a direction has none, and two opposite ones blend
+  to nothing.
+- An anchor's w is the crowding as `aHashPos.w` packs it, plus 512 x the
+  scatter (0..63). The edge must stay a whole number of hundredths there: a
+  finer step leaks into the crowding below it.
+- **A puff's size goes by its dust AFTER the height falloff.** Sized from the
+  value before it, an unstepped galaxy differed in 85 000 px.
+- An unstepped cloud, and the frame the identities froze on, are
+  byte-identical to before. `DUST_LIVE=0` = the labels alone.
+  `DUST_PERIOD=<k>` = how far apart the anchors are.
+- Not measured: the frame cost (stretched and spread puffs cover more pixels
+  as a run goes on). Not run: a collision.
+- The stellar arms themselves still wind up (they are material arms). A
+  rotating spiral term in the halo force would stop that; not built.
+
 ## Accretion disk = a cloud
 
 `templates/formations/accretion_disk_30k.json` (spawn it onto a hole): thin

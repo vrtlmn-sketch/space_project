@@ -13,6 +13,15 @@ layout (location = 5) in uint aFarGal;
 // x = temperature, y = which brightness of star it is (vMag), z = fade toward
 // its own sphere taking over, w = the root of its luminosity in Suns.
 layout (location = 6) in vec4 aExplicit;
+// The two dust anchors of a cloud whose stars have moved (uDustLive), each a
+// measurement at a set frame. xyz = which way the star's neighbours have been
+// drawn out since the freeze, times how much (less 1), as out / round / up
+// at the star. w = its crowding then, packed as aHashPos.w is, plus 512 x
+// how scattered its neighbours are (0..63).
+layout (location = 7) in vec4 aDustA;
+layout (location = 8) in vec4 aDustB;
+uniform float uDustLive;
+uniform vec4  uDustMix;           // x = the second anchor's share, z = how wide a scattered patch is spread
 uniform int uExplicit;
 
 // Camera-relative placement of this cloud. The CPU computes ONLY these (in
@@ -198,6 +207,7 @@ out float vSeed;    // per-dust-cloud seed → unique billowing FBM shape in the
 flat out float vGasW;       // how much of its light a gas sprite keeps (see the gas pass)
 flat out float vDustThin;   // Thin Lanes, already weighted by how flat the cloud is
 flat out float vDustEdge;   // on an arm's inner edge: the pattern carves less, so the lane stays whole
+flat out vec3  vDustStr;    // a puff drawn out the way its stars were: xy its long axis in the sprite, z how many times longer than wide
 flat out vec3 vDustO;
 flat out vec3 vDustU;
 flat out vec3 vDustV;
@@ -413,6 +423,41 @@ void main() {
   // ...and how far onto the inner edge of one this star sits (0 = not at all).
   float armEdge = frozen ? floor(aHashPos.w / 4.0) * 0.01 * uArmBias : 0.0;
   float idScale = frozen ? uHashScale : uDustInfluence;
+  // ── Dust once the stars have moved ───────────────────────────────────────
+  // Every dust value is a label a star was given when its identity froze, and
+  // carries through a simulation. As the stars move, a patch's or a lane's
+  // stars are drawn apart and their round puffs end up standing alone, as
+  // balls. What is done about it is MEASURED, per star, from how its own
+  // neighbours have moved since the freeze (CloudObject::updateLiveDust),
+  // with nothing assumed about rotation or what kind of cloud this is:
+  //  - neighbours drawn out one way: the puff is drawn out the same way,
+  //    longer and thinner in depth by as much, so the row is a lane again;
+  //  - neighbours scattered every way: the puff is drawn wider and fainter,
+  //    the same dust over more sky, and they run together into a soft veil;
+  //    a lane along an arm is let go on such a star;
+  //  - and the lane measured of the stars as they stand now is added.
+  // Each comes as two measurements a little apart in time, blended. Unmoved,
+  // everything is the frozen value and nothing below changes.
+  bool  dLive = frozen && uDustLive > 0.5;
+  float dEdge = armEdge, dOuter = armOuter, dApart = 0.0;
+  vec3  dPull = vec3(0.0);                // which way the puff is drawn out (cloud frame), times how much longer it is
+  if (dLive) {
+    float wA = mod(aDustA.w, 512.0), wB = mod(aDustB.w, 512.0);
+    float nowEdge = mix(floor(wA / 4.0), floor(wB / 4.0), uDustMix.x) * 0.01 * uArmBias;
+    dApart = smoothstep(0.25, 0.7, mix(floor(aDustA.w / 512.0), floor(aDustB.w / 512.0), uDustMix.x) / 63.0);
+    dEdge  = max(armEdge * (1.0 - dApart), nowEdge);
+    // kept against the star's own place (out, round, up), so it turns with a turning cloud
+    vec3  ta = uWeaveAxis.xyz;
+    vec3  rv = aLocal - ta * dot(ta, aLocal);
+    float rl = length(rv);
+    if (rl > 0.0) {
+      rv /= rl;
+      vec3 pv = mix(aDustA.xyz, aDustB.xyz, uDustMix.x);
+      dPull = rv * pv.x + cross(ta, rv) * pv.y + ta * pv.z;
+    }
+  }
+  float dLong = 1.0 + length(dPull);
+  float dWide = mix(1.0, max(uDustMix.z, 1.0), dApart);   // how much wider a scattered patch's puff is drawn
   vec3  hp = idPos / idScale + 17.0;
   if (uGrainCopy > 0) hp += float(uGrainCopy) * vec3(3.1, 5.7, 9.2);   // a copy is its own star: its own colour and brightness
   float h1 = hash13(hp + vec3(0.3, 1.1, 5.5));    // temperature selector
@@ -511,6 +556,7 @@ void main() {
   vDust  = 0.0;
   vDustEdge = 0.0;
   vDustThin = 0.0;
+  vDustStr  = vec3(1.0, 0.0, 1.0);
   vUnresGain = 1.0;
   vDistGain = 1.0;
 
@@ -570,7 +616,7 @@ void main() {
           float wc  = cos(wps), ws = sin(wps);
           sl = mix(sl, dustLane(idPos * wc + cross(wAx, idPos) * ws + wAx * dot(wAx, idPos) * (1.0 - wc), idScale), uDustWeave);
         }
-        float thick = smoothstep(0.04, 0.25, max(sl, 0.5 * armEdge));
+        float thick = smoothstep(0.04, 0.25, max(sl / (dWide * dWide * dLong), 0.5 * dEdge));
         float along = 1.0 - smoothstep(0.08, 0.45, abs(dot(toCam / cd, axW)));
         float mid   = 1.0 - smoothstep(0.6, 1.6, abs(dot(aLocal, uDustAxis)) / max(uDustScaleH, 1e-20));
         fw *= 1.0 - 0.95 * max(thick, along * mid) * (1.0 - uDustAxisQ) * (1.0 - fN);
@@ -771,15 +817,21 @@ void main() {
     }
     // An arm gathers dust along its edge and is thinned of it across its
     // bright body, so the arm is light with a dark border and not the reverse.
-    lane *= clamp(1.0 + 1.6 * arm * mix(-0.9, 1.0, clamp(armEdge * 2.5, 0.0, 1.0)), 0.2, 1.8);
+    lane *= clamp(1.0 + 1.6 * arm * mix(-0.9, 1.0, clamp(dEdge * 2.5, 0.0, 1.0)), 0.2, 1.8);
     // The lane along an arm's inner edge. Every star there carries dust, so
     // it runs unbroken the length of the arm; away from an edge the dust
     // thins to make it stand out.
     // Torn Edges: patches of dust that lie apart from any lane are thinned,
     // so what is left reads as lanes with branches and not lanes plus spots.
-    if (frozen) lane *= mix(1.0, 0.5 + 0.5 * clamp(armEdge * 4.0, 0.0, 1.0), uDustTear * (1.0 - uWeaveAxis.w));
+    if (frozen) lane *= mix(1.0, 0.5 + 0.5 * clamp(dEdge * 4.0, 0.0, 1.0), uDustTear * (1.0 - uWeaveAxis.w));
     if (frozen) lane *= uDustStruct;   // patchy dust only as far as the stars have structure for it to follow
-    lane = max(lane * (1.0 - 0.2 * uArmBias * (1.0 - armEdge)), mix(0.45, 0.3, armOuter) * armEdge);
+    // A patch that has come apart: the same dust, wider and so thinner (see
+    // dLive, above). Only a patch: an arm's lane keeps its width.
+    float laneP = lane * (1.0 - 0.2 * uArmBias * (1.0 - dEdge));
+    float laneE = mix(0.45, 0.3, dOuter) * dEdge;
+    float laneW = laneP / (dWide * dWide);
+    float wide  = mix(1.0, dWide, clamp((laneW - laneE) / max(0.5 * laneW, 1e-4), 0.0, 1.0));
+    lane = max(laneW, laneE);
     // Dust keeps to the cloud's plane. Well off it there is none, however
     // dusty the pattern says this star is: a dark patch out there read as a
     // smudge floating over the bulge. Flat clouds only, like the layer itself.
@@ -787,15 +839,15 @@ void main() {
       float hOff = abs(dot(idPos, frozen ? uWeaveAxis.xyz : uDustAxis)) / max(uDustScaleH, 1e-20);
       lane *= mix(1.0, 1.0 - smoothstep(0.9, 1.9, hOff), (1.0 - (frozen ? uWeaveAxis.w : uDustAxisQ)) * uDustSettle);
     }
-    vDustEdge = armEdge;
-    if (uDustStrength > 0.0 && lane > 0.04 && gl_Position.w > 1e-4) {
+    vDustEdge = dEdge;
+    if (uDustStrength > 0.0 && lane * wide * wide > 0.04 && gl_Position.w > 1e-4) {
       vDust = lane;
       if (uDustCopy > 0) {
         // fainter than the patch it links, and none where the cloud is round
         float jw = ((uDustCopy <= 2) ? 0.42 : 0.26) * uLaneJoin * (1.0 - (frozen ? uWeaveAxis.w : uDustAxisQ));
         // and they stay off an arm's bright body: laid across it they made
         // the dark band wider than the arm it borders
-        jw *= mix(1.0, clamp(armEdge * 2.5, 0.0, 1.0), clamp(arm * 1.5, 0.0, 1.0));
+        jw *= mix(1.0, clamp(dEdge * 2.5, 0.0, 1.0), clamp(arm * 1.5, 0.0, 1.0));
         vDust *= jw;
         if (!frozen || jw <= 0.01) vDust = 0.0;
       }
@@ -807,8 +859,8 @@ void main() {
       // uDustInfluence is ~0.04× the galaxy radius, so the factor is >1.)
       float worldR = uDustInfluence * 1.5;
       float px = worldR * uProj[1][1] / gl_Position.w * (uViewportH * 0.5);
-      gl_PointSize = clamp(px * (0.7 + 0.5 * lane), 3.0 * rs, 160.0 * rs) * ps;
-      gl_PointSize = max(gl_PointSize * (1.0 - 0.4 * armEdge * (1.0 - armOuter)), 1.0);   // an arm's lane is a line beside it, not a band over it
+      gl_PointSize = clamp(px * (0.7 + 0.5 * lane * wide * wide) * wide, 3.0 * rs, 160.0 * rs) * ps;   // sized by the dust it holds, not by how thin it is spread
+      gl_PointSize = max(gl_PointSize * (1.0 - 0.4 * dEdge * (1.0 - dOuter)), 1.0);   // an arm's lane is a line beside it, not a band over it
       // Thin Lanes: half the width, so a lane is a thread through the light
       // and not a band over it. The fragment makes up the depth and sharpens
       // the edge. Only as far as the cloud is flat: a round one has no lanes.
@@ -828,6 +880,23 @@ void main() {
       // also squeezed along that axis into sheets. Both are weighted by how
       // flat the cloud measured (1 - q), so a round cloud gets plain isotropic
       // wisps and nothing here asks what kind of galaxy this is.
+      // Drawn out the way its neighbours were (see dLive): the sprite grows to hold
+      // the long axis, the fragment keeps the width, and the depth thins by
+      // what it gained on screen. Seen end on it is not longer, only deeper.
+      if (dLong > 1.0) {
+        vec3  tw = uCloudRot * dPull;
+        vec2  ts = vec2(dot(vec3(uViewRot[0][0], uViewRot[1][0], uViewRot[2][0]), tw),
+                        dot(vec3(uViewRot[0][1], uViewRot[1][1], uViewRot[2][1]), tw));
+        float t2 = dot(ts, ts) / max(dot(tw, tw), 1e-30);
+        float sz0 = gl_PointSize;
+        float kS  = min(sqrt(1.0 + (dLong * dLong - 1.0) * t2), max(1.0, 420.0 * rs * ps / max(sz0, 1.0)));
+        if (kS > 1.001 && dot(ts, ts) > 0.0) {
+          ts = normalize(ts);
+          gl_PointSize = sz0 * kS;
+          vDustStr = vec3(ts.x, -ts.y, kS);     // the sprite's own y runs down
+          vDust   /= kS;
+        }
+      }
       if (uDustWeave > 0.0) weaveBasis(idPos + grainD, idScale, frozen, ps);   // a copy reads the pattern where it sits
       if (uDustCopy > 0 && vDust <= 0.0) gl_PointSize = 0.0;
     } else {
