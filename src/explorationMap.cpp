@@ -984,6 +984,7 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
     bool  local = false;        // belongs to the solar system you are in: its name is always found room
     int   mode = 0;             // 0 = name above, distance below; else a block beside the dot at (bx, by)
     float bx = 0.0f, by = 0.0f;
+    float nearW = 0.0f;         // a galaxy near enough to show as a disc: 1 = named like something in scope
   };
   struct Home { dvec3 rel; double ext; };
   std::vector<Home> homes;     // the galaxies you are inside
@@ -1047,7 +1048,16 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
     if (ext > 0.0 && dist < ext * 8.0 && (nearHome.ext <= 0.0 || dist / ext < nearHomeKey)) {
       nearHome = Home{rel, ext}; nearHomeKey = dist / ext;        // the galaxy you are beside
     }
+    const size_t before = cands.size();
     add((1LL << 40) | (long long)i, k, rel, dist, band(dist, std::max(ext, 1e-9), 3.0), cl.name.c_str(), KindRGB(k), ext);
+    // A neighbour you can see as a disc is a thing in the sky, not part of
+    // the background of dots, and is named like one: from 5 px of radius, in
+    // full by 20.
+    if (cands.size() > before && cl.renderedObject.isGalaxy && ext > 0.0) {
+      const float gpx = (float)(ext / std::max(dist, 1e-30)) * focalPx;
+      const float w = std::clamp((gpx - 5.0f) / 15.0f, 0.0f, 1.0f);
+      cands.back().nearW = w * w * (3.0f - 2.0f * w);
+    }
   }
 
   // Inside a galaxy, everything OUTSIDE it steps back — other galaxies, and
@@ -1113,7 +1123,7 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
       through = outside ? 1.0f : 0.0f;
     }
     LabelState& st = gLabelState[c.key];
-    const float goal = outside ? through : 0.0f;
+    const float goal = (outside ? through : 0.0f) * (1.0f - c.nearW);
     if (st.far < 0.0f) st.far = goal;
     else st.far += (goal - st.far) * (1.0f - std::exp(-dt * 5.0f));
     if (std::fabs(goal - st.far) < 0.002f) st.far = goal;
@@ -1127,7 +1137,7 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
       c.dark = hidden > 0.85f;
     }
     c.shrink = (1.0f - 0.14f * st.far) * (1.0f + 0.26f * scopeAmt * (1.0f - st.far));   // 0.86x outside, 1.26x in scope
-    if (outside && through > 0.5f) c.prio = 3.0;  // behind local things when labels compete (added to below)
+    if (outside && through > 0.5f) c.prio = 3.0 * (double)(1.0f - c.nearW);  // behind local things when labels compete (added to below)
   }
 
   // ── Priority: rank within its own kind, nearer first, then a closeness term ──
