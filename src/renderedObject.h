@@ -48,6 +48,14 @@ extern double gViewRotD[9];
 // gSkyStore instead of being laid over the scene; 2 = they are not drawn but
 // filled by gSkyFill from pictures made earlier. Layers: 0 glow and gas,
 // 1 dust, 2 the gas drawn over the dust.
+// PERF=1: where a frame goes. PerfMark charges the time since the last mark
+// to a name; PerfScope times a block inside that (shown indented). Each one
+// waits for the GPU to finish, so the numbers are whole costs, not just the
+// time taken to hand the work over. Averages are printed every 60 frames.
+extern bool gPerf;
+void PerfMark(const char* name);
+void PerfFrame();
+struct PerfScope { const char* name; double t0; explicit PerfScope(const char* n); ~PerfScope(); };
 extern int gSkyMode;
 extern std::function<void(int layer, int w, int h)> gSkyStore;
 extern std::function<void(int layer, int w, int h)> gSkyFill;

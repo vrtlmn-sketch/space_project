@@ -1311,6 +1311,10 @@ public:
   double      launchPull{0.0};
   float       launchRot[9]{1, 0, 0, 0, 1, 0, 0, 0, 1};
   static constexpr float kLaunchRoll = 0.60f;   // radians the view starts rolled by (about 34 degrees)
+  // Nothing of a sphere this size round this body can be on screen (it is
+  // behind the camera or off to one side), or it is under minPx of radius.
+  // For skipping per-body work whose result could not be seen.
+  bool BodyOutOfView(const RenderedObject& ro, double radius, float minPx) const;
   bool        LaunchBusy() const { return launchMenu || launchAnim; }
   // A world just loaded is kept behind black until it runs smoothly: the
   // first seconds build galaxies, pictures and surfaces a few a frame, and

@@ -15,6 +15,12 @@ uniform float uPixAngle;      // angle one pixel covers, radians
 uniform float uAmount;        // 0..1
 uniform float uGain;          // the star-field scale (Renderer::StarScaleGain)
 uniform float uStars;         // share of the faint stars drawn (fewer out in the open)
+// The three noise values below depend on the direction and nothing else, so
+// they are worked out once into a cube map (Renderer::DrawSkybox) and looked
+// up here: 120 hashes a pixel became one fetch. uBaked 0 works them out here.
+// The functions h31 / vnoise / fbm are repeated in that bake: change both.
+uniform samplerCube uNoise;
+uniform int   uBaked;
 
 float h31(vec3 p) {
   p  = fract(p * 0.1031);
@@ -72,15 +78,17 @@ void main() {
 
   // The uneven glow: broad patches with finer wisps inside them, a little
   // warmer where it is thick.
-  float broad = fbm(d * 1.7 + 4.0);
-  float wisp  = fbm(d * 6.5 + 9.0);
+  vec3  nz    = (uBaked != 0) ? texture(uNoise, d).rgb
+                              : vec3(fbm(d * 1.7 + 4.0), fbm(d * 6.5 + 9.0), fbm(d * 3.1 + 1.0));
+  float broad = nz.r;
+  float wisp  = nz.g;
   float glow  = smoothstep(0.38, 0.75, broad) * (0.35 + 0.65 * wisp) + 0.25 * broad;
   vec3  gcol  = mix(vec3(0.55, 0.62, 1.0), vec3(1.0, 0.80, 0.62), smoothstep(0.35, 0.8, wisp));
   vec3  c     = gcol * glow * 0.035;
 
   // The faint stars thin out where the glow is thick (the dust that glows also
   // hides) and bunch a little elsewhere.
-  float share = clamp(0.30 + 0.55 * fbm(d * 3.1 + 1.0) - 0.25 * glow, 0.05, 0.9) * uStars;
+  float share = clamp(0.30 + 0.55 * nz.b - 0.25 * glow, 0.05, 0.9) * uStars;
   c += starLayer(d, 420.0, 1.0, share) * 0.55;
   c += starLayer(d.zxy * mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6), 900.0, 2.0, share * 0.8) * 0.28;
 

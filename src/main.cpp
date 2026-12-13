@@ -90,6 +90,11 @@ static std::vector<int> NebulaDrawOrder(const std::vector<PhysicsObject>& objs, 
   std::vector<std::pair<double,int>> d;
   for (int i = 0; i < (int)objs.size(); i++) {
     if (objs[i].shaderType != ObjectType::Nebula || objs[i].inertSlot()) continue;
+    // One that cannot be on screen is not marched. (One still waiting for its
+    // volume is let through, so the wait is not saved up for when it is seen.)
+    { const RenderedObject& nro = objs[i].renderedObject;
+      if (!nro.nebBakeDirty && nro.nebVolumeTex &&
+          renderer.BodyOutOfView(nro, (double)nro.sphereRadius(), 0.5f)) continue; }
     const dvec3& p = objs[i].data.position;
     const double x = (p.x - gCamAnchor[0]) + renderer.cameraTranslate[0];
     const double y = (p.y - gCamAnchor[1]) + renderer.cameraTranslate[1];
@@ -2681,6 +2686,7 @@ int main(int argc, char** argv) {
 
     // Keep the RT planet texture array in sync (no-op unless textures changed).
     // Must run before BindViewportFBO — it binds its own FBOs while blitting.
+    PerfMark("a: begin frame");
     renderer.UpdateProceduralSurfaces(physicsObjects);   // before the RT arrays: they pack what this bakes
     renderer.UpdateRtPlanetTextures(physicsObjects);
 
@@ -2840,9 +2846,11 @@ int main(int argc, char** argv) {
         // images never share a pixel, so the multiplicative dust stays correct.
       }
     };
+    PerfMark("b: surfaces, keyframes, misc");
     computeLensFraming(renderer.GetFbHeight());
 
     renderer.BindViewportFBO();
+    PerfMark("c: bind + clear scene target");
 
     // Spheremap background — drawn first, depth writes off (rasterized view only)
     renderer.DrawSkybox(skybox);
@@ -2856,6 +2864,7 @@ int main(int argc, char** argv) {
     std::vector<vec3> starPositions;
     std::vector<vec3> starColors;
     static unsigned hostTick = 0; ++hostTick;
+    PerfMark("d0: skybox, ghost");
     renderer.hostedStars.clear();
     unsigned hostSlot = 0;
     for (auto& obj : physicsObjects) {
@@ -2906,12 +2915,17 @@ int main(int argc, char** argv) {
         starColors.push_back(vec3{r, g, b});
       }
     }
+    PerfMark("d1: star list");
     // Upload to all lit surfaces (planets AND free models use the same shader)
     for (auto& obj : physicsObjects) {
       if (obj.inertSlot()) continue;
       bool litSurface = (obj.shaderType == ObjectType::Planet ||
                          obj.shaderType == ObjectType::FreeModel ||
                          obj.shaderType == ObjectType::SmallBody);
+      // A body that is a dot, or off screen, is not shaded: its lights are
+      // not worked out. Exploration only, where one camera draws the frame.
+      if (litSurface && renderer.exploring() &&
+          renderer.BodyOutOfView(obj.renderedObject, 12.0 * (double)obj.renderedObject.sphereRadius(), 0.36f)) litSurface = false;
       if (litSurface && !starPositions.empty()) {
         // Each body gets only the stars that actually light IT: at most the
         // eight strongest by 1/d^2, and none under a ten-thousandth of the
@@ -2954,6 +2968,7 @@ int main(int argc, char** argv) {
       }
     }
 
+    PerfMark("d2: lights per body");
     // Freeze simulation while a recording frame is being assembled across strips
     bool recOverridePause = renderer.IsRecording() && renderer.recFrameActive;
     bool savedPaused = renderer.paused;
@@ -2961,6 +2976,7 @@ int main(int argc, char** argv) {
 
     // Frames to advance this tick (playback speed / sim speed) — must run
     // after the pause state is final so all objects see the same step count
+    PerfMark("d: body loops before update");
     renderer.ComputeFrameAdvance();
 
     // Simulated clouds act back on the big bodies as one COM point mass each
@@ -3013,11 +3029,13 @@ int main(int argc, char** argv) {
     // drawn the same frame instead of a frame late.
     UpdateUniverseContents(physicsObjects, lineObjects, clouds, universeRecords,
                            renderer.cameraTranslate, renderer.activeSizeExag(), renderer);
+    PerfMark("e0: universe contents");
     UpdateUniverseClusters(renderer, clouds, universeRecords, renderer.cameraTranslate);
 
     // Multi-scale regimes (dynamics.h): who orbits whom, what the current step
     // can resolve, and the parents-first update order the analytic bodies need.
     static std::vector<int> objectOrder;
+    PerfMark("e: universe contents + clusters");
     for (auto& o : physicsObjects) o.foldUserOffset();   // gravity reads origins: see foldUserOffset
     renderer.UpdatePlayHolds(physicsObjects, clouds);
     dyn::UpdateSceneDynamics(physicsObjects, clouds, renderer, objectOrder);
@@ -3026,6 +3044,7 @@ int main(int argc, char** argv) {
     // the camera already finalized for THIS frame — so the objects below never
     // draw against last frame's planes (which clipped a zoomed-in surface for a
     // frame: "clouds, then the planet", and teleports during playback).
+    PerfMark("f: dynamics");
     renderer.UpdateSceneScale(physicsObjects, clouds);
 
     // Physics objects + trail lines, parents first
@@ -3035,6 +3054,7 @@ int main(int argc, char** argv) {
     // one step behind the camera and jitter at large time steps.
     // Star streaks: how far your own flying took the camera since last frame,
     // before anything carries it along.
+    PerfMark("g: scene scale");
     renderer.UpdateStarStreak();
     renderer.HandleLandRequest(physicsObjects);
     const bool lockPass = renderer.ExploreLockActive() || renderer.Landed();
@@ -3059,6 +3079,7 @@ int main(int argc, char** argv) {
       for (int i : objectOrder) physicsObjects[i].DrawOnly(renderer);
     }
 
+    PerfMark("h: bodies update + draw");
     renderer.NoteStreakCamera();
     if (const char* st = std::getenv("STREAK_TEST")) std::sscanf(st, "%f,%f,%f", &gStreakView[0], &gStreakView[1], &gStreakView[2]);   // harness: a fixed streak, view space AU
 
@@ -3085,6 +3106,7 @@ int main(int argc, char** argv) {
     CloudObject::SimulateSharedForward(clouds, physData, renderer);
     dyn::TransportRigidClouds(physicsObjects, clouds, renderer);
     static std::vector<int> cloudDrawOrder;
+    PerfMark("i: universe detail (LOD, promotion)");
     BuildCloudDrawOrder(clouds, renderer.cameraTranslate, cloudDrawOrder);
     // Pass 1 of the two-pass lens: hold FRONT-of-hole particles back (they draw in
     // pass 2, on top of the lensed result); draw the back field now.
@@ -3110,8 +3132,10 @@ int main(int argc, char** argv) {
     // Phase 2: every cloud's dust over every cloud's light. Order-independent
     // (light is a sum, dust a product), so two colliding clouds no longer swap
     // which one darkens the other when the camera crosses their midplane.
+    PerfMark("clouds: light");
     farDustLoop(cloudDrawOrder);
     renderer.FarCacheEndPass();
+    PerfMark("clouds: far field + dust");
 
     // Scale the RT dust influence radius to the primary cloud's size (world
     // units) so dust works whether the cloud spans 1 AU or 26,000 ly.
@@ -3162,13 +3186,16 @@ int main(int argc, char** argv) {
       renderer.dustSampleFrac = std::clamp((float)renderer.dustDetail / (float)std::max(cloudPts, 1), 0.0f, 1.0f);
     }
 
+    PerfMark("j: misc");
     // Atmosphere shells — blended pass after all solid geometry
     for (auto& obj : physicsObjects) {
       renderer.DrawAtmosphere(obj);
       renderer.DrawRings(obj);
     }
+    PerfMark("k: atmospheres + rings");
+    if (const std::vector<int> nebOrder = NebulaDrawOrder(physicsObjects, renderer); !nebOrder.empty()) {
     renderer.BeginNebulaPass();
-    for (int ni : NebulaDrawOrder(physicsObjects, renderer)) {
+    for (int ni : nebOrder) {
       PhysicsObject& obj = physicsObjects[ni];
       const int sc = obj.nebula.sourceCloud;
       const bool ok = sc >= 0 && sc < (int)clouds.size() && clouds[sc];
@@ -3176,7 +3203,10 @@ int main(int argc, char** argv) {
                           ok ? &clouds[sc]->rotationDeg : nullptr);
     }
     renderer.EndNebulaPass();
+    }
+    PerfMark("l: nebula pass");
     renderer.DrawLanding(physicsObjects);
+    PerfMark("m: landing");
 
     // ── Two-pass black-hole lensing (viewport): the back field is now in the cine
 
@@ -3476,6 +3506,7 @@ int main(int argc, char** argv) {
       }
       // Harness gate: EXPLORE_PLAY=<body> plays from that body as exploration's p
       // does, and logs where it and a few others are, each frame.
+      if (std::getenv("EXPLORE_MODE") && cmpFrame == 1) renderer.EnterExploration();
       if (const char* ep = std::getenv("EXPLORE_PLAY")) {
         static int lockIdx = -1;
         if (cmpFrame == 1) {
@@ -3904,6 +3935,7 @@ cp.planetsPerSystem = 4;
 
     // Unbind the editor viewport FBO before the secondary pass and UI
     renderer.UnbindViewportFBO();
+    PerfMark("resolve + post (main)");
 
     // ── Secondary (PiP) render pass ─────────────────────────────────────────
     // Renders the OTHER view (rasterizer or raytracer) into the PiP FBO.
@@ -3936,8 +3968,9 @@ cp.planetsPerSystem = 4;
       renderer.DrawAtmosphere(obj);
       renderer.DrawRings(obj);
     }
+    if (const std::vector<int> nebOrder = NebulaDrawOrder(physicsObjects, renderer); !nebOrder.empty()) {
     renderer.BeginNebulaPass();
-    for (int ni : NebulaDrawOrder(physicsObjects, renderer)) {
+    for (int ni : nebOrder) {
       PhysicsObject& obj = physicsObjects[ni];
       const int sc = obj.nebula.sourceCloud;
       const bool ok = sc >= 0 && sc < (int)clouds.size() && clouds[sc];
@@ -3945,6 +3978,7 @@ cp.planetsPerSystem = 4;
                           ok ? &clouds[sc]->rotationDeg : nullptr);
     }
     renderer.EndNebulaPass();
+    }
     background.Update(renderer);
 
     // If secondary view is raytraced, dispatch compute + blit into the PiP FBO
@@ -3963,6 +3997,7 @@ cp.planetsPerSystem = 4;
 
     renderer.EndSecondaryPass();
     }   // !exploring(): exploration has no PiP, so no secondary pass
+    PerfMark("cinematic view pass");
 
     // ── Explore search preview pass ──────────────────────────────────────────
     // The scene from where Travel would put you, for the search's details pane.
@@ -4047,7 +4082,9 @@ cp.planetsPerSystem = 4;
     }
 
     // Draw all UI panels
+    PerfMark("previews");
     renderer.DrawUI(physicsObjects, clouds, cb);
+    PerfMark("ui build");
 
     // Procedural cloud generator (standalone window, opened from Cloud spawn tab)
     if (!renderer.exploring()) {

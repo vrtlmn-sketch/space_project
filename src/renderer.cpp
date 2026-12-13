@@ -565,8 +565,11 @@ void Renderer::EndFrame() {
   aeBodyLift = 1.0f;                // rebuilt by the next frame's draws
   if (!recording) aeRecSmooth.valid = false;
   // Render ImGui on top
+  PerfMark("input + rest");
   ImGui::Render();
   ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+  PerfMark("ui draw");
+  PerfFrame();
 
   {
     // FRAME_TIME=1: what a whole frame costs, finished on the GPU, before the wait for the display
@@ -579,6 +582,7 @@ void Renderer::EndFrame() {
     }
   }
   glfwSwapBuffers(window);
+  if (gPerf) PerfMark("(wait for display)");
   rimClouds.clear();
   farGalaxyRecs.clear(); farGalaxyVerts.clear(); farGalaxyRep = nullptr;
   rimOccluders.clear();
@@ -1050,6 +1054,7 @@ void Renderer::SkyBakeTile(RenderedObject& ro, SkyTile& t, int cell) {
   // The cloud was not drawing its soft layers small (too little of the view,
   // or no depth to copy): there is nothing to keep. Ask again in a while.
   if (!t.ok) sky.noTryUntil = aeFrameCounter + 240;
+  if (gPerf) std::fprintf(stderr, "[sky] tile for cell %d: %s\n", cell, t.ok ? "made" : "NOT made");
 }
 
 void Renderer::SkyFillLayer(int layer) {
@@ -1208,6 +1213,7 @@ int Renderer::GalaxyCardState(RenderedObject& ro) {
 }
 
 void Renderer::GalaxyCardBake(RenderedObject& ro) {
+  PerfScope perfScope("card bake");
   ++warmWork;
   const double c[3] = {(ro.coordinates.x - gCamAnchor[0]) + cameraTranslate[0],
                        (ro.coordinates.y - gCamAnchor[1]) + cameraTranslate[1],
@@ -1304,6 +1310,7 @@ void Renderer::GalaxyCardBake(RenderedObject& ro) {
 }
 
 bool Renderer::DrawGalaxyCard(const GalaxyCard& g, const double c[3]) {
+  PerfScope perfScope("card draw");
   const GalaxyCard::Face& now = g.face[g.cur];
   const GalaxyCard::Face& old = g.face[g.cur ^ 1];
   if (!now.ok) return false;
@@ -1469,6 +1476,7 @@ void Renderer::FarFrozenDustTail(RenderedObject& ro) {
 }
 
 void Renderer::FlushFarGalaxies() {
+  PerfScope perfScope("far field flush");
   if (farCacheSlot >= 0) {
     FarCache& fc = farCache[farCacheSlot];
     if (!fc.drawn && fc.rep && !fc.recs.empty()) {
@@ -1507,9 +1515,10 @@ void Renderer::Draw(RenderedObject& ro) {
                                             // cloud's light (see CloudDrawPhase in renderedObject.h).
                                             ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::Light;
                                             BuildHostedStars(ro);
-                                            if (realisticRasterView) SkyBeforeLight(ro);
+                                            if (realisticRasterView) { PerfScope ps("sky: decide + bake"); SkyBeforeLight(ro); }
                                             ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::Light;
-                                            ro.renderCloud(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight);
+                                            { PerfScope ps(ro.isStarfield ? "stand-in light" : ro.skyShow ? "real cloud light (sky shown)" : "real cloud light");
+                                            ro.renderCloud(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight); }
                                             gSkyMode = 0;
                                             ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::All;
                                             ro.cloudLightDrawn = true;
@@ -1565,7 +1574,72 @@ void Renderer::DrawSkybox(RenderedObject& ro) {
     const GLboolean hadDepth = glIsEnabled(GL_DEPTH_TEST), hadBlend = glIsEnabled(GL_BLEND);
     glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE);
     glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE);
+    // Its noise, once: a cube map of the three values the shader would work
+    // out for every pixel of every frame (see deepSkyFrag). DEEP_SKY_BAKE=0
+    // works them out per pixel as before.
+    static GLuint noiseCube = 0;
+    static const bool bakeOn = []{ const char* e = std::getenv("DEEP_SKY_BAKE"); return !e || std::atoi(e) != 0; }();
+    if (bakeOn && !noiseCube) {
+      const char* vs = "#version 430 core\nout vec2 uv;\nvoid main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); uv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }\n";
+      const char* fs =
+        "#version 430 core\nin vec2 uv; out vec4 o; uniform int uFace;\n"
+        "float h31(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }\n"
+        "float vnoise(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);\n"
+        "  return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y),\n"
+        "             mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z); }\n"
+        "float fbm(vec3 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }\n"
+        "void main(){ float s = uv.x * 2.0 - 1.0, t = uv.y * 2.0 - 1.0; vec3 d;\n"
+        "  if (uFace == 0) d = vec3(1.0, -t, -s); else if (uFace == 1) d = vec3(-1.0, -t, s);\n"
+        "  else if (uFace == 2) d = vec3(s, 1.0, t); else if (uFace == 3) d = vec3(s, -1.0, -t);\n"
+        "  else if (uFace == 4) d = vec3(s, -t, 1.0); else d = vec3(-s, -t, -1.0);\n"
+        "  d = normalize(d); o = vec4(fbm(d * 1.7 + 4.0), fbm(d * 6.5 + 9.0), fbm(d * 3.1 + 1.0), 1.0); }\n";
+      const GLuint v = glCreateShader(GL_VERTEX_SHADER);   glShaderSource(v, 1, &vs, nullptr); glCompileShader(v);
+      const GLuint f = glCreateShader(GL_FRAGMENT_SHADER); glShaderSource(f, 1, &fs, nullptr); glCompileShader(f);
+      const GLuint bp = glCreateProgram(); glAttachShader(bp, v); glAttachShader(bp, f); glLinkProgram(bp);
+      glDeleteShader(v); glDeleteShader(f);
+      GLint linked = 0; glGetProgramiv(bp, GL_LINK_STATUS, &linked);
+      const int N = 1024;
+      glGenTextures(1, &noiseCube);
+      glBindTexture(GL_TEXTURE_CUBE_MAP, noiseCube);
+      for (int face = 0; face < 6; ++face)
+        glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, GL_RGBA16F, N, N, 0, GL_RGBA, GL_FLOAT, nullptr);
+      glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+      glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+      GLint pf = 0, pv[4] = {0, 0, 0, 0};
+      glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &pf);
+      glGetIntegerv(GL_VIEWPORT, pv);
+      GLuint fbo = 0; glGenFramebuffers(1, &fbo);
+      glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+      glViewport(0, 0, N, N);
+      glDisable(GL_BLEND);
+      glUseProgram(bp);
+      glBindVertexArray(blitVAO);
+      bool ok = linked != 0;
+      for (int face = 0; face < 6 && ok; ++face) {
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, noiseCube, 0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) { ok = false; break; }
+        glUniform1i(glGetUniformLocation(bp, "uFace"), face);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+      }
+      glBindVertexArray(0);
+      glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)pf);
+      glViewport(pv[0], pv[1], pv[2], pv[3]);
+      glDeleteFramebuffers(1, &fbo);
+      glDeleteProgram(bp);
+      glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+      glEnable(GL_BLEND);
+      if (!ok) { glDeleteTextures(1, &noiseCube); noiseCube = 0; }
+    }
     glUseProgram(deepSkyProgram);
+    glActiveTexture(GL_TEXTURE12);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, noiseCube);
+    glActiveTexture(GL_TEXTURE0);
+    glUniform1i(glGetUniformLocation(deepSkyProgram, "uNoise"), 12);
+    glUniform1i(glGetUniformLocation(deepSkyProgram, "uBaked"), (bakeOn && noiseCube) ? 1 : 0);
     const float tanV = std::tan(zoom * 3.14159265358979f / 180.0f * 0.5f);
     const float asp  = (fbHeight > 0) ? (float)fbWidth / (float)fbHeight : 1.7778f;
     glUniformMatrix3fv(glGetUniformLocation(deepSkyProgram, "uViewToWorld"), 1, GL_FALSE, camMatrix);
@@ -1583,15 +1657,30 @@ void Renderer::DrawSkybox(RenderedObject& ro) {
   ro.renderSkybox(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight, spheremapExposure);
 }
 
+bool Renderer::BodyOutOfView(const RenderedObject& ro, double radius, float minPx) const {
+  const dvec3 rel = CameraRelative(ro.coordinates, ro.localOffset);
+  const double d = std::sqrt(rel.x*rel.x + rel.y*rel.y + rel.z*rel.z);
+  if (!(d > radius) || fbHeight <= 0) return false;           // the camera is inside it
+  const double tanV = std::tan((double)zoom * 3.14159265358979 / 360.0);
+  const double tanH = tanV * (double)fbWidth / (double)fbHeight;
+  const double depth = -((double)camMatrix[6]*rel.x + (double)camMatrix[7]*rel.y + (double)camMatrix[8]*rel.z);
+  const double ang  = std::acos(std::clamp(depth / d, -1.0, 1.0));
+  if (ang > std::atan(std::sqrt(tanV*tanV + tanH*tanH)) + std::asin(std::min(radius / d, 1.0))) return true;
+  return radius / d * (double)fbHeight / (2.0 * tanV) < (double)minPx;
+}
+
 void Renderer::DrawAtmosphere(PhysicsObject& obj) {
   if (obj.inertSlot()) return;
   if (rayTracerView) return;
   if (!obj.atmosphereEnabled || obj.shaderType != ObjectType::Planet) return;
   if (obj.renderedObject.landedHide || &obj.renderedObject == landApproachHide) return;     // from the ground the air is drawn with the site
+  float r = obj.renderRadius() * activeSizeExag();
+  // Off screen, or a shell under half a pixel: every generated planet with
+  // air was drawing its shell every frame, wherever it was.
+  if (BodyOutOfView(obj.renderedObject, (double)r * (1.0 + (double)obj.atmosphereHeight), 0.5f)) return;
   obj.EnsureAtmosphere(activeSizeExag());
   obj.atmosphereObject.coordinates = obj.data.position;
   obj.atmosphereObject.localOffset = obj.localOffset;
-  float r = obj.renderRadius() * activeSizeExag();
   obj.atmosphereObject.renderAtmosphere(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight,
                                         r, r * (1.0f + obj.atmosphereHeight),
                                         obj.atmosphereFalloff, obj.atmosphereIntensity,
@@ -1878,10 +1967,15 @@ void Renderer::DrawRings(PhysicsObject& obj) {
   if (obj.inertSlot()) return;
   if (rayTracerView) return;
   if (obj.shaderType != ObjectType::Planet || !obj.hasVisibleRings()) return;
+  const float r = obj.renderRadius() * activeSizeExag();
+  {
+    float outer = 0.0f;
+    for (const auto& rg : obj.rings) if (rg.enabled) outer = std::max(outer, rg.outerRadius);
+    if (BodyOutOfView(obj.renderedObject, (double)r * (double)outer * 1.5, 0.5f)) return;   // 1.5: a ring's centre offset and warp
+  }
   obj.EnsureRingMesh();
   obj.ringMesh.coordinates = obj.data.position;
   obj.ringMesh.localOffset = obj.localOffset;
-  const float r = obj.renderRadius() * activeSizeExag();
   int drawn = 0;
   for (const auto& rg : obj.rings) {
     if (!rg.enabled || rg.outerRadius <= rg.innerRadius) continue;
@@ -2136,7 +2230,8 @@ void Renderer::DrawCloudDust(RenderedObject& ro) {
   dustLoopInfluence = ro.ownDustInfluence(dustInfluence);
   ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::Dust;
   gSkyMode = (ro.skyShow && farCacheSlot == 0 && !galaxyCardBaking) ? 2 : 0;
-  ro.renderCloud(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight);
+  { PerfScope ps(ro.isStarfield ? "stand-in dust" : ro.skyShow ? "real cloud dust (sky shown)" : "real cloud dust");
+  ro.renderCloud(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight); }
   gSkyMode = 0;
   ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::All;
 }
@@ -11950,6 +12045,7 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
   // (the aggregated starlight field) into lit cloud edges.
   bool rimOn = edgeLightStrength > 0.0f && !rimClouds.empty();
   if (rimOn) {
+    PerfScope perfScope("edge light density pass");
     if (bw != dustDensW || bh != dustDensH || !dustDensFBO) {
       if (!dustDensFBO) glGenFramebuffers(1, &dustDensFBO);
       if (!dustDensTex) glGenTextures(1, &dustDensTex);

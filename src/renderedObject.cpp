@@ -1,5 +1,7 @@
 // object.cpp
 #define STB_IMAGE_IMPLEMENTATION
+#include <string>
+#include <chrono>
 #include <stb_image.h>
 #include "physicsObject.h"
 #include "renderedObject.h"
@@ -36,6 +38,36 @@ static GLint ulocCached(GLuint program, const char* name)
 
 float RenderedObject::sZNear = 0.001f;
 double gCamAnchor[3] = {0.0, 0.0, 0.0};
+bool gPerf = std::getenv("PERF") != nullptr;
+namespace {
+struct PerfRow { std::string name; double sum = 0.0; long calls = 0; };
+std::vector<PerfRow> gPerfRows;
+double gPerfLast = 0.0;
+int    gPerfFrames = 0;
+double perfNow() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+void perfAdd(const std::string& n, double ms) {
+  for (auto& r : gPerfRows) if (r.name == n) { r.sum += ms; ++r.calls; return; }
+  gPerfRows.push_back({n, ms, 1});
+}
+}
+void PerfMark(const char* name) {
+  if (!gPerf) return;
+  glFinish();
+  const double t = perfNow();
+  if (gPerfLast > 0.0) perfAdd(name, t - gPerfLast);
+  gPerfLast = t;
+}
+PerfScope::PerfScope(const char* n) : name(n), t0(0.0) { if (gPerf) { glFinish(); t0 = perfNow(); } }
+PerfScope::~PerfScope() { if (gPerf) { glFinish(); perfAdd(std::string("    ") + name, perfNow() - t0); } }
+void PerfFrame() {
+  if (!gPerf || ++gPerfFrames < 60) return;
+  double total = 0.0;
+  for (auto& r : gPerfRows) if (r.name[0] != ' ') total += r.sum;
+  std::fprintf(stderr, "[perf] %.2f ms a frame\n", total / gPerfFrames);
+  for (auto& r : gPerfRows)
+    std::fprintf(stderr, "[perf]   %-28s %7.2f ms  (%.1f calls)\n", r.name.c_str(), r.sum / gPerfFrames, (double)r.calls / gPerfFrames);
+  gPerfRows.clear(); gPerfFrames = 0;
+}
 int gSkyMode = 0;
 std::function<void(int, int, int)> gSkyStore;
 std::function<void(int, int, int)> gSkyFill;

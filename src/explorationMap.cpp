@@ -935,6 +935,7 @@ void Renderer::DrawExplorationMapPanel(int kind, float winX, float winY, float s
 // window, over the scene.
 void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
                                      std::vector<std::unique_ptr<CloudObject>>& clouds) {
+  PerfScope perfScope("labels");
   exploreFocusObj = exploreFocusCloud = -1;
   if (atlasFade <= 0.001f) { gLabelState.clear(); return; }
   if (sceneRenderW <= 0 || sceneRenderH <= 0) return;

@@ -2228,6 +2228,35 @@ written (2026-12-13): the user asked to try it by hand.
   applied when shown), and the dust-density pass skips far batched galaxies
   (`RIM_FAR=1` restores).
 
+## PERF=1: where a frame goes
+
+`PerfMark(name)` charges the time since the last mark to a name, `PerfScope`
+times a block inside one (printed indented); both `glFinish` first, so they are
+whole costs. Averages print every 60 frames. Marks run through the main loop
+(main.cpp) and `EndFrame`. `EXPLORE_MODE=1` puts the harness in exploration at
+frame 1, and `COMPARE_FRAMES=100000` with a `timeout` keeps it on live frames
+(captures do not use the far cache, cards or sky pictures).
+
+Measured 2026-12-13, saved Milky Way view, exploration, 1200x800: 47.6 ms with
+`SKY_PICTURE=0`, 31.9 ms with it. What the first run found that nobody had
+looked at, all per frame and none of it visible:
+
+- **Deep Sky** (deepSkyFrag) was three 5-octave noises a pixel. They depend on
+  direction only, so they are baked once into a 1024 cube map
+  (`DrawSkybox`; `DEEP_SKY_BAKE=0` = per pixel). The bake repeats the shader's
+  `h31 / vnoise / fbm`: change both.
+- **Every generated planet's atmosphere and rings were drawn wherever it was.**
+  `Renderer::BodyOutOfView(ro, radius, minPx)` skips what is off screen or
+  under half a pixel; also a planet's lights when it is only a dot
+  (exploration only: the Cinematic View has another camera).
+- **The nebula pass ran with no nebula in view** (clear, depth copy, a full
+  screen blend). `NebulaDrawOrder` drops off-screen ones and the live sites
+  skip the pass when the list is empty.
+
+Left: post processing ~6.6 ms, and ~7 ms of loops that visit all 2040 galaxies
+every frame (draw loop, dust loop, contents, detail, scene scale). That last
+one grows with galaxy count and is what a denser universe has to remove.
+
 ## Sprite sizes are a FRACTION OF RENDER HEIGHT, not absolute pixels
 
 Brightness in this renderer comes from sprites OVERLAPPING (see "Light falls off
