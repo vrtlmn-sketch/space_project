@@ -82,6 +82,7 @@ uniform sampler2D uDustMap;      // this cloud's dust on screen, as density (ren
 uniform int       uDustMapOn;
 uniform vec2      uDustMapScale; // the part of the texture the map fills
 uniform float     uDustHide;
+uniform vec2  uHazeGap;          // x: how far apart this cloud's stars are (0 = none), y: strength
 uniform float uGlowJoin;         // Join Glow: the same copies, for the glow pass
 uniform int   uGrainCopy;        // Star Grain: which extra copy of the star points this draw is (0 = the stars)
 uniform float uLaneThin;         // Thin Lanes: dust as narrow sharp threads (flat clouds only)
@@ -1152,6 +1153,30 @@ void main() {
     float amt   = uPopColour * mix(1.0, 1.0 - uDustAxisQ, outer);
     float lum   = max(vColor.r, max(vColor.g, vColor.b));
     vColor = mix(vColor, tgt * lum, clamp(amt, 0.0, 1.0));
+  }
+  // Glow seen from among the stars. A lobe is a fixed size on screen, which
+  // is right while many land on each other: from outside, a whole galaxy's
+  // worth pile into one smooth light. Among the stars, or zoomed far in, the
+  // near ones are spread across the view and each lobe stands alone as a
+  // pale round stain. So a lobe is at least as wide as it takes for the
+  // stars at its own depth to overlap, with the same light spread over the
+  // larger area. Stars at depth d fill a cone as d^3, so that width goes as
+  // (spacing / d)^1.5; far off it is under the lobe's own size and nothing
+  // changes, which is every galaxy seen from outside.
+  if (uCloudPass == 0 && uHazeGap.x > 0.0 && uHazeGap.y > 0.0 && uExplicit == 0 && uChunkExtent <= 0.0 &&
+      gl_PointSize > 0.0 && gl_Position.w > 1e-20) {
+    float g    = uHazeGap.x / gl_Position.w;
+    float need = uHazeGap.y * 2.0 * g * sqrt(g) * uProj[1][1] * uViewportH * 0.5 * ps;
+    // Only from among the cloud's stars (or zoomed in as far): seen whole
+    // from outside, the separate puffs of its outer arms are its look.
+    need = mix(need, 0.0, smoothstep(0.0, 0.5, uDepthOut));
+    if (need > gl_PointSize) {
+      float k = gl_PointSize / need;
+      vUnresGain  *= k * k;
+      // No wider than a quarter of the view; past that it only fades, and one
+      // with next to no light left is not drawn at all.
+      gl_PointSize = (k * k < 0.003) ? 0.0 : min(need, 0.25 * uViewportH * ps);
+    }
   }
   // Join Glow: a copy is fainter than the puff it links, there is none where
   // the cloud is round, and none in the middle, which is smooth already.

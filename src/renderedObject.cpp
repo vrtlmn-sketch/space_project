@@ -3016,6 +3016,16 @@ void RenderedObject::uploadDustParams(float strength, float reddening, float dar
     static const float lt = ev("LANE_THIN"), cg = ev("CORE_GLOW");
     l = ulocCached(program, "uLaneThin"); if (l >= 0) glUniform1f(l, lt >= 0.0f ? lt : cineLaneThin);
     l = ulocCached(program, "uGlowJoin"); if (l >= 0) glUniform1f(l, glowJoinNow());
+    // How far apart this cloud's stars are, for the glow of the ones near the
+    // camera (cloudVert, "glow seen from among the stars"): half of them lie
+    // in a slab one rms across and q of that thick. HAZE_SMOOTH scales the
+    // effect for an A/B; 0 = off.
+    { static const float hs = []{ const char* e = std::getenv("HAZE_SMOOTH"); return e ? (float)std::atof(e) : 1.0f; }();
+      const double n = isStarfield ? 0.0 : (double)particles().size();
+      const double q = std::clamp((double)dustAxisQ, 0.02, 1.0);
+      const float gap = (n > 8.0 && cloudRmsRadius > 0.0f)
+          ? (float)((double)cloudRmsRadius * std::cbrt(4.0 * 3.14159265 * q / n)) : 0.0f;
+      l = ulocCached(program, "uHazeGap"); if (l >= 0) glUniform2f(l, gap, hs); }
     {
       static const char* e = std::getenv("LOOK3_TEST");   // "flat,tear,sharp" for an A/B
       float t[3] = {cineDustFlat, cineDustTear, cinePointSharp};

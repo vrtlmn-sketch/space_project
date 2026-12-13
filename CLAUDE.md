@@ -2183,6 +2183,25 @@ cache's pass slots); off with a lens in the scene. `GALAXY_CARDS=0` = off.
 - milky_way.json carries a second universe, a "local group": 40 galaxies in
   12 Mly, seed 142555, three of them Andromeda-sized at 1.9 to 2.5 Mly.
 
+## Glow seen from among the stars: a lobe widens until its neighbours overlap
+
+A glow lobe is a fixed size on screen. From outside, a galaxy's worth pile into
+one smooth light; from inside or zoomed far in, the near ones are spread over
+the view and each stood alone as a pale round stain, with or without a star
+point in it. In cloudVert (pass 0, above Join Glow) a lobe is now at least
+`2 * (gap / depth)^1.5` of the view wide, with its light divided by the area it
+gained (`vUnresGain`), capped at a quarter of the view height and not drawn
+once under 0.3% of its light is left. `uHazeGap.x` is the cloud's star spacing
+(`rms * cbrt(4 pi q / n)`, uploaded in `uploadDustParams`), `.y` the strength
+(`HAZE_SMOOTH=<k>`, 0 = off; no slider yet).
+
+- **Gated by `uDepthOut`** (off by half way out, about 1.35 reaches). Without
+  the gate it also smoothed and dimmed the outer arms in the saved outside
+  view, and those separate puffs are that view's look.
+- So it needs the cloud to have a Depth setting, and it follows the zoom
+  telescope: zoomed far into a galaxy counts as being among its stars.
+- Not for stand-ins (`uChunkExtent > 0`) or real stars.
+
 ## Sprite sizes are a FRACTION OF RENDER HEIGHT, not absolute pixels
 
 Brightness in this renderer comes from sprites OVERLAPPING (see "Light falls off
