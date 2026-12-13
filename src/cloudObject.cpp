@@ -469,7 +469,7 @@ struct SimPace {
   dvec3  frameOrigin{0, 0, 0};
 } gPace;
 double paceNow() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-void paceMeasured(double ms) { gPace.costSubMs = (gPace.costSubMs > 0.0) ? 0.7 * gPace.costSubMs + 0.3 * ms : ms; }
+void paceMeasured(double ms) { if (!std::isfinite(ms) || ms < 0.0) return; gPace.costSubMs = (gPace.costSubMs > 0.0) ? 0.7 * gPace.costSubMs + 0.3 * ms : ms; }
 }
 
 int CloudObject::PaceSim(std::vector<std::unique_ptr<CloudObject>>& clouds, Renderer& renderer,
@@ -571,11 +571,13 @@ void CloudObject::SimulateSharedForward(
   // Each cloud's centre of mass in its OWN local coordinates, in double.
   // Kept frame-independent so every sim frame below can place every halo
   // exactly, however far away that halo's cloud is.
-  std::vector<dvec3> comLocal;
-  std::vector<bool>  comOk;
+  std::vector<dvec3>  comLocal;
+  std::vector<bool>   comOk;
+  std::vector<double> comMass;
   auto measureCom = [&]{
     comLocal.assign(sim.size(), dvec3{0,0,0});
     comOk.assign(sim.size(), false);
+    comMass.assign(sim.size(), 0.0);
     for (size_t ci = 0; ci < sim.size(); ++ci) {
       const auto& ps = sim[ci]->renderedObject.cloudParticles;
       double mx = 0, my = 0, mz = 0, mt = 0;
@@ -586,7 +588,29 @@ void CloudObject::SimulateSharedForward(
         mt += (double)p.mass;
       }
       if (mt > 0.0) { comLocal[ci] = dvec3{mx/mt, my/mt, mz/mt}; comOk[ci] = true; }
+      comMass[ci] = mt;
     }
+  };
+  // Whether the stars' pull on each other is worth working out. It is the
+  // tree walk, and the tree walk is nearly all a step costs: 147 of the 151 ms
+  // for 60 000 stars. In a galaxy held by its halo it is also nothing: the
+  // Milky Way's stars together pull 4e-7 as hard as its halo does. So a sim
+  // frame whose clouds are all under a ten-thousandth takes no tree, which is
+  // what the CPU path has always done. A cloud with no halo, or one whose own
+  // mass counts (a virialized formation), keeps it. SIM_TREE=1 = always.
+  auto needsTree = [&](const std::vector<size_t>& frame) {
+    static const bool always = []{ const char* e = std::getenv("SIM_TREE"); return e && std::atoi(e) != 0; }();
+    if (always) return true;
+    for (size_t k : frame) {
+      const CloudObject&    c  = *sim[k];
+      const RenderedObject& ro = c.renderedObject;
+      if (!c.useDarkMatterHalo || ro.dmParticleCount != 0 || !(ro.haloVFlat > 0.0f)) return true;
+      const double R  = (double)ro.rmsRadius();
+      if (!(R > 0.0)) return true;
+      const double vc = (double)ro.haloVFlat * R / (R + (double)ro.haloRCore);
+      if (!(units::kG * comMass[k] < 1e-4 * R * vc * vc)) return true;
+    }
+    return false;
   };
   // One sim frame made ready for a (sub-)step: its big bodies, the halo list
   // and the tree over its clouds' particles as they stand, on the GPU.
@@ -595,24 +619,29 @@ void CloudObject::SimulateSharedForward(
     // offset and a lone cloud is bit-for-bit what it was before grouping.
     frameOrigin = sim[frame[0]]->position;
 
+    const bool tree = needsTree(frame);
     std::vector<vec3>  allPos;
     std::vector<float> allMass;
-    for (size_t ci : frame) {
-      CloudObject* c = sim[ci];
-      const auto& ps = c->renderedObject.cloudParticles;
-      allPos.reserve(allPos.size() + ps.size());
-      allMass.reserve(allMass.size() + ps.size());
-      // Cloud origin relative to THIS frame, differenced in DOUBLE once —
-      // the per-particle add then stays small-float + small-float.
-      const vec3 off{(float)(c->position.x - frameOrigin.x),
-                     (float)(c->position.y - frameOrigin.y),
-                     (float)(c->position.z - frameOrigin.z)};
-      for (const auto& p : ps) {
-        allPos.push_back(vec3{p.position.x + off.x, p.position.y + off.y, p.position.z + off.z});
-        allMass.push_back(p.mass);
+    size_t have = 0;
+    for (size_t k : frame) have += sim[k]->renderedObject.cloudParticles.size();
+    if (have == 0) return false;
+    if (tree) {
+      for (size_t ci : frame) {
+        CloudObject* c = sim[ci];
+        const auto& ps = c->renderedObject.cloudParticles;
+        allPos.reserve(allPos.size() + ps.size());
+        allMass.reserve(allMass.size() + ps.size());
+        // Cloud origin relative to THIS frame, differenced in DOUBLE once —
+        // the per-particle add then stays small-float + small-float.
+        const vec3 off{(float)(c->position.x - frameOrigin.x),
+                       (float)(c->position.y - frameOrigin.y),
+                       (float)(c->position.z - frameOrigin.z)};
+        for (const auto& p : ps) {
+          allPos.push_back(vec3{p.position.x + off.x, p.position.y + off.y, p.position.z + off.z});
+          allMass.push_back(p.mass);
+        }
       }
     }
-    if (allPos.empty()) return false;
 
     // Big bodies, in this frame. Differenced in double per frame rather
     // than uploaded once globally: a body near a distant cloud is the whole
@@ -667,6 +696,20 @@ void CloudObject::SimulateSharedForward(
       }
     }
 
+    if (!tree) {
+      // No tree: the shader walks nothing at a node count of 0. The buffer it
+      // is bound to only has to exist.
+      static bool made = false;
+      if (!made) {
+        const OctreeNodeGPU none{};
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, s_sharedTreeSSBO);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)sizeof(OctreeNodeGPU), &none, GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+        made = true;
+      }
+      nodeCount = 0;
+      return true;
+    }
     vec3 zeroOffset{0.0f, 0.0f, 0.0f};
     { PerfCpu perfScope("job: octree build");
       s_sharedOctree.build(allPos.data(), allMass.data(), (int)allPos.size(), zeroOffset); }
@@ -869,7 +912,7 @@ void CloudObject::SimulateSharedForward(
       DynSum(*sim[k], renderer.simSpeed, bigBodies);
     }
   }
-  if (timeIt) paceMeasured((paceNow() - paceT0) / (double)(maxRem * Mframe));
+  if (timeIt && maxRem > 0) paceMeasured((paceNow() - paceT0) / (double)(maxRem * Mframe));   // all replay: nothing was stepped
 }
 
 // Remove the dark-matter tail (physics turned off / rebuilding chunks). The DM

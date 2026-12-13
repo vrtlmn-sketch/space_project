@@ -2620,6 +2620,29 @@ The simulation now gets `SIM_BUDGET` ms of each frame (default 16, 0 = off):
 - Clouds in more than one sim frame (far apart) are not run in parts, only
   held to one step a frame.
 
+**A galaxy held by its halo takes no tree walk** (`needsTree` in
+`SimulateSharedForward`). Pacing kept the view smooth and left the stars
+moving in jumps, a step every ten frames, because the step itself was the
+problem: the star-on-star tree walk was 147 of the 151 ms, for a force that
+is nothing. The Milky Way's stars together pull 4e-7 as hard as its halo
+does (`G M / (R v_c(R)^2)` at the rms radius). A sim frame whose clouds are
+all under 1e-4 by that measure builds no tree and dispatches with a node
+count of 0; big bodies and halos are as before. It is what the CPU path
+always did. A cloud with no halo, or one whose own mass counts (a virialized
+formation, the 5k spiral), keeps the tree. `SIM_TREE=1` = always walk it.
+
+- 60 000 stars: 151 ms a step to about 5, so the editor at the slowest
+  Playback takes a step EVERY frame again (19 frames a second, 389 steps in
+  the time the paced tree walk took 23).
+- After 20 steps the position sums differ from the tree walk's in the ninth
+  digit. Frames already recorded are not touched.
+- A step every frame also records every frame: 60 000 stars are about 1.4 MB
+  a step, so a minute of play is over a gigabyte in `/tmp` (FrameStore spills
+  to a file there once past its RAM share).
+- One wrong number froze the pacing: a frame that only replayed recorded
+  steps timed "0 steps" and stored a cost of infinity, after which every step
+  ran whole. Any timing that divides by work done must check there was some.
+
 **A galaxy's stars are made on a worker thread** (`CloudObject::
 GalaxyPrepReady`, `prepareGalaxy`). Making one real was 12 to 36 ms of
 generating stars plus 25 ms of star identities on its first draw. Both depend
