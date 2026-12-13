@@ -1174,6 +1174,7 @@ static void UpdateUniverseContents(std::vector<PhysicsObject>& objects,
 }
 
 // the only number anyone should have to think about is the galaxy's real size.
+static int gWarmPromotions = 0;   // galaxies made real or put back this frame (Renderer::warmWork)
 static void UpdateUniverseDetail(std::vector<std::unique_ptr<CloudObject>>& clouds,
                                  const double camT[3], float fovDeg, int fbHeight,
                                  const float fwd[3], float& behindShare)
@@ -1380,6 +1381,7 @@ static void UpdateUniverseDetail(std::vector<std::unique_ptr<CloudObject>>& clou
     bool want = false;
     for (const auto& w : wantReal) if (w.second == c.get()) { want = true; break; }
     if (want && !c->nearPromoted && c.get() != wantReal.back().second) { if (builtOne) continue; builtOne = true; }   // one new lasting one a frame
+    if (want != c->nearPromoted) ++gWarmPromotions;
     c->nearPromoted = want;
   }
 
@@ -2635,6 +2637,7 @@ int main(int argc, char** argv) {
           if (renderer.projectList[i].file == loadPath) renderer.launchSel = i;
         renderer.launchMenu = true;
         renderer.launchAnimPending = true;      // started once the scene scale is known
+        renderer.BeginSceneWarmup();
       }
     } else {
       // SC::Empty → create grid with defaults
@@ -3074,7 +3077,8 @@ int main(int argc, char** argv) {
       float fwd[3] = { cf.x, cf.y, cf.z };
       UpdateUniverseDetail(clouds, renderer.cameraTranslate, renderer.zoom,
                            renderer.viewportHeight() > 0 ? renderer.viewportHeight() : 1080,
-                           fwd, renderer.exploreLodBehind); }
+                           fwd, renderer.exploreLodBehind);
+      renderer.warmWork += gWarmPromotions; gWarmPromotions = 0; }
 
     // Step all GPU Barnes-Hut clouds together against one shared octree so
     // separate formations gravitate on each other, then draw each cloud.

@@ -1265,6 +1265,18 @@ public:
   float       launchRot[9]{1, 0, 0, 0, 1, 0, 0, 0, 1};
   static constexpr float kLaunchRoll = 0.60f;   // radians the view starts rolled by (about 34 degrees)
   bool        LaunchBusy() const { return launchMenu || launchAnim; }
+  // A world just loaded is kept behind black until it runs smoothly: the
+  // first seconds build galaxies, pictures and surfaces a few a frame, and
+  // that is not shown. Over when no such work was noted (warmWork) and frame
+  // times have held steady for half a second, or after kWarmMaxSec whatever.
+  bool        sceneWarming{false};
+  int         warmWork{0};                      // warm-up work noted this frame (card bakes, galaxies made real)
+  int         warmFrames{0}, warmCalm{0};
+  double      warmStart{0.0};
+  float       warmBest{1.0f}, warmFade{0.0f};
+  static constexpr double kWarmMaxSec = 12.0;
+  void        BeginSceneWarmup();
+  void        StepSceneWarmup();
   void        StartLaunchAnim(double seconds);
   void        StepLaunchAnim();
   void        DrawLaunchMenu(const SceneCallbacks& cb);

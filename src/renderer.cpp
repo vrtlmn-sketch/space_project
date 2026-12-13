@@ -930,6 +930,7 @@ int Renderer::GalaxyCardState(RenderedObject& ro) {
 }
 
 void Renderer::GalaxyCardBake(RenderedObject& ro) {
+  ++warmWork;
   const double c[3] = {(ro.coordinates.x - gCamAnchor[0]) + cameraTranslate[0],
                        (ro.coordinates.y - gCamAnchor[1]) + cameraTranslate[1],
                        (ro.coordinates.z - gCamAnchor[2]) + cameraTranslate[2]};
@@ -3410,13 +3411,51 @@ void Renderer::StartLaunchAnim(double seconds) {
   launchAnim   = true;
 }
 
+void Renderer::BeginSceneWarmup() {
+  sceneWarming = true; warmFrames = 0; warmCalm = 0; warmWork = 0;
+  warmBest = 1.0f; warmFade = 1.0f; warmStart = ImGui::GetTime();
+}
+
+void Renderer::StepSceneWarmup() {
+  const float dt = ImGui::GetIO().DeltaTime;
+  if (sceneWarming) {
+    ++warmFrames;
+    // The fastest recent frame, let rise slowly so one early quick frame does
+    // not set a mark nothing later can meet.
+    warmBest = std::min(dt, warmBest * 1.02f);
+    const bool calm = warmWork == 0 && !launchAnimPending && warmFrames > 20 &&
+                      dt < std::max(2.2f * warmBest, 0.022f);
+    warmCalm = calm ? warmCalm + 1 : 0;
+    if (warmCalm >= 30 || ImGui::GetTime() - warmStart > kWarmMaxSec) sceneWarming = false;
+  } else if (warmFade > 0.0f) {
+    warmFade = std::max(0.0f, warmFade - std::min(dt, 0.05f) / 0.7f);
+  }
+  warmWork = 0;
+  if (!(warmFade > 0.0f)) return;
+  ImGuiViewport* vp = ImGui::GetMainViewport();
+  const int a = (int)(255.0f * warmFade);
+  // Under the opening menu's text; over everything once the menu is gone,
+  // where it says what it is waiting for.
+  ImDrawList* dl = launchMenu ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
+  dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), IM_COL32(0, 0, 0, a));
+  if (!launchMenu && sceneWarming) {
+    ImFont* font = exploreFont ? exploreFont : ImGui::GetFont();
+    const float sz = Em(20.0f);
+    const ImVec2 ts = font->CalcTextSizeA(sz, FLT_MAX, 0.0f, "Loading");
+    dl->AddText(font, sz, ImVec2(std::floor(vp->Pos.x + (vp->Size.x - ts.x) * 0.5f),
+                                 std::floor(vp->Pos.y + (vp->Size.y - ts.y) * 0.5f)),
+                IM_COL32(220, 228, 240, 220), "Loading");
+  }
+}
+
 void Renderer::StepLaunchAnim() {
   // The pull is sized from the distance to the nearest surface, which the
   // first frames work out; wait for it.
   if (launchAnimPending && launchAnimHold > 0) { --launchAnimHold; return; }
   if (launchAnimPending && focusDistance > 0.0f) { launchAnimPending = false; StartLaunchAnim(5.0); }
   if (!launchAnim) return;
-  launchAnimT += (double)std::min(ImGui::GetIO().DeltaTime, 0.1f) / launchAnimDur;
+  if (!sceneWarming)                                                  // held on its first frame, behind black, until the world is ready
+    launchAnimT += (double)std::min(ImGui::GetIO().DeltaTime, 0.1f) / launchAnimDur;
   double u = std::clamp(launchAnimT, 0.0, 1.0);
   const double e = 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u);          // ease out
   const double fwd[3] = { -(double)camMatrix[6], -(double)camMatrix[7], -(double)camMatrix[8] };
@@ -3457,6 +3496,7 @@ void Renderer::DrawLaunchMenu(const SceneCallbacks& cb) {
     } else if (cb.loadProject) {
       cb.loadProject(file);
       EnterExploration();
+      BeginSceneWarmup();
       launchLoadedFile = file;
       NoteProjectOpened(file);
       atlasShownAt = ImGui::GetTime();
@@ -3659,6 +3699,7 @@ void Renderer::DrawLaunchMenu(const SceneCallbacks& cb) {
         EnterExploration();
         launchLoadedFile  = want;
         launchAnimPending = true; launchAnimHold = 3;
+        BeginSceneWarmup();
         launchPrevRest.clear();
         launchPrevPhase = 3;
         return;
@@ -5147,6 +5188,7 @@ void Renderer::DrawExplorationUI(std::vector<PhysicsObject>& physicsObjects,
                                  const SceneCallbacks& cb) {
   if (exploreFont) ImGui::PushFont(exploreFont, 15.0f);
   StepLaunchAnim();
+  StepSceneWarmup();
   if (launchMenu || exploreMenuOpen) {   // nothing but the menu: no atlas, labels, hints or date
     if (!launchMenu) {                   // paused, not the opening screen: the world carries on behind it
       StepExplorePlay(physicsObjects, clouds);
