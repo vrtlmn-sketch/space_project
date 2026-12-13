@@ -133,6 +133,42 @@ void GenerateUniverseGalaxies(const UniverseParams& p, std::vector<GalaxyDesc>& 
     const float rRef = 50000.0f * 63241.0f;          // 50 kly in AU
     float vf = vRef * std::sqrt(std::max(g.radius, 1.0f) / rRef);
     g.shape.vFlat        = std::min(std::max(vf, 12.0f), 78.0f);
+
+    // ── What kind of spiral ────────────────────────────────────────────
+    // Drawn LAST from the galaxy's stream, so everything above (its bulge, its
+    // bar, its pitch) is the galaxy it always was.
+    // A wide disc: with the measured scale lengths most of a galaxy's stars
+    // sat in the inner third and the outer disc was too thin to see, so every
+    // spiral read as a bright core with arms hanging off it.
+    g.shape.discScale    = shp.uni(0.17f, 0.28f);
+    g.shape.extendedFrac = shp.uni(0.12f, 0.25f);
+    // Very tight windings read as rings once the disc is this wide.
+    if (g.shape.armWinding > 6.0f) g.shape.armWinding = 4.0f + (g.shape.armWinding - 6.0f) * 0.36f;
+    // Grand design, many-armed, or flocculent (no real arms, all fragments):
+    // roughly the real shares.
+    const float kind = shp.uni();
+    if (kind < 0.30f) {                       // flocculent
+      g.shape.armStrength *= 0.35f;
+      g.shape.spurCount    = 24 + (int)(shp.next() % 25);
+      g.shape.spurFrac     = shp.uni(0.20f, 0.32f);
+      g.shape.spurLength   = shp.uni(0.40f, 0.70f);
+    } else {
+      g.shape.spurCount    = 8 + (int)(shp.next() % 15);
+      g.shape.spurFrac     = shp.uni(0.06f, 0.14f);
+      g.shape.spurLength   = shp.uni(0.30f, 0.55f);
+      // Most spirals with more than two arms have two strong ones.
+      if (g.arms >= 3 && shp.uni() < 0.7f) {
+        g.shape.armMinor         = g.arms / 2;
+        g.shape.armMinorStrength = shp.uni(0.25f, 0.60f);
+      }
+    }
+    g.shape.spurWidth = shp.uni(0.022f, 0.040f);
+    // A bar's arms start at its ends.
+    if (barred) {
+      g.shape.armsFromBar = true;
+      g.shape.armPhase    = g.shape.barAngle
+                          - std::log(g.shape.barLength / g.shape.discScale + 0.01f) * g.shape.armWinding;
+    }
     out.push_back(g);
   }
 }
@@ -164,6 +200,12 @@ void GenerateGalaxyStars(const GalaxyDesc& d, int starCount, std::vector<vec3>& 
   const float ci = std::cos(d.inclination), si = std::sin(d.inclination);
   const float cr = std::cos(d.roll),        sr = std::sin(d.roll);
 
+  // Which arms are the minor ones: spread evenly among the arms, so four arms
+  // with two minor alternate major, minor, major, minor.
+  bool minorArm[16] = {};
+  const int nMinor = (d.arms > 1 && d.arms <= 16) ? std::max(0, std::min(s.armMinor, d.arms - 1)) : 0;
+  for (int m = 0; m < nMinor; ++m) minorArm[(int)(((float)m + 0.5f) * (float)d.arms / (float)nMinor) % d.arms] = true;
+
   // Disc field position: two-component exponential profile (concentrated core
   // + long outer tail), truncated by RESAMPLING — rescattering the overflow
   // uniformly, as this once did, laid a flat sheet over the profile.
@@ -180,12 +222,20 @@ void GenerateGalaxyStars(const GalaxyDesc& d, int starCount, std::vector<vec3>& 
       // Off-arm stars get a CHANCE to be pulled onto the nearest arm, weighted
       // by how far off they sit — softer than snapping a fixed fraction, and
       // exactly what gives the sample its clean-but-not-stencilled arms.
-      float wind   = std::log(r / H + 0.01f) * s.armWinding;
+      float wind   = std::log(r / H + 0.01f) * s.armWinding + s.armPhase;
       float sector = TAU / (float)d.arms;
       float k      = std::round((th - wind) / sector);
       float dist   = std::fabs((th - wind) - k * sector);
       float w      = std::exp(-0.5f * (dist / s.armSpread) * (dist / s.armSpread));
-      if (rng.uni() > (1.0f - s.armStrength) + s.armStrength * w)
+      // A minor arm pulls fewer stars onto itself; the ones it leaves stay in
+      // the smooth disc. Inside a bar there is no arm pattern at all.
+      float strength = s.armStrength;
+      if (nMinor > 0) {
+        int id = (int)k % d.arms; if (id < 0) id += d.arms;
+        if (minorArm[id & 15]) strength *= s.armMinorStrength;
+      }
+      if (s.armsFromBar && s.barFrac > 0.0f && r < R * s.barLength * 0.85f) strength = 0.0f;
+      if (rng.uni() > (1.0f - strength) + strength * w)
         th = wind + k * sector + rng.gauss() * s.armSpread * 0.5f;
     }
   };
@@ -210,6 +260,32 @@ void GenerateGalaxyStars(const GalaxyDesc& d, int starCount, std::vector<vec3>& 
     for (int i = 0; i < s.clusterCount; ++i) {
       float r, th; fieldPos(r, th);
       knots.push_back({ r * std::cos(th), r * std::sin(th) });
+    }
+  }
+
+  // Spurs: short pieces of arm that leave a main arm at a wider angle and run
+  // out into the gap, which is most of what fills the space between the arms
+  // of a real spiral (the Sun's own Orion Arm is one). Drawn here, before the
+  // star loop and at a fixed count, like the knots.
+  struct Spur { float r0, th0, wind, len; };
+  std::vector<Spur> spurs;
+  if (d.type == GalaxyType::Spiral && s.spurFrac > 1e-4f && (s.spurCount > 0 || s.spurAtR > 0.0f)) {
+    const float sector = TAU / (float)std::max(d.arms, 1);
+    spurs.reserve((size_t)std::max(s.spurCount, 0) + 3);
+    for (int i = 0; i < s.spurCount; ++i) {
+      const float u   = rng.uni();
+      const float r0  = R * (0.15f + 0.65f * u * std::sqrt(u));
+      const int   arm = (int)(rng.next() % (unsigned)std::max(d.arms, 1));
+      const float ws  = s.armWinding * rng.uni(0.30f, 0.60f);
+      const float len = s.spurLength * rng.uni(0.6f, 1.3f);
+      spurs.push_back({ r0, std::log(r0 / H + 0.01f) * s.armWinding + s.armPhase + (float)arm * sector, ws, len });
+    }
+    if (s.spurAtR > 0.0f) {
+      // Through the point asked for, where it is densest. Three shares of the stars,
+      // so the place it was asked for is somewhere and not a faint trace.
+      const float ws = s.armWinding * 0.45f, len = s.spurLength * 1.3f;
+      const Spur at{ s.spurAtR * std::exp(-0.35f * len), s.spurAtTheta - 0.35f * len * ws, ws, len };
+      for (int k = 0; k < 3; ++k) spurs.push_back(at);
     }
   }
 
@@ -280,6 +356,17 @@ void GenerateGalaxyStars(const GalaxyDesc& d, int starCount, std::vector<vec3>& 
         const Knot& kn = knots[rng.next() % knots.size()];
         x = kn.x + rng.gauss() * H * s.clusterSpread;
         y = kn.y + rng.gauss() * H * s.clusterSpread;
+        float rr0 = std::sqrt(x * x + y * y);
+        z = rng.gauss() * (s.thickness * R) * (1.0f + s.flare * rr0 / R);
+      }
+      else if (!spurs.empty() && rng.uni() < s.spurFrac) {
+        const Spur& sp = spurs[rng.next() % spurs.size()];
+        float t = rng.uni(); t *= std::sqrt(t);                // densest where it leaves the arm, thinning outward
+        const float r  = std::min(sp.r0 * std::exp(t * sp.len), R);
+        const float th = sp.th0 + t * sp.len * sp.wind;
+        const float wd = R * s.spurWidth * (0.6f + 0.8f * t);   // spreading as it runs out
+        x = r * std::cos(th) + rng.gauss() * wd;
+        y = r * std::sin(th) + rng.gauss() * wd;
         float rr0 = std::sqrt(x * x + y * y);
         z = rng.gauss() * (s.thickness * R) * (1.0f + s.flare * rr0 / R);
       } else {

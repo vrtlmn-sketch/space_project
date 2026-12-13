@@ -23,17 +23,19 @@
 // spin sense are both preserved, and Sol needs no change at all.
 #include "universeGen.h"
 #include <cmath>
+#include <cstdlib>
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 
 static const double LY = 63241.0;
 
-int main() {
+int main(int argc, char** argv) {
   GalaxyDesc d;
   d.seed        = 20260906u;
   d.type        = GalaxyType::Spiral;
   d.radius      = 3.161e9f;      // AU — 50 000 ly, the outer radius the old file had
-  d.arms        = 2;             // the Milky Way's two major arms
+  d.arms        = 4;             // two major arms (Scutum-Centaurus, Perseus) and two minor (Norma, Sagittarius)
   d.inclination = 0.0f;          // built flat; the rotation below is the only reorientation
   d.roll        = 0.0f;
 
@@ -44,10 +46,39 @@ int main() {
   // differential rotation smears it over about one galactic rotation if the
   // cloud is left simulating. The spiral arms have exactly the same property,
   // so this adds no fragility that was not already there.
-  s.barFrac    = 0.15f;
+  s.barFrac    = 0.10f;
   s.barLength  = 0.20f;          // ~10 000 ly half-length
   s.barWidth   = 0.30f;
   s.barAngle   = 0.44f;          // ~25 deg, roughly the real bar's angle to the Sun line
+  s.bulgeFrac  = 0.11f;
+
+  // A wide disc. The measured scale length (0.146) is right and LOOKS wrong:
+  // three quarters of the stars fell inside 18 500 ly, so the part that read
+  // as the galaxy ended there and the Sun, correctly placed at 26 000, sat
+  // outside it in the dark. Every picture of the Milky Way shows the Sun about
+  // half way out of a broad disc, and that is the one to match.
+  s.discScale    = (argc > 1) ? (float)std::atof(argv[1]) : 0.24f;
+  s.extendedFrac = 0.20f;
+
+  // Arms: two major and two minor, wound at about 12 degrees so they wrap the
+  // disc more than once, starting at the ends of the bar.
+  s.armMinor         = 2;
+  s.armMinorStrength = 0.45f;
+  s.armWinding       = 4.0f;     // pitch = atan(1/4.0) = 14 deg; tighter reads as rings
+  s.armStrength      = 0.62f;
+  s.armSpread        = 0.40f;
+  s.armsFromBar      = true;
+  s.armPhase         = s.barAngle - std::log(s.barLength / s.discScale + 0.01f) * s.armWinding;
+
+  // Spurs between the arms, and one through the Sun: the Orion Arm. The Sun is
+  // at (0, 0, +26 000 ly) from the centre in the file's frame, which is
+  // (0, +26 000 ly) in the generator's disc (see the mapping below).
+  s.spurCount   = 16;
+  s.spurFrac    = 0.15f;
+  s.spurLength  = 0.45f;
+  s.spurWidth   = 0.028f;
+  s.spurAtR     = (float)(26000.0 * LY);
+  s.spurAtTheta = 1.5707963f;
 
   const int N = 20000;
   std::vector<vec3> pos, vel;
@@ -61,7 +92,7 @@ int main() {
   if (!f) { std::perror("open"); return 1; }
   std::fprintf(f, "{\n \"name\": \"Milky Way (real scale) 20K\",\n");
   std::fprintf(f, " \"description\": \"Spiral galaxy at REAL scale: 50,000 ly disc radius in AU units "
-                  "(1 ly = 63241 AU). Barred SBbc with a bulge, from the in-program generator "
+                  "(1 ly = 63241 AU). Barred SBbc with a bulge, two major and two minor arms and spurs between them, from the in-program generator "
                   "(universeGen.cpp, seed %u). Centre it on Sagittarius A*; the Sun then sits inside "
                   "the disc at 26,000 ly. Flat rotation curve ~46 AU/yr. 20K particles.\",\n", d.seed);
   std::fprintf(f, " \"particleMass\": 1.0,\n \"particles\": [\n");
@@ -93,6 +124,10 @@ int main() {
   std::printf("  outer radius  %.0f ly\n", rmax / LY);
   std::printf("  rms radius    %.0f ly\n", std::sqrt(r2/N) / LY);
   std::printf("  rms height    %.0f ly\n", std::sqrt(z2/N) / LY);
+  { std::vector<double> rr; rr.reserve(N);
+    for (int i = 0; i < N; ++i) rr.push_back(std::sqrt((double)pos[(size_t)i].x*pos[(size_t)i].x + (double)pos[(size_t)i].y*pos[(size_t)i].y) / LY);
+    std::sort(rr.begin(), rr.end());
+    std::printf("  stars inside  50%% %.0f ly, 75%% %.0f ly, 90%% %.0f ly\n", rr[N/2], rr[N*3/4], rr[N*9/10]); }
   std::printf("  halo keys     haloVFlat %.3f  haloRCore %.0f\n",
               (double)s.vFlat, (double)(s.rCoreFrac * d.radius));
   return 0;

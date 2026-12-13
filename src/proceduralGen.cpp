@@ -503,6 +503,10 @@ void ProceduralGenWindow::randomize() {
     galShape.armStrength   = rf(0.35f, 1.0f);
     galShape.armSpread     = rf(0.15f, 0.8f);
     galShape.armWinding    = rf(0.8f, 4.5f);
+    galShape.armMinor      = (galArms >= 3 && chance(0.6f)) ? galArms / 2 : 0;
+    galShape.armMinorStrength = rf(0.25f, 0.6f);
+    galShape.spurCount     = ri(6, 40);
+    galShape.spurFrac      = chance(0.8f) ? rf(0.06f, 0.4f) : 0.0f;
     galShape.discScale     = rf(0.06f, 0.26f);
     galShape.extendedFrac  = rf(0.0f, 0.3f);
     galShape.thickness     = rf(0.01f, 0.07f);
@@ -809,6 +813,12 @@ void ProceduralGenWindow::draw() {
           changed |= ImGui::DragFloat("Strength##ga", &galShape.armStrength, 0.01f, 0.0f, 1.0f, "%.2f");
           changed |= ImGui::DragFloat("Spread##ga",   &galShape.armSpread,   0.01f, 0.05f, 1.5f, "%.2f");
           changed |= ImGui::DragFloat("Winding##ga",  &galShape.armWinding,  0.02f, 0.5f, 6.0f, "%.2f");
+          changed |= ImGui::DragInt("Minor Arms##ga", &galShape.armMinor, 0.1f, 0, 7);
+          ImGui::SetItemTooltip("How many of the arms are weaker ones.\nThe Milky Way: 4 arms, 2 of them minor.");
+          changed |= ImGui::DragFloat("Minor Strength##ga", &galShape.armMinorStrength, 0.01f, 0.0f, 1.0f, "%.2f");
+          changed |= ImGui::DragFloat("Spurs##ga", &galShape.spurFrac, 0.005f, 0.0f, 0.6f, "%.2f");
+          ImGui::SetItemTooltip("Share of the disc's stars in short arm pieces between the arms.");
+          changed |= ImGui::DragInt("Spur Count##ga", &galShape.spurCount, 0.3f, 0, 80);
           ImGui::TreePop();
         }
         if (ImGui::TreeNodeEx("Disc##galdisc", ImGuiTreeNodeFlags_DefaultOpen)) {

@@ -39,6 +39,21 @@ struct GalaxyShape {
   float armSpread{0.35f};      // arm gaussian width (radians)
   float armStrength{0.6f};     // chance an off-arm star is pulled onto an arm
   float armWinding{2.5f};      // log-spiral winding rate
+  // ── What makes a spiral more than N equal arms ─────────────────────────
+  // All off by default: with these at their defaults the generator draws the
+  // same stars it always did. The Milky Way is two major arms, two minor ones,
+  // wound at about 12 degrees, and the Sun sits in a spur between two of them;
+  // equal arms at one strength cannot say any of that.
+  int   armMinor{0};           // how many of the arms are minor ones (spread evenly among them)
+  float armMinorStrength{0.4f};// a minor arm's pull, x armStrength
+  float armPhase{0.0f};        // turns the whole arm pattern (radians)
+  bool  armsFromBar{false};    // no arm pattern inside the bar: the arms start at its ends
+  float spurFrac{0.0f};        // share of disc stars on spurs: short arm pieces between the arms
+  int   spurCount{0};
+  float spurLength{0.30f};     // how far one runs outward, in ln(radius)
+  float spurWidth{0.03f};      // its blur, x radius
+  float spurAtR{0.0f};         // one more spur, through this point of the disc (AU; 0 = none)
+  float spurAtTheta{0.0f};     //   and this angle (radians, before inclination and roll)
   float thickness{0.02f};      // disc half-height, ×radius
   float flare{0.5f};           // extra thickness toward the rim
   float clusterFrac{0.18f};    // stars bound into arm-tied knots

@@ -1066,6 +1066,38 @@ at RIGHT ANGLES to its own stellar disc, and never received the galaxy's
 inclination or roll either. Fixed; verified out-of-plane spread is now 6.7% of
 in-plane.
 
+## Spirals: a wide disc, major and minor arms, spurs (2026-12-13)
+
+The measured disc (scale length 0.146 of the radius) is right and LOOKED wrong:
+half the Milky Way's stars were inside 9.5 kly and three quarters inside 18.5,
+so the part that read as the galaxy ended there and the Sun, correctly placed
+at 26 kly, sat outside it in the dark. Every spiral read as a bright core with
+arms hanging off it. The disc is wide now (Milky Way 0.24: half inside 16.8
+kly; universe spirals 0.17 to 0.28), at the user's request.
+
+`GalaxyShape` gained, all OFF by default (the defaults draw the same stars as
+before, so a formation or tool that sets nothing is unchanged):
+
+- `armMinor` / `armMinorStrength`: how many arms are minor (spread evenly, so
+  4 arms with 2 minor alternate) and how much weaker their pull is.
+- `armPhase`, `armsFromBar`: turn the pattern; no arm pattern inside the bar,
+  and `GenerateUniverseGalaxies` sets the phase so the arms start at its ends.
+- `spurFrac` / `spurCount` / `spurLength` / `spurWidth`: short arm pieces that
+  leave an arm at a wider angle. Drawn before the star loop at a fixed count,
+  like the knots, so star i is still the same star at any count.
+  `spurAtR` / `spurAtTheta` put one through a chosen point: the Milky Way's
+  goes through the Sun (the Orion Arm).
+- Universe spirals roll these LAST from the galaxy's own stream, so its bulge,
+  bar and pitch are what they were. 30% are flocculent (weak arms, many
+  spurs); most with 3+ arms get two strong ones. Windings over 6 are pulled
+  back toward 4: tighter reads as rings once the disc is wide.
+- **Spurs must be wide and soft.** At 0.008 to 0.016 of the radius they drew as
+  bright straight dashes stencilled on the disc; 0.022 to 0.04 reads as arm.
+- `tools/make_formation.cpp` holds the Milky Way's recipe (4 arms, 2 minor,
+  winding 4.0, bar 0.10, bulge 0.11) and rewrites the baked formation. At
+  winding 4.7 (the real 12 degrees) the arms read as concentric rings.
+- This changed every universe spiral in every project, on purpose.
+
 ## A galaxy is held together by its HALO, not by its stars or a black hole
 
 The generator gives every galaxy a real flat rotation curve (46 AU/yr = 220
