@@ -19,7 +19,9 @@ layout (location = 6) in vec4 aExplicit;
 // at the star. w = its crowding then, packed as aHashPos.w is, plus 512 x
 // how scattered its neighbours are (0..63).
 layout (location = 7) in vec4 aDustA;
-layout (location = 9) in float aSpacing;  // how far apart the stars are around this one (the radius that holds one); 0 = not measured
+layout (location = 9) in vec3  aSpacing;  // x: how far apart the stars are around this one (the radius that holds one), 0 = not measured, as the dust takes it; y: how crowded its place is against a wide patch round it (a logarithm: above 0 in an arm, below in a gap); z: the spacing as the glow takes it, measured over the whole cloud
+uniform vec2  uHazeNear;           // x: how far the cloud's centre is from the camera; y: how much of its light a widened lobe nearer than that gets back (0 = none)
+uniform float uHazeArms;           // how far the glow's light is moved out of the gaps and into the arms (0 = not at all)
 layout (location = 8) in vec4 aDustB;
 uniform float uDustLive;
 uniform vec2  uDustShare;         // x: a dust puff is at least this many gaps between dust-carrying stars wide (0 = its set size), y: the most it may grow
@@ -96,6 +98,13 @@ uniform sampler2D uDustMap;      // this cloud's dust on screen, as density (ren
 uniform int       uDustMapOn;
 uniform vec2      uDustMapScale; // the part of the texture the map fills
 uniform float     uDustHide;
+// The glow pyramid (renderCloud): a lobe is drawn in the copy of the light
+// picture where it is a few pixels wide. x = that width (0 = off), y = how
+// many copies there are.
+uniform vec2      uPyr;
+uniform vec4      uPyrBase;      // xy: the light picture's size, zw: the whole texture's
+uniform vec4      uPyrRect[16];  // where copy k sits in the texture: [2k] lobes behind what is drawn there, [2k+1] lobes in front of it
+uniform sampler2D uPyrDepth;     // what is drawn in front, at the light picture's size
 uniform vec2  uHazeGap;          // x: how far apart this cloud's stars are (0 = none), y: strength
 uniform float uGlowJoin;         // Join Glow: the same copies, for the glow pass
 uniform int   uGrainCopy;        // Star Grain: which extra copy of the star points this draw is (0 = the stars)
@@ -229,12 +238,17 @@ uniform vec3  uStreakView;   // AU; zero = off
 uniform float uStreakMaxPx;  // longest sprite the driver will draw, buffer pixels
 flat out vec4  vStreak;      // xy = direction on screen (y up), z = half length, w = core radius; buffer pixels. z = 0: a plain sprite
 flat out float vStreakSize;  // the drawn sprite's side, buffer pixels
+flat out vec4  vPyrClip;     // glow pyramid: the part of the texture this lobe's copy of the picture fills (z = 0: none)
+flat out float vPyrSc;       // ... and how many pixels of the light picture one of that copy's stands for
 flat out float vLfSrcRad;  // the source's UNLENSED half-size, screen space; 0 = not lensed
 flat out vec2  vLfSrcS;    // where the source would be WITHOUT the lens, screen space
 flat out vec2  vLfCenterS; // where this sprite is actually drawn, screen space
 flat out float vLfHalfS;   // the drawn sprite's half-size, screen space
 flat out vec3  vLfHoleN;   // owner hole's unit direction, view space
 flat out vec3  vLfGeom;    // (delta, Dl, rs) of the hole that owns this image
+flat out vec2  vLfSinRange;   // sin of the angles from the hole between which this image can lie (fragments outside are dropped unworked)
+uniform int    uLfCull;
+uniform int    uViewCull;   // 1 = a star out of view is dropped before any of its work
 flat out float vLfBetaS;   // signed source angle at the sprite centre (+ direct, - secondary)
 
 // Volumetric dust (opt-in per cloud): the dust FIELD moved to dust_common.glsl
@@ -264,6 +278,7 @@ vec3 blackbody(float T) {
 
 // Where a sprite sits in the cloud's one shared pattern, and how its two
 // screen axes run through it (see the Filaments note in the dust pass).
+float gPyrThin = 0.0;
 void weaveBasis(vec3 idPos, float idScale, bool frozen, float ps) {
     vec3  hF   = idPos / idScale;
     vec3  ax   = frozen ? uWeaveAxis.xyz : uDustAxis;
@@ -296,12 +311,276 @@ void weaveBasis(vec3 idPos, float idScale, bool frozen, float ps) {
     vDustV = (w + ax * dot(ax, w) * sq) * 0.8;
 }
 
+// ── Bent images drawn as arcs ───────────────────────────────────────────────
+// A bent image is an arc: thin across, long round the hole. Drawn as a point
+// it is the SQUARE that holds the arc, and most pixels of that square are
+// thrown away one by one in the fragment shader, which costs nearly as much
+// as drawing them. So a soft pass with a lens up is drawn in two steps:
+//   uArcStage 1: the points as always, but a long bent image is not drawn.
+//                Everything this shader worked out for it is written to a list.
+//   uArcStage 2: one strip of triangles per entry of the list, following the
+//                arc. Each vertex reads the entry back and finds its own place.
+// The fragment shader is the same and is given the same values, so a pixel
+// that is drawn shows what it showed before; only pixels that would have been
+// thrown away are no longer asked.
+uniform ivec2 uTurn;         // soft layers in turns: (how many turns, which one this draw is); x <= 1 = every sprite
+uniform int  uArcStage;
+uniform int  uArcCap;        // entries the list can hold
+uniform float uArcMinPx;     // pixels a strip must leave out to be worth its cost
+uniform vec2 uArcVp;         // the viewport being drawn into, pixels
+layout (std430, binding = 10) buffer ArcList {
+  uint  arcVerts; uint arcCount; uint arcFirst; uint arcBase;   // the draw command of step 2: the count is filled in here
+  float arcData[];
+};
+noperspective out vec2 vPt;  // step 2: where in the sprite's square this vertex is
+out float gl_ClipDistance[8];
+vec4  gArcPos;
+float gArcSize;
+//@ARC_IO
+
+// The piece of the ray (from the hole, along d) that the source's shape covers:
+// (t1, t2), t2 < t1 = missed. The shape is what the fragment shader keeps of the
+// source: two circles of radius r, half_ either way along ax from the source's
+// middle (toS, from the hole), and the box between them. A plain disc has half_ 0.
+vec2 arcChord(vec2 d, vec2 toS, vec2 ax, float half_, float r) {
+  float lo = 1e30, hi = -1e30;
+  for (int i = 0; i < 2; ++i) {
+    vec2  C = toS + ax * (i == 0 ? half_ : -half_);
+    float b = dot(C, d);
+    float q = r * r - (dot(C, C) - b * b);
+    if (q >= 0.0) { float sq = sqrt(q); lo = min(lo, b - sq); hi = max(hi, b + sq); }
+  }
+  if (half_ > 0.0) {
+    vec2  px_ = vec2(-ax.y, ax.x);
+    vec2  o   = vec2(dot(-toS, ax), dot(-toS, px_));
+    vec2  dd  = vec2(dot(d, ax), dot(d, px_));
+    dd += vec2(dd.x >= 0.0 ? 1e-9 : -1e-9, dd.y >= 0.0 ? 1e-9 : -1e-9);
+    vec2  tA  = (vec2(-half_, -r) - o) / dd, tB = (vec2(half_, r) - o) / dd;
+    float tn  = max(min(tA.x, tB.x), min(tA.y, tB.y)), tf = min(max(tA.x, tB.x), max(tA.y, tB.y));
+    if (tf >= tn) { lo = min(lo, tn); hi = max(hi, tf); }
+  }
+  if (hi < 0.0) return vec2(1.0, -1.0);
+  return vec2(max(lo, 0.0), hi);
+}
+
+const int ARC_RAYS = 16;     // the strip has 2 * (ARC_RAYS + 1) vertices (renderedObject.cpp draws that many)
+
+// A bent image's place round the hole, on screen: the hole (Sh), the sprite's
+// middle (Sc), the source's shape, and the two lines from the hole the image
+// lies between (lo, hi: angles from the line to the sprite's middle).
+//   - The bending is along the line from the hole, and a line through the hole
+//     on the sky is a straight line through the hole on screen. So the image
+//     lies between the two lines from the hole that touch the source.
+//   - The source's shape is what the fragment shader keeps of it: a disc, or a
+//     disc squeezed one way (a glow lobe thin across a flat cloud, a dust puff
+//     drawn out into a rod), held as two circles and the box between them.
+struct ArcFrame { vec2 Sh, Sc, u, toS, ax; float lc, px, r, half_, lo, hi; bool ring, direct; };
+bool arcFrame(float sz, out ArcFrame f) {
+  float R  = vLfSrcRad, hs = vLfHalfS, fy = uProj[1][1];
+  vec3  n  = vLfHoleN;
+  if (!(R > 0.0 && hs > 0.0 && n.z < -0.05)) return false;
+  f.Sh = n.xy / -n.z * fy;
+  f.Sc = vLfCenterS;
+  vec2  toC = f.Sc - f.Sh;
+  f.lc = length(toC);
+  if (!(f.lc > 0.02 * hs)) return false;
+  f.toS = vLfSrcS - f.Sh;
+  float ls = length(f.toS);
+  f.direct = vLfBetaS >= 0.0;
+  f.u  = toC / f.lc;
+  f.px = 2.0 * hs / sz;                        // one pixel, in screen units
+  f.r = R; f.half_ = 0.0; f.ax = vec2(1.0, 0.0);
+  if (vDustStr.z > 1.0 && (uCloudPass == 0 || uCloudPass == 3)) {
+    vec2 e  = vec2(vDustStr.x, -vDustStr.y);   // the sprite's own y runs down
+    f.ax    = (uCloudPass == 0) ? vec2(-e.y, e.x) : e;   // a glow lobe is thin along e, a dust rod long along it
+    f.r     = R / vDustStr.z;
+    f.half_ = R - f.r;
+  }
+  f.r = f.r * 1.02 + 0.5 * f.px;
+  f.lo = 0.0; f.hi = 0.0; f.ring = false;
+  // the hole inside the source: the image runs all the way round
+  vec2  nearest = f.toS + f.ax * clamp(dot(-f.toS, f.ax), -f.half_, f.half_);
+  if (length(nearest) <= f.r * 1.03 || !(ls > 1e-7)) f.ring = true;
+  else {
+    vec2 us = f.toS / ls;
+    f.lo = 1e9; f.hi = -1e9;
+    for (int i = 0; i < 2; ++i) {
+      vec2  C   = f.toS + f.ax * (i == 0 ? f.half_ : -f.half_);
+      float phi = atan(us.x * C.y - us.y * C.x, dot(us, C));
+      float d   = asin(min(f.r / length(C), 1.0));
+      f.lo = min(f.lo, phi - d); f.hi = max(f.hi, phi + d);
+    }
+    float m = 1.5 * f.px / f.lc + 0.01;
+    f.lo -= m; f.hi += m;
+    // and no further round than the square reaches
+    if (f.lc > 1.45 * hs) { float sq = asin(1.45 * hs / f.lc) + m; f.lo = max(f.lo, -sq); f.hi = min(f.hi, sq); }
+    if (f.hi - f.lo >= 6.2) f.ring = true;
+    else if (!(f.hi > f.lo)) return false;
+  }
+  if (f.ring) { f.lo = -3.14159265; f.hi = 3.14159265; }
+  // a point at a set angle from the hole must still be in front of the camera
+  vec2 sr = vLfSinRange;
+  bool coneIn = sr.x > 0.0, coneOut = sr.y < 0.985;
+  if ((coneIn || coneOut) && acos(clamp(-n.z, -1.0, 1.0)) + (coneOut ? min(asin(clamp(sr.y, 0.0, 1.0)) * 1.003, 1.5) : asin(clamp(sr.x, 0.0, 1.0))) > 1.5) return false;
+  return true;
+}
+
+// How many pixels of the sprite's square a strip would leave out: the square,
+// less the part of it between the two lines and the two angles from the hole.
+// A strip costs a set amount whatever it saves, so only a sprite that leaves
+// out enough is drawn as one.
+float arcSaves(float sz, ArcFrame f) {
+  float hs = vLfHalfS, fy = uProj[1][1];
+  vec3  n  = vLfHoleN;
+  vec2  sr = vLfSinRange;
+  float dIn = max(f.lc - 1.42 * hs, 0.0), dOut = f.lc + 1.42 * hs;
+  if (sr.x > 0.0 || sr.y < 0.985) {
+    vec3  dP = normalize(vec3(f.Sc / fy, -1.0));
+    vec3  tv = dP - n * dot(dP, n);
+    vec3  T  = tv / max(length(tv), 1e-12);
+    if (sr.x > 0.0)   { float th = asin(clamp(sr.x, 0.0, 1.0)); vec3 dd = n * cos(th) + T * sin(th); dIn  = max(dIn,  length((dd.xy / -dd.z) * fy - f.Sh)); }
+    if (sr.y < 0.985) { float th = asin(clamp(sr.y, 0.0, 1.0)); vec3 dd = n * cos(th) + T * sin(th); dOut = min(dOut, length((dd.xy / -dd.z) * fy - f.Sh)); }
+  }
+  float area = 0.5 * (f.hi - f.lo) * max(dOut * dOut - dIn * dIn, 0.0);
+  return sz * sz * (1.0 - min(area / (4.0 * hs * hs), 1.0));
+}
+
+// Where vertex (ray k, inner or outer edge) of the strip sits, in units of the
+// sprite's half-size from its middle, y up. false = no outline could be made:
+// the whole square is drawn.
+//   - The rays are spread between the two lines from the hole (arcFrame).
+//   - Along a ray the source is a chord, and the image is the piece of the ray
+//     the map takes onto that chord: found with the map itself, between the
+//     two angles from the hole the whole image lies in (vLfSinRange).
+//   - Every vertex takes the widest of its own ray and the two beside it, and
+//     an outer vertex is pushed out by the sag of a straight edge, so the
+//     straight pieces between rays still hold the curve.
+// What reaches past the sprite's square is cut off by the clip planes set in
+// arcVertex, so the outline never has to follow the square.
+bool arcCorner(int k, bool outer, float sz, out vec2 P) {
+  ArcFrame f;
+  if (!arcFrame(sz, f)) return false;
+  float R  = vLfSrcRad, hs = vLfHalfS, fy = uProj[1][1];
+  vec2  sr = vLfSinRange;
+  vec3  n  = vLfHoleN;
+  float da     = (f.hi - f.lo) / float(ARC_RAYS);
+  float chordF = 1.004 / cos(0.5 * da);
+  bool  coneIn = sr.x > 0.0, coneOut = sr.y < 0.985;
+  float tA = asin(clamp(sr.x, 0.0, 1.0)), tB = asin(clamp(sr.y, 0.0, 1.0));
+  // this ray and the two beside it: on screen, and as directions on the sky round the hole
+  vec2 Dq[3]; vec3 Tq[3];
+  for (int j = 0; j < 3; ++j) {
+    int q = k + j - 1;
+    if (f.ring) q = (q + ARC_RAYS) % ARC_RAYS; else q = clamp(q, 0, ARC_RAYS);
+    float a  = f.lo + da * float(q);
+    float ca = cos(a), sa = sin(a);
+    Dq[j] = vec2(f.u.x * ca - f.u.y * sa, f.u.x * sa + f.u.y * ca);
+    vec3  dP = normalize(vec3((f.Sh + Dq[j] * f.lc) / fy, -1.0));
+    vec3  tv = dP - n * dot(dP, n);
+    Tq[j] = tv / max(length(tv), 1e-12);
+  }
+  float ak = f.lo + da * float(k);
+  float dist;
+  if (coneIn && coneOut) {
+    // the source's chord, over the three rays and over the places a chord is
+    // longest between rays: toward the middle of the source and of its circles
+    float t1 = 1e30, t2 = -1e30;
+    for (int j = 0; j < 3; ++j) {
+      vec2 ch = arcChord(f.direct ? Dq[j] : -Dq[j], f.toS, f.ax, f.half_, f.r);
+      if (ch.y >= ch.x) { t1 = min(t1, ch.x); t2 = max(t2, ch.y); }
+    }
+    for (int j = 0; j < 3; ++j) {
+      vec2  C  = f.toS + f.ax * (j == 0 ? 0.0 : (j == 1 ? f.half_ : -f.half_));
+      vec2  dS = C / max(length(C), 1e-12);
+      vec2  dI = f.direct ? dS : -dS;
+      float dA = abs(atan(f.u.x * dI.y - f.u.y * dI.x, dot(f.u, dI)) - ak);
+      dA = min(dA, 6.2831853 - dA);
+      if (dA <= da) {
+        vec2 ch = arcChord(dS, f.toS, f.ax, f.half_, f.r);
+        if (ch.y >= ch.x) { t1 = min(t1, ch.x); t2 = max(t2, ch.y); }
+      }
+      if (f.half_ <= 0.0) break;
+    }
+    vec2  dS = f.direct ? Dq[1] : -Dq[1];
+    if (t2 < t1) { t1 = dot(f.toS, dS); t2 = t1; }
+    float mg = 0.06 * (t2 - t1) + 0.02 * R + f.px;
+    // a direct image keeps the source's order along the ray, a second image turns it round
+    float tt = (outer == f.direct) ? (t2 + mg) : max(t1 - mg, 0.0);
+    vec3  d1 = normalize(vec3((f.Sh + dS * tt) / fy, -1.0));
+    float bb = asin(min(length(d1 - n * dot(d1, n)), 1.0));
+    float want = f.direct ? bb : -bb;
+    float a = tA, b = tB;
+    for (int i = 0; i < 9; ++i) { float m = 0.5 * (a + b); if (lfBeta(m, vLfGeom.x, vLfGeom.y, vLfGeom.z) > want) b = m; else a = m; }
+    float th = outer ? min(b * 1.003, 1.5) : a * 0.997;
+    float ct = cos(th), st = sin(th);
+    dist = outer ? 0.0 : 1e30;
+    for (int j = 0; j < 3; ++j) {
+      vec3  dd = n * ct + Tq[j] * st;
+      float sd = length((dd.xy / -dd.z) * fy - f.Sh);
+      dist = outer ? max(dist, sd) : min(dist, sd);
+    }
+  } else {
+    // one of the two angles is not known: that side is left to the square
+    float dIn = max(f.lc - 1.45 * hs, 0.0), dOut = f.lc + 1.45 * hs;
+    if (coneIn) {
+      float th = tA * 0.997, ct = cos(th), st = sin(th);
+      float sdm = 1e30;
+      for (int j = 0; j < 3; ++j) { vec3 dd = n * ct + Tq[j] * st; sdm = min(sdm, length((dd.xy / -dd.z) * fy - f.Sh)); }
+      dIn = max(dIn, sdm);
+    }
+    if (coneOut) {
+      float th = min(tB * 1.003, 1.5), ct = cos(th), st = sin(th);
+      float sdm = 0.0;
+      for (int j = 0; j < 3; ++j) { vec3 dd = n * ct + Tq[j] * st; sdm = max(sdm, length((dd.xy / -dd.z) * fy - f.Sh)); }
+      dOut = min(dOut, sdm);
+    }
+    dOut = max(dOut, dIn);
+    dist = outer ? dOut : dIn;
+  }
+  if (outer) dist *= chordF;
+  P = (f.Sh + Dq[1] * dist - f.Sc) / hs;
+  return true;
+}
+
+void arcVertex() {
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  gl_PointSize = 0.0;
+  vPt = vec2(0.0);
+  for (int i = 0; i < 8; ++i) gl_ClipDistance[i] = 1.0;
+  if (gl_InstanceID >= uArcCap) return;
+  arcLoad(gl_InstanceID);
+  vec4  c  = gArcPos;
+  float sz = gArcSize;
+  vec2  P;
+  if (!arcCorner(gl_VertexID >> 1, (gl_VertexID & 1) == 1, sz, P)) {
+    int q = min(gl_VertexID, 3);
+    P = vec2((q & 1) == 0 ? -1.0 : 1.0, (q & 2) == 0 ? -1.0 : 1.0);
+  }
+  gl_Position = vec4(c.xy + P * (vec2(sz) / uArcVp) * c.w, c.z, c.w);
+  vPt = vec2(0.5 + 0.5 * P.x, 0.5 - 0.5 * P.y);
+  // cut to the sprite's own square, and to its copy of the picture in the glow pyramid
+  gl_ClipDistance[0] = 1.0 + P.x; gl_ClipDistance[1] = 1.0 - P.x;
+  gl_ClipDistance[2] = 1.0 + P.y; gl_ClipDistance[3] = 1.0 - P.y;
+  if (vPyrClip.z > 0.0) {
+    vec2 hv = 0.5 * uArcVp;
+    gl_ClipDistance[4] = gl_Position.x * hv.x + gl_Position.w * (hv.x - vPyrClip.x);
+    gl_ClipDistance[5] = gl_Position.w * (vPyrClip.z - hv.x) - gl_Position.x * hv.x;
+    gl_ClipDistance[6] = gl_Position.y * hv.y + gl_Position.w * (hv.y - vPyrClip.y);
+    gl_ClipDistance[7] = gl_Position.w * (vPyrClip.w - hv.y) - gl_Position.y * hv.y;
+  }
+}
+
 void main() {
-  vStreak = vec4(0.0); vStreakSize = 0.0;
+  if (uArcStage == 2) { arcVertex(); return; }
+  vPt = vec2(0.0);
+  for (int i = 0; i < 8; ++i) gl_ClipDistance[i] = 1.0;
+  // Soft layers in turns (renderedObject.cpp): this draw is one turn's share of the sprites.
+  if (uTurn.x > 1 && (gl_VertexID % uTurn.x) != uTurn.y) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
+  vStreak = vec4(0.0); vStreakSize = 0.0; vPyrClip = vec4(0.0); vPyrSc = 1.0;
   loadPerObject();
   vPointDim = bPointDim;
   vLfSrcRad = 0.0; vLfSrcS = vec2(0.0); vLfCenterS = vec2(0.0); vLfHalfS = 0.0;
-  vLfHoleN  = vec3(0.0, 0.0, -1.0); vLfGeom = vec3(0.0); vLfBetaS = 0.0;
+  vLfHoleN  = vec3(0.0, 0.0, -1.0); vLfGeom = vec3(0.0); vLfBetaS = 0.0; vLfSinRange = vec2(0.0, 1e30);
   // Camera-relative position (double-precise from the CPU) — no huge-number cancel.
   // Starfield chunks arrive ALREADY camera-relative (the big subtraction was
   // done in double on the CPU), so they must not be offset again.
@@ -393,6 +672,15 @@ void main() {
   // the hole gets half the bend, one behind gets all of it, continuously.
   // Only the DIRECT image is drawn.
   float lfSrcRad = 0.0;      // the sprite's UNLENSED angular radius (0 = not lensed)
+  // A star behind the camera, or further off screen than the largest sprite
+  // reaches (a whole view height, the widest bulge lobe), draws nothing, and
+  // none of the work below is done for it. Not with a lens: it moves images.
+  if (uViewCull != 0 && uLfCount <= 0 &&
+      (gl_Position.w <= 0.0 || any(greaterThan(abs(gl_Position.xy), vec2(2.0 * gl_Position.w))))) {
+    gl_Position  = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    return;
+  }
   {
     vec4 lensed = gl_Position;
     if (!lfPlace(lensed, offset, uProj[0][0], uProj[1][1])) {
@@ -877,11 +1165,11 @@ void main() {
       // at least as wide as the gap to the next star that carries dust (all
       // of them along an arm's edge, the pattern's share elsewhere), with the
       // same dust over the larger area. Where stars are close nothing changes.
-      if (frozen && uDustShare.x > 0.0 && aSpacing > 0.0) {
+      if (frozen && uDustShare.x > 0.0 && aSpacing.x > 0.0) {
         float thrG  = 0.85 - clamp(uDustCoverage, 0.0, 1.0) * 0.7;
         float fracG = clamp(1.0 / (1.0 + exp(1.7 * (thrG - 0.45) / 0.13)), 0.03, 1.0);   // about the share of stars the pattern gives dust to
         float frac  = mix(1.0, fracG, clamp((laneW - laneE) / max(0.5 * laneW, 1e-4), 0.0, 1.0));
-        float need  = 2.0 * uDustShare.x * aSpacing / sqrt(frac) * uProj[1][1] / gl_Position.w * (uViewportH * 0.5) * ps;
+        float need  = 2.0 * uDustShare.x * aSpacing.x / sqrt(frac) * uProj[1][1] / gl_Position.w * (uViewportH * 0.5) * ps;
         float g     = clamp(min(need, 0.25 * uViewportH * ps) / gl_PointSize, 1.0, max(uDustShare.y, 1.0));
         if (uDustCopy > 0) vDust *= 1.0 - smoothstep(1.15, 1.8, g);   // a widened puff reaches its neighbours itself: no copies to join them
         gl_PointSize *= g;
@@ -993,8 +1281,8 @@ void main() {
       // light over the larger area. In a flat cloud it grows in the cloud's
       // plane only: as thick as it was, or as the cloud is flat, whichever is
       // more, or the thin edge of a disc would swell into a halo.
-      if (uHazeLocal > 0.0 && aSpacing > 0.0 && uExplicit == 0 && gl_Position.w > 1e-20) {
-        float need = 2.0 * uHazeLocal * aSpacing * uProj[1][1] / gl_Position.w * (uViewportH * 0.5) * ps;
+      if (uHazeLocal > 0.0 && aSpacing.z > 0.0 && uExplicit == 0 && gl_Position.w > 1e-20) {
+        float need = 2.0 * uHazeLocal * aSpacing.z * uProj[1][1] / gl_Position.w * (uViewportH * 0.5) * ps;
         need = min(need, min(8.0 * sz, 0.25 * uViewportH * ps));
         if (need > sz) {
           float flatK = max(sz / need, uWeaveAxis.w);
@@ -1004,10 +1292,25 @@ void main() {
           float t2 = clamp(dot(ts, ts), 0.0, 1.0);
           float f  = sqrt(flatK * flatK * t2 + (1.0 - t2));     // its height on screen, against its width
           vUnresGain *= (sz * sz) / (need * need * f);
+          // The side of a cloud nearest the camera had stars and no glow: its
+          // lobes are spread over far more of the screen than the far side's
+          // and each was dimmed by all it had grown. A lobe nearer than the
+          // cloud's centre gets light back as the square of how much nearer
+          // it is, and never more than the widening took, so no lobe is
+          // brighter to the pixel than one that was not widened.
+          if (uHazeNear.y > 0.0) {
+            float nb = uHazeNear.x / max(gl_Position.w, 1e-20);
+            vUnresGain *= mix(1.0, clamp(nb * nb, 1.0, (need * need * f) / (sz * sz)), uHazeNear.y);
+          }
           if (f < 0.999 && t2 > 1e-8) { ts = normalize(ts); vDustStr = vec3(ts.x, -ts.y, 1.0 / f); }
           sz = need;
         }
       }
+      // Smooth is not spread out. A lobe in a crowded place (an arm, a bar)
+      // is brighter and one in a gap dimmer, by how the stars around it
+      // stand against the average of their own ring round the centre: the
+      // ring's light is the same, moved out of the gaps and into the arms.
+      if (uHazeArms != 0.0 && aSpacing.z > 0.0 && uExplicit == 0) vUnresGain *= exp(uHazeArms * aSpacing.y);
     }
     if (uChunkScreenPx > 0.0) sz = min(sz, max(uChunkScreenPx, 1.0));
     gl_PointSize = sz;
@@ -1081,6 +1384,7 @@ void main() {
     // the tuned ratio (1, see main.cpp), so the lens looks the same at any
     // resolution and any supersampling.
     float lfTune  = (uLfTuneScale > 0.0) ? uLfTuneScale / max(ps, 1e-3) : 1.0;
+    gPyrThin      = gl_PointSize * min(abs(gLfMuR), 1.0);   // how thin the bent image is across its arc, pixels
     float halfS   = gl_PointSize / max(uViewportH, 1.0) * lfTune;   // UNLENSED half-size, screen space
     float srcAng  = halfS / max(uProj[1][1], 1e-6);         // ... as an angle
     // FINITE-SOURCE LIMIT. The tangential magnification theta/beta diverges as a
@@ -1201,6 +1505,49 @@ void main() {
             if (grown <= halfA * 1.0001) break;      // at the budget: cannot grow further
             halfA = grown;
         }
+    }
+    // Most of a bent image's square is empty: the image is an arc, thin across
+    // and long around the hole. Every pixel of it lies between two angles from
+    // the hole, those at which the map leaves the source's disc, so a pixel
+    // outside them is dropped before the map is worked out for it (cloudFrag).
+    // The edges are found with the map itself and then checked outward: if the
+    // map turns back anywhere before the square ends, nothing is dropped.
+    if (uLfCull != 0 && uLfCount == 1 && halfA * uProj[1][1] * max(uViewportH, 1.0) / lfTune > 12.0) {
+      float mB  = 1.25 * srcUse + 4e-6;
+      float rch = 1.45 * halfA;
+      float mHi = mB, mLo = mB;
+      // A source the fragment shader keeps only part of (a glow lobe thin
+      // across a flat cloud, a dust puff drawn out into a rod) reaches less
+      // far toward the hole and away from it than its disc does: two circles
+      // and what lies between them, measured from the hole.
+      if (uLfCull != 2 && vDustStr.z > 1.0 && (uCloudPass == 0 || uCloudPass == 3) && gLfHoleN.z < -0.05) {
+        vec2  e   = vec2(vDustStr.x, -vDustStr.y);            // the sprite's own y runs down
+        vec2  ax  = (uCloudPass == 0) ? vec2(-e.y, e.x) : e;
+        float rr  = srcUse / vDustStr.z, hf = srcUse - rr;
+        vec2  toS = gLfSrcS / uProj[1][1] - gLfHoleN.xy / -gLfHoleN.z;
+        float ls  = length(toS);
+        float far = max(length(toS + ax * hf), length(toS - ax * hf)) + rr - ls;
+        float nr  = ls - max(length(toS + ax * clamp(dot(-toS, ax), -hf, hf)) - rr, 0.0);
+        float mf  = 1.25 * clamp(far, 0.0, srcUse) + 4e-6, mn = 1.25 * clamp(nr, 0.0, srcUse) + 4e-6;
+        if (gLfBetaS >= 0.0) { mHi = mf; mLo = mn; } else { mHi = mn; mLo = mf; }
+      }
+      float hiW = gLfBetaS + mHi, loW = gLfBetaS - mLo;
+      float t1  = gLfThetaS + rch;
+      if (t1 < 1.4 && lfBeta(t1, gLfGeom.x, gLfGeom.y, gLfGeom.z) > hiW) {
+        float a = gLfThetaS, b = t1;
+        for (int i = 0; i < 10; ++i) { float m = 0.5 * (a + b); if (lfBeta(m, gLfGeom.x, gLfGeom.y, gLfGeom.z) > hiW) b = m; else a = m; }
+        bool ok = true;
+        for (int k = 1; k <= 3; ++k) if (!(lfBeta(mix(b, t1, 0.25 * float(k)), gLfGeom.x, gLfGeom.y, gLfGeom.z) > hiW)) ok = false;
+        if (ok) vLfSinRange.y = sin(b) * 1.0005 + 1e-7;
+      }
+      float t2 = max(gLfThetaS - rch, 1e-6);
+      if (gLfThetaS < 1.4 && t2 < gLfThetaS && lfBeta(t2, gLfGeom.x, gLfGeom.y, gLfGeom.z) < loW) {
+        float a = t2, b = gLfThetaS;
+        for (int i = 0; i < 10; ++i) { float m = 0.5 * (a + b); if (lfBeta(m, gLfGeom.x, gLfGeom.y, gLfGeom.z) < loW) a = m; else b = m; }
+        bool ok = true;
+        for (int k = 1; k <= 3; ++k) if (!(lfBeta(mix(t2, a, 0.25 * float(k)), gLfGeom.x, gLfGeom.y, gLfGeom.z) < loW)) ok = false;
+        if (ok) vLfSinRange.x = sin(a) * 0.9995 - 1e-7;
+      }
     }
     gl_PointSize   = halfA * uProj[1][1] * max(uViewportH, 1.0) / lfTune;
     halfS          = srcUse * uProj[1][1];                   // what the frag clips against
@@ -1325,6 +1672,36 @@ void main() {
   } else if (uDustCopy > 0 && uCloudPass == 0) {
     gl_PointSize = 0.0;
   }
+  // The glow pyramid: this lobe goes to the copy of the picture where it is
+  // uPyr.x to twice that many pixels wide. The split is a little different
+  // for every star, so no line where lobes change copy crosses the cloud.
+  if (uPyr.x > 0.0 && uCloudPass == 0 && gl_PointSize > 0.0) {
+    float sz  = gl_PointSize;
+    vec2  px0 = (gl_Position.xy / gl_Position.w * 0.5 + 0.5) * uPyrBase.xy;
+    if (gl_Position.w <= 0.0 || any(lessThan(px0 + 0.5 * sz, vec2(0.0))) || any(greaterThan(px0 - 0.5 * sz, uPyrBase.xy))) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;
+    } else {
+      vPyrClip   = vec4(0.0, 0.0, uPyrBase.xy);
+      float thin = ((gPyrThin > 0.0) ? min(gPyrThin, sz) : sz) / max(vDustStr.z, 1.0);       // a lobe squeezed across a flat cloud's plane: by its thin side
+      int   k    = clamp(int(floor(log2(max(thin, 1e-6) / uPyr.x) + 0.5 * (hash11(float(bVertexId) * 4.3 + 2.9) - 0.5))), 0, int(uPyr.y));
+      if (k > 0) {
+        float zs = clamp(gl_Position.z / gl_Position.w, 0.0, 1.0);
+        vec2  lo = vec2(0.5), hi = uPyrBase.xy - 0.5;
+        float zo = textureLod(uPyrDepth, clamp(px0, lo, hi) / uPyrBase.zw, 0.0).r;
+        zo = max(zo, textureLod(uPyrDepth, clamp(px0 + vec2( 0.3,  0.3) * sz, lo, hi) / uPyrBase.zw, 0.0).r);
+        zo = max(zo, textureLod(uPyrDepth, clamp(px0 + vec2(-0.3,  0.3) * sz, lo, hi) / uPyrBase.zw, 0.0).r);
+        zo = max(zo, textureLod(uPyrDepth, clamp(px0 + vec2( 0.3, -0.3) * sz, lo, hi) / uPyrBase.zw, 0.0).r);
+        zo = max(zo, textureLod(uPyrDepth, clamp(px0 + vec2(-0.3, -0.3) * sz, lo, hi) / uPyrBase.zw, 0.0).r);
+        vec4  r  = uPyrRect[2 * (k - 1) + ((zo > 0.0 && zs >= zo) ? 1 : 0)];
+        float sc = exp2(-float(k));
+        px0          = r.xy + px0 * sc;
+        gl_PointSize = sz * sc;
+        vPyrClip     = vec4(r.xy, r.xy + r.zw);
+        vPyrSc       = 1.0 / sc;
+      }
+      gl_Position.xy = (px0 / uPyrBase.zw * 2.0 - 1.0) * gl_Position.w;
+    }
+  }
   if (uArmLight > 0.0 && uExplicit == 0) {
     // The light of an arm sits past the lane on its inner flank, not on it:
     // the flank keeps less of the lift and the body beyond it gets more.
@@ -1346,5 +1723,13 @@ void main() {
     if (uDustMapOn == 2) dd = -log(max(dd, 1e-5)) / max(uDustStrength * uDustDepth, 1e-6);
     if (!(uFrontSel == 2 && knot <= 0.0))
       vDistGain *= mix(1.0, exp(-uDustHide * dd), 1.0 - uDustAxisQ);
+  }
+  // A long bent image goes to the list and is drawn as a strip afterwards.
+  if (uArcStage == 1 && vLfSrcRad > 0.0 && gl_PointSize * gl_PointSize > uArcMinPx && gl_Position.w > 0.0) {
+    ArcFrame f;
+    if (arcFrame(gl_PointSize, f) && arcSaves(gl_PointSize, f) > uArcMinPx) {
+      int slot = int(atomicAdd(arcCount, 1u));
+      if (slot < uArcCap) { arcStore(slot); gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; }
+    }
   }
 }

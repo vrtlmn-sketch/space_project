@@ -23,6 +23,10 @@ uniform float uChroma;        // chromatic tint toward the tips (0 = white)
 // everywhere: toward the edges of the frame the spikes turn a little and the
 // ones lying across the radius come out shorter. 0 = the same cross everywhere.
 uniform float uEdgeVary;
+// What each tap counts for: its falloff with distance and its tint toward the
+// tip. They are the same for every pixel of a pass, so they are worked out
+// once on the CPU (RunPostProcess) and not at every tap of every pixel.
+uniform vec3  uTapW[16];
 
 const float TWO_PI = 6.28318530718;
 
@@ -39,18 +43,14 @@ void main() {
     float across = 1.0 - abs(dot(normalize(dir), rad));
     reach     = 1.0 - 0.55 * uEdgeVary * r2 * across;
   }
+  // Tap i lies i strides along the spike (same sense as the old gather).
+  // Chromatic tips: a subtle spectral shift growing toward the far end. Each
+  // pass tints by its own share of the distance; the product over the three
+  // passes approximates the tint at the total distance (uTapW).
+  vec2 stepUV = dir * uTexel * (uStride * reach);
   for (int i = 0; i < 16; i++) {
     if (i >= uTaps) break;
-    float D = float(i) * uStride;                     // distance this tap adds
-    float w = exp(-uDecayPerTexel * D);
-    vec3 s = texture(uTexture, vUV + dir * uTexel * (D * reach)).rgb;   // same sense as the old gather
-    // Chromatic tips: a subtle spectral shift growing toward the far end. Each
-    // pass tints by its own share of the distance; the product over the three
-    // passes approximates the tint at the total distance.
-    float t = clamp(D / max(uLength, 1.0), 0.0, 1.0);
-    vec3 spec = 0.5 + 0.5 * cos(TWO_PI * (t + vec3(0.0, 0.33, 0.67)));
-    s *= mix(vec3(1.0), spec, uChroma * t);
-    acc += s * w;
+    acc += texture(uTexture, vUV + stepUV * float(i)).rgb * uTapW[i];
   }
   FragColor = vec4(acc, 1.0);
 }

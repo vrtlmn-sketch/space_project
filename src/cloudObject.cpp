@@ -512,13 +512,19 @@ int CloudObject::PaceSim(std::vector<std::unique_ptr<CloudObject>>& clouds, Rend
   }
   if (wanted <= 0) return wanted;
   static const int forceK = []{ const char* e = std::getenv("SIM_SLICES"); return e ? std::atoi(e) : 0; }();   // a set number of parts, for a test
+  // While the camera moves the view comes first: the simulation gets a
+  // smaller share of the frame (SIM_BUDGET_MOVE ms, default 5; 0 = the same
+  // share as with the camera still), so it advances more slowly while you fly
+  // and the flight stays smooth.
+  static const double moveMs = []{ const char* e = std::getenv("SIM_BUDGET_MOVE"); return e ? std::max(0.0, std::atof(e)) : 5.0; }();
+  const double budget = (renderer.camMoving && moveMs > 0.0) ? std::min(p.budgetMs, moveMs) : p.budgetMs;
   if (forceK <= 0) {
     if (p.costSubMs <= 0.0) return 1;                          // not timed yet: one step, and it is timed
     const double step = p.costSubMs * (double)M;
-    if (step <= p.budgetMs) return std::clamp((int)(p.budgetMs / step), 1, wanted);
+    if (step <= budget) return std::clamp((int)(budget / step), 1, wanted);
   }
   if (GroupCloudsByFrame(sim).size() != 1) return 1;           // parts need one tree kept between frames
-  p.K      = (forceK > 0) ? forceK : std::clamp((int)std::ceil(p.costSubMs / p.budgetMs), 1, 64);
+  p.K      = (forceK > 0) ? forceK : std::clamp((int)std::ceil(p.costSubMs / budget), 1, 64);
   p.Mframe = M;
   p.units  = M * p.K;
   p.unit   = 0;
@@ -950,6 +956,7 @@ void CloudObject::stripDarkMatter() {
 namespace {
 struct GalaxyPrepData {
   std::vector<CloudParticle>   pts;
+  std::vector<float>           uv, rim;       // the positions as the draw holds them, and the rim bake of them
   RenderedObject::IdentityPrep id;
 };
 struct GalaxyPrepSlot {
@@ -976,6 +983,9 @@ GalaxyPrepData prepareGalaxy(GalaxyDesc d, int count) {
   for (size_t i = 0; i < pos.size(); ++i)
     out.pts.push_back(CloudParticle{pos[i], vel[i], vec3{0,0,0}, 1.0f});
   if (!out.pts.empty()) RenderedObject::PrepareIdentity(out.pts, out.id);
+  out.uv.reserve(out.pts.size() * 3);
+  for (const CloudParticle& p : out.pts) { out.uv.push_back(p.position.x); out.uv.push_back(p.position.y); out.uv.push_back(p.position.z); }
+  if (out.pts.size() >= 16) RenderedObject::RimTargets(out.uv, out.rim);
   return out;
 }
 bool prepDone(GalaxyPrepSlot& s) {
@@ -1030,7 +1040,8 @@ void CloudObject::materializeGalaxy() {
     if (!have) prep = prepareGalaxy(ro.galaxyDesc, std::max(ro.galaxyFullStars, 1));
     if (std::getenv("PREP_DEBUG")) std::fprintf(stderr, "[prep] %s made real, %s\n", name.c_str(), have ? "from the worker" : "made here");
     if (prep.pts.empty()) { simulatePhysics = false; return; }
-    ro.LoadCloudFromFormation(prep.pts);
+    ro.preparedRim = std::move(prep.rim);
+    ro.LoadCloudPrepared(std::move(prep.pts), std::move(prep.uv));
     ro.prepared = std::move(prep.id);
   } else {
     ro.cloudGpuDirty = true;
@@ -1423,6 +1434,16 @@ void CloudObject::Update(Renderer& renderer, const std::vector<PhysicsObjectStru
     renderedObject.uploadParticleSizeSpread(particleSizeSpread);
     renderedObject.farFreezable = keyframes.empty() && uniClusterKey < 0;
     renderedObject.cardOk = renderedObject.farFreezable && uniIndex >= 0 && renderMode == 0;
+    // A cluster inside a galaxy is a small cloud of thousands of wide glow
+    // lobes: a few in view cost more than the galaxy they are in. One that
+    // stands still is drawn once and shown as a card (CLUSTER_CARDS=0 = off).
+    if (uniClusterKey >= 0) {
+      static const bool clusterCards = []{ const char* e = std::getenv("CLUSTER_CARDS"); return !e || std::atoi(e) != 0; }();
+      renderedObject.cardSplit = true;
+      renderedObject.cardOk = clusterCards && renderMode == 0 && keyframes.empty() && !simulatePhysics &&
+                              position.x == cardPosLast.x && position.y == cardPosLast.y && position.z == cardPosLast.z;
+      cardPosLast = position;
+    }
     if (renderer.TryFarGalaxy(renderedObject)) return;
     const int card = renderer.GalaxyCardState(renderedObject);
     if (card == 1) return;
@@ -1432,7 +1453,7 @@ void CloudObject::Update(Renderer& renderer, const std::vector<PhysicsObjectStru
     renderedObject.uploadParticleSizeSpread(particleSizeSpread);
     renderer.UploadCloudLook(renderedObject);
     if (card == 2) renderer.GalaxyCardBake(renderedObject);
-    else           renderer.Draw(renderedObject);
+    else { gCloudPointsOnly = card == 3; renderer.Draw(renderedObject); gCloudPointsOnly = false; }
     return;
   }
 
@@ -1703,6 +1724,18 @@ void CloudObject::boundsEstimate(dvec3& center, double& radius) const {
   size_t n = buf.size() / 3;
   if (n == 0) { center = renderedObject.coordinates; radius = 1.0; return; }
 
+  // Two passes over every point, and asked for several times a frame (scene
+  // scale, overlays, the scene list): the answer is kept until the points
+  // change.
+  const bool keep = !renderedObject.cloudGpuDirty;
+  if (keep && boundsKeptVersion == renderedObject.positionsVersion && boundsKeptN == n) {
+    center = dvec3{ boundsKept[0] + renderedObject.coordinates.x,
+                    boundsKept[1] + renderedObject.coordinates.y,
+                    boundsKept[2] + renderedObject.coordinates.z };
+    radius = boundsKept[3];
+    return;
+  }
+
   double cx = 0, cy = 0, cz = 0;
   for (size_t i = 0; i < n; ++i) {
     cx += buf[i*3]; cy += buf[i*3+1]; cz += buf[i*3+2];
@@ -1721,6 +1754,10 @@ void CloudObject::boundsEstimate(dvec3& center, double& radius) const {
                   cy + renderedObject.coordinates.y,
                   cz + renderedObject.coordinates.z };
   radius = std::max(2.0 * rms, 0.1);
+  if (keep) {
+    boundsKept[0] = cx; boundsKept[1] = cy; boundsKept[2] = cz; boundsKept[3] = radius;
+    boundsKeptVersion = renderedObject.positionsVersion; boundsKeptN = n;
+  }
 }
 
 bool CloudObject::gravitySource(vec3& comWorld, float& totalMass) const {

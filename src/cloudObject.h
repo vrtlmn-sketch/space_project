@@ -133,6 +133,7 @@ public:
   // from the seed whenever its galaxy is near.
   int uniClusterGal{-1};
   int uniClusterKey{-1};
+  dvec3 cardPosLast{};        // where it was drawn last frame: a cluster that moves gets no card
   // The temperature it is drawn with: a universe galaxy that has not been
   // given one takes its seeded colour, by the same amount as its seeded look.
   // Nothing about this galaxy has changed since it went into a kept far field
@@ -249,6 +250,9 @@ public:
   // camera, so it must be absolute: returning cloud-LOCAL coordinates (as this
   // once did) sends Locate to the origin for anything not sitting there.
   void boundsEstimate(dvec3& center, double& radius) const;
+  mutable double   boundsKept[4]{0, 0, 0, 0};    // boundsEstimate's last answer for a particle cloud: centroid (local) and radius
+  mutable unsigned boundsKeptVersion{0};         // the renderedObject.positionsVersion it was worked out at (0 = none)
+  mutable size_t   boundsKeptN{0};
 
   // World-space centre of mass + total mass of the particles. Returns false if
   // the cloud is empty. Lets the cloud pull back on the big bodies (one COM

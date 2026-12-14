@@ -6,6 +6,7 @@ uniform sampler2D uScene;        // HDR raytracer output
 uniform sampler2D uBloom;        // blurred bright pass
 uniform sampler2D uSpike;        // diffraction-spike streaks
 uniform sampler2D uDustDens;     // screen-space dust density (sharp: wisp texture)
+uniform vec4      uDensK;        // the part of uDustDens in use: xy = its share of the texture, zw = the last texel centre in it
 uniform float     uEdgeLight;    // thin rim-light strength (0 = off)
 uniform vec3      uEdgeVol;      // x > 0: dust is lit as a body, not only along its outline; y = how far the light is followed (texels), z = how fast it dies inside the dust
 uniform vec2      uTexelD;       // texel of the density/bloom maps
@@ -42,11 +43,29 @@ float ppHash(vec3 p) {
   p += dot(p, p.zyx + 31.32);
   return fract((p.x + p.y) * p.z);
 }
+// The light of the frame is read at many points for every pixel (fringing,
+// edge softness, point softness), and each read used to be three lookups:
+// scene, bloom, spikes. They are added up once into one texture first
+// (Renderer::RunPostProcess), so a read is one lookup, or two when the
+// spikes are kept apart (uCombined 1).
+uniform sampler2D uLight;
+uniform int       uCombined;     // 0 = three lookups, as before; 1 = scene + bloom in uLight; 2 = spikes in it too
 vec3 ppLight(vec2 uv) {
+  if (uCombined == 2) return texture(uLight, uv).rgb;
+  if (uCombined == 1) {
+    vec3 lc = texture(uLight, uv).rgb;
+    if (uSpikeStrength > 0.0) lc += texture(uSpike, uv).rgb * uSpikeStrength;
+    return lc;
+  }
   vec3 l = texture(uScene, uv).rgb + texture(uBloom, uv).rgb * uBloomStrength;
   if (uSpikeStrength > 0.0) l += texture(uSpike, uv).rgb * uSpikeStrength;
   return l;
 }
+
+// The dust map at a place in the view. It is drawn into a corner of its
+// texture while the camera moves; with the whole texture in use this is the
+// plain lookup, edge clamp included.
+vec4 densAt(vec2 uv) { return texture(uDustDens, min(clamp(uv, 0.0, 1.0) * uDensK.xy, uDensK.zw)); }
 
 // ACES filmic tonemap (Narkowicz fit): filmic S-curve, bright cores roll to white.
 vec3 aces(vec3 x) {
@@ -54,10 +73,13 @@ vec3 aces(vec3 x) {
   return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
-void main() {
-  vec3 hdr   = texture(uScene, vUV).rgb;
+// The frame's light as it leaves the lens, with the edge light on the dust:
+// everything up to the exposure. Its parts are sums of lookups in pictures of
+// the scene's size or smaller, so when the view is larger than the scene it
+// is worked out once at the scene's size (uStage 1) and read back (uStage 2).
+uniform int uStage;              // 0 = one pass; 1 = this half alone, written out; 2 = the rest, reading it from uLight
+vec3 lensLight(float pr) {
   vec3 bloom = texture(uBloom, vUV).rgb;
-  vec3 spike = (uSpikeStrength > 0.0) ? texture(uSpike, vUV).rgb : vec3(0.0);
   // ── Screen-space rim-lit dust ─────────────────────────────────────────────
   // Real nebulae glow at their edges where nearby stars light them. Cheap 2D
   // version: the dust-density map's gradient marks cloud EDGES (and acts as a
@@ -81,7 +103,7 @@ void main() {
     // along that way in the dust map (four taps, all in the picture's plane);
     // and the light that is left falls on the dust that is here. Red gets
     // further in than blue, so the lit side warms as it deepens.
-    vec3  dc   = texture(uDustDens, vUV).rgb;
+    vec3  dc   = densAt(vUV).rgb;
     float dens = 1.0 - exp(-dc.r * 0.6);
     if (dens > 0.002 && dc.b > 0.0) {
       vec2  wt    = uTexelD * 6.0;
@@ -105,10 +127,10 @@ void main() {
       float sizeK = clamp(dc.b / max(dc.r, 1e-4), 0.0, 1.0);
       if (wdir > 0.0) {
         vec2  st = gradL / gl * uTexelD * uEdgeVol.y * sizeK;
-        float t  = 0.15 * (1.0 - exp(-texture(uDustDens, vUV + st *  2.0).r * 0.6))
-                 + 0.20 * (1.0 - exp(-texture(uDustDens, vUV + st *  5.0).r * 0.6))
-                 + 0.28 * (1.0 - exp(-texture(uDustDens, vUV + st * 10.0).r * 0.6))
-                 + 0.37 * (1.0 - exp(-texture(uDustDens, vUV + st * 18.0).r * 0.6));
+        float t  = 0.15 * (1.0 - exp(-densAt(vUV + st *  2.0).r * 0.6))
+                 + 0.20 * (1.0 - exp(-densAt(vUV + st *  5.0).r * 0.6))
+                 + 0.28 * (1.0 - exp(-densAt(vUV + st * 10.0).r * 0.6))
+                 + 0.37 * (1.0 - exp(-densAt(vUV + st * 18.0).r * 0.6));
         sh = mix(sh, exp(-uEdgeVol.z * t * ext), wdir);
       }
       float worldLit = clamp(dc.g / max(dc.r, 1e-4), 0.0, 1.0);
@@ -125,15 +147,15 @@ void main() {
     // Multi-scale gradient: up close a cloud edge widens over many texels and
     // a 1-texel difference starves — sample at 1x and 3x steps and keep the
     // stronger, so rims survive approach instead of fading out.
-    float dl = 1.0 - exp(-texture(uDustDens, vUV - vec2(uTexelD.x, 0.0)).r * 0.6);
-    float dr = 1.0 - exp(-texture(uDustDens, vUV + vec2(uTexelD.x, 0.0)).r * 0.6);
-    float db = 1.0 - exp(-texture(uDustDens, vUV - vec2(0.0, uTexelD.y)).r * 0.6);
-    float dt = 1.0 - exp(-texture(uDustDens, vUV + vec2(0.0, uTexelD.y)).r * 0.6);
+    float dl = 1.0 - exp(-densAt(vUV - vec2(uTexelD.x, 0.0)).r * 0.6);
+    float dr = 1.0 - exp(-densAt(vUV + vec2(uTexelD.x, 0.0)).r * 0.6);
+    float db = 1.0 - exp(-densAt(vUV - vec2(0.0, uTexelD.y)).r * 0.6);
+    float dt = 1.0 - exp(-densAt(vUV + vec2(0.0, uTexelD.y)).r * 0.6);
     vec2  grad1 = vec2(dr - dl, dt - db);
-    float dl3 = 1.0 - exp(-texture(uDustDens, vUV - vec2(uTexelD.x * 3.0, 0.0)).r * 0.6);
-    float dr3 = 1.0 - exp(-texture(uDustDens, vUV + vec2(uTexelD.x * 3.0, 0.0)).r * 0.6);
-    float db3 = 1.0 - exp(-texture(uDustDens, vUV - vec2(0.0, uTexelD.y * 3.0)).r * 0.6);
-    float dt3 = 1.0 - exp(-texture(uDustDens, vUV + vec2(0.0, uTexelD.y * 3.0)).r * 0.6);
+    float dl3 = 1.0 - exp(-densAt(vUV - vec2(uTexelD.x * 3.0, 0.0)).r * 0.6);
+    float dr3 = 1.0 - exp(-densAt(vUV + vec2(uTexelD.x * 3.0, 0.0)).r * 0.6);
+    float db3 = 1.0 - exp(-densAt(vUV - vec2(0.0, uTexelD.y * 3.0)).r * 0.6);
+    float dt3 = 1.0 - exp(-densAt(vUV + vec2(0.0, uTexelD.y * 3.0)).r * 0.6);
     vec2  grad3 = vec2(dr3 - dl3, dt3 - db3) * 0.5;
     vec2  gradD = (dot(grad1, grad1) >= dot(grad3, grad3)) ? grad1 : grad3;  // points INTO the cloud
     float edge  = length(gradD);
@@ -147,7 +169,7 @@ void main() {
       if (gl2 > 1e-10) {
         // Outward edge normal = -gradD; lit when it faces the light direction.
         float facing = max(dot(normalize(-gradD), normalize(gradL)), 0.0);
-        vec2  dc     = texture(uDustDens, vUV).rg;
+        vec2  dc     = densAt(vUV).rg;
         // 3D correctness: G/R = average world-lit factor of the dust here
         // (precomputed per particle from the density-grid normal vs the light
         // direction). Kills rims on faces pointing AWAY from the light, no
@@ -171,12 +193,13 @@ void main() {
     rim *= smoothstep(uOccDiscs[oi].z * 0.92, uOccDiscs[oi].z * 1.18, dpx);
   }
 
-  float exposure = (uAutoExposure == 0) ? uExposure
-                                        : texelFetch(uAeExposure, ivec2(0), 0).r;   // same value for every pixel
-  vec3  light = hdr + bloom * uBloomStrength + spike * uSpikeStrength;
-  // Distance from the frame centre, 1 at the corners.
-  vec2  pc = (vUV - 0.5) * 2.0;
-  float pr = length(pc) * 0.70710678;
+  vec3  light;
+  if (uCombined != 0) light = ppLight(vUV);
+  else {
+    vec3 hdr   = texture(uScene, vUV).rgb;
+    vec3 spike = (uSpikeStrength > 0.0) ? texture(uSpike, vUV).rgb : vec3(0.0);
+    light = hdr + bloom * uBloomStrength + spike * uSpikeStrength;
+  }
   if (uAberration > 0.0) {
     // Red lands a little further out than green, blue a little nearer.
     vec2 off = (vUV - 0.5) * (pr * pr) * 0.012 * uAberration;
@@ -197,7 +220,20 @@ void main() {
             + ppLight(vUV + vec2(0.0, tx.y)) + ppLight(vUV - vec2(0.0, tx.y));
     light = mix(light, light * 0.44 + nb * 0.14, uPointSoft);
   }
-  vec3 c = (light + rim) * exposure;
+  return light + rim;
+}
+
+void main() {
+  // Distance from the frame centre, 1 at the corners.
+  vec2  pc = (vUV - 0.5) * 2.0;
+  float pr = length(pc) * 0.70710678;
+  if (uStage == 1) { FragColor = vec4(lensLight(pr), 1.0); return; }
+  float exposure = (uAutoExposure == 0) ? uExposure
+                                        : texelFetch(uAeExposure, ivec2(0), 0).r;   // same value for every pixel
+  vec3 lit;
+  if (uStage == 2) lit = texture(uLight, vUV).rgb;
+  else             lit = lensLight(pr);
+  vec3 c = lit * exposure;
   if (uVignette > 0.0) {
     float f = 1.0 / (1.0 + pr * pr);
     c *= mix(1.0, f * f, uVignette);
@@ -224,9 +260,11 @@ void main() {
     // it they rise, and black and white stay where they are.
     const float p = 0.25;
     float g  = 1.0 + 0.6 * uContrast;
-    vec3  lo = p * pow(c / p, vec3(g));
-    vec3  hi = 1.0 - (1.0 - p) * pow((1.0 - c) / (1.0 - p), vec3(g));
-    c = mix(lo, hi, step(vec3(p), c));
+    // Each channel is on one side of the point: only that side's power is
+    // worked out (three, where both sides for every channel was six).
+    vec3  up = step(vec3(p), c);
+    vec3  y  = pow(mix(c / p, (1.0 - c) / (1.0 - p), up), vec3(g));
+    c = mix(p * y, 1.0 - (1.0 - p) * y, up);
   }
   if (uColour > 0.0) {
     float cl = dot(c, vec3(0.299, 0.587, 0.114));

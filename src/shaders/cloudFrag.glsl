@@ -71,12 +71,28 @@ in float vUnresGain;        // carries an unresolved star's core flux into its h
 // Lens frame from cloudVert (see lens_forward.glsl).
 flat in vec4  vStreak;     // motion streak: direction, half length, core radius (buffer pixels); z = 0 = a plain sprite
 flat in float vStreakSize;
+flat in vec4  vPyrClip;    // glow pyramid: this lobe is kept to its own copy of the picture (z = 0: no limit)
+flat in float vPyrSc;
+// The bulge's glow over the dust was added to the scene a sprite at a time,
+// and the scene holds 16-bit floats: over a bright middle the faint part of
+// every sprite was under half a step of what was already there and was
+// dropped, about half of all of it, while over a dark lane all of it stayed.
+// That is part of the look. Drawn into the pyramid nothing is dropped, so
+// each fragment drops here what the scene would have (1 = to the nearest
+// step, 2 = down to a step).
+uniform int       uSceneRound;
+uniform sampler2D uSceneTex;
+uniform vec4      uSceneRect;   // the view's part of that texture: origin, size (0..1)
+uniform vec2      uPyrView;     // the light picture's size, pixels
+uniform sampler2D uSceneDust;   // the dust picture still to be laid on the scene
+uniform vec3      uSceneDustScale;   // its used part (0..1); z = 1 when there is one
 flat in float vLfSrcRad;   // the source's UNLENSED half-size, screen space; 0 = not lensed
 flat in vec2  vLfSrcS;     // where the source would sit WITHOUT the lens, screen space
 flat in vec2  vLfCenterS;  // where this sprite is drawn, screen space
 flat in float vLfHalfS;    // the drawn sprite's half-size, screen space
 flat in vec3  vLfHoleN;    // owner hole's unit direction, view space
 flat in vec3  vLfGeom;     // (delta, Dl, rs) of that hole
+flat in vec2  vLfSinRange;
 flat in float vLfBetaS;    // signed source angle at the sprite centre
 uniform float uLfFy;       // uProj[1][1]; screen space is tan-space times this
 
@@ -117,7 +133,44 @@ float vnoise3(vec3 x) {
                mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
                    mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y), f.z);
 }
+// The same noise from tables (renderedObject.cpp, bindNoiseTables): the
+// corner values of a layer are worked out once into a 3D texture, and the
+// filtered lookup between them, at a point moved along the same smooth step,
+// is the mix the function above does by hand.
+uniform int       uNoiseTex;     // 0 = work every layer out; 1 = tables; 2 = tables for the broad layers only
+uniform sampler3D uNzD0, uNzD1, uNzD2, uNzG0, uNzG1, uNzP;
+uniform vec4      uNzBox[5];     // each table's first corner (xyz) and how many corners a side (w)
+float vnoiseT(sampler3D t, vec4 box, vec3 x) {
+    vec3 i = floor(x), f = fract(x);
+    vec3 r = i - box.xyz;
+    if (any(lessThan(r, vec3(0.0))) || any(greaterThan(r, vec3(box.w - 2.0)))) return vnoise3(x);   // off the table
+    f = f * f * (3.0 - 2.0 * f);
+    return textureLod(t, (r + f + 0.5) / box.w, 0.0).r;
+}
+float vnoiseP(vec3 x) {          // a fine layer: the small table, repeating
+    if (uNoiseTex != 1) return vnoise3(x);
+    vec3 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return textureLod(uNzP, (mod(i, 64.0) + f + 0.5) * (1.0 / 64.0), 0.0).r;
+}
 float fbm3w(vec3 p) {   // 4 octaves: broad lanes down to veins a sixth of a puff wide
+    if (uNoiseTex != 0) {
+        float s = 0.5 * vnoiseT(uNzD0, uNzBox[0], p);   p = p * 2.1 + 13.7;
+        s += 0.25  * vnoiseT(uNzD1, uNzBox[1], p);      p = p * 2.1 + 13.7;
+        s += 0.125 * vnoiseT(uNzD2, uNzBox[2], p);      p = p * 2.1 + 13.7;
+        return (s + 0.0625 * vnoiseP(p)) / 0.9375;
+    }
+    float s = 0.0, a = 0.5;
+    for (int i = 0; i < 4; i++) { s += a * vnoise3(p); p = p * 2.1 + 13.7; a *= 0.5; }
+    return s / 0.9375;
+}
+float fbm3wGas(vec3 p) {   // the same four layers, where the gas reads them
+    if (uNoiseTex != 0) {
+        float s = 0.5 * vnoiseT(uNzG0, uNzBox[3], p);   p = p * 2.1 + 13.7;
+        s += 0.25  * vnoiseT(uNzG1, uNzBox[4], p);      p = p * 2.1 + 13.7;
+        s += 0.125 * vnoiseP(p);                        p = p * 2.1 + 13.7;
+        return (s + 0.0625 * vnoiseP(p)) / 0.9375;
+    }
     float s = 0.0, a = 0.5;
     for (int i = 0; i < 4; i++) { s += a * vnoise3(p); p = p * 2.1 + 13.7; a *= 0.5; }
     return s / 0.9375;
@@ -160,10 +213,15 @@ vec3 blackbody(float T) {
 // How much of this fragment survives the footprint's edge. 1 everywhere except
 // where a magnified arc runs off the square sprite that bounds it.
 float gLfEdgeFade = 1.0;
-
+// A long bent image is drawn as a strip along its arc, not as a point
+// (cloudVert, uArcStage): where a pixel sits in the sprite's square then
+// comes with the strip.
+uniform int uArcStage;
+noperspective in vec2 vPt;
+#define PT_COORD ((uArcStage == 2) ? vPt : gl_PointCoord)
 vec2 lfSourceCoord() {
     gLfEdgeFade = 1.0;
-    if (vLfSrcRad <= 0.0) return gl_PointCoord;
+    if (vLfSrcRad <= 0.0) return PT_COORD;
     // This pixel's own view direction, reconstructed exactly from where it sits
     // in the sprite. No small-angle step anywhere below: the sprite that draws a
     // strongly magnified arc can be hundreds of pixels across, wider than the
@@ -174,7 +232,7 @@ vec2 lfSourceCoord() {
     // over the hole is drawn as a hammock under it. A round sprite and a
     // symmetric ring both hide it completely, which is why the sphere test
     // passed and the disc did not.
-    vec2  q     = gl_PointCoord * 2.0 - 1.0;
+    vec2  q     = PT_COORD * 2.0 - 1.0;
     q.y         = -q.y;
     vec2  fragS = vLfCenterS + q * vLfHalfS;
     vec3  d     = normalize(vec3(fragS / uLfFy, -1.0));
@@ -183,6 +241,7 @@ vec2 lfSourceCoord() {
     vec3  tv    = d - n * c;
     float st    = length(tv);                       // = sin(theta), free
     if (st < 1e-20) discard;                        // dead on the hole's axis
+    if (c > 0.0 && (st < vLfSinRange.x || st > vLfSinRange.y)) discard;   // outside the arc this image can be (cloudVert)
     vec3  sdir; bool primary;
     if (!lfSourceDir(d, n, c, st, tv / st, vLfGeom.x, vLfGeom.y, vLfGeom.z, sdir, primary))
         discard;                                    // this pixel's ray is captured
@@ -245,7 +304,7 @@ void main() {
         float r2 = dot(pc, pc);
         if (vStreak.z > 0.0) {
             // A streak: the same core profile, measured from the nearest point of the line.
-            vec2  p  = (gl_PointCoord * 2.0 - 1.0) * (0.5 * vStreakSize);
+            vec2  p  = (PT_COORD * 2.0 - 1.0) * (0.5 * vStreakSize);
             p.y = -p.y;                                  // gl_PointCoord runs down, the screen runs up
             float al = max(abs(dot(p, vStreak.xy)) - vStreak.z, 0.0);
             float ac = dot(p, vec2(-vStreak.y, vStreak.x));
@@ -291,7 +350,7 @@ void main() {
                 // Veins: thin creases at a sixth of the lane scale, which only
                 // show where the broad pattern is already near its edge.
                 vec3  pv   = (vDustO + pc.x * vDustU + pc.y * vDustV) * 5.3 + 7.1;
-                float vein = 1.0 - abs(2.0 * vnoise3(pv) - 1.0);
+                float vein = 1.0 - abs(2.0 * vnoiseP(pv) - 1.0);
                 pat += 0.2 * (vein - 0.62);
                 // A wide, gentle ramp: most of a lane is thin dust that only
                 // warms what is behind it, and the dark part is its middle.
@@ -303,8 +362,12 @@ void main() {
                 // only shimmer.
                 if (uDustTear > 0.0) {
                     float fw = length(fwidth(pv)) * 3.7 * (uFwScale > 0.0 ? uFwScale : 1.0);
-                    float hf = (vnoise3(pv * 3.7 + 2.3) - 0.5) * (1.0 - smoothstep(0.35, 0.9, fw))
-                             + 0.5 * (vnoise3(pv * 8.3 + 5.9) - 0.5) * (1.0 - smoothstep(0.35, 0.9, fw * 2.24));
+                    // Each layer of detail only where it is kept: left out, it is
+                    // times nothing, so not working it out changes no pixel.
+                    float k1 = 1.0 - smoothstep(0.35, 0.9, fw), k2 = 1.0 - smoothstep(0.35, 0.9, fw * 2.24);
+                    float hf = 0.0;
+                    if (k1 > 0.0) hf  = (vnoiseP(pv * 3.7 + 2.3) - 0.5) * k1;
+                    if (k2 > 0.0) hf += 0.5 * (vnoiseP(pv * 8.3 + 5.9) - 0.5) * k2;
                     pat += 0.46 * uDustTear * hf;
                     float mid = 0.5 * (rlo + rhi), hw = 0.5 * (rhi - rlo) * mix(1.0, 0.18, uDustTear);
                     rlo = mid - hw; rhi = mid + hw;
@@ -355,11 +418,14 @@ void main() {
             // filaments, additive. H-alpha pink/red with a cooler blue hint from
             // the ionising star — brightest where hot stars cluster.
             float env  = smoothstep(1.0, 0.05, r2);
+            // The pattern below is at most 1, so out here nothing it holds
+            // could lift this pixel over the step: none of it is worked out.
+            if (env * 1.12 < 0.2999) discard;
             float n    = (uDustWeave < 1.0) ? fbm2_lite(lfCoord * 3.0 + vSeed) : 0.0;
             // Filaments: carved from the cloud's shared pattern, as the dust
             // is, so gas sprites side by side join into one ragged patch.
             if (uDustWeave > 0.0)
-                n = mix(n, fbm3w((vDustO + pc.x * vDustU + pc.y * vDustV) * 1.6 + 31.0), uDustWeave);
+                n = mix(n, fbm3wGas((vDustO + pc.x * vDustU + pc.y * vDustV) * 1.6 + 31.0), uDustWeave);
             float dens = smoothstep(0.30, 0.90, env * (0.22 + 0.9 * n));
             if (dens <= 0.001) discard;
             vec3 gasCol = mix(vec3(1.0, 0.30, 0.45), vec3(0.45, 0.6, 1.0), 0.25 * vHot);
@@ -403,6 +469,7 @@ void main() {
             // glow ended in a row of round bumps. Raised by 1.3906 so the light
             // of a lobe is what it was (1.69063 over the unit disc, the number
             // vUnresGain is worked out from).
+            if (vPyrClip.z > 0.0 && (any(lessThan(gl_FragCoord.xy, vPyrClip.xy)) || any(greaterThan(gl_FragCoord.xy, vPyrClip.zw)))) discard;
             if (vDustStr.z > 1.0) {   // a lobe spread in a flat cloud's plane: its width, and thin across the plane
                 float pa = dot(pc, vDustStr.xy) * vDustStr.z, pb = dot(pc, vec2(-vDustStr.y, vDustStr.x));
                 r2 = pa * pa + pb * pb;
@@ -417,7 +484,15 @@ void main() {
             // ratio, so the energy transfer stays exact at any spread.
             c = vColor * halo * uUnresolvedStrength * 0.008 * uPointDim * vUnresGain * starLum(uStarLumPivotH) * uStarFieldGain;
         }
-        FragColor = vec4(c * vSlabW * gLfEdgeFade, 1.0);   // slab weight fades the star/haze light
+        c *= vSlabW * gLfEdgeFade;   // slab weight fades the star/haze light
+        if (uSceneRound != 0 && uCloudPass == 0) {
+            vec2 uv  = (gl_FragCoord.xy - vPyrClip.xy) * vPyrSc / uPyrView;
+            vec3 V   = textureLod(uSceneTex, uSceneRect.xy + clamp(uv, 0.0, 1.0) * uSceneRect.zw, 0.0).rgb;
+            if (uSceneDustScale.z > 0.0) V *= textureLod(uSceneDust, clamp(uv, 0.0, 1.0) * uSceneDustScale.xy, 0.0).rgb;
+            vec3 ulp = exp2(max(floor(log2(max(V, vec3(1e-30)))), vec3(-14.0)) - 10.0);
+            c = floor(c / ulp + (uSceneRound == 1 ? 0.5 : 0.0)) * ulp;
+        }
+        FragColor = vec4(c, 1.0);
         return;
     }
 

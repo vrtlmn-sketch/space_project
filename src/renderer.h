@@ -290,6 +290,7 @@ private:
   std::vector<RenderedObject::FarGalaxyVert>   farGalaxyVerts;
   RenderedObject* farGalaxyRep{nullptr};
 public:
+  void HarnessTurn(float dyaw, float dpitch) { rotateCamera(dyaw, dpitch, 0.0f); }   // --compare only (CAM_TURN)
   // ── The far field, kept between frames ─────────────────────────────────────
   // A universe's far galaxies were tested, sorted and packed into the batch
   // again every frame, in both views, though from one frame to the next
@@ -352,7 +353,7 @@ public:
     // Two faces: the one in use and the one before it, which the new one
     // fades in over (kCardFadeFrames) so a redraw is never a jump.
     struct Face {
-      GLuint light{0}, white{0}; int w{0}, h{0};
+      GLuint light{0}, white{0}, over{0}; int w{0}, h{0};   // over: a cluster's light drawn after its dust (split)
       bool ok{false};
       float gain{1.0f};            // the star-field gain it was drawn with; shown at today's by a multiply
       double dist{0}, dir[3]{0, 0, 0}, right[3]{0, 0, 0}, up[3]{0, 0, 0}, hx{0}, hy{0};
@@ -361,13 +362,26 @@ public:
     int  cur{0};
     unsigned long long fadeFrom{0};
     bool valid{false};
+    bool split{false};             // a cluster inside a galaxy: light, dust and the light over the dust kept apart and laid on in the two phases
     dvec3 pos{}; unsigned seed{0};
     double sizeK{0};               // pixels per unit of angle it was drawn at (view height, zoom and distance in one)
     float pixScale{0};
     float temp{0}; vec3 rot{}; unsigned epoch{0};
     float farStops{0}, nearStops{0};
     unsigned long long used{0};
+    // A redraw made over several frames while the camera moves (GalaxyCardBake).
+    int   parts{0}, step{0}, bakeTo{0};   // glow parts of the redraw in hand (0 = none), the step due, the face it goes to
+    bool  lit{false};
+    bool  first{false};                   // the one in hand is a first card, made in steps because its galaxy is not on screen yet
+    float bakeFace[9]{};
+    double bakeT[3]{0, 0, 0}, bakeAnchor[3]{0, 0, 0};   // the camera it is drawn from
+    double bakeD{0}, bakeTanV{0};
+    int   bakeW{0}, bakeH{0}, bakeFbW{0}, bakeFbH{0};
+    float bakeZoom{0}, bakeGain{0}, bakePix{0};
+    unsigned bakeEpoch{0};
   };
+  const RenderedObject* cardStaging{nullptr};   // the galaxy whose card is being redrawn in steps: one at a time
+  unsigned long long cardStagingSeen{0}, cardStageFrame{0};
   static constexpr int kCardFadeFrames = 14;
   std::unordered_map<const RenderedObject*, GalaxyCard> galaxyCards[2];
   unsigned galaxyCardEpoch{0};
@@ -380,14 +394,29 @@ public:
   double camWasPos[3]{0, 0, 0};
   float  camWasRot[9]{0, 0, 0, 0, 0, 0, 0, 0, 0};
   float  camWasZoom{0.0f};
+  bool   skyKeepPass{false};        // set round the main live view's DrawSkybox: its deep sky may be kept between frames
+  float  softTargetMs{15.5f};       // the frame time the controller aims for
+  int    softTurnsNow{1};           // this frame: how many frames the soft cloud layers are spread over (NoteCameraMotion)
+  float  softScaleNow{1.0f};        // this frame's share of full size for the soft cloud layers (NoteCameraMotion)
+  float softSlipPx{0.0f};
+  int    sceneLiveHold{0};          // frames left in which the picture counts as changing because a simulating cloud took a step
+  void   NoteSceneStepped() { sceneLiveHold = 45; }
+  // Works out the black hole lens for the camera as it stands (main.cpp sets it each frame).
+  // all = every hole, whichever way the camera looks: the sky picture's tiles look their own way.
+  std::function<void(int, bool)> lensFrameFn;
+  float  softPassScale{1.0f};       // what this pass's clouds were drawn with; read and reset by its post pass
+  float  softMotionMin{0.45f};      // Motion Detail: the least that share may be while the camera moves (1 = always full size)
   void   NoteCameraMotion();                       // once a frame, before anything draws
   bool   OneOffTurn(int kind) const { return !camMoving || (int)(aeFrameCounter & 1u) == kind; }   // 0 surfaces, 1 pictures
   bool galaxyCardBaking{false};
+  bool cardAhead{true};             // cards of galaxies out of view are made while the camera is still (main.cpp sets it: not in a capture)
+  bool cardAheadOnly{false};        // GalaxyCardState is asked about a galaxy out of view: make its card ahead, draw nothing
   int  GalaxyCardState(RenderedObject& ro);   // 0 the ordinary draw, 1 its card is down, 2 call GalaxyCardBake after its uploads
   void GalaxyCardBake(RenderedObject& ro);
 private:
-  bool DrawGalaxyCard(const GalaxyCard& gc, const double c[3]);
-  bool DrawCardFace(const GalaxyCard::Face& f, const double c[3], float weight);
+  bool LensWeak(const RenderedObject& ro, const double c[3], double shown[3]) const;
+  bool DrawGalaxyCard(const GalaxyCard& gc, const double c[3], int what = 0);
+  bool DrawCardFace(const GalaxyCard::Face& f, const double c[3], float weight, int what);
 
   // ── The sky picture ────────────────────────────────────────────────────────
   // The glow, gas and dust of the cloud the camera is in (or close beside) are
@@ -409,6 +438,7 @@ private:
     bool   ok{false};
     int    cell{-1};
     float  f[3]{0, 0, 0}, r[3]{0, 0, 0}, u[3]{0, 0, 0};
+    float  face[9]{};           // the view it is drawn with (cell -2: the camera's own when it was begun)
     float  gain{1.0f};
     unsigned long long used{0};
   };
@@ -416,6 +446,7 @@ private:
   struct Sky {
     const RenderedObject* owner{nullptr};
     unsigned long long ownerSeen{0}, noTryUntil{0};
+    double lensKey{0.0};        // gLfAllKey when the tiles were made: a hole that moves makes them wrong
     double reach{0.0};
     SkyTile tiles[kSkyTiles];
     std::vector<std::array<float, 3>> grid;
@@ -423,6 +454,14 @@ private:
     unsigned epoch{0}; float temp{0.0f}; vec3 rot{}; dvec3 pos{}; size_t count{0};
     double cam[3]{0, 0, 0}, hold[3]{0, 0, 0};
     int    still{0};
+    int    rotStill{0}; float rotWas[9]{};          // frames since the camera last turned
+    int    turnDrawn{0}, turnDrawnRot{0};          // frames that drew a share of the soft layers since the camera last moved / last turned
+    bool   bakedLast{false};                        // the last frame drew a share of a tile
+    unsigned long long restAt{0};                   // the last frame that drew no new turn (gSoftTurnRest)
+    bool   dropNext{false};                         // the tiles were shown once more to start an in-turns run: drop them now
+    unsigned long long pendingAt{0}, shownAt{0};    // frames on which tiles were on the way / shown (NoteCameraMotion: the hold)
+    int    gridParts{8}; float bakeCost{0.0f};      // frames a tile of the grid is made over; the longest frame while the last was made
+    int    bakeTile{-1}, bakePart{0}, bakeParts{1};   // the tile being made, a share of its sprites a frame
     int    show[kSkyTiles]; int nShow{0};
   };
   Sky  sky;
@@ -430,7 +469,10 @@ private:
   SkyTile* skyBakeTile{nullptr};
   bool skyBakeGot[3]{false, false, false};
   void SkyBeforeLight(RenderedObject& ro);
-  void SkyBakeTile(RenderedObject& ro, SkyTile& t, int cell);
+  void SkyBakeTile(RenderedObject& ro, SkyTile& t, int cell, int part, int parts);
+  // Whether a black hole in the view bends any of this cloud's picture by a
+  // share of a pixel. One that none does is drawn with no lens at all.
+  bool LensTouches(const RenderedObject& ro) const;
   void SkyFillLayer(int layer);
   void SkyDrop();
   void FarCacheNote(FarCache& fc, RenderedObject& ro, int idx);
@@ -678,6 +720,16 @@ private:
   GLuint impostorVao{0};            // attribute-less; core profile still needs one bound
   GLint  impLocNdc{-1}, impLocPointPx{-1}, impLocColor{-1}, impLocDepthOnly{-1};
   bool   impostorInitFailed{false}; // compile failed once — do not retry every frame
+  // The far dots of a live pass, kept and drawn together (two draws, not two
+  // for every dot). Captures draw each dot as it comes.
+  GLuint impostorBatchProgram{0}, impostorBatchVao{0}, impostorBatchVbo{0};
+  GLint  impBatchLocDepthOnly{-1};
+  bool   impostorBatchOn{false}, impostorBatchFailed{false};
+  std::vector<float> impostorBatch;   // ndc xyz, size in pixels, colour rgb for each dot
+public:
+  void BeginImpostorBatch();
+  void FlushImpostorBatch();
+private:
   GLuint nebFBO{0}, nebColorTex{0}, nebDepthRBO{0};
   int    nebFboW{0}, nebFboH{0};
   unsigned nebFboDepthFmt{0};   // matches the SOURCE it blits scene depth from

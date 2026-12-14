@@ -2873,3 +2873,218 @@ UNIVERSE_CAM_DIST=1e10` on milky_way.json gave two pictures across runs of
 one binary, differing in a 120 x 31 px patch at the top edge, with these
 switches on or off alike. The default milky_way capture is identical run to
 run.
+
+## Smooth camera: what a MOVING frame is made of (2026-12-14)
+
+The brief was 60 stable frames a second with the camera moving, the same
+pictures and the same physics. Measured full screen (1920x1080, Renoir iGPU,
+exploration), before and after:
+
+| view | before | after |
+|---|---|---|
+| Milky Way saved view, camera still | 119 ms (8.4 fps) | 16.7 ms (60) |
+| black hole saved view, camera still | 543 ms (1.8 fps) | 17.4 ms (57) |
+| Milky Way, fly out and turn | 21 to 35 ms, worst 30 to 175 | 16.67 ms, 2 frames late in 1900 |
+| black hole, fly and turn | 515 ms | 16.67 ms, 3 to 4 frames late in 1670 |
+| Universe 2, flying inside a galaxy with clusters and a ringed hole | 216 ms | 23 ms (16.7 once out of it) |
+| galaxies.json, five simulating 20 000 star clouds all in view | 100 ms | 28 ms |
+
+The last two are what is left: **a view with several real clouds at once.**
+Drawing the soft layers in turns, and the sky picture, are for ONE cloud (the
+first to ask, the one the camera is in). Every other cloud on the small path
+pays its own four full-screen steps (clear, pyramid, two lay-overs: 1.5 ms a
+cloud) and its star points at full size. Putting all clouds' soft layers in
+one picture would change what overlapping clouds look like (a cloud's light
+over its dust is darkened by the dust of clouds drawn after it), which is the
+colliding-galaxies case, so it was not done.
+
+A galaxy's soft layers (glow, gas, dust) are nearly every pixel of a frame.
+None of the changes below draws a different picture when the camera is still:
+the `--compare` stills are within 1 level (milky_way) and 9 levels at one
+pixel (blackhole) of the pictures before.
+
+**While the camera moves** (`Renderer::NoteCameraMotion`):
+
+- The soft layers are drawn at a share of their size, chosen from the measured
+  cost of the last frames to keep the frame inside the display's refresh. The
+  floor is a setting: Quality & Speed -> **Motion Detail** (`softMotionMin`,
+  0.45, saved in projects; 1 = always full size). The moment the camera is
+  still everything is full size again. `SOFT_MOTION=0` = off, `SOFT_MIN`,
+  `SOFT_TARGET_MS`, `SOFT_DBG=1` prints every change.
+- When the floor still costs more than a frame has, the layers are drawn **in
+  turns** (renderedObject.cpp, "Soft layers in turns"): each frame draws one
+  share of the sprites and keeps the picture, the other shares are the last
+  frames' pictures turned to this frame's view. Up to 6 turns (`SOFT_TURNS`,
+  1 = never; `SOFT_TURNS_FORCE`). Star points are never in turns. A change in
+  the number of turns puts the old turns together as the new run's first
+  picture (`TURN_REGROUP`); each share has its own index list, dealt at random
+  (`TURN_INDEX`: the black hole scene's particles repeat every five, and every
+  fifth in one share made one frame in five 4 ms longer).
+- After a stop the moving picture is kept until the sky picture's tiles take
+  over (`SOFT_HOLD`).
+- **A kept share is shifted for how far the camera has moved since it was
+  drawn** (`TURN_SHIFT=0` = turned only). Turned only, every share stood
+  still for as many frames as there are turns and then jumped: dust slid
+  against the star points while flying and snapped back on stopping (the
+  user's report). There is no depth in a kept picture, so the shift is as if
+  all of the cloud's glow sat at ONE distance and all of its dust at another
+  (`q = M * dir + Rk * (camNow - camThen) / D` in the lay shader). The two
+  distances are worked out each frame from up to 4096 of the cloud's
+  particles in view: the mean of 1/d for glow (lobes are a set size on
+  screen), the same weighted by 1/d^2 for dust (a puff is as large as it is
+  near). `TURN_DEPTH_L` / `TURN_DEPTH_D` scale them. Measured on a fast
+  sideways pan from inside the Milky Way's reach, against the layers drawn
+  whole every frame: the shift halves the difference, and the distance is
+  about the best one (half of it was as bad as no shift).
+- **One distance is not enough from inside a galaxy, so the turns follow how
+  fast things slide.** Near dust crosses the view several times faster than
+  far dust, and a kept picture moves at one speed: the user still saw dust
+  jitter on every pan (and none while turning, which is exact).
+  `turnDepths` also works out how much of the cloud is NOT at the one
+  distance (mean |1/d - 1/D|, `gTurnSlip`), and `NoteCameraMotion` holds the
+  turns to what keeps the left-behind part under `TURN_ERR` pixels of a 1080
+  line view (default 2, 0 = no limit): six turns under 0.4 px a frame, one
+  over 2. The layers are drawn smaller for the turns given up (share x
+  sqrt(turns kept / turns wanted), no lower than 0.45 x Motion Detail and
+  0.18), so a fast pan is soft and exact and not sharp and jittering. Fewer
+  turns at once, more only after 12 frames. Not with Motion Detail at 1.
+  `SOFT_DBG=1` prints the pixels a frame; `TURN_DBG=1` the distances.
+  NOT RUN when written: the user asked to look themselves.
+- `CAM_FLY_VIEW=1` makes `CAM_FLY`'s x,y,z the view's right, up and forward.
+- The simulation gets a smaller share of a moving frame (`SIM_BUDGET_MOVE`,
+  5 ms).
+
+**The glow is drawn into a pyramid** (`GLOW_PYR`, renderedObject.cpp): a lobe
+goes into the copy of the picture where it is about four pixels wide, so every
+lobe costs the same few dozen pixels whatever its size on screen. One texture,
+one draw. The bulge glow over the dust goes the same way (`BULGE_PYR`).
+
+**By a black hole**: long bent images are drawn as strips along their arcs
+instead of as squares nine tenths of which were thrown away (`ARC_STRIPS`,
+`ARC_MIN`; cloudVert `uArcStage`). Same pixels. A lens only counts for the
+clouds it bends (`LENS_SKIP`): in a universe with oversized holes one is
+nearly always in view somewhere, and it used to switch cards and culling off
+for every cloud. A cloud a hole bends keeps the sky picture's VIEW tile only
+(`SKY_LENS`): a grid tile looking another way came out 16% brighter there,
+because a bent image is dropped whole when its middle leaves the frame.
+
+**Things no longer done every frame, or done less**: clouds with no part in
+view are not drawn (`CLOUD_CULL`); nor spheres (`MESH_CULL`); far dots are two
+draws for all of them (`IMPOSTOR_BATCH`, impostorBatchVert/Frag); Deep Sky is
+kept in a texture while the facing holds (`SKY_KEEP`); the dust map follows the
+soft layers' size (`DENS_MOTION`); the frame's light is added up once for the
+tonemap (`TM_COMBINE`) and its lens and edge-light part is worked out at the
+scene's size when the view is larger (`TM_SPLIT`); the spike pass's scratch
+pictures are half size (`SPIKE_FMT`); targets read back every frame are
+cleared by writing (`CLEAR_PLAIN`; a whole-target clear costs radeonsi a pass
+over the texture before it is first read); what is laid over the dust goes on
+in one step (`LAYER_MERGE`). Each `X=0` gives the old way for an A/B.
+
+**Galaxy cards** (see "Galaxy cards"):
+
+- **A card's cost is its glow's overdraw**: a 72x72 card rasterises 23 million
+  glow pixels (60 000 stars x 4 draws of lobes about 19 px wide), 6 to 40 ms.
+  Model: millions = min(0.085 x rpx^2, 38).
+- A REDRAW is made in steps (`GalaxyCardBake`): the glow a stretch of its
+  sprites a frame (`CARD_PART=<millions>`, 5), then the dust, then the second
+  picture, drawn from where the camera was when it began, with the old card up
+  meanwhile. Same additions in the same order: the picture is identical (max
+  difference 0). With the camera still too (`CARD_STILL=<millions a frame>`,
+  6; 0 = whole): the twenty cards a flight leaves out of date used to be half
+  a second of 20 to 45 ms frames just as the camera stopped.
+- A FIRST card is made in steps when its galaxy is not on screen yet. Cards
+  are kept for a cone 60 degrees round the view axis, so a galaxy turning into
+  view is met well before it shows. On screen, a first card is still one frame.
+- With the camera still, cards of galaxies outside that cone are made too
+  (`CARD_AHEAD`, off in `--compare` and recordings: it changes what the
+  warm-up frames leave behind). **A card made out of view must not be drawn**:
+  `DrawGalaxyCard` fails behind the camera, and treating that as a bad card
+  rebaked it every frame.
+- Cards are kept by memory (`CARD_MEM=<MB>`, 64), not by age. Dropped after
+  600 unused frames, a slow look round rebaked every one.
+- **The pyramid path makes a card a different brightness** (tried for the
+  bake: the whole frame came out 29% darker through the exposure). Cards are
+  about 16 to 19% brighter than the same galaxies drawn live, before this work
+  and after it; left alone.
+- `CARD_DBG=1` prints each bake; `CARD_EPOCH_AT=<frame>` and
+  `CARD_STEPS_STILL=1` are for comparing the two ways.
+- **Clusters inside a galaxy have cards too** (`CLUSTER_CARDS=0` = off;
+  `cardSplit` on the object, `split` on the card). A cluster is a few thousand
+  wide glow lobes on a patch a hundred pixels across: six in view cost 25
+  million glow pixels, more than the galaxy they are in. Two things differ
+  from a galaxy's card, and both were found by comparing pictures:
+  - **Three pictures, laid on in the two phases**: the glow and gas in the
+    light phase; the dust (a multiply) and the light drawn over the dust in
+    the dust loop (`DrawCloudDust`), where the cluster's own would go. A
+    cluster sits INSIDE its galaxy, and a dark dust cluster laid on in the
+    light phase, as a galaxy's card is, would darken nothing drawn after it.
+  - **Its star points are not in the card.** They are drawn live in both
+    phases (`gCloudPointsOnly`; the bake leaves them out, `gCloudSoftOnly`;
+    `GalaxyCardState` returns 3). With the points in the picture the cluster
+    came out a quarter dimmer: a point a pixel or two wide loses its peak
+    when the card is laid on between pixels, and bloom and spikes go by the
+    peak. With them live the saved Universe 2 view differs from the live
+    draw by 6 levels at most.
+  A cluster that moves (its host playing), is simulated, has keyframes, is
+  nearer than 4 of its own reaches or over 160 px in radius draws live.
+- **A cloud a lens only MOVES can have a card** (`Renderer::LensWeak`,
+  `WEAK_LENS=<px>`, default 2, 0 = off). Well off to one side of a hole every
+  part of a cloud goes the same few pixels the same way. The card is drawn
+  without the lens and laid where the lens puts the cloud's middle
+  (`LensPlacePoint`, the C++ side of `lfPlace`). The test is the middle and
+  six points on the rim moved alike to within the tolerance. Before this a
+  galaxy with an oversized central hole had every one of its clusters drawn
+  live for being moved 3 to 9 pixels. The ring round the hole itself fails
+  the test (its middle is the hole) and stays live: 3.6 ms of direct glow.
+
+**Off the main thread, or out of the frame**: a new galaxy's star copy and its
+rim bake are made by the worker that makes its stars (`RimTargets`,
+`LoadCloudPrepared`): the frame a galaxy turns real went from 6.5-9.3 ms in the
+cloud loop to about 3. Bodies never drawn yet and out of view get their first
+draw three a frame, one while moving (`DrawPhysicsObject`): a solar system
+that had only ever been dots was a hundred first draws in two frames when it
+turned out of view. A small body's BVH is built when the raytracer first asks.
+
+### Traps this cost time on
+
+- **A buffer over ~256 KB given a new store every frame (`glBufferData`) is now
+  and then an 11 ms wait in the driver.** The far field's records (2008 x 128
+  bytes) did it about once a flight. They go to four buffers in turn, written
+  in place (`FAR_RING`).
+- **CPU work before a frame's draws delays the GPU by as much.** A frame is not
+  max(cpu, gpu): 9 ms of promotion before the cloud draws made a 12 ms GPU
+  frame late.
+- **The GPU's clock follows its load** (`/sys/class/drm/card1/device/pp_dpm_sclk`:
+  200 to 1800 MHz, `auto`). The measured GPU time of a frame therefore sits
+  near 13.2 ms over a wide range of real work, and a change in load (a stop, a
+  share going up) can cost one late frame while the clock catches up. What is
+  left of the late frames is mostly this, and it is not the program's to fix:
+  `echo high | sudo tee /sys/class/drm/card1/device/power_dpm_force_performance_level`
+  pins the clock (not tried here: it needs root).
+- **Measure missed refreshes with vsync ON** (`vblank_mode=1` and
+  `FPS_SPIKES=1`, frames over 20.8 and over 25 ms). With vsync off the pacing
+  itself is an artefact. Frames of 20.1 to 20.7 ms next to one of 13 are swap
+  timing, not a missed frame.
+- **`STALL_DBG=<ms>`** prints, for a frame with a long gap, the wall time
+  between the frame's marks and the timed blocks inside them, with nothing
+  waited for. A wait shows at the first place the frame touches the GPU's
+  results ("post: exposure meter"): that is where a late GPU is seen, not what
+  made it late.
+- The still references are X11 captures. The same harness under Wayland gives
+  another window size and 196 px over 8 levels from that alone.
+- A live capture has film grain by frame number: compare the SAME frame.
+- Harness for live frames: `EXPLORE_MODE=1 COMPARE_FRAMES=100000` under a
+  `timeout`, `GALAXY_PREP=1 WIN_FULL=1` (full screen; `WIN_W`/`WIN_H`,
+  `WIN_FIXED`), `CAM_FLY=x,y,z[,frames]`, `CAM_TURN=yaw,pitch[,frames]`,
+  `CAM_TURN_STOP=<frame>`, `CAM_START=<frame>`, `LIVE_SHOT=<frame>[,...]` with
+  `LIVE_SHOT_OUT=<prefix>` (the window as shown), `FPS_LOG=1`.
+
+### Tried and dropped
+
+- Cards baked through the small-target and pyramid path (the brightness above).
+- Grid tiles of the sky picture for a cloud a hole bends (16% brighter).
+- The small-target path for clouds under 10% of the view (a `LOW_SHARE`
+  switch, removed): the glow got cheap, each cloud's four full-screen steps
+  cost as much as was saved, and at 0.5% the saved Universe 2 view came out
+  11% darker.
+- A measured tile cost to pace the sky tiles by (never read; removed).

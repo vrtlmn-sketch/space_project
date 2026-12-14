@@ -351,6 +351,7 @@ struct SceneSettings {
   float dustSkinDepth{8.0f};
   float dustSkinContrast{6.5f};
   float cineSSAA{1.0f};
+  float softMotionMin{0.45f};      // Motion Detail: the least share of their size the soft cloud layers are drawn at while the camera moves
   int   dustDetail{14000};
 
   // Simulation

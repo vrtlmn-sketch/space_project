@@ -1437,13 +1437,16 @@ static void UpdateUniverseDetail(std::vector<std::unique_ptr<CloudObject>>& clou
   // Every request is cleared here; the ones not taken ask again when drawn.
   {
     CloudObject* forCard = nullptr;
+    bool held = false;                         // the one taken has a redraw part way through: it is not passed over
     for (CloudObject* c : list) {
       if (!c || !c->renderedObject.cardWantsReal) continue;
       c->renderedObject.cardWantsReal = false;
-      if (forCard || c->simulatePhysics || c->simDirty || !c->renderedObject.isGalaxy) continue;
+      const bool hold = c->renderedObject.cardHold;
+      c->renderedObject.cardHold = false;
+      if ((forCard && (held || !hold)) || c->simulatePhysics || c->simDirty || !c->renderedObject.isGalaxy) continue;
       bool have = false;
       for (const auto& w : wantReal) if (w.second == c) { have = true; break; }
-      if (!have && CloudObject::GalaxyPrepReady(*c)) forCard = c;   // not ready: its stars are being made, it asks again
+      if (!have && CloudObject::GalaxyPrepReady(*c)) { forCard = c; held = hold; }   // not ready: its stars are being made, it asks again
     }
     if (forCard) wantReal.push_back({0.0f, forCard});
   }
@@ -1563,10 +1566,16 @@ static void BuildCloudDrawOrder(const std::vector<std::unique_ptr<CloudObject>>&
            dz = (p.z - gCamAnchor[2]) + camT[2];
     return dx*dx + dy*dy + dz*dz;
   };
+  // Each distance is worked out once and the sort compares the kept values:
+  // the same order, without going to two clouds for every comparison.
+  static std::vector<double> key;
+  key.assign(clouds.size(), 0.0);
+  for (int i : out) key[(size_t)i] = dist2(i);
   std::stable_sort(out.begin(), out.end(),
-                   [&](int a, int b) { return dist2(a) > dist2(b); });
+                   [&](int a, int b) { return key[(size_t)a] > key[(size_t)b]; });
 
-  if (std::getenv("STARDEBUG3") && !out.empty()) {
+  static const bool dbg3 = std::getenv("STARDEBUG3") != nullptr;
+  if (dbg3 && !out.empty()) {
     int moved = 0;
     for (size_t i = 0; i < out.size(); ++i) if (out[i] != (int)i) ++moved;
     std::cerr << "[draworder] " << out.size() << " clouds, " << moved
@@ -1580,7 +1589,11 @@ static void BuildCloudDrawOrder(const std::vector<std::unique_ptr<CloudObject>>&
 int main(int argc, char** argv) {
 
   Renderer renderer;
-  renderer.InitWindow("BlackholeSim", 1200, 800);
+  {
+    // WIN_W / WIN_H: the window's size, for measuring at the size it is used at.
+    const char* ww = std::getenv("WIN_W"); const char* wh = std::getenv("WIN_H");
+    renderer.InitWindow("BlackholeSim", ww ? std::max(320, std::atoi(ww)) : 1200, wh ? std::max(240, std::atoi(wh)) : 800);
+  }
 
   // A/B the foreground-dust image warp (reddening bends through the lens while stars
   // cover): LENS_DUST_WARP=0 for the old flat dust, LENS_DUST_ATTEN tunes wrap strength.
@@ -2150,6 +2163,7 @@ int main(int argc, char** argv) {
     renderer.dustSkinDepth      = s.dustSkinDepth;
     renderer.dustSkinContrast   = s.dustSkinContrast;
     renderer.cineSSAA           = s.cineSSAA;
+    renderer.softMotionMin      = s.softMotionMin;
     renderer.dustDetail         = s.dustDetail;
     renderer.simSpeed        = s.simSpeed;
     renderer.pendingSimSpeed = s.simSpeed;
@@ -2210,14 +2224,21 @@ int main(int argc, char** argv) {
       if (clear <= 0.0) break;
     }
     gGalaxyVoid = clear;
+    // One value per universe, worked out once a call: it was a cube root and
+    // two environment lookups for every galaxy, every frame.
+    static const bool liftOff = []{ const char* e = std::getenv("NEAR_GALAXY_LIFT"); return e && std::atoi(e) == 0; }();
+    static std::vector<double> recRef;
+    recRef.assign(universeRecords.size(), 0.0);
+    for (size_t k = 0; k < universeRecords.size(); ++k) {
+      const UniverseRecord& r = universeRecords[k];
+      if (r.galaxyCount > 0)
+        recRef[k] = (double)r.radiusGly * 6.324e13 * std::cbrt(4.18879 / (double)r.galaxyCount);
+    }
     for (auto& cl : clouds) {
       double ref = 0.0;
-      if (cl->uniRecord >= 0 && cl->uniIndex >= 0 && cl->uniRecord < (int)universeRecords.size()) {
-        const UniverseRecord& r = universeRecords[cl->uniRecord];
-        if (r.galaxyCount > 0)
-          ref = (double)r.radiusGly * 6.324e13 * std::cbrt(4.18879 / (double)r.galaxyCount);
-      }
-      cl->renderedObject.farRefDist = (std::getenv("NEAR_GALAXY_LIFT") && std::atoi(std::getenv("NEAR_GALAXY_LIFT")) == 0) ? 0.0 : ref;
+      if (cl->uniRecord >= 0 && cl->uniIndex >= 0 && cl->uniRecord < (int)universeRecords.size())
+        ref = recRef[(size_t)cl->uniRecord];
+      cl->renderedObject.farRefDist = liftOff ? 0.0 : ref;
     }
   };
   renderer.depthRefFn = [&]() -> float {
@@ -2237,9 +2258,38 @@ int main(int argc, char** argv) {
       // always was and the cloud looks as it does without a Depth. The two
       // blend, in the logarithm, across the cloud's edge.
       const double dc  = std::sqrt(rx*rx + ry*ry + rz*rz);
+      // Well outside a cloud (1.4 reaches, where both blends below are exactly
+      // 1) its value is its distance or more, so one further off than the best
+      // so far cannot be the least and is passed over: the same answer without
+      // the two logarithms and the exponential, which two thousand far
+      // galaxies otherwise cost at every camera step.
+      if (dc >= 1.4 * reach && dc * 0.999999 >= best) continue;
       const double rms = (cro.rmsRadius() > 0.0f) ? (double)cro.rmsRadius() : 0.35 * reach;
-      double t = std::clamp((dc / reach - 0.8) / 0.6, 0.0, 1.0);
-      t = t * t * (3.0 - 2.0 * t);
+      // A flat cloud is left through its faces long before its rim: a
+      // little way above a disc the camera is not among its stars any more,
+      // though it is well inside the ball the disc would fill. So the
+      // height above the cloud's plane counts for as much more as the cloud
+      // is flat. A round cloud measures 1 and nothing changes.
+      // It is taken part of the way (DEPTH_FLAT, 0 = not at all, 1 = fully): fully,
+      // the points of a disc seen from just above it were the size they are
+      // from inside, four times what they had been, and the user asked for
+      // the middle. Half way in the logarithm still read as no stars: a point
+      // under a pixel keeps the square of its size in light.
+      double among = dc / reach;
+      const double q = std::clamp((double)cro.dustAxisQ, 0.03, 1.0);
+      static const double depthFlat = []{ const char* e = std::getenv("DEPTH_FLAT"); return e ? std::clamp(std::atof(e), 0.0, 1.0) : 0.7; }();
+      if (depthFlat > 0.0 && q < 0.999 && !cro.isStarfield) {
+        double R[9] = {1,0,0, 0,1,0, 0,0,1};
+        if (cro.rotationDeg.x != 0.0f || cro.rotationDeg.y != 0.0f || cro.rotationDeg.z != 0.0f) EulerDegToMat3d(cro.rotationDeg, R);
+        const double a0 = cro.dustAxis[0], a1 = cro.dustAxis[1], a2 = cro.dustAxis[2];
+        const double h  = std::abs(rx * (R[0]*a0 + R[1]*a1 + R[2]*a2) + ry * (R[3]*a0 + R[4]*a1 + R[5]*a2) + rz * (R[6]*a0 + R[7]*a1 + R[8]*a2));
+        among = std::sqrt(std::max(dc*dc - h*h, 0.0) + (h / q) * (h / q)) / reach;
+      }
+      double t  = std::clamp((among - 0.8) / 0.6, 0.0, 1.0);
+      double t0 = std::clamp((dc / reach - 0.8) / 0.6, 0.0, 1.0);
+      t  = t * t * (3.0 - 2.0 * t);
+      t0 = t0 * t0 * (3.0 - 2.0 * t0);
+      t  = t0 + (t - t0) * depthFlat;
       best = std::min(best, std::exp((1.0 - t) * std::log(grain) + t * 0.5 * std::log(dc*dc + rms*rms)));
     }
     return best < 1e299 ? (float)best : 0.0f;
@@ -2603,6 +2653,7 @@ int main(int argc, char** argv) {
     s.dustSkinDepth      = renderer.dustSkinDepth;
     s.dustSkinContrast   = renderer.dustSkinContrast;
     s.cineSSAA           = renderer.cineSSAA;
+    s.softMotionMin      = renderer.softMotionMin;
     s.dustDetail         = renderer.dustDetail;
     s.rtMaxBounces    = renderer.GetRtMaxBounces();
     s.rtMaxSteps      = renderer.GetRtMaxSteps();
@@ -2844,6 +2895,14 @@ int main(int argc, char** argv) {
       static const int prepEnv = []{ const char* e = std::getenv("GALAXY_PREP"); return e ? std::atoi(e) : -1; }();
       CloudObject::sGalaxyPrepAsync = prepEnv >= 0 ? prepEnv != 0
                                     : (!compareMode && !renderer.IsRecording() && !renderer.ExploreRecording());
+      // Cards of galaxies out of view, made ahead while the camera is still
+      // (Renderer::GalaxyCardState): not in a capture or a recording either.
+      // Each is its galaxy made real for a frame and a stand-in again, begun
+      // at the lowest detail, so it moves what the frames before a capture
+      // leave behind. CARD_AHEAD=<0|1>.
+      static const int aheadEnv = []{ const char* e = std::getenv("CARD_AHEAD"); return e ? std::atoi(e) : -1; }();
+      renderer.cardAhead = aheadEnv >= 0 ? aheadEnv != 0
+                         : (!compareMode && !renderer.IsRecording() && !renderer.ExploreRecording());
     }
     {
       static const bool paceEnv = std::getenv("SIM_BUDGET") != nullptr;
@@ -2856,6 +2915,9 @@ int main(int argc, char** argv) {
         renderer.framesThisTick     = paced;
         renderer.framesPerTickExact = (float)paced;
       }
+      if (!renderer.paused && renderer.framesThisTick > 0)
+        for (const auto& c : clouds)
+          if (c && c->simulatePhysics && !c->dynRigid && !c->dynStill) { renderer.NoteSceneStepped(); break; }
     }
     PerfMark("a: begin frame");
     renderer.UpdateProceduralSurfaces(physicsObjects);   // before the RT arrays: they pack what this bakes
@@ -2906,8 +2968,11 @@ int main(int argc, char** argv) {
     // record camera). Recording swaps in a different camera, so this must be re-run for
     // it — otherwise the cull/slab/screen math uses the main camera and the recording
     // drops the front matter and looks wrong. renderH drives the sub-pixel resolve gate.
-    auto computeLensFraming = [&](int renderH){
+    // allSky: every hole worth bending for, whichever way the camera looks
+    // (the sky picture's tiles look in directions of their own).
+    auto computeLensFraming = [&](int renderH, bool allSky = false){
       gLfCount  = 0;
+      gLfNearestAll = 0.0; gLfAllKey = 0.0;
       static const bool lensOff = std::getenv("LENS_OFF") != nullptr;   // harness A/B gate
       if (lensOff) return;
       if (!(renderer.lensingEnabled && renderer.realisticRasterView)) return;
@@ -2942,9 +3007,12 @@ int main(int argc, char** argv) {
         const double thE = std::sqrt(2.0 * (double)physicsObjects[i].schwarzschildRadius /
                                      std::max(D, 1e-12));
         if (2.0 * th * pxPerRad < 2.0 && thE * pxPerRad < 0.75) continue;
+        if (gLfNearestAll <= 0.0 || D < gLfNearestAll) gLfNearestAll = D;
+        gLfAllKey += (bh.x + bo.x) + 1.7 * (bh.y + bo.y) + 2.3 * (bh.z + bo.z)
+                   + 1e3 * (double)physicsObjects[i].schwarzschildRadius + 0.37 * (double)(i + 1);
         const double cosang = (dx*fwd.x + dy*fwd.y + dz*fwd.z) / D;
         const double halfCone = std::min(3.0, (double)renderer.zoom * 0.5 * 1.9 * kPI/180.0 + 12.0*th);
-        if (cosang < std::cos(halfCone)) continue;
+        if (!allSky && cosang < std::cos(halfCone)) continue;
         holes.emplace_back(th, i);
       }
       std::sort(holes.begin(), holes.end(),
@@ -3018,13 +3086,16 @@ int main(int argc, char** argv) {
       }
     };
     PerfMark("b: surfaces, keyframes, misc");
+    renderer.lensFrameFn = [&computeLensFraming](int h, bool all) { computeLensFraming(h, all); };
     computeLensFraming(renderer.GetFbHeight());
 
     renderer.BindViewportFBO();
     PerfMark("c: bind + clear scene target");
 
     // Spheremap background — drawn first, depth writes off (rasterized view only)
+    renderer.skyKeepPass = true;      // the main live view: its deep sky may be kept between frames
     renderer.DrawSkybox(skybox);
+    renderer.skyKeepPass = false;
 
     // Ghost-drag: confirm placement on click
     if (renderer.UpdateGhostDrag(renderer.spawnForm)) {
@@ -3112,12 +3183,19 @@ int main(int argc, char** argv) {
         const float ox = (float)((obj.data.position.x - gCamAnchor[0]) + renderer.cameraTranslate[0] + obj.localOffset.x);
         const float oy = (float)((obj.data.position.y - gCamAnchor[1]) + renderer.cameraTranslate[1] + obj.localOffset.y);
         const float oz = (float)((obj.data.position.z - gCamAnchor[2]) + renderer.cameraTranslate[2] + obj.localOffset.z);
+        // Only the eight strongest are ever taken, so only they are kept in
+        // order: sorting every star of the scene for every lit body was a
+        // millisecond a frame once a project held a few hundred stars.
         ranked.clear();
         for (int i = 0; i < (int)starPositions.size(); ++i) {
           const float dx = starPositions[i].x - ox, dy = starPositions[i].y - oy, dz = starPositions[i].z - oz;
-          ranked.push_back({1.0f / std::max(dx * dx + dy * dy + dz * dz, 1e-30f), i});
+          const float w = 1.0f / std::max(dx * dx + dy * dy + dz * dz, 1e-30f);
+          if (ranked.size() >= 8 && !(w > ranked.back().first)) continue;
+          size_t at = ranked.size();
+          while (at > 0 && w > ranked[at - 1].first) --at;
+          ranked.insert(ranked.begin() + (std::ptrdiff_t)at, {w, i});
+          if (ranked.size() > 8) ranked.pop_back();
         }
-        std::sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
         litPos.clear(); litCol.clear();
         for (const auto& r : ranked) {
           if (litPos.size() >= 8 || r.first < ranked.front().first * 1e-4f) break;
@@ -3261,6 +3339,7 @@ int main(int argc, char** argv) {
     renderer.UpdateStarStreak();
     renderer.HandleLandRequest(physicsObjects);
     const bool lockPass = renderer.ExploreLockActive() || renderer.Landed();
+    renderer.BeginImpostorBatch();
     for (int i : objectOrder) {
       physicsObjects[i].Update(physicsObjects, cloudSources, renderer, !lockPass);
       // Trails are an editor overlay: still grown below so none are missing on
@@ -3281,6 +3360,7 @@ int main(int argc, char** argv) {
       renderer.StepLanding(physicsObjects);
       for (int i : objectOrder) physicsObjects[i].DrawOnly(renderer);
     }
+    renderer.FlushImpostorBatch();
 
     PerfMark("h: bodies update + draw");
     renderer.NoteStreakCamera();
@@ -3515,7 +3595,7 @@ int main(int argc, char** argv) {
       if (card == 1) return;
       uploadCloudRO(c);
       if (card == 2) renderer.GalaxyCardBake(c->renderedObject);
-      else           renderer.Draw(c->renderedObject);
+      else { gCloudPointsOnly = card == 3; renderer.Draw(c->renderedObject); gCloudPointsOnly = false; }
     };
 
     // ── Recording: capture the SECONDARY-view camera (freecam or a spawned
@@ -3691,11 +3771,35 @@ int main(int argc, char** argv) {
       // (after frame 30), for what only a moving camera sets off: the far
       // field kept again, galaxies made real, detail climbing. x,y,z,f stops
       // again f frames later.
-      if (const char* cf = std::getenv("CAM_FLY"); cf && cmpFrame > 30) {
+      if (const char* ca = std::getenv("CAM_AT"); ca && cmpFrame == 2) {      // harness: put the camera at x,y,z (AU)
+        double v[3] = {0, 0, 0};
+        std::sscanf(ca, "%lf,%lf,%lf", &v[0], &v[1], &v[2]);
+        for (int a = 0; a < 3; ++a) renderer.cameraTranslate[a] = gCamAnchor[a] - v[a];
+      }
+      static const int camStart = []{ const char* e = std::getenv("CAM_START"); return e ? std::atoi(e) : 30; }();   // CAM_START=<frame>: the frame CAM_FLY and CAM_TURN begin after
+      if (const char* cf = std::getenv("CAM_FLY"); cf && cmpFrame > camStart) {
         double v[4] = {0, 0, 0, 1e18};
         std::sscanf(cf, "%lf,%lf,%lf,%lf", &v[0], &v[1], &v[2], &v[3]);
-        if (cmpFrame <= 30 + v[3])
+        // CAM_FLY_VIEW=1: x,y,z are the view's right, up and forward, not world axes (a sideways pan)
+        static const bool inView = std::getenv("CAM_FLY_VIEW") != nullptr;
+        if (cmpFrame <= camStart + v[3]) {
+          if (inView) {
+            const double* m = gViewRotD;
+            for (int a = 0; a < 3; ++a) renderer.cameraTranslate[a] -= v[0] * m[a] + v[1] * m[3 + a] - v[2] * m[6 + a];
+          } else
           for (int a = 0; a < 3; ++a) renderer.cameraTranslate[a] -= v[a];
+        }
+      }
+      // Harness gate: CAM_TURN=yaw,pitch[,frames] turns the camera that many
+      // radians every frame (after frame 30), swinging there and back over
+      // `frames` if given: what a turning view costs, which a camera moved in
+      // a straight line never shows.
+      if (const char* ct = std::getenv("CAM_TURN"); ct && cmpFrame > camStart) {
+        float v[3] = {0, 0, 0};                 // yaw, pitch, and frames for one swing there and back (0 = keep turning)
+        std::sscanf(ct, "%f,%f,%f", &v[0], &v[1], &v[2]);
+        const float k = v[2] > 0.0f ? std::cos(6.2831853f * (float)(cmpFrame - camStart) / v[2]) : 1.0f;
+        static const int stopAt = []{ const char* e = std::getenv("CAM_TURN_STOP"); return e ? std::atoi(e) : 0; }();   // CAM_TURN_STOP=<frame>: hold still from that frame
+        if (stopAt <= 0 || cmpFrame <= stopAt) renderer.HarnessTurn(v[0] * k, v[1] * k);
       }
       // Harness gate: EXPLORE_GALAXY=1 takes in the last cloud (the galaxy the
       // camera was parked at) and presses p at frame 8.
@@ -4191,6 +4295,8 @@ cp.planetsPerSystem = 4;
 
     // Re-draw all objects into the FBO (no physics, just rendering)
     renderer.DrawSkybox(skybox);
+    { PerfScope secScope("second view: bodies");
+    renderer.BeginImpostorBatch();
     for (int i = 0; i < (int)physicsObjects.size(); i++) {
       float objType = RtObjectType(physicsObjects[i].shaderType);
       renderer.DrawPhysicsObject(physicsObjects[i].renderedObject,
@@ -4201,17 +4307,23 @@ cp.planetsPerSystem = 4;
                                  physicsObjects[i].data.color);
       lineObjects[i].Update(renderer);
     }
+    renderer.FlushImpostorBatch();
+    }
     if (grid.has_value() && currentGrid.visible)
       grid->Update(renderer, physData);
     static std::vector<int> secOrder;
+    { PerfScope secScope("second view: clouds");
     BuildCloudDrawOrder(clouds, renderer.cameraTranslate, secOrder);
     renderer.FarCacheBeginPass(1);
     for (int ci : secOrder) if (!farFrozen(clouds[ci].get())) drawCloudRO(clouds[ci].get());
     farDustLoop(secOrder);
     renderer.FarCacheEndPass();
+    }
+    { PerfScope secScope("second view: air and rings");
     for (auto& obj : physicsObjects) {
       renderer.DrawAtmosphere(obj);
       renderer.DrawRings(obj);
+    }
     }
     if (const std::vector<int> nebOrder = NebulaDrawOrder(physicsObjects, renderer); !nebOrder.empty()) {
     renderer.BeginNebulaPass();

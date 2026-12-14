@@ -58,8 +58,20 @@ void PerfFrame();
 struct PerfCpu { const char* name; double t0; explicit PerfCpu(const char* n); ~PerfCpu(); };   // the same without waiting for the GPU
 struct PerfScope { const char* name; double t0; explicit PerfScope(const char* n); ~PerfScope(); };
 extern int gSkyMode;
+extern int gSkyPart, gSkyParts;   // a sky tile is made over gSkyParts frames: this one draws share gSkyPart of the sprites
 extern std::function<void(int layer, int w, int h)> gSkyStore;
 extern std::function<void(int layer, int w, int h)> gSkyFill;
+extern bool   gSoftTimeOn;   // this pass: time the soft layers on the GPU (the main live view)
+extern double gSoftMs;       // what they cost in the last frame read back, ms
+void SoftTimeFrameEnd();
+extern bool gSkySeed;
+extern bool gSoftTurnRest;
+extern int  gCardGlowPart, gCardGlowParts;
+extern bool gCardGlowOnly;
+extern bool gCloudSoftOnly;   // glow, gas and dust and no star points (a cluster card's pictures)
+extern bool gCloudPointsOnly; // star points and none of the soft layers (a cluster whose card holds those)
+extern bool gCloudDustOnly;   // with gSkyMode 2: the layers filled from the sky picture are the first whole picture of an in-turns run
+extern bool gSkyBakeBroken;   // a tile being made over several frames lost what its earlier shares drew
 
 // Black-hole occlusion cull for the cloud pass (set by the renderer when a hole is
 // lensing): particles behind the hole and inside its silhouette are discarded, so
@@ -82,6 +94,12 @@ extern float  gLensSizeRefRel[3], gLensSizeRefFy, gLensSizeRefH;   // shadow (ph
 // behave the same in a flat galaxy, a spherical one, two colliding ones, or
 // empty space.
 extern int    gLfCount;          // resolvable holes; 0 = the map is skipped entirely
+extern double gTurnSlip;
+extern long   gTurnSlipFrame;
+extern int    gSoftTurns;        // soft layers in turns: how many frames a cloud's glow and dust are spread over (1 = all every frame)
+extern long   gSoftTurnFrame;    // counts frames for it
+extern double gLfNearestAll;     // distance to the nearest hole worth bending for, in view or not (0 = none)
+extern double gLfAllKey;         // changes when any such hole moves or is added or taken away
 extern float  gLfHoleDirV[4 * 3];// unit camera->hole, VIEW axes  (for the image geometry)
 extern float  gLfHoleDirW[4 * 3];// unit camera->hole, WORLD axes (for the per-particle delta)
 extern float  gLfHoleDist[4];    // Dl, AU
@@ -200,6 +218,7 @@ private:
   std::vector<float> rimTargets{};       // last bake's exact values; blending continues toward them after motion stops
   bool rimConverged{true};
   bool cloudGpuDirty{true};              // positions changed → re-upload (else the VBO is static)
+  unsigned positionsVersion{1};          // counts those re-uploads: what was worked out from the points holds while this is unchanged and cloudGpuDirty is false
   // True once setupRender has cached this object's uniform locations for the
   // current program. hasBeenRendered alone is NOT that: BuildGalaxyStarfield
   // sets it true, so a galaxy the LOD ladder rebuilt BEFORE its first draw
@@ -226,6 +245,8 @@ private:
   unsigned int hashVbo{0};
   bool         hashDirty{true};      // particle set redefined → recapture
 public:
+  float cloudBound() const { return cloudBoundRadius; }   // furthest particle from the cloud's origin
+  bool  drawnOnce()  const { return hasBeenRendered; }
   struct IdentityPrep { std::vector<float> ident; std::vector<float> spacing; float structure{1.0f}; float rms{0.0f}; float axis[4]{0, 0, 1, 1}; };
 private:
   // Dust once the stars have moved (cloudVert, uDustLive). Two ANCHORS, each
@@ -256,6 +277,7 @@ private:
   // rescaled into UVObjectMeshBuffer by SetFreeMeshRadius without reparsing.
   std::vector<float> freeUnitBuffer{};
   bool freeMesh{false};
+  bool bvhDue{false};                // a mesh made from a radius map: its tree is built when the ray tracer first asks (5 to 8 ms, and the plain view never reads it)
   // BVH over the UNIT mesh, built once on load. bvhTris is triangle-reordered
   // to match leaf ranges; the shader transforms the ray into unit space.
   std::vector<RtTri>   bvhTris{};
@@ -352,7 +374,11 @@ public:
   unsigned int farGen[2]{0, 0};     // the bake of each kept far field this galaxy is in (0 = none)
   int          farBakedN{0}, farBakedCap{0};   // the points it went in with, and the most its size allowed
   bool         cardWantsReal{false}; // asks to be real particles for a frame so its card can be drawn (main: the promotion pass)
+  bool         cardHold{false};      // with cardWantsReal: a redraw of its card is part way through, it goes first
+  bool         cardSplit{false};     // set by its cloud: a cluster inside a galaxy, whose card is laid on in the two phases
+  bool         cardDustDue{false};   // its split card's light is down: the dust part goes on in the dust loop
   bool         cardRealShown{false}; // its card is what is on screen: the stand-in under it need not be refined
+  bool         skySeed{false};      // ...and this frame they start an in-turns run (gSkySeed)
   bool         skyShow{false};      // this frame its soft layers come from the sky picture (set in the light phase, read in the dust phase)
   bool         cardOk{false};       // set by its cloud: nothing but the camera changes how it looks
   bool         farFreezable{false}; // set by its cloud: nothing moves it between frames
@@ -408,7 +434,7 @@ public:
   // from the same counts the crowding is measured on): a glow lobe is drawn
   // at least a few of these wide, so where stars are few the glow is a sheet
   // and not separate dots (cloudVert, uHazeLocal). Attribute 9.
-  mutable std::vector<float> identSpacing;
+  mutable std::vector<float> identSpacing;   // three a star: the spacing the dust goes by, how crowded its place is against a wide patch round it (a logarithm, about 0 round each ring; the glow is lit by it), and the spacing the glow goes by, from a grid that holds the whole cloud
   unsigned int spaceVbo{0};
   float rimViewShare{0.0f};   // the cloud's radius over the view's height at its last draw (renderCloud): the lit-body edge light fades out with it
   float glowJoinNow() const;
@@ -563,7 +589,7 @@ public:
   // rim-light map. Reuses this frame's cloud program/VBO state; vpH = density
   // target height so sprite sizes match the smaller buffer.
   void renderCloudDustDensity(const double cameraTranslate[3], const float viewRot[9],
-                              float fovDeg, int fbWidth, int fbHeight);
+                              float fovDeg, int fbWidth, int fbHeight, float sizeK = 1.0f);
   void renderGrid(const double cameraTranslate[3], const float viewRot[9], float fovDeg = 45.f, int fbWidth = 800, int fbHeight = 600);
   void renderSkybox(const double cameraTranslate[3], const float viewRot[9], float fovDeg, int fbWidth, int fbHeight, float exposure);
   void renderAtmosphere(const double cameraTranslate[3], const float viewRot[9], float fovDeg, int fbWidth, int fbHeight,
@@ -749,6 +775,9 @@ void GenerateMeshGrid(float cellSize, int radius, bool showX = true, bool showY 
   void  measureCloudExtent();
   static void PrepareIdentity(const std::vector<CloudParticle>& pts, IdentityPrep& out, bool smooth = false);
   IdentityPrep prepared;     // taken by the first draw if it is of these particles
+  static void RimTargets(const std::vector<float>& positions, std::vector<float>& out);
+  std::vector<float> preparedRim;   // the rim bake's result for these particles, if it was made ahead
+  void LoadCloudPrepared(std::vector<CloudParticle>&& particles, std::vector<float>&& positions);   // LoadCloudFromFormation, handed both
   float dustAxis[3]{0.0f, 0.0f, 1.0f};
   float dustFlatten{1.0f};   // 1 = isotropic; lower = dust sits closer to the plane
   float dustScaleH{0.0f};    // dust layer scale height, world units; 0 = off

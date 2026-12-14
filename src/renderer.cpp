@@ -7,6 +7,8 @@
 #include "cloudObject.h"
 
 #include <cstring>
+#include <optional>
+#include <ctime>
 #include <cctype>
 #include <algorithm>
 #include <filesystem>
@@ -25,6 +27,13 @@
 #include "kindPalette.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
+
+double gFrameGpuMs = 0.0, gFrameCpuMs = 0.0, gFrameBusyMs = 0.0;
+unsigned gFrameGpuSerial = 0;
+extern float gSoftScale;
+extern int   gSoftTurns;
+extern long  gSoftTurnFrame;
+bool ClearColorInParts(int which, int w, int h);
 
 // The frame a viewport click last chose something: the Scene list scrolls to
 // the chosen row on that frame and the next.
@@ -59,8 +68,16 @@ bool Renderer::InitWindow(
   glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
   glfwWindowHint(GLFW_DEPTH_BITS, 24);
+  // WIN_FIXED=1 (harness): a window that cannot be resized, which a tiling
+  // compositor leaves at the size asked for (WIN_W / WIN_H) instead of
+  // fitting it into half the screen beside the terminal that started it.
+  if (std::getenv("WIN_FIXED")) glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
 
-  window = glfwCreateWindow(wheight, wwidth, wName, nullptr, nullptr);
+  // WIN_FULL=1 (harness): the whole screen, as the compositor's own
+  // fullscreen key gives it.
+  GLFWmonitor* fullOn = std::getenv("WIN_FULL") ? glfwGetPrimaryMonitor() : nullptr;
+  if (fullOn) if (const GLFWvidmode* vm = glfwGetVideoMode(fullOn)) { wheight = vm->width; wwidth = vm->height; }
+  window = glfwCreateWindow(wheight, wwidth, wName, fullOn, nullptr);
   if (!window) { glfwTerminate(); return false; }
 
   glfwMakeContextCurrent(window);
@@ -581,8 +598,62 @@ void Renderer::EndFrame() {
       if (++n == 8) { std::cerr << "[frame] " << sum / n << " ms\n"; n = 0; sum = 0.0; }
     }
   }
-  glfwSwapBuffers(window);
-  if (gPerf) PerfMark("(wait for display)");
+  {
+    // LIVE_SHOT=<frame>[,<frame>...] LIVE_SHOT_OUT=<path prefix>: the window as shown, at those frames (PPM).
+    static const char* shotEnv = std::getenv("LIVE_SHOT");
+    if (shotEnv) {
+      static long frameNo = 0; ++frameNo;
+      for (const char* c = shotEnv; c && *c; ) {
+        const long f = std::atol(c);
+        if (f == frameNo) {
+          int w = 0, h = 0; glfwGetFramebufferSize(window, &w, &h);
+          std::vector<unsigned char> px((size_t)w * (size_t)h * 3), row((size_t)w * 3);
+          glBindFramebuffer(GL_READ_FRAMEBUFFER, 0); glReadBuffer(GL_BACK);
+          glPixelStorei(GL_PACK_ALIGNMENT, 1);
+          glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+          const char* out = std::getenv("LIVE_SHOT_OUT");
+          const std::string path = std::string(out ? out : "/tmp/live_shot") + "_" + std::to_string(f) + ".ppm";
+          if (FILE* fp = std::fopen(path.c_str(), "wb")) {
+            std::fprintf(fp, "P6\n%d %d\n255\n", w, h);
+            for (int y = h - 1; y >= 0; --y) std::fwrite(px.data() + (size_t)y * (size_t)w * 3, 1, (size_t)w * 3, fp);
+            std::fclose(fp);
+            std::fprintf(stderr, "[live shot] frame %ld -> %s (%dx%d)\n", f, path.c_str(), w, h);
+          }
+        }
+        c = std::strchr(c, ','); if (c) ++c;
+      }
+    }
+  }
+  // What the frame cost: the GPU's own time for everything drawn (asked for
+  // without waiting, so it is the frame of a few frames ago) and the time
+  // this thread spent making it. Neither includes the wait for the display.
+  {
+    static GLuint q[4] = {0, 0, 0, 0};
+    static int    head = 0, pending = 0;
+    static bool   open = false;
+    if (!q[0]) glGenQueries(4, q);
+    if (open) { glEndQuery(GL_TIME_ELAPSED); open = false; ++pending; }
+    gFrameCpuMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - frameStartTP).count();
+    {
+      // the part of that this thread was really working (not held up by the driver)
+      static double was = 0.0;
+      timespec ts{}; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+      const double now = (double)ts.tv_sec * 1e3 + (double)ts.tv_nsec * 1e-6;
+      gFrameBusyMs = now - was; was = now;
+    }
+    while (pending > 0) {
+      const GLuint old = q[(head - pending + 8) & 3];
+      GLint ready = 0; glGetQueryObjectiv(old, GL_QUERY_RESULT_AVAILABLE, &ready);
+      if (!ready) break;
+      GLuint64 ns = 0; glGetQueryObjectui64v(old, GL_QUERY_RESULT, &ns);
+      gFrameGpuMs = (double)ns * 1e-6; ++gFrameGpuSerial;
+      --pending;
+    }
+    SoftTimeFrameEnd();
+    glfwSwapBuffers(window);
+    if (pending < 4) { glBeginQuery(GL_TIME_ELAPSED, q[head & 3]); head = (head + 1) & 3; open = true; }
+  }
+  PerfMark("(wait for display)");
   rimClouds.clear();
   farGalaxyRecs.clear(); farGalaxyVerts.clear(); farGalaxyRep = nullptr;
   rimOccluders.clear();
@@ -822,6 +893,13 @@ bool Renderer::TryFarGalaxy(RenderedObject& ro) {
   ro.farBatched = (r == RenderedObject::FarGalaxyResult::Batched);
   if (r == RenderedObject::FarGalaxyResult::Normal) return false;
   ro.cloudFarHandled = true;
+  // Out of view and too large for the batch: its card is made ahead while
+  // the camera is still (GalaxyCardState, "Out of view").
+  if (r != RenderedObject::FarGalaxyResult::Batched && !camMoving && cardAhead && farCacheSlot == 0 && ro.cardOk) {
+    cardAheadOnly = true;
+    GalaxyCardState(ro);
+    cardAheadOnly = false;
+  }
   if (r == RenderedObject::FarGalaxyResult::Batched) {
     if (!farGalaxyRep) farGalaxyRep = &ro;
     if (std::find(rimClouds.begin(), rimClouds.end(), &ro) == rimClouds.end())
@@ -852,7 +930,11 @@ bool Renderer::FarEntryInView(const FarCache& fc, int idx) const {
   const float depth = -(camMatrix[6]*px + camMatrix[7]*py + camMatrix[8]*pz);
   const float r = fc.radii[idx];
   const float d = std::max(depth, 1e-6f);
-  const float tanV = std::tan(zoom * 3.14159265358979f / 180.0f * 0.5f);
+  // The tangent is the same for every entry of a pass: asked for each of two
+  // thousand galaxies, twice a frame, it was a fifth of this test's cost.
+  static float tanZoom = -1.0f, tanKept = 0.0f;
+  if (zoom != tanZoom) { tanZoom = zoom; tanKept = std::tan(zoom * 3.14159265358979f / 180.0f * 0.5f); }
+  const float tanV = tanKept;
   const float tanH = tanV * ((fbHeight > 0) ? (float)fbWidth / (float)fbHeight : 1.7778f);
   return !(depth < -r || std::fabs(vx) > tanH * d + r || std::fabs(vy) > tanV * d + r);
 }
@@ -862,20 +944,38 @@ bool Renderer::FarEntryInView(const FarCache& fc, int idx) const {
 static void CardFaceRot(const double c[3], float rot[9], double right[3], double up[3], double dir[3]);
 
 void Renderer::SkyDrop() {
-  for (SkyTile& t : sky.tiles) t.ok = false;
+  for (SkyTile& t : sky.tiles) { t.ok = false; if (t.cell == -2) t.cell = -1; }
   sky.nShow = 0;
+  sky.bakeTile = -1;
 }
 
 void Renderer::SkyBeforeLight(RenderedObject& ro) {
   ro.skyShow = false;
+  ro.skySeed = false;
   gSkyMode = 0;
+  gSkySeed = false;
+  gSoftTurnRest = false;
   static const bool on = []{ const char* e = std::getenv("SKY_PICTURE"); return !e || std::atoi(e) != 0; }();
+  // With a black hole lens up a tile holds the bent picture, and that picture
+  // is right only for the view it was drawn in: where a hole's light falls
+  // goes by where the camera is, but a bent image is a sprite sized in pixels
+  // and dropped whole once its middle leaves the frame, so the arcs round a
+  // hole near the frame's edge are fewer and fainter than the same arcs seen
+  // straight on. A tile looking another way came out 16% brighter there. So a
+  // cloud a hole bends keeps the view's own tile only, shown while the camera
+  // looks the way it was made. SKY_LENS=0 = no tiles with a lens, 2 = the
+  // grid's tiles too.
+  static const int lensEnv = []{ const char* e = std::getenv("SKY_LENS"); return e ? std::atoi(e) : 1; }();
+  const bool lensOn = lensEnv != 0;
+  const bool lensUp = gLfNearestAll > 0.0;
   if (!on || farCacheSlot != 0 || galaxyCardBaking || skyBaking || rayTracerView || !realisticRasterView ||
-      gLfCount > 0 || ro.isStarfield || ro.meshType != MeshType::cloud || ro.cachedRenderMode != 0 ||
+      (lensUp && (!lensOn || !lensFrameFn)) || ro.isStarfield || ro.meshType != MeshType::cloud || ro.cachedRenderMode != 0 ||
       fbWidth <= 0 || fbHeight <= 0) return;
   if (!gSkyStore) {
     gSkyStore = [this](int layer, int w, int h) {
       if (!skyBakeTile || layer < 0 || layer > 2) return;
+      skyBakeGot[layer] = true;
+      if (gSkyPart + 1 < gSkyParts) return;          // more shares to come: it stays where it is being added up
       SkyTile& t = *skyBakeTile;
       if (!t.tex[layer]) glGenTextures(1, &t.tex[layer]);
       glActiveTexture(GL_TEXTURE11);
@@ -916,9 +1016,10 @@ void Renderer::SkyBeforeLight(RenderedObject& ro) {
       sky.epoch != galaxyCardEpoch || sky.temp != ro.cachedTemperature || sky.count != count ||
       sky.rot.x != ro.rotationDeg.x || sky.rot.y != ro.rotationDeg.y || sky.rot.z != ro.rotationDeg.z ||
       sky.pos.x != ro.coordinates.x || sky.pos.y != ro.coordinates.y || sky.pos.z != ro.coordinates.z ||
-      ro.positionsDirty() || sky.grid.empty()) {
+      ro.positionsDirty() || sky.grid.empty() || sky.lensKey != gLfAllKey) {
     SkyDrop();
     sky.still = 0;
+    sky.lensKey = gLfAllKey;
     sky.zoom = zNow; sky.fbW = fbWidth; sky.fbH = fbHeight; sky.pixScale = currentPixelScale;
     sky.epoch = galaxyCardEpoch; sky.temp = ro.cachedTemperature; sky.count = count;
     sky.rot = ro.rotationDeg; sky.pos = ro.coordinates;
@@ -943,14 +1044,32 @@ void Renderer::SkyBeforeLight(RenderedObject& ro) {
 
   // Has the camera moved far enough for the cloud to shift against itself?
   const double p[3] = {gCamAnchor[0] - cameraTranslate[0], gCamAnchor[1] - cameraTranslate[1], gCamAnchor[2] - cameraTranslate[2]};
-  const double tol = 1.3e-3 * std::max(0.05 * reach, d - reach);
+  // ...or, with a lens, for the hole to shift against what lies behind it:
+  // a bent image moves several times as far as the hole does.
+  double tol = 1.3e-3 * std::max(0.05 * reach, d - reach);
+  if (lensUp) tol = std::min(tol, 1e-4 * gLfNearestAll);
   auto dist3 = [](const double a[3], const double b[3]) {
     return std::sqrt((a[0]-b[0])*(a[0]-b[0]) + (a[1]-b[1])*(a[1]-b[1]) + (a[2]-b[2])*(a[2]-b[2])); };
   if (dist3(p, sky.hold) > 0.25 * tol) { for (int i = 0; i < 3; ++i) sky.hold[i] = p[i]; sky.still = 0; }
   else if (sky.still < 100000) ++sky.still;
+  { bool same = true;
+    for (int i = 0; i < 9; ++i) { same = same && camMatrix[i] == sky.rotWas[i]; sky.rotWas[i] = camMatrix[i]; }
+    sky.rotStill = same ? std::min(sky.rotStill + 1, 100000) : 0; }
+  if (sky.still == 0) sky.turnDrawn = 0;
+  if (sky.rotStill == 0) sky.turnDrawnRot = 0;
   bool any = false;
   for (const SkyTile& t : sky.tiles) any = any || t.ok;
-  if (any && dist3(p, sky.cam) > tol) { SkyDrop(); any = false; }
+  // The camera has moved off: the tiles are wrong from here. If the soft
+  // layers are about to be drawn in turns, the tiles are shown this one frame
+  // more, as the whole picture such a run starts from (gSkySeed): drawing
+  // every sprite once to start it is the longest frame of a flight.
+  bool seed = false;
+  if (sky.dropNext) { SkyDrop(); any = false; sky.dropNext = false; }
+  else if ((any || sky.bakeTile >= 0) && dist3(p, sky.cam) > tol) {
+    static const bool seedOn = []{ const char* e = std::getenv("SKY_SEED"); return !e || std::atoi(e) != 0; }();
+    if (seedOn && any && softTurnsNow > 1 && sky.shownAt + 1 >= aeFrameCounter && dist3(p, sky.cam) < 8.0 * tol) { seed = true; sky.bakeTile = -1; }
+    else { SkyDrop(); any = false; }
+  }
 
   // What the view needs, and what lies round it.
   const double tVs = std::tan((double)sky.zoom * 3.14159265358979 / 360.0);
@@ -964,8 +1083,12 @@ void Renderer::SkyBeforeLight(RenderedObject& ro) {
   };
   auto covers = [&](const SkyTile& t, const float q[3]) {
     const float fd = q[0]*t.f[0] + q[1]*t.f[1] + q[2]*t.f[2];
-    return fd > 0.0f && std::fabs(q[0]*t.r[0] + q[1]*t.r[1] + q[2]*t.r[2]) < 0.97f * (float)tHs * fd
-                     && std::fabs(q[0]*t.u[0] + q[1]*t.u[1] + q[2]*t.u[2]) < 0.97f * (float)tVs * fd;
+    // (the view's own tile, while the camera still looks the way it was made, is the view to its edge)
+    bool own = t.cell == -2;
+    for (int i = 0; i < 9 && own; ++i) own = t.face[i] == camMatrix[i];
+    const float m = own ? 1.0005f : 0.97f;
+    return fd > 0.0f && std::fabs(q[0]*t.r[0] + q[1]*t.r[1] + q[2]*t.r[2]) < m * (float)tHs * fd
+                     && std::fabs(q[0]*t.u[0] + q[1]*t.u[1] + q[2]*t.u[2]) < m * (float)tVs * fd;
   };
   auto bestCell = [&](const float q[3]) {
     int b = 0; float bd = -2.0f;
@@ -982,6 +1105,12 @@ void Renderer::SkyBeforeLight(RenderedObject& ro) {
   bool ready = any && zoom == sky.zoom;
   int  want = -1;
   bool mark[kSkyTiles] = {false};
+  const bool viewOnly = lensUp && lensEnv != 2 && LensTouches(ro);
+  auto isOwn = [&](const SkyTile& t) {
+    bool own = t.cell == -2;
+    for (int i = 0; i < 9 && own; ++i) own = t.face[i] == camMatrix[i];
+    return own;
+  };
   // The view itself, a 7 x 5 spread of directions from the middle outward...
   for (int pass = 0; pass < 2; ++pass) {
     const double span = (pass == 0) ? 1.0 : 1.6;         // ...then the same spread, wider, for what turning will show next
@@ -997,43 +1126,125 @@ void Renderer::SkyBeforeLight(RenderedObject& ro) {
       if (pass == 0) {
         bool cov = false;
         for (int i = 0; i < kSkyTiles; ++i)
-          if (sky.tiles[i].ok && covers(sky.tiles[i], q)) { cov = true; mark[i] = true; sky.tiles[i].used = aeFrameCounter; }
+          if (sky.tiles[i].ok && covers(sky.tiles[i], q)) { cov = cov || !viewOnly || isOwn(sky.tiles[i]); mark[i] = true; sky.tiles[i].used = aeFrameCounter; }
         ready = ready && cov;
       }
     }
     if (pass == 0 && !ready && want < 0) break;
   }
-  // One tile a frame, and only while the camera holds still.
-  if (want >= 0 && sky.still >= 12) {
+  if (viewOnly) want = -1;
+  // One tile at a time, begun only while the camera holds still, and made
+  // over several frames: each draws a share of the cloud's sprites onto the
+  // tile (SKY_PARTS, default 8; 1 = whole in one frame, a long one).
+  // A tile of the grid, made while tiles already show the view, takes more
+  // frames where the cloud is costly: about 2.5 ms of a frame each.
+  static const int partsEnv = []{ const char* e = std::getenv("SKY_PARTS"); return e ? std::clamp(std::atoi(e), 1, 64) : 0; }();
+  // The first tile after a stop is the view itself, as the camera has it:
+  // one tile then covers the whole view, where the tiles of the grid need two
+  // to four to do it. The grid's follow, for turning. SKY_VIEW=0 = grid only.
+  static const bool viewEnv = []{ const char* e = std::getenv("SKY_VIEW"); return !e || std::atoi(e) != 0; }();
+  const bool viewTile = viewEnv && !ready && !seed && zoom == sky.zoom && !launchAnim && sky.still >= 3 && sky.rotStill >= 3;
+  // While the soft layers are drawn in turns and the camera only turns, a
+  // tile's share and a turn's share do not both fit a frame by a black hole:
+  // they take frames about. The frame with the tile's share draws no new
+  // turn (gSoftTurnRest): the camera has not moved, so the turns already
+  // drawn are still the picture, and only the strip just turned into view
+  // waits a frame longer. With the camera wholly still every frame is such a
+  // frame. SOFT_REST=0 = both in every frame, as before.
+  static const bool restEnv = []{ const char* e = std::getenv("SOFT_REST"); return !e || std::atoi(e) != 0; }();
+  const bool turnsUp  = restEnv && softTurnsNow > 1 && !ready && !seed;
+  const bool restOk   = turnsUp && sky.turnDrawn > softTurnsNow;                 // every turn has been drawn from here
+  const bool restFull = restOk && sky.turnDrawnRot > softTurnsNow;               // ...and looking this way
+  const bool skipBake = restOk && !restFull && sky.bakedLast;                    // the tile's share waits for the next frame
+  bool bakedNow = false;
+  if (seed) {
+  } else if (skipBake) {
+  } else if (sky.bakeTile >= 0) {
+    bakedNow = true;
+    SkyTile& t = sky.tiles[sky.bakeTile];
+    if (t.cell >= 0 && sky.bakePart > 4) sky.bakeCost = std::max(sky.bakeCost, (float)std::max(gFrameGpuMs, gFrameCpuMs));
+    const int part = sky.bakePart++;
+    if (sky.bakePart >= sky.bakeParts) sky.bakeTile = -1;
+    SkyBakeTile(ro, t, t.cell, part, sky.bakeParts);
+  } else if (viewTile || (want >= 0 && sky.still >= 12)) {
     SkyTile* slot = nullptr;
-    for (SkyTile& t : sky.tiles) if (!t.ok) { slot = &t; break; }
+    if (viewTile) for (SkyTile& t : sky.tiles) if (t.cell == -2) { slot = &t; break; }      // the last view's own tile is the one to go
+    if (!slot) for (SkyTile& t : sky.tiles) if (!t.ok) { slot = &t; break; }
     if (!slot) {
       for (SkyTile& t : sky.tiles) if (t.used != aeFrameCounter && (!slot || t.used < slot->used)) slot = &t;
     }
     if (slot) {
       if (!any) for (int i = 0; i < 3; ++i) sky.cam[i] = p[i];
-      SkyBakeTile(ro, *slot, want);
+      if (!viewTile) {
+        // the last tile's frames ran long: more, smaller shares; well inside the frame: fewer
+        if (sky.bakeCost > softTargetMs)                                    sky.gridParts = std::min(32, sky.gridParts + (sky.gridParts + 2) / 3);
+        else if (sky.bakeCost > 0.0f && sky.bakeCost < 0.8f * softTargetMs) sky.gridParts = std::max(8, sky.gridParts - sky.gridParts / 4);
+        sky.bakeCost = 0.0f;
+      }
+      sky.bakeParts = partsEnv > 0 ? partsEnv : (viewTile ? 8 : sky.gridParts);
+      sky.bakePart  = 1;
+      sky.bakeTile  = (sky.bakeParts > 1) ? (int)(slot - sky.tiles) : -1;
+      SkyBakeTile(ro, *slot, viewTile ? -2 : want, 0, sky.bakeParts);
+      bakedNow = true;
     }
   }
-  if (!ready) return;
+  sky.bakedLast = bakedNow;
+  if (turnsUp) {
+    if (restFull || (restOk && bakedNow)) { gSoftTurnRest = true; sky.restAt = aeFrameCounter; }
+    else { ++sky.turnDrawn; ++sky.turnDrawnRot; }
+  }
+  bool seedKeep = false;
+  if (!ready) {
+    if (aeFrameCounter >= sky.noTryUntil) sky.pendingAt = aeFrameCounter;
+    // The camera has turned past what the tiles cover. They were the picture
+    // a frame ago and still are for nearly all of the view: with the soft
+    // layers about to go in turns, that is the whole picture the run starts
+    // from, and the strip they do not reach fills in over its first frames.
+    static const bool seedOn = []{ const char* e = std::getenv("SKY_SEED"); return !e || std::atoi(e) != 0; }();
+    if (!(seedOn && !seed && any && softTurnsNow > 1 && zoom == sky.zoom && sky.shownAt + 1 >= aeFrameCounter)) return;
+    seed = seedKeep = true;
+  }
   sky.nShow = 0;
   for (int i = 0; i < kSkyTiles; ++i) if (mark[i] && sky.tiles[i].ok) sky.show[sky.nShow++] = i;
   if (sky.nShow == 0) return;
+  // The view's own tile, while the camera looks the way it was made, is the
+  // view pixel for pixel: it is shown alone, not through the grid's tiles,
+  // which are turned against the view and so a little softer.
+  for (int k = 0; k < sky.nShow; ++k) {
+    const SkyTile& t = sky.tiles[sky.show[k]];
+    bool own = t.cell == -2;
+    for (int i = 0; i < 9 && own; ++i) own = t.face[i] == camMatrix[i];
+    if (own) { sky.show[0] = sky.show[k]; sky.nShow = 1; break; }
+  }
   ro.skyShow = true;
   gSkyMode = 2;
+  if (seed) { ro.skySeed = true; gSkySeed = true; sky.dropNext = !seedKeep; }
+  else sky.shownAt = aeFrameCounter;
 }
 
-void Renderer::SkyBakeTile(RenderedObject& ro, SkyTile& t, int cell) {
+void Renderer::SkyBakeTile(RenderedObject& ro, SkyTile& t, int cell, int part, int parts) {
   ++warmWork;
   t.ok = false; t.cell = cell;
-  const double dirIn[3] = {(double)sky.grid[cell][0], (double)sky.grid[cell][1], (double)sky.grid[cell][2]};
-  float face[9]; double r[3], u[3], f[3];
-  CardFaceRot(dirIn, face, r, u, f);
-  for (int i = 0; i < 3; ++i) { t.f[i] = (float)f[i]; t.r[i] = (float)r[i]; t.u[i] = (float)u[i]; }
+  gSkyPart = part; gSkyParts = parts;
+  float face[9];
+  if (cell < 0) {                               // the view's own tile: the camera as it was when the tile was begun
+    if (part == 0) for (int i = 0; i < 9; ++i) t.face[i] = camMatrix[i];
+    for (int i = 0; i < 9; ++i) face[i] = t.face[i];
+    for (int i = 0; i < 3; ++i) { t.r[i] = face[i]; t.u[i] = face[3 + i]; t.f[i] = -face[6 + i]; }
+  } else {
+    const double dirIn[3] = {(double)sky.grid[cell][0], (double)sky.grid[cell][1], (double)sky.grid[cell][2]};
+    double r[3], u[3], f[3];
+    CardFaceRot(dirIn, face, r, u, f);
+    for (int i = 0; i < 3; ++i) { t.f[i] = (float)f[i]; t.r[i] = (float)r[i]; t.u[i] = (float)u[i]; }
+    for (int i = 0; i < 9; ++i) t.face[i] = face[i];
+  }
   float savedCam[9]; double savedRot[9];
   const float savedZoom = zoom;
   for (int i = 0; i < 9; ++i) { savedCam[i] = camMatrix[i]; savedRot[i] = gViewRotD[i]; camMatrix[i] = face[i]; gViewRotD[i] = (double)face[i]; }
   zoom = sky.zoom;
+  const bool lensUp = gLfNearestAll > 0.0 && lensFrameFn;
+  const int  lfWas  = gLfCount;
+  if (lensUp) { lensFrameFn(fbHeight, true); if (!LensTouches(ro)) gLfCount = 0; }   // the lens as this tile's view has it
   skyBaking = true;
   skyBakeTile = &t;
   skyBakeGot[0] = skyBakeGot[1] = skyBakeGot[2] = false;
@@ -1050,15 +1261,19 @@ void Renderer::SkyBakeTile(RenderedObject& ro, SkyTile& t, int cell) {
   skyBakeTile = nullptr;
   zoom = savedZoom;
   for (int i = 0; i < 9; ++i) { camMatrix[i] = savedCam[i]; gViewRotD[i] = savedRot[i]; }
+  if (lensUp) { lensFrameFn(fbHeight, false); gLfCount = lfWas; }   // and back to the view's own
   PrepCloudLook(ro); UploadCloudLook(ro);
+  gSkyPart = 0; gSkyParts = 1;
   t.gain = StarScaleGain();
   t.used = aeFrameCounter;
-  t.ok = skyBakeGot[0] && skyBakeGot[1];
-  if (!skyBakeGot[2] && t.tex[2]) { glDeleteTextures(1, &t.tex[2]); t.tex[2] = 0; }
+  bool got = skyBakeGot[0] && skyBakeGot[1];
+  if (gSkyBakeBroken) { gSkyBakeBroken = false; got = false; }
+  if (!skyBakeGot[2] && t.tex[2] && part + 1 >= parts) { glDeleteTextures(1, &t.tex[2]); t.tex[2] = 0; }
   // The cloud was not drawing its soft layers small (too little of the view,
   // or no depth to copy): there is nothing to keep. Ask again in a while.
-  if (!t.ok) sky.noTryUntil = aeFrameCounter + 240;
-  if (gPerf) std::fprintf(stderr, "[sky] tile for cell %d: %s\n", cell, t.ok ? "made" : "NOT made");
+  if (!got) { sky.noTryUntil = aeFrameCounter + (part == 0 ? 240 : 2); sky.bakeTile = -1; }
+  t.ok = got && part + 1 >= parts;         // shown once every share is on it
+  if (gPerf && (!got || t.ok)) std::fprintf(stderr, "[sky] tile for cell %d: %s\n", cell, t.ok ? "made" : "NOT made");
 }
 
 void Renderer::SkyFillLayer(int layer) {
@@ -1067,8 +1282,9 @@ void Renderer::SkyFillLayer(int layer) {
     const char* vs = "#version 430 core\nlayout(location=0) in vec4 aClip; layout(location=1) in vec2 aUv; out vec2 uv;\n"
                      "void main(){ uv = aUv; gl_Position = aClip; }\n";
     const char* fs = "#version 430 core\nuniform sampler2D uTex; uniform float uGain; uniform vec2 uTan; uniform int uSelf; uniform int uN;\n"
-                     "uniform vec3 uF[16]; uniform vec3 uR[16]; uniform vec3 uU[16]; in vec2 uv; out vec4 o;\n"
+                     "uniform vec3 uF[16]; uniform vec3 uR[16]; uniform vec3 uU[16]; uniform vec4 uHoleC; in vec2 uv; out vec4 o;\n"
                      "void main(){ vec3 d = normalize(uF[uSelf] + (2.0*uv.x - 1.0) * uTan.x * uR[uSelf] + (2.0*uv.y - 1.0) * uTan.y * uU[uSelf]);\n"
+                     "  if (uHoleC.w < 1.5 && dot(d, uHoleC.xyz) < uHoleC.w) discard;\n"
                      "  float own = dot(d, uF[uSelf]);\n"
                      "  for (int i = 0; i < uN; ++i) { if (i == uSelf) continue; float fd = dot(d, uF[i]);\n"
                      "    if (fd > own + 1e-6 && abs(dot(d, uR[i])) < 0.97 * uTan.x * fd && abs(dot(d, uU[i])) < 0.97 * uTan.y * fd) discard; }\n"
@@ -1112,6 +1328,28 @@ void Renderer::SkyFillLayer(int layer) {
   glDepthFunc(GL_GEQUAL);
   glDepthMask(GL_FALSE);
   glActiveTexture(GL_TEXTURE11);
+  // With a black hole lens the tile was made with the hole's own shadow
+  // standing in it (renderedObject.cpp, the bake's depth): what it holds
+  // inside the shadow's outline is what lies in FRONT of the hole. So after
+  // the far-plane pass, the outline of each hole is filled from the tile at
+  // the depth of the hole's near side: its black sphere no longer hides it,
+  // anything nearer than the hole still does. (hole < 0: the far-plane pass.)
+  const double zn = (double)RenderedObject::sZNear, zf = (double)RenderedObject::sZFar;
+  for (int hole = -1; hole < std::min(gLfCount, 4); ++hole) {
+    float zAt = 0.0f;
+    if (hole < 0) glUniform4f(glGetUniformLocation(prog, "uHoleC"), 0.0f, 0.0f, 0.0f, 2.0f);
+    else {
+      const double D = (double)gLfHoleDist[hole], Rm = 2.598 * (double)gLfHoleRs[hole];
+      if (!(D > Rm * 1.0001) || !(zf > zn)) continue;
+      // Depth is measured along the view's axis, not along the line to the
+      // hole: off to one side the sphere's near side is at D cos(angle) - Rm.
+      const double cz = -(double)gLfHoleDirV[hole*3+2];
+      if (!(cz > 0.0)) continue;
+      const double dn = std::max(D * cz - 1.25 * Rm, zn);     // (a quarter of its radius nearer: the drawn sphere is not exactly this one)
+      zAt = (float)std::clamp(zn * (zf - dn) / ((zf - zn) * dn), 0.0, 1.0);
+      glUniform4f(glGetUniformLocation(prog, "uHoleC"), gLfHoleDirW[hole*3], gLfHoleDirW[hole*3+1], gLfHoleDirW[hole*3+2],
+                  (float)std::sqrt(1.0 - (Rm / D) * (Rm / D)));
+    }
   for (int k = 0; k < sky.nShow; ++k) {
     const SkyTile& t = sky.tiles[sky.show[k]];
     if (!t.tex[layer]) continue;
@@ -1123,7 +1361,7 @@ void Renderer::SkyFillLayer(int layer) {
       const double vx = (double)camMatrix[0]*p[0] + (double)camMatrix[1]*p[1] + (double)camMatrix[2]*p[2];
       const double vy = (double)camMatrix[3]*p[0] + (double)camMatrix[4]*p[1] + (double)camMatrix[5]*p[2];
       const double w  = -((double)camMatrix[6]*p[0] + (double)camMatrix[7]*p[1] + (double)camMatrix[8]*p[2]);
-      v[c*6+0] = (float)(vx / tHn); v[c*6+1] = (float)(vy / tVn); v[c*6+2] = 0.0f; v[c*6+3] = (float)w;
+      v[c*6+0] = (float)(vx / tHn); v[c*6+1] = (float)(vy / tVn); v[c*6+2] = zAt * (float)w; v[c*6+3] = (float)w;
       v[c*6+4] = (c & 1) ? 1.0f : 0.0f; v[c*6+5] = (c & 2) ? 1.0f : 0.0f;
     }
     glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(v), v);
@@ -1132,6 +1370,7 @@ void Renderer::SkyFillLayer(int layer) {
     glUniform1f(glGetUniformLocation(prog, "uGain"), (layer == 1 || !(t.gain > 0.0f)) ? 1.0f : StarScaleGain() / t.gain);
     glBindTexture(GL_TEXTURE_2D, t.tex[layer]);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  }
   }
   glBindTexture(GL_TEXTURE_2D, 0);
   glActiveTexture(GL_TEXTURE0);
@@ -1153,27 +1392,181 @@ static void CardFaceRot(const double c[3], float rot[9], double right[3], double
   for (int i = 0; i < 3; ++i) { rot[i] = (float)right[i]; rot[3 + i] = (float)up[i]; rot[6 + i] = (float)-dir[i]; }
 }
 
+// A hole bends what lies near it on the sky and behind it. A cloud wholly in
+// front of every hole in view, or far enough to one side that its nearest
+// part moves under a third of a pixel, has the same picture with the lens as
+// without, so it keeps what the lens switches off for a cloud it does bend:
+// its card, its culling when out of view, its sprites' own culling. In a
+// universe with oversized central holes one of them is in view more often
+// than not, a hundred million light years off, and it used to cost every
+// cloud on screen these. LENS_SKIP=0 = a lens in view counts for every cloud.
+bool Renderer::LensTouches(const RenderedObject& ro) const {
+  if (gLfCount <= 0) return false;
+  static const bool on = []{ const char* e = std::getenv("LENS_SKIP"); return !e || std::atoi(e) != 0; }();
+  if (!on || ro.meshType != MeshType::cloud || fbHeight <= 0) return true;
+  const dvec3  rel = CameraRelative(ro.coordinates, ro.localOffset);
+  const double d   = std::sqrt(rel.x*rel.x + rel.y*rel.y + rel.z*rel.z);
+  double Rc = std::max((double)ro.cloudBound(), 3.0 * (double)ro.rmsRadius());
+  if (ro.isGalaxy) Rc = std::max(Rc, (double)ro.galaxyDesc.radius);
+  Rc = std::max(Rc, 1.8 * (double)ro.galaxyChunkExtent);
+  Rc *= 1.3;
+  if (!(Rc > 0.0)) return true;
+  const double pxPerRad = (double)fbHeight / (2.0 * std::tan((double)zoom * 3.14159265358979 / 360.0));
+  for (int k = 0; k < gLfCount && k < 4; ++k) {
+    const double Dl = (double)gLfHoleDist[k], rs = (double)gLfHoleRs[k];
+    if (!(Dl > 0.0) || !(rs > 0.0)) continue;
+    if (d + Rc < 0.9 * Dl) continue;                   // all of it in front of the hole: its light never passes it
+    if (d <= Rc) return true;                          // the camera is inside it
+    const double cs  = (rel.x * (double)gLfHoleDirW[k*3] + rel.y * (double)gLfHoleDirW[k*3+1] + rel.z * (double)gLfHoleDirW[k*3+2]) / d;
+    const double sep = std::acos(std::clamp(cs, -1.0, 1.0)) - std::asin(std::min(Rc / d, 1.0));
+    if (sep <= 0.0) return true;
+    if (2.0 * rs / Dl / sep * pxPerRad > 0.3) return true;
+  }
+  return false;
+}
+namespace { struct LensHold { int was; bool on; explicit LensHold(bool skip) : was(gLfCount), on(skip) { if (on) gLfCount = 0; } ~LensHold() { if (on) gLfCount = was; } }; }
+
+// Where the lenses in view put a point (camera-relative, world axes): the C++
+// side of lfPlace (lens_forward.glsl), the direct image, each hole in turn.
+// False when some hole gives it no image.
+static bool LensPlacePoint(const double p[3], double out[3]) {
+  const double d = std::sqrt(p[0]*p[0] + p[1]*p[1] + p[2]*p[2]);
+  out[0] = p[0]; out[1] = p[1]; out[2] = p[2];
+  if (!(d > 0.0)) return false;
+  const double dir[3] = {p[0] / d, p[1] / d, p[2] / d};
+  double o[3] = {dir[0], dir[1], dir[2]};
+  for (int h = 0; h < gLfCount && h < 4; ++h) {
+    const double rs = (double)gLfHoleRs[h], Dl = (double)gLfHoleDist[h];
+    if (!(rs > 0.0) || !(Dl > 0.0)) continue;
+    const double n[3] = {(double)gLfHoleDirW[h*3], (double)gLfHoleDirW[h*3+1], (double)gLfHoleDirW[h*3+2]};
+    const double c  = dir[0]*n[0] + dir[1]*n[1] + dir[2]*n[2];
+    const double t[3] = {dir[0] - n[0]*c, dir[1] - n[1]*c, dir[2] - n[2]*c};
+    const double beta  = std::atan2(std::sqrt(t[0]*t[0] + t[1]*t[1] + t[2]*t[2]), c);
+    const double delta = (p[0] - gLfHoleRelD[h][0]) * n[0] + (p[1] - gLfHoleRelD[h][1]) * n[1] + (p[2] - gLfHoleRelD[h][2]) * n[2];
+    double theta = beta;
+    if (!lensfwd::SolveTheta(beta, delta, Dl, rs, theta)) return false;
+    const double co = o[0]*n[0] + o[1]*n[1] + o[2]*n[2];
+    const double to[3] = {o[0] - n[0]*co, o[1] - n[1]*co, o[2] - n[2]*co};
+    const double st = std::sqrt(to[0]*to[0] + to[1]*to[1] + to[2]*to[2]);
+    if (st < 1e-20) continue;
+    const double th = std::atan2(st, co) + (theta - beta);
+    for (int i = 0; i < 3; ++i) o[i] = n[i] * std::cos(th) + (to[i] / st) * std::sin(th);
+  }
+  for (int i = 0; i < 3; ++i) out[i] = o[i] * d;
+  return true;
+}
+
+// A cloud well off to one side of a hole is moved by its lens and not
+// reshaped: every part of it goes the same few pixels the same way. Such a
+// cloud can still be shown as a card, drawn without the lens and laid where
+// the lens puts its middle. True when the parts of the cloud (its middle and
+// six points on its rim) are moved alike to within WEAK_LENS pixels
+// (default 2; 0 = a cloud a lens moves at all gets no card, as before).
+// shown = where its middle lands.
+bool Renderer::LensWeak(const RenderedObject& ro, const double c[3], double shown[3]) const {
+  static const double tol = []{ const char* e = std::getenv("WEAK_LENS"); return e ? std::atof(e) : 2.0; }();
+  shown[0] = c[0]; shown[1] = c[1]; shown[2] = c[2];
+  if (!(tol > 0.0) || fbHeight <= 0) return false;
+  const double d  = std::sqrt(c[0]*c[0] + c[1]*c[1] + c[2]*c[2]);
+  const double Rc = std::max((double)ro.cloudBound(), std::max(3.0 * (double)ro.rmsRadius(), ro.isGalaxy ? (double)ro.galaxyDesc.radius : 0.0));
+  if (!(Rc > 0.0) || !(d > 2.0 * Rc)) return false;
+  const double pxPerRad = (double)fbHeight / (2.0 * std::tan((double)zoom * 3.14159265358979 / 360.0));
+  double mid[3];
+  if (!LensPlacePoint(c, mid)) return false;
+  const double m[3] = {(mid[0] - c[0]) / d, (mid[1] - c[1]) / d, (mid[2] - c[2]) / d};      // the move, as an angle
+  for (int k = 0; k < 6; ++k) {
+    double p[3] = {c[0], c[1], c[2]}, q[3];
+    p[k >> 1] += (k & 1) ? Rc : -Rc;
+    if (!LensPlacePoint(p, q)) return false;
+    const double dp = std::sqrt(p[0]*p[0] + p[1]*p[1] + p[2]*p[2]);
+    double e2 = 0.0;
+    for (int i = 0; i < 3; ++i) { const double e = (q[i] - p[i]) / dp - m[i]; e2 += e * e; }
+    if (std::sqrt(e2) * pxPerRad > tol) return false;
+  }
+  for (int i = 0; i < 3; ++i) shown[i] = mid[i];
+  return true;
+}
+
+// Pixels of glow, in millions, a redraw may add to a frame with the camera
+// still (CARD_STILL=<M>, 0 = the whole card at once, as it used to be).
+static float CardStillM() {
+  static const float m = []{ const char* e = std::getenv("CARD_STILL"); return e ? (float)std::atof(e) : 6.0f; }();
+  return m;
+}
+
+// A galaxy whose card would lie wholly outside the screen (it is still inside
+// the wider cone cards are kept for).
+static bool CardOffScreen(const float* cam, const double c[3], double tanV, int w, int h, double rpx) {
+  const double depth = -((double)cam[6]*c[0] + (double)cam[7]*c[1] + (double)cam[8]*c[2]);
+  if (!(depth > 0.0)) return true;
+  const double k  = (double)h / (2.0 * tanV * depth);
+  const double px = ((double)cam[0]*c[0] + (double)cam[1]*c[1] + (double)cam[2]*c[2]) * k;
+  const double py = ((double)cam[3]*c[0] + (double)cam[4]*c[1] + (double)cam[5]*c[2]) * k;
+  const double m  = 1.2 * rpx + 40.0;
+  return std::fabs(px) > 0.5 * (double)w + m || std::fabs(py) > 0.5 * (double)h + m;
+}
+
+// How far out a card's cloud reaches: a galaxy's own radius, a cluster's
+// furthest particle.
+static double CardReach(const RenderedObject& ro) {
+  return ro.cardSplit ? (double)ro.cloudBound() : (double)ro.galaxyDesc.radius;
+}
+
 int Renderer::GalaxyCardState(RenderedObject& ro) {
   static const bool on = []{ const char* e = std::getenv("GALAXY_CARDS"); return !e || std::atoi(e) != 0; }();
-  if (!on || galaxyCardBaking || farCacheSlot < 0 || rayTracerView || !realisticRasterView || gLfCount > 0) return 0;
+  if (!on || galaxyCardBaking || farCacheSlot < 0 || rayTracerView || !realisticRasterView) return 0;
   ro.cardRealShown = false;
-  if (ro.meshType != MeshType::cloud || !ro.isGalaxy || !ro.cardOk || ro.look.any()) return 0;
-  const double reach = (double)ro.galaxyDesc.radius;
+  ro.cardDustDue = false;
+  if (ro.meshType != MeshType::cloud || !ro.cardOk) return 0;
+  if (!ro.cardSplit && (!ro.isGalaxy || ro.look.any())) return 0;
+  const double reach = CardReach(ro);
   if (!(reach > 0.0) || fbHeight <= 0) return 0;
   const double c[3] = {(ro.coordinates.x - gCamAnchor[0]) + cameraTranslate[0],
                        (ro.coordinates.y - gCamAnchor[1]) + cameraTranslate[1],
                        (ro.coordinates.z - gCamAnchor[2]) + cameraTranslate[2]};
+  // A flat picture cannot be bent. One a lens only moves is laid where the
+  // lens puts it (cs).
+  double cs[3] = {c[0], c[1], c[2]};
+  if (gLfCount > 0 && LensTouches(ro) && !LensWeak(ro, c, cs)) return 0;
   const double d = std::sqrt(c[0]*c[0] + c[1]*c[1] + c[2]*c[2]);
   if (!(d > 4.0 * reach)) return 0;
   const double tanV = std::tan((double)zoom * 3.14159265358979 / 360.0);
   const double rpx  = reach / d * (double)fbHeight / (2.0 * tanV);
   if (rpx < 2.5 || 2.4 * rpx + 34.0 > (double)fbHeight) return 0;    // up to the whole view: it is how FAR it is that makes a card good, not how small
+  if (ro.cardSplit && rpx > 160.0) return 0;            // a cluster's card is three pictures with a wide rim: a near one is drawn live
   // Behind the camera or well off to one side: the ordinary path's own
   // culling deals with it.
   const double depth = -((double)camMatrix[6]*c[0] + (double)camMatrix[7]*c[1] + (double)camMatrix[8]*c[2]);
-  if (depth < 0.5 * d) return 0;
   const bool uiHeld = ImGui::GetCurrentContext() && ImGui::IsAnyItemActive();
   const int  cardBakesAFrame = !camMoving ? 2 : (OneOffTurn(1) ? 1 : 0);
+  if (depth < 0.5 * d || cardAheadOnly) {
+    // Out of view. A card is drawn facing its galaxy, so it is the same card
+    // whichever way the camera looks: while the camera is still, the ones
+    // the view does not show are made too, one a frame, and turning then
+    // finds them ready. Made as each came into view, every one was a long
+    // frame in the middle of the turn. CARD_AHEAD=0 = only what is in view.
+    if (!cardAhead || camMoving || uiHeld || farCacheSlot != 0) return 0;
+    auto& cs = galaxyCards[farCacheSlot];
+    auto ci = cs.find(&ro);
+    if (ci != cs.end() && ci->second.valid) {
+      GalaxyCard& g = ci->second;
+      const GalaxyCard::Face& f = g.face[g.cur];
+      const double sizeK = (double)fbHeight / (2.0 * tanV * d);
+      if (g.seed == ro.galaxyDesc.seed && g.pos.x == ro.coordinates.x && g.pos.y == ro.coordinates.y && g.pos.z == ro.coordinates.z &&
+          std::fabs(sizeK / g.sizeK - 1.0) < 0.10 && g.pixScale == currentPixelScale && g.temp == ro.cachedTemperature &&
+          g.rot.x == ro.rotationDeg.x && g.rot.y == ro.rotationDeg.y && g.rot.z == ro.rotationDeg.z &&
+          g.farStops == farGalaxyStops && g.nearStops == nearGalaxyStops && g.epoch == galaxyCardEpoch &&
+          (c[0]*f.dir[0] + c[1]*f.dir[1] + c[2]*f.dir[2]) / d > 0.99863) {
+        g.used = aeFrameCounter;                        // kept while it is good
+        return 0;
+      }
+    }
+    if (CardStillM() > 0.0f && ((cardStaging && cardStaging != &ro) || cardStageFrame == aeFrameCounter)) return 0;   // one redraw in hand at a time
+    if (!ro.isStarfield) return galaxyCardBakes < 1 ? 2 : 0;
+    ro.cardWantsReal = true;
+    if (cardStaging == &ro) { ro.cardHold = true; cardStagingSeen = aeFrameCounter; }
+    return 0;
+  }
   // Cards are only ever drawn FROM the real galaxy. One that is a stand-in
   // asks to be made real for a frame (cardWantsReal, read by main's promotion
   // pass), its card is drawn, and it goes back to being a stand-in with the
@@ -1195,16 +1588,31 @@ int Renderer::GalaxyCardState(RenderedObject& ro) {
                          g.rot.x == ro.rotationDeg.x && g.rot.y == ro.rotationDeg.y && g.rot.z == ro.rotationDeg.z &&
                          g.farStops == farGalaxyStops && g.nearStops == nearGalaxyStops && g.epoch == galaxyCardEpoch &&
                          cosA > 0.99863;
-      if (uiHeld && isReal) return 0;                    // a setting is being dragged: the real one shows it live
-      if (!fresh && !uiHeld) {
-        if (isReal && galaxyCardBakes < cardBakesAFrame) return 2;
+      if (uiHeld && isReal) { g.parts = 0; return 0; }   // a setting is being dragged: the real one shows it live
+      if (g.parts > 0 && !uiHeld) {                      // its redraw is part way through (GalaxyCardBake): the next step, one a frame
+        if (isReal && cardStageFrame != aeFrameCounter) return 2;
+        cardStagingSeen = aeFrameCounter;
         ro.cardWantsReal = true;
+        ro.cardHold = true;
+      } else if (!fresh && !uiHeld) {
+        // A redraw waits for the last one's fade to end (its older face is
+        // the one drawn into) and for another card's redraw in hand: one at
+        // a time.
+        static const bool stepsStill = std::getenv("CARD_STEPS_STILL") != nullptr;
+        const bool inSteps = camMoving || stepsStill || CardStillM() > 0.0f;
+        const bool wait = inSteps && ((g.fadeFrom > 0 && aeFrameCounter < g.fadeFrom + (unsigned long long)kCardFadeFrames) ||
+                                      (cardStaging && cardStaging != &ro) || (!camMoving && cardStageFrame == aeFrameCounter));
+        if (!wait) {
+          if (isReal && galaxyCardBakes < cardBakesAFrame) return 2;
+          ro.cardWantsReal = true;
+        }
       }
-      if (DrawGalaxyCard(g, c)) {
+      if (DrawGalaxyCard(g, cs)) {
         g.used = aeFrameCounter;
         ro.farBatched = false;
-        ro.cloudFarHandled = true;
         ro.cardRealShown = true;
+        if (g.split) { ro.cardDustDue = true; return 3; }     // its star points are still drawn, by the caller
+        ro.cloudFarHandled = true;
         if (std::find(rimClouds.begin(), rimClouds.end(), &ro) == rimClouds.end()) rimClouds.push_back(&ro);
         return 1;
       }
@@ -1212,6 +1620,17 @@ int Renderer::GalaxyCardState(RenderedObject& ro) {
     }
   }
   if (uiHeld) return 0;
+  // A first card for a galaxy not on screen yet is made in steps
+  // (GalaxyCardBake): the next step of one in hand, and none begun while
+  // another card's redraw is.
+  if (it != cards.end() && it->second.parts > 0 && it->second.first && cardStaging == &ro) {
+    if (isReal && cardStageFrame != aeFrameCounter) return 2;
+    cardStagingSeen = aeFrameCounter;
+    ro.cardWantsReal = true;
+    ro.cardHold = true;
+    return 0;
+  }
+  if (cardStaging && cardStaging != &ro && CardOffScreen(camMatrix, c, tanV, fbWidth, fbHeight, rpx)) return 0;
   if (isReal && galaxyCardBakes < cardBakesAFrame) return 2;
   ro.cardWantsReal = true;
   return 0;
@@ -1225,37 +1644,104 @@ void Renderer::GalaxyCardBake(RenderedObject& ro) {
                        (ro.coordinates.z - gCamAnchor[2]) + cameraTranslate[2]};
   const double d    = std::sqrt(c[0]*c[0] + c[1]*c[1] + c[2]*c[2]);
   const double tanV = std::tan((double)zoom * 3.14159265358979 / 360.0);
-  const double rpx  = (double)ro.galaxyDesc.radius / d * (double)fbHeight / (2.0 * tanV);
-  int half = (int)std::ceil(1.2 * rpx + 16.0);
+  const double rpx  = CardReach(ro) / d * (double)fbHeight / (2.0 * tanV);
+  // (A cluster's glow lobes are wide against the cluster itself and reach
+  // well past its furthest star: its picture has a wider rim.)
+  int half = (int)std::ceil(ro.cardSplit ? 1.6 * rpx + 40.0 : 1.2 * rpx + 16.0);
   int bw = 2 * half, bh = 2 * half;
   if ((fbWidth  - bw) & 1) ++bw;         // the crop stays on whole pixels
   if ((fbHeight - bh) & 1) ++bh;
   if (farCacheSlot < 0 || ro.isStarfield || bw > fbWidth || bh > fbHeight) { Draw(ro); return; }
 
   GalaxyCard& g = galaxyCards[farCacheSlot][&ro];
-  const bool same = g.valid && g.seed == ro.galaxyDesc.seed &&
-                    g.pos.x == ro.coordinates.x && g.pos.y == ro.coordinates.y && g.pos.z == ro.coordinates.z;
-  if (same) { g.cur ^= 1; g.fadeFrom = aeFrameCounter; }      // the old face stays, to fade out under the new one
-  else      { g.face[g.cur ^ 1].ok = false; g.fadeFrom = 0; }
-  GalaxyCard::Face& F = g.face[g.cur];
-  if (!F.light) { glGenTextures(1, &F.light); glGenTextures(1, &F.white); }
-  if (F.w != bw || F.h != bh) {
-    for (GLuint t : {F.light, F.white}) {
-      glBindTexture(GL_TEXTURE_2D, t);
-      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, bw, bh, 0, GL_RGBA, GL_FLOAT, nullptr);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    }
-    glBindTexture(GL_TEXTURE_2D, 0);
-    F.w = bw; F.h = bh;
+  const bool sameObj = g.seed == ro.galaxyDesc.seed &&
+                       g.pos.x == ro.coordinates.x && g.pos.y == ro.coordinates.y && g.pos.z == ro.coordinates.z;
+  const bool same = g.valid && sameObj;
+  // ── In steps ────────────────────────────────────────────────────────────
+  // A card is 6 to 40 ms to draw, nearly all of it the glow: tens of
+  // thousands of lobes, each some twenty pixels wide, piled into a picture a
+  // hundred pixels across. While the camera moves that is a frame or two
+  // lost for every card redrawn. So a REDRAW made on the move is spread over
+  // frames: the glow a stretch of its sprites at a time, then the rest of
+  // the light, then the dust, then the second picture, with the card as it
+  // was left up until the new one is whole. It is drawn from where the
+  // camera was when it began, and the stretches are the same additions in
+  // the same order, so it is the picture one frame would have made. A first
+  // card has nothing to leave up and is still made in one go, unless its
+  // galaxy is not on screen yet (cards are kept for a cone wider than the
+  // view, so one turning into view is met well before it shows): then
+  // nothing is owed to the screen and it is made in steps too. With the camera
+  // still a redraw is in steps too, as many a frame as CardStillM allows:
+  // made whole, the twenty cards a flight leaves out of date were half a
+  // second of 20 to 45 ms frames just as the camera stopped, which is when it
+  // is most likely to be moved again. CARD_PART=<M> = pixels of glow a step,
+  // in millions (0 = never in steps).
+  static const float partEnv = []{ const char* e = std::getenv("CARD_PART"); return e ? (float)std::atof(e) : 5.0f; }();
+  static const bool stepsStill = std::getenv("CARD_STEPS_STILL") != nullptr;   // harness: in steps with the camera still too, to compare the two ways
+  const bool moving = camMoving || stepsStill;
+  const float gainNow = StarScaleGain();
+  if (g.parts > 0 && !((same || (g.first && sameObj)) && cardStaging == &ro && g.bakeZoom == zoom && g.bakeFbW == fbWidth && g.bakeFbH == fbHeight &&
+                       g.bakeGain == gainNow && g.bakePix == currentPixelScale && g.bakeEpoch == galaxyCardEpoch)) {
+    g.parts = 0;                               // not the same redraw any more: begun again
+    g.first = false;
+    if (cardStaging == &ro) cardStaging = nullptr;
   }
-  F.ok = false;
-  g.valid = false;
+  const bool firstOff = !same && !g.valid && CardOffScreen(camMatrix, c, tanV, fbWidth, fbHeight, rpx);
+  const bool staged = g.parts > 0 ||
+                      ((same || firstOff) && (moving || CardStillM() > 0.0f) && partEnv > 0.0f && farCacheSlot == 0 && (!cardStaging || cardStaging == &ro));
+  if (g.parts == 0) {
+    if (std::getenv("CARD_DBG")) std::fprintf(stderr, "[card] frame %llu rpx %.1f size %dx%d stars %d %s\n", (unsigned long long)aeFrameCounter, rpx, bw, bh, ro.galaxyFullStars, staged ? "in steps" : "at once");
+    if (staged) {
+      g.bakeTo = g.cur ^ 1;                    // the face in use stays up meanwhile
+      g.parts  = std::clamp((int)std::ceil(std::min(0.085 * rpx * rpx, 38.0) / (double)partEnv), 1, 8);
+      g.first  = !same;
+      if (g.first) { g.face[g.cur].ok = false; g.pos = ro.coordinates; g.seed = ro.galaxyDesc.seed; }
+      cardStaging = &ro;
+    } else {
+      g.first = false;
+      if (same) { g.cur ^= 1; g.fadeFrom = aeFrameCounter; }      // the old face stays, to fade out under the new one
+      else      { g.face[g.cur ^ 1].ok = false; g.fadeFrom = 0; }
+      g.bakeTo = g.cur;
+      g.parts  = 1;
+      g.valid  = false;
+    }
+    g.step = 0; g.lit = false;
+    g.split = ro.cardSplit;
+    GalaxyCard::Face& F = g.face[g.bakeTo];
+    if (!F.light) { glGenTextures(1, &F.light); glGenTextures(1, &F.white); }
+    const bool newOver = g.split && !F.over;
+    if (newOver) glGenTextures(1, &F.over);
+    if (F.w != bw || F.h != bh || newOver) {
+      for (GLuint t : {F.light, F.white, F.over}) {
+        if (!t) continue;
+        glBindTexture(GL_TEXTURE_2D, t);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, bw, bh, 0, GL_RGBA, GL_FLOAT, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      }
+      glBindTexture(GL_TEXTURE_2D, 0);
+      F.w = bw; F.h = bh;
+    }
+    F.ok = false;
+    CardFaceRot(c, g.bakeFace, F.right, F.up, F.dir);
+    for (int i = 0; i < 3; ++i) { g.bakeT[i] = cameraTranslate[i]; g.bakeAnchor[i] = gCamAnchor[i]; }
+    g.bakeD = d; g.bakeTanV = tanV; g.bakeW = bw; g.bakeH = bh; g.bakeFbW = fbWidth; g.bakeFbH = fbHeight;
+    g.bakeZoom = zoom; g.bakeGain = gainNow; g.bakePix = currentPixelScale; g.bakeEpoch = galaxyCardEpoch;
+  }
+  GalaxyCard::Face& F = g.face[g.bakeTo];
+  const int steps = g.parts + 2;               // the glow's parts (the last with the rest of the light), the dust, the second picture
+  int runTo = steps;
+  if (staged && moving) runTo = std::min(g.step + 1, steps);
+  else if (staged) {                           // still: a frame's worth of glow; the dust and the second picture are small and go with the last of it
+    const double per = std::min(0.085 * rpx * rpx, 38.0) / (double)g.parts;
+    double left = (double)CardStillM();
+    int k = g.step;
+    while (k < g.parts && (k == g.step || left >= per)) { left -= per; ++k; }
+    runTo = k >= g.parts ? steps : k;
+  }
 
-  float face[9];
-  CardFaceRot(c, face, F.right, F.up, F.dir);
   static GLuint fbo = 0;
   if (!fbo) glGenFramebuffers(1, &fbo);
   GLint prevFbo = 0, prevVp[4] = {0, 0, 0, 0};
@@ -1263,79 +1749,141 @@ void Renderer::GalaxyCardBake(RenderedObject& ro) {
   glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prevFbo);
   glGetIntegerv(GL_VIEWPORT, prevVp);
   glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClear);
-  float savedCam[9]; double savedRot[9];
-  for (int i = 0; i < 9; ++i) { savedCam[i] = camMatrix[i]; savedRot[i] = gViewRotD[i]; camMatrix[i] = face[i]; gViewRotD[i] = (double)face[i]; }
+  float savedCam[9]; double savedRot[9], savedT[3];
+  for (int i = 0; i < 9; ++i) { savedCam[i] = camMatrix[i]; savedRot[i] = gViewRotD[i]; camMatrix[i] = g.bakeFace[i]; gViewRotD[i] = (double)g.bakeFace[i]; }
+  for (int i = 0; i < 3; ++i) {
+    savedT[i] = cameraTranslate[i];
+    cameraTranslate[i] = (gCamAnchor[i] == g.bakeAnchor[i]) ? g.bakeT[i] : g.bakeT[i] + (gCamAnchor[i] - g.bakeAnchor[i]);
+  }
 
   // The whole view is drawn as if the camera faced the galaxy, and only its
   // middle lands in the picture: every size in the shaders is what it is in
   // the real frame.
   galaxyCardBaking = true;
   bool ok = true;
-  for (int pass = 0; pass < 2 && ok; ++pass) {
+  const int lensWas = gLfCount;                // drawn without the lens: a card is only for a cloud no lens reshapes
+  gLfCount = 0;
+  gCloudSoftOnly = g.split;                    // a cluster's star points stay live, over its card
+  for (; g.step < runTo && ok; ++g.step) {
+    const int  s     = g.step;
+    const bool white = s == g.parts + 1;
+    // A cluster's card (split) keeps what is drawn after the dust apart: its
+    // light under the dust goes down in the light phase, its dust and the
+    // light over it in the dust loop, as the cluster itself is drawn.
+    const bool over  = g.split && s == g.parts;
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pass == 0 ? F.light : F.white, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, white ? F.white : over ? F.over : F.light, 0);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) { ok = false; break; }
-    glViewport(-(fbWidth - bw) / 2, -(fbHeight - bh) / 2, fbWidth, fbHeight);
-    const float bg = (pass == 0) ? 0.0f : 1.0f;
-    glClearColor(bg, bg, bg, 0.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-    Draw(ro);
-    if (ro.cloudLightDrawn) {
+    glViewport(-(fbWidth - g.bakeW) / 2, -(fbHeight - g.bakeH) / 2, fbWidth, fbHeight);
+    if (s == 0 || white || over) {
+      const float bg = white ? 1.0f : 0.0f;
+      glClearColor(bg, bg, bg, 0.0f);
+      glClear(GL_COLOR_BUFFER_BIT);
+    }
+    if (s < g.parts) {
+      gCardGlowPart = s; gCardGlowParts = g.parts; gCardGlowOnly = s < g.parts - 1;
+      Draw(ro);
+      gCardGlowPart = 0; gCardGlowParts = 1; gCardGlowOnly = false;
+      g.lit = ro.cloudLightDrawn;
       ro.cloudLightDrawn = false;
-      if (ro.realisticShading) {
-        PrepCloudLook(ro);
-        UploadCloudLook(ro);
-        ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::Dust;
-        ro.renderCloud(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight);
-        ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::All;
-      }
+    } else if (g.lit && ro.realisticShading) {
+      // The second picture is what the galaxy's dust lets through, and only
+      // its dust is drawn for it. (It used to be the whole galaxy again on
+      // white, with the first picture taken off when shown: twice the glow,
+      // which is most of what a card costs to make.)
+      gCloudDustOnly = white;
+      PrepCloudLook(ro);
+      UploadCloudLook(ro);
+      ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::Dust;
+      ro.renderCloud(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight);
+      ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::All;
+      gCloudDustOnly = false;
     }
   }
   galaxyCardBaking = false;
+  gCloudSoftOnly = false;
+  gLfCount = lensWas;
+  double cs[3] = {c[0], c[1], c[2]};
   for (int i = 0; i < 9; ++i) { camMatrix[i] = savedCam[i]; gViewRotD[i] = savedRot[i]; }
+  for (int i = 0; i < 3; ++i) cameraTranslate[i] = savedT[i];
   glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFbo);
   glViewport(prevVp[0], prevVp[1], prevVp[2], prevVp[3]);
   glClearColor(prevClear[0], prevClear[1], prevClear[2], prevClear[3]);
-  ++galaxyCardBakes;
-  if (!ok) { Draw(ro); return; }
+  if (gLfCount > 0 && LensTouches(ro)) LensWeak(ro, c, cs);
+  if (!staged) ++galaxyCardBakes;
+  else { cardStageFrame = aeFrameCounter; cardStagingSeen = aeFrameCounter; }
+  auto showOld = [&]() {                       // the card as it was, while its redraw is in hand
+    g.used = aeFrameCounter;
+    if (!DrawGalaxyCard(g, cs)) { Draw(ro); return; }
+    ro.farBatched = false;
+    ro.cardRealShown = true;
+    if (g.split) { ro.cardDustDue = true; gCloudPointsOnly = true; Draw(ro); gCloudPointsOnly = false; return; }
+    ro.cloudFarHandled = true;
+    if (std::find(rimClouds.begin(), rimClouds.end(), &ro) == rimClouds.end()) rimClouds.push_back(&ro);
+  };
+  if (!ok) {
+    g.parts = 0; g.first = false;
+    if (staged) { if (cardStaging == &ro) cardStaging = nullptr; showOld(); }
+    else Draw(ro);
+    return;
+  }
+  if (g.step < steps) {                        // more to come: it stays real for it
+    ro.cardWantsReal = true;
+    ro.cardHold = true;
+    showOld();
+    return;
+  }
+  if (staged) {
+    g.cur = g.bakeTo;
+    g.fadeFrom = g.first ? 0 : aeFrameCounter; // the old face fades out under the new one
+    if (cardStaging == &ro) cardStaging = nullptr;
+  }
+  g.parts = 0; g.first = false;
 
-  g.pos = ro.coordinates; g.seed = ro.galaxyDesc.seed; F.dist = d;
-  F.hx = d * tanV * (double)bw / (double)fbHeight;
-  F.hy = d * tanV * (double)bh / (double)fbHeight;
+  g.pos = ro.coordinates; g.seed = ro.galaxyDesc.seed; F.dist = g.bakeD;
+  F.hx = g.bakeD * g.bakeTanV * (double)g.bakeW / (double)fbHeight;
+  F.hy = g.bakeD * g.bakeTanV * (double)g.bakeH / (double)fbHeight;
   F.ok = true;
-  g.sizeK = (double)fbHeight / (2.0 * tanV * d); g.pixScale = currentPixelScale;
+  g.sizeK = (double)fbHeight / (2.0 * g.bakeTanV * g.bakeD); g.pixScale = currentPixelScale;
   g.temp = ro.cachedTemperature; g.rot = ro.rotationDeg;
-  F.gain = StarScaleGain(); g.farStops = farGalaxyStops; g.nearStops = nearGalaxyStops; g.epoch = galaxyCardEpoch;
+  F.gain = g.bakeGain; g.farStops = farGalaxyStops; g.nearStops = nearGalaxyStops; g.epoch = galaxyCardEpoch;
   g.used = aeFrameCounter;
   g.valid = true;
-  if (!DrawGalaxyCard(g, c)) { g.valid = false; Draw(ro); return; }
+  if (-((double)camMatrix[6]*c[0] + (double)camMatrix[7]*c[1] + (double)camMatrix[8]*c[2]) < 0.5 * d) return;   // made ahead, out of view: nothing to lay down yet
+  if (!DrawGalaxyCard(g, cs)) { g.valid = false; Draw(ro); return; }
   ro.farBatched = false;
-  ro.cloudFarHandled = true;
   ro.cardRealShown = true;
+  if (g.split) { ro.cardDustDue = true; gCloudPointsOnly = true; Draw(ro); gCloudPointsOnly = false; return; }
+  ro.cloudFarHandled = true;
 }
 
-bool Renderer::DrawGalaxyCard(const GalaxyCard& g, const double c[3]) {
+// what: 0 = the light phase (a galaxy's whole card; of a split card its light
+// under the dust only), 1 = a split card's dust and the light over it.
+bool Renderer::DrawGalaxyCard(const GalaxyCard& g, const double c[3], int what) {
   PerfScope perfScope("card draw");
   const GalaxyCard::Face& now = g.face[g.cur];
   const GalaxyCard::Face& old = g.face[g.cur ^ 1];
   if (!now.ok) return false;
+  const int w = what == 1 ? 2 : g.split ? 1 : 0;
   if (old.ok && g.fadeFrom > 0 && aeFrameCounter < g.fadeFrom + (unsigned long long)kCardFadeFrames) {
     float t = (float)(aeFrameCounter - g.fadeFrom) / (float)kCardFadeFrames;
     t = t * t * (3.0f - 2.0f * t);
-    if (t < 1.0f && !DrawCardFace(old, c, 1.0f - t)) return DrawCardFace(now, c, 1.0f);
-    return DrawCardFace(now, c, std::max(t, 0.02f));
+    if (t < 1.0f && !DrawCardFace(old, c, 1.0f - t, w)) return DrawCardFace(now, c, 1.0f, w);
+    return DrawCardFace(now, c, std::max(t, 0.02f), w);
   }
-  return DrawCardFace(now, c, 1.0f);
+  return DrawCardFace(now, c, 1.0f, w);
 }
 
-bool Renderer::DrawCardFace(const GalaxyCard::Face& g, const double c[3], float weight) {
+// what: 0 = multiply by the dust, add the light; 1 = add the light only;
+// 2 = multiply by the dust, add the light kept apart for over it.
+bool Renderer::DrawCardFace(const GalaxyCard::Face& g, const double c[3], float weight, int what) {
   static GLuint prog = 0, vao = 0, vbo = 0;
   if (!prog) {
     const char* vs = "#version 430 core\nlayout(location=0) in vec4 aClip; layout(location=1) in vec2 aUv; out vec2 uv;\n"
                      "void main(){ uv = aUv; gl_Position = aClip; }\n";
     const char* fs = "#version 430 core\nuniform sampler2D uLight; uniform sampler2D uWhite; uniform int uMode; uniform float uW; uniform float uGain; in vec2 uv; out vec4 o;\n"
                      "void main(){ vec2 e = min(uv, 1.0 - uv); float fade = smoothstep(0.0, 0.06, min(e.x, e.y)) * uW;\n"
-                     "  vec3 L = texture(uLight, uv).rgb; vec3 T = clamp(texture(uWhite, uv).rgb - L, 0.0, 1.0);\n"
+                     "  vec3 L = texture(uLight, uv).rgb; vec3 T = clamp(texture(uWhite, uv).rgb, 0.0, 1.0);\n"
                      "  o = (uMode == 0) ? vec4(mix(vec3(1.0), T, fade), 1.0) : vec4(L * fade * uGain, 0.0); }\n";
     const GLuint v = glCreateShader(GL_VERTEX_SHADER);   glShaderSource(v, 1, &vs, nullptr); glCompileShader(v);
     const GLuint f = glCreateShader(GL_FRAGMENT_SHADER); glShaderSource(f, 1, &fs, nullptr); glCompileShader(f);
@@ -1375,7 +1923,7 @@ bool Renderer::DrawCardFace(const GalaxyCard::Face& g, const double c[3], float 
   glBindBuffer(GL_ARRAY_BUFFER, vbo);
   glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(v), v);
   glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, g.white);
-  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, g.light);
+  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, (what == 2 && g.over) ? g.over : g.light);
   glUniform1i(glGetUniformLocation(prog, "uLight"), 0);
   glUniform1i(glGetUniformLocation(prog, "uWhite"), 1);
   const GLint modeLoc = glGetUniformLocation(prog, "uMode");
@@ -1391,9 +1939,11 @@ bool Renderer::DrawCardFace(const GalaxyCard::Face& g, const double c[3], float 
   glDepthFunc(GL_GEQUAL);
   glDepthMask(GL_FALSE);
   glEnable(GL_BLEND);
-  glBlendFunc(GL_ZERO, GL_SRC_COLOR);
-  glUniform1i(modeLoc, 0);
-  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  if (what != 1) {
+    glBlendFunc(GL_ZERO, GL_SRC_COLOR);
+    glUniform1i(modeLoc, 0);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  }
   glBlendFunc(GL_ONE, GL_ONE);
   glUniform1i(modeLoc, 1);
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -1413,14 +1963,35 @@ void Renderer::FarCacheBeginPass(int slot) {
   if (!on || slot < 0 || slot > 1 || rayTracerView) return;
   farCacheSlot = slot;
   galaxyCardBakes = 0;
+  { static const int epochAt = []{ const char* e = std::getenv("CARD_EPOCH_AT"); return e ? std::atoi(e) : 0; }();   // harness: every card redrawn from that frame
+    if (slot == 0 && epochAt > 0 && aeFrameCounter == (unsigned long long)epochAt) ++galaxyCardEpoch; }
+  if (slot == 0 && cardStaging && cardStagingSeen + 3 < aeFrameCounter) {     // a redraw in steps whose galaxy went out of view: let go
+    auto it = galaxyCards[0].find(cardStaging);
+    if (it != galaxyCards[0].end()) it->second.parts = 0;
+    cardStaging = nullptr;
+  }
   if (slot == 0 && ImGui::GetCurrentContext() && ImGui::IsAnyItemActive()) ++galaxyCardEpoch;   // every card is redrawn once the control is let go
-  if ((aeFrameCounter & 255) == 0) {                 // drop the pictures of galaxies long out of use
+  if ((aeFrameCounter & 255) == 0) {
+    // Drop the pictures of galaxies long out of use: the ones unused longest,
+    // while together they hold more than CARD_MEM megabytes (64). They used
+    // to go after 600 frames whatever they held, so a slow look round found
+    // every galaxy behind the camera without its card and drew each again as
+    // it came into view, a long frame apiece.
+    static const double memMax = []{ const char* e = std::getenv("CARD_MEM"); return (e ? std::atof(e) : 64.0) * 1048576.0; }();
     auto& cards = galaxyCards[slot];
-    for (auto it = cards.begin(); it != cards.end(); ) {
-      if (it->second.used + 600 < aeFrameCounter) {
-        for (auto& f : it->second.face) if (f.light) { glDeleteTextures(1, &f.light); glDeleteTextures(1, &f.white); }
-        it = cards.erase(it);
-      } else ++it;
+    double mem = 0.0;
+    std::vector<std::pair<unsigned long long, const RenderedObject*>> idle;
+    for (auto& kv : cards) {
+      for (auto& f : kv.second.face) if (f.light) mem += (f.over ? 24.0 : 16.0) * (double)f.w * (double)f.h;      // two RGBA16F pictures a face, three of a cluster's
+      if (kv.second.used + 600 < aeFrameCounter && kv.first != cardStaging) idle.push_back({kv.second.used, kv.first});
+    }
+    std::sort(idle.begin(), idle.end());
+    for (const auto& id : idle) {
+      auto it = cards.find(id.second);
+      if (it == cards.end()) continue;
+      if (mem <= memMax && it->second.used + 36000 >= aeFrameCounter) break;
+      for (auto& f : it->second.face) if (f.light) { mem -= (f.over ? 24.0 : 16.0) * (double)f.w * (double)f.h; glDeleteTextures(1, &f.light); glDeleteTextures(1, &f.white); if (f.over) glDeleteTextures(1, &f.over); }
+      cards.erase(it);
     }
   }
   FarCache& fc = farCache[slot];
@@ -1527,7 +2098,7 @@ void Renderer::FlushFarGalaxies() {
     FarCache& fc = farCache[farCacheSlot];
     if (!fc.drawn && fc.rep && !fc.recs.empty()) {
       fc.drawn = true;
-      RenderedObject::updateFarCacheRecords(fc.recs, fc.centres, cameraTranslate);
+      { PerfScope ps("far field: records"); RenderedObject::updateFarCacheRecords(fc.recs, fc.centres, cameraTranslate); }
       RenderedObject& rep = *fc.rep;
       lookProjectOnly = true;
       PrepCloudLook(rep);
@@ -1546,11 +2117,36 @@ void Renderer::FlushFarGalaxies() {
 
 void Renderer::Draw(RenderedObject& ro) {
   if (TryFarGalaxy(ro)) return;
+  const LensHold lensHold(!rayTracerView && ro.meshType == MeshType::cloud && gLfCount > 0 && !LensTouches(ro));
   if (!rayTracerView) {
     if (ro.meshType == MeshType::sphere)  { ro.realisticShading = realisticRasterView; ro.renderMesh(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight);
                                             AddRimOccluder(ro); }
     if (ro.meshType == MeshType::line)    ro.renderLine(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight);
     gSpriteRefHeight = spriteRefHeight;
+    // A cloud with no part in the view is not drawn. All of its particles
+    // went through every pass to be clipped: a galaxy behind the camera cost
+    // as much vertex work as the one in front. Its largest sprite is a
+    // quarter of the view's height wide, so the view is taken a third wider
+    // than it is. Not with a lens (it moves images), and not before the
+    // cloud's first draw, which is where its one-off setup is done.
+    // CLOUD_CULL=0 = draw them all.
+    if (ro.meshType == MeshType::cloud && realisticRasterView && !ro.isStarfield && ro.drawnOnce() &&
+        gLfCount == 0 && ro.cloudBound() > 0.0f && !galaxyCardBaking && !skyBaking) {
+      static const bool cullOn = []{ const char* e = std::getenv("CLOUD_CULL"); return !e || std::atoi(e) != 0; }();
+      const dvec3  rel = CameraRelative(ro.coordinates, ro.localOffset);
+      const double d   = std::sqrt(rel.x*rel.x + rel.y*rel.y + rel.z*rel.z);
+      const double R   = (double)ro.cloudBound() * 1.25;
+      if (cullOn && d > R && fbHeight > 0) {
+        const double tanV  = std::tan((double)zoom * 3.14159265358979 / 360.0);
+        const double tanH  = tanV * (double)fbWidth / (double)fbHeight;
+        const double depth = -((double)camMatrix[6]*rel.x + (double)camMatrix[7]*rel.y + (double)camMatrix[8]*rel.z);
+        const double ang   = std::acos(std::clamp(depth / d, -1.0, 1.0));
+        if (ang > std::atan(1.35 * std::sqrt(tanV*tanV + tanH*tanH)) + std::asin(std::min(R / d, 1.0))) {
+          ro.cloudFarHandled = true;      // no light, no dust; the dust loop still leaves its dust scale (DrawCloudDust)
+          return;
+        }
+      }
+    }
     if (ro.meshType == MeshType::cloud)   { PrepCloudLook(ro); UploadCloudLook(ro); ro.starBudget = (ro.starBudgetOverride > 0) ? ro.starBudgetOverride : starBudget; if (realisticRasterView && edgeLightStrength > 0.0f) ro.updateCloudRimFactors();
                                             // Volumetric dust: (re)splat the volume now — keyed on
                                             // cloudGpuDirty, so it must run before renderCloud clears
@@ -1563,9 +2159,11 @@ void Renderer::Draw(RenderedObject& ro) {
                                             BuildHostedStars(ro);
                                             if (realisticRasterView) { PerfScope ps("sky: decide + bake"); SkyBeforeLight(ro); }
                                             ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::Light;
+                                            gSoftScale = (farCacheSlot == 0 && !galaxyCardBaking && !skyBaking) ? softScaleNow : 1.0f; if (gSoftScale < softPassScale) softPassScale = gSoftScale; gSoftTurns = (farCacheSlot == 0 && !galaxyCardBaking && !skyBaking) ? softTurnsNow : 1; gSoftTimeOn = farCacheSlot == 0 && !galaxyCardBaking && !skyBaking;
                                             { PerfScope ps(ro.isStarfield ? "stand-in light" : ro.skyShow ? "real cloud light (sky shown)" : "real cloud light");
                                             ro.renderCloud(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight); }
-                                            gSkyMode = 0;
+                                            gSoftScale = 1.0f; gSoftTurns = 1; gSoftTimeOn = false;
+                                            gSkyMode = 0; gSkySeed = false; gSoftTurnRest = false;
                                             ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::All;
                                             ro.cloudLightDrawn = true;
                                             if (realisticRasterView && std::find(rimClouds.begin(), rimClouds.end(), &ro) == rimClouds.end())
@@ -1680,21 +2278,85 @@ void Renderer::DrawSkybox(RenderedObject& ro) {
       glEnable(GL_BLEND);
       if (!ok) { glDeleteTextures(1, &noiseCube); noiseCube = 0; }
     }
-    glUseProgram(deepSkyProgram);
-    glActiveTexture(GL_TEXTURE12);
-    glBindTexture(GL_TEXTURE_CUBE_MAP, noiseCube);
-    glActiveTexture(GL_TEXTURE0);
-    glUniform1i(glGetUniformLocation(deepSkyProgram, "uNoise"), 12);
-    glUniform1i(glGetUniformLocation(deepSkyProgram, "uBaked"), (bakeOn && noiseCube) ? 1 : 0);
     const float tanV = std::tan(zoom * 3.14159265358979f / 180.0f * 0.5f);
     const float asp  = (fbHeight > 0) ? (float)fbWidth / (float)fbHeight : 1.7778f;
-    glUniformMatrix3fv(glGetUniformLocation(deepSkyProgram, "uViewToWorld"), 1, GL_FALSE, camMatrix);
-    glUniform2f(glGetUniformLocation(deepSkyProgram, "uTan"), tanV * asp, tanV);
-    glUniform1f(glGetUniformLocation(deepSkyProgram, "uPixAngle"), 2.0f * tanV / (float)std::max(fbHeight, 1));
-    glUniform1f(glGetUniformLocation(deepSkyProgram, "uAmount"), ppDeepSky);
-    glUniform1f(glGetUniformLocation(deepSkyProgram, "uGain"), StarScaleGain());
-    glUniform1f(glGetUniformLocation(deepSkyProgram, "uStars"), 1.0f - 0.6f * (float)std::clamp(gGalaxyVoid, 0.0, 1.0));
-    glBindVertexArray(blitVAO); glDrawArrays(GL_TRIANGLES, 0, 6); glBindVertexArray(0);
+    const float starShare = 1.0f - 0.6f * (float)std::clamp(gGalaxyVoid, 0.0, 1.0);
+    // The picture depends on which way the camera faces and on nothing about
+    // where it is. While the facing, the zoom and the size hold from one
+    // frame to the next (flying straight, or still), it is drawn once into a
+    // texture of its own and laid on from there: one lookup a pixel in place
+    // of two layers of hashed stars. The main live view only; a turn of the
+    // camera draws it directly again, as before. SKY_KEEP=0 = always direct.
+    static const bool keepOn = []{ const char* e = std::getenv("SKY_KEEP"); return !e || std::atoi(e) != 0; }();
+    struct Kept { GLuint fbo = 0, tex = 0, prog = 0; int w = 0, h = 0; bool valid = false; float key[16] = {0}; int stable = 0; };
+    static Kept kept;
+    GLint skyVp[4] = {0, 0, 0, 0}; glGetIntegerv(GL_VIEWPORT, skyVp);
+    float key[16];
+    for (int i = 0; i < 9; ++i) key[i] = camMatrix[i];
+    key[9] = tanV; key[10] = asp; key[11] = starShare;
+    key[12] = (float)skyVp[2]; key[13] = (float)skyVp[3]; key[14] = (float)fbWidth; key[15] = (float)fbHeight;
+    const bool keepable = keepOn && skyKeepPass && !galaxyCardBaking && !skyBaking && fbWidth > 0 && fbHeight > 0;
+    bool fromKept = false;
+    if (keepable) {
+      const bool same = std::memcmp(key, kept.key, sizeof key) == 0;
+      if (!same) { kept.valid = false; kept.stable = 0; std::memcpy(kept.key, key, sizeof key); }
+      else if (kept.stable < 1000) ++kept.stable;
+      fromKept = same && kept.stable >= 1;
+    }
+    auto drawDirect = [&](float amount, float gain) {
+      glUseProgram(deepSkyProgram);
+      glActiveTexture(GL_TEXTURE12);
+      glBindTexture(GL_TEXTURE_CUBE_MAP, noiseCube);
+      glActiveTexture(GL_TEXTURE0);
+      glUniform1i(glGetUniformLocation(deepSkyProgram, "uNoise"), 12);
+      glUniform1i(glGetUniformLocation(deepSkyProgram, "uBaked"), (bakeOn && noiseCube) ? 1 : 0);
+      glUniformMatrix3fv(glGetUniformLocation(deepSkyProgram, "uViewToWorld"), 1, GL_FALSE, camMatrix);
+      glUniform2f(glGetUniformLocation(deepSkyProgram, "uTan"), tanV * asp, tanV);
+      glUniform1f(glGetUniformLocation(deepSkyProgram, "uPixAngle"), 2.0f * tanV / (float)std::max(fbHeight, 1));
+      glUniform1f(glGetUniformLocation(deepSkyProgram, "uAmount"), amount);
+      glUniform1f(glGetUniformLocation(deepSkyProgram, "uGain"), gain);
+      glUniform1f(glGetUniformLocation(deepSkyProgram, "uStars"), starShare);
+      glBindVertexArray(blitVAO); glDrawArrays(GL_TRIANGLES, 0, 6); glBindVertexArray(0);
+    };
+    if (fromKept && !kept.prog) {
+      const char* vs = "#version 430 core\nout vec2 uv;\nvoid main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); uv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }\n";
+      const char* fs = "#version 430 core\nin vec2 uv; out vec4 o; uniform sampler2D uSky; uniform float uK;\nvoid main(){ o = vec4(texelFetch(uSky, ivec2(gl_FragCoord.xy), 0).rgb * uK, 1.0); }\n";
+      const GLuint v = glCreateShader(GL_VERTEX_SHADER);   glShaderSource(v, 1, &vs, nullptr); glCompileShader(v);
+      const GLuint f = glCreateShader(GL_FRAGMENT_SHADER); glShaderSource(f, 1, &fs, nullptr); glCompileShader(f);
+      kept.prog = glCreateProgram(); glAttachShader(kept.prog, v); glAttachShader(kept.prog, f); glLinkProgram(kept.prog);
+      glDeleteShader(v); glDeleteShader(f);
+      GLint ok = 0; glGetProgramiv(kept.prog, GL_LINK_STATUS, &ok);
+      if (!ok) { glDeleteProgram(kept.prog); kept.prog = 0; }
+    }
+    if (fromKept && !kept.prog) fromKept = false;
+    if (fromKept && (skyVp[0] != 0 || skyVp[1] != 0 || skyVp[2] <= 0 || skyVp[3] <= 0)) fromKept = false;      // only a view that starts at its target's corner
+    if (fromKept) {
+      if (!kept.valid) {
+        GLint pf = 0; glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &pf);
+        if (!kept.fbo) { glGenFramebuffers(1, &kept.fbo); glGenTextures(1, &kept.tex); }
+        glBindTexture(GL_TEXTURE_2D, kept.tex);
+        if (kept.w != skyVp[2] || kept.h != skyVp[3]) {
+          glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, skyVp[2], skyVp[3], 0, GL_RGBA, GL_FLOAT, nullptr);
+          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+          kept.w = skyVp[2]; kept.h = skyVp[3];
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, kept.fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, kept.tex, 0);
+        glDisable(GL_BLEND);
+        drawDirect(1.0f, 1.0f);
+        glEnable(GL_BLEND);
+        glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)pf);
+        kept.valid = true;
+      }
+      glUseProgram(kept.prog);
+      glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, kept.tex);
+      glUniform1i(glGetUniformLocation(kept.prog, "uSky"), 0);
+      glUniform1f(glGetUniformLocation(kept.prog, "uK"), ppDeepSky * StarScaleGain());
+      glBindVertexArray(blitVAO); glDrawArrays(GL_TRIANGLES, 0, 3); glBindVertexArray(0);
+    } else {
+      drawDirect(ppDeepSky, StarScaleGain());
+    }
     glDepthMask(GL_TRUE);
     if (hadDepth) glEnable(GL_DEPTH_TEST);
     if (!hadBlend) glDisable(GL_BLEND);
@@ -2075,12 +2737,163 @@ void Renderer::NoteCameraMotion() {
   double p[3];
   for (int i = 0; i < 3; ++i) p[i] = gCamAnchor[i] - (double)cameraTranslate[i];
   bool moved = (zoom != camWasZoom);
+  const double camStep = std::sqrt((p[0] - camWasPos[0]) * (p[0] - camWasPos[0]) + (p[1] - camWasPos[1]) * (p[1] - camWasPos[1]) + (p[2] - camWasPos[2]) * (p[2] - camWasPos[2]));
   for (int i = 0; i < 3; ++i) moved = moved || p[i] != camWasPos[i];
   for (int i = 0; i < 9; ++i) moved = moved || camMatrix[i] != camWasRot[i];
   for (int i = 0; i < 3; ++i) camWasPos[i] = p[i];
   for (int i = 0; i < 9; ++i) camWasRot[i] = camMatrix[i];
   camWasZoom = zoom;
   camMoving = on && moved;
+
+  // ── Soft layers while the camera moves ───────────────────────────────────
+  // Glow, gas and dust are most of a frame, and a moving picture does not
+  // show their finest detail. While the camera moves they are drawn at a
+  // share of their size chosen to keep the frame inside the display's
+  // refresh: the share drops when the last frames cost more than that, and
+  // creeps back up when they cost clearly less. It never goes under Motion
+  // Detail (softMotionMin), and the moment the camera is still everything is
+  // at full size again. SOFT_MOTION=0 = always full; SOFT_MIN / SOFT_TARGET_MS
+  // override the floor and the frame time aimed for.
+  {
+    static const bool  softOn  = []{ const char* e = std::getenv("SOFT_MOTION"); return !e || std::atoi(e) != 0; }();
+    static const float minEnv  = []{ const char* e = std::getenv("SOFT_MIN"); return e ? (float)std::atof(e) : -1.0f; }();
+    static const float tgtEnv  = []{ const char* e = std::getenv("SOFT_TARGET_MS"); return e ? (float)std::atof(e) : -1.0f; }();
+    static float    share = 1.0f, shown = 1.0f;
+    // When the smallest size allowed still costs more than a frame has, the
+    // layers are spread over frames instead (renderedObject.cpp, "soft layers
+    // in turns"): 2, 3... up to SOFT_TURNS (default 6, 1 = never) frames.
+    static const int turnsMax   = []{ const char* e = std::getenv("SOFT_TURNS"); return e ? std::clamp(std::atoi(e), 1, 6) : 6; }();
+    static const int turnsForce = []{ const char* e = std::getenv("SOFT_TURNS_FORCE"); return e ? std::clamp(std::atoi(e), 0, 6) : 0; }();
+    static int      turns = 1;
+    ++gSoftTurnFrame;
+    static unsigned seen = 0;
+    static int      wait = 0;
+    const float floorK = std::clamp(minEnv > 0.0f ? minEnv : softMotionMin, 0.3f, 1.0f);
+    if (floorK >= 0.999f) share = shown = 1.0f;
+    float target = tgtEnv;
+    if (target <= 0.0f) {
+      int hz = 60;
+      if (GLFWmonitor* mon = glfwGetPrimaryMonitor()) if (const GLFWvidmode* vm = glfwGetVideoMode(mon)) if (vm->refreshRate > 0) hz = vm->refreshRate;
+      target = 1000.0f / (float)hz - 1.2f;
+    }
+    // A simulating cloud that is taking steps changes the picture every
+    // frame as a moving camera does, and is drawn the same way.
+    const bool live = moved || sceneLiveHold > 0;
+    if (sceneLiveHold > 0) --sceneLiveHold;
+    softTargetMs = target;
+    // After a stop the moving picture is kept until the sky picture's tiles
+    // take over (SkyBeforeLight): they are the whole, sharp picture, made a
+    // share a frame. Going back to drawing everything live for the frames in
+    // between was the longest stretch of slow frames there was (70 ms each by
+    // a black hole), just when the camera is most likely to be moved again.
+    // No tiles on the way, or none within a second and a half: live at once.
+    static const bool holdOn = []{ const char* e = std::getenv("SOFT_HOLD"); return !e || std::atoi(e) != 0; }();
+    static bool wasLive = false;
+    static int holdLeft = 0, sinceLive = 1000;
+    if (live) { holdLeft = 90; sinceLive = 0; } else if (sinceLive < 1000) ++sinceLive;
+    bool hold = false;
+    if (holdOn && softOn && !live && holdLeft > 0 && (share < 0.999f || turns > 1)) {
+      --holdLeft;
+      const bool coming = sky.pendingAt + 2 >= aeFrameCounter, shownNow = sky.shownAt + 2 >= aeFrameCounter;
+      if (coming && !shownNow) hold = true; else holdLeft = 0;
+    }
+    // What the soft layers themselves cost the GPU is measured (gSoftMs,
+    // renderedObject.cpp), so each change is worked out, not felt for: their
+    // cost goes as the square of the share and as one over the turns.
+    static int overRun = 0, noDown = 0;
+    if (!wasLive && live) wait = std::max(wait, 3);          // the cost read is of frames before the move
+    wasLive = live;
+    if (noDown > 0) --noDown;
+    if (softOn && live && gFrameGpuSerial != seen && --wait <= 0) {
+      seen = gFrameGpuSerial;
+      const float cost = (float)std::max(gFrameGpuMs, gFrameCpuMs);
+      const float goal = target * 0.95f;
+      const float S = std::min((float)gSoftMs, cost);
+      const int   N   = turns;
+      const float fl2 = floorK * floorK, s2 = share * share;
+      // (Nor while the sky picture stands in for them, as it does through a
+      // turn: its frames are cheap and say nothing of what drawing costs. The
+      // share crept up to full on them and the first frames after were long.)
+      const bool tilesUp = sky.shownAt + 4 >= aeFrameCounter || sky.restAt + 4 >= aeFrameCounter;   // (or a frame of rest)
+      if (S < 0.3f || tilesUp) overRun = 0;                  // no soft layers were drawn small: nothing here changes the frame
+      else if (cost > target * 1.03f) {
+        // What the soft layers may cost. Never under two milliseconds: a
+        // frame that is long for some other reason is not theirs to make good.
+        // (A GPU that cannot keep up reads as just over the display's own
+        // period however far over it is, so a read that stays over counts
+        // for more each time: the share used to come down a twelfth a step
+        // through five seconds of late frames.)
+        const float B    = std::max(S - (cost - goal) * (1.0f + 0.5f * (float)std::min(overRun, 2)), 2.0f);
+        const bool  sure = overRun >= 1;                     // the second read over in a row: not one long frame
+        ++overRun;
+        float want2 = s2 * std::min(B / S, 1.0f);
+        if (!sure) want2 = std::max(want2, 0.64f * s2);
+        if (want2 >= fl2) { share = std::sqrt(want2); wait = 3; }
+        else {
+          const bool wasFloor = share <= floorK * 1.001f;
+          share = floorK;
+          wait  = 3;
+          if (turnsMax > 1 && (sure || wasFloor)) {
+            const float atFloor = S * fl2 / s2;              // at the floor, these turns
+            int n2 = (int)std::ceil((float)N * atFloor / B - 0.15f);
+            if (!sure) n2 = std::min(n2, N + 1);
+            n2 = std::clamp(n2, N, turnsMax);
+            if (n2 != N) { turns = n2; wait = 8; noDown = 240; }   // (a new run starts with one whole frame: let it pass)
+          }
+        }
+      } else {
+        overRun = 0;
+        if (cost < target * 0.86f) {
+          const float H = 0.9f * (goal - cost);
+          // One turn fewer, at the floor if need be: taken when it fits with
+          // room to spare, and not soon after the turns went up (each change
+          // of turns starts with a whole frame).
+          const float H2 = 0.88f * target - cost - 1.0f;     // (less what putting the run together again costs, once)
+          if (N > 1 && noDown == 0 && S * (fl2 / s2 * (float)N / (float)(N - 1) - 1.0f) < H2) {
+            const float fit2 = s2 * (S + H2) / S * (float)(N - 1) / (float)N;
+            share = std::sqrt(std::clamp(fit2, fl2, 1.0f));
+            turns = N - 1; wait = 8; noDown = 60;
+          } else if (share < 1.0f) {
+            share *= std::clamp(std::sqrt(1.0f + 0.5f * H / std::max(S, 0.5f)), 1.01f, 1.06f);
+            wait = 2;
+          }
+        }
+      }
+      share = std::clamp(share, floorK, 1.0f);
+    }
+    share = std::clamp(share, floorK, 1.0f);
+    if (std::fabs(share / shown - 1.0f) > 0.05f || share == floorK || share == 1.0f) shown = share;   // not a new size every frame: the picture's grid would crawl
+    // A kept share is turned to the new view exactly, and shifted for the
+    // camera's movement as if the cloud sat at one distance (renderedObject.cpp,
+    // turnDepths). What is not at that distance is left behind by a little more
+    // each frame the share is kept, then jumps when the share is drawn again:
+    // dust that trails the stars and snaps back. So the number of turns is
+    // held to what keeps that under TURN_ERR pixels of a 1080 line view
+    // (default 2, 0 = no limit), and the layers are drawn smaller instead, as
+    // far under Motion Detail as the turns given up pay for: what moves fast
+    // across the view does not show the detail. Turning costs no turns.
+    int   tOut = turnsForce > 0 ? turnsForce : turns;
+    float sOut = shown;
+    {
+      static const float errPx = []{ const char* e = std::getenv("TURN_ERR"); return e ? (float)std::atof(e) : 2.0f; }();
+      static double held = 0.0;
+      static int    cap = 6, upFor = 0;
+      const double now = (gTurnSlipFrame + 3 >= gSoftTurnFrame) ? gTurnSlip * camStep * 1080.0 : 0.0;
+      held = std::max(now, held * 0.85);
+      const int want = (errPx <= 0.0f || held <= 1e-9) ? 6 : (int)std::clamp(1.0 + std::floor((double)errPx / held), 1.0, 6.0);
+      if (want <= cap) { cap = want; upFor = 0; }
+      else if (++upFor >= 12) { cap = want; upFor = 0; }       // (not a turn more for one slow frame: each change begins a run)
+      if (errPx > 0.0f && floorK < 0.999f && cap < tOut) {
+        sOut = std::clamp(shown * std::sqrt((float)cap / (float)tOut), std::max(0.18f, 0.45f * floorK), 1.0f);
+        tOut = cap;
+      }
+      softSlipPx = (float)held;
+    }
+    softScaleNow = (softOn && (live || hold)) ? sOut : 1.0f;
+    softTurnsNow = (softOn && (live || hold)) ? tOut : 1;
+    { static const bool dbg = std::getenv("SOFT_DBG") != nullptr; static float was = -1.0f; static long n = 0; ++n;
+      static int wasT = 0; if (dbg && (softScaleNow != was || softTurnsNow != wasT)) { std::fprintf(stderr, "[soft] frame %ld share %.3f turns %d (gpu %.1f cpu %.1f soft %.1f target %.1f, off %.2f px a frame)\n", n, softScaleNow, softTurnsNow, gFrameGpuMs, gFrameCpuMs, gSoftMs, target, softSlipPx); was = softScaleNow; wasT = softTurnsNow; } }
+  }
 }
 
 void Renderer::UpdateProceduralSurfaces(std::vector<PhysicsObject>& physicsObjects) {
@@ -2270,6 +3083,23 @@ void Renderer::DrawCloudDust(RenderedObject& ro) {
   // is where the far-galaxy batch belongs: its light joins the sum, then its
   // dust the product, and neither depends on the order among clouds.
   FlushFarGalaxies();
+  // A cluster's card: its dust goes on here, where the cluster's own dust
+  // would, and the light it draws over its dust after it. Its star points are
+  // not in the card and follow, drawn as always.
+  bool pointsOnly = false;
+  if (ro.cardDustDue && farCacheSlot >= 0) {
+    auto it = galaxyCards[farCacheSlot].find(&ro);
+    if (it != galaxyCards[farCacheSlot].end() && it->second.split) {
+      const double c[3] = {(ro.coordinates.x - gCamAnchor[0]) + cameraTranslate[0],
+                           (ro.coordinates.y - gCamAnchor[1]) + cameraTranslate[1],
+                           (ro.coordinates.z - gCamAnchor[2]) + cameraTranslate[2]};
+      double cs[3] = {c[0], c[1], c[2]};
+      if (gLfCount > 0 && LensTouches(ro)) LensWeak(ro, c, cs);
+      DrawGalaxyCard(it->second, cs, 1);
+      pointsOnly = true;
+    }
+  }
+  ro.cardDustDue = false;
   if (ro.cloudFarHandled) {
     ro.cloudFarHandled = false;
     // The dust-density pass reads whatever dust scale the LAST cloud in the
@@ -2280,6 +3110,7 @@ void Renderer::DrawCloudDust(RenderedObject& ro) {
   if (!ro.cloudLightDrawn) return;
   ro.cloudLightDrawn = false;
   if (!ro.realisticShading) return;          // the nav path has no dust pass
+  const LensHold lensHold(gLfCount > 0 && !LensTouches(ro));
   // Volumetric dust is a HYBRID: the screen look stays the signed-off sprite
   // dust (below, unchanged); the splat volume exists as the depth oracle for
   // the black-hole lens march (and future per-star/depth consumers). The full
@@ -2290,9 +3121,14 @@ void Renderer::DrawCloudDust(RenderedObject& ro) {
   dustLoopInfluence = ro.ownDustInfluence(dustInfluence);
   ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::Dust;
   gSkyMode = (ro.skyShow && farCacheSlot == 0 && !galaxyCardBaking) ? 2 : 0;
+  gSkySeed = gSkyMode == 2 && ro.skySeed;
+  gSoftScale = (farCacheSlot == 0 && !galaxyCardBaking && !skyBaking) ? softScaleNow : 1.0f; if (gSoftScale < softPassScale) softPassScale = gSoftScale; gSoftTurns = (farCacheSlot == 0 && !galaxyCardBaking && !skyBaking) ? softTurnsNow : 1; gSoftTimeOn = farCacheSlot == 0 && !galaxyCardBaking && !skyBaking;
+  gCloudPointsOnly = pointsOnly;
   { PerfScope ps(ro.isStarfield ? "stand-in dust" : ro.skyShow ? "real cloud dust (sky shown)" : "real cloud dust");
   ro.renderCloud(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight); }
-  gSkyMode = 0;
+  gCloudPointsOnly = false;
+  gSoftScale = 1.0f; gSoftTurns = 1; gSoftTimeOn = false;
+  gSkyMode = 0; gSkySeed = false;
   ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::All;
 }
 
@@ -2611,6 +3447,12 @@ bool Renderer::DrawObjectImpostor(const RenderedObject& ro, float temperature,
     if (nL > 0) { S.x *= color.x; S.y *= color.y; S.z *= color.z; }
   }
   if (!(S.x > 0.0f || S.y > 0.0f || S.z > 0.0f)) return false;
+  // Off screen: nothing is drawn, so what follows (how bright the dot is) is
+  // not worked out. This test used to come after it, for every body in every
+  // pass, and most bodies of a universe are not in view.
+  const double ndcX = vx / (tanV * aspect * depth);
+  const double ndcY = vy / (tanV * depth);
+  if (std::fabs(ndcX) > 1.05 || std::fabs(ndcY) > 1.05) return carries;
 
   // ── The pixel floor, and the light that has to come off because of it ──
   // Above the floor the sprite is the object's true size and carries its exact
@@ -2750,9 +3592,14 @@ bool Renderer::DrawObjectImpostor(const RenderedObject& ro, float temperature,
   const double n = (double)RenderedObject::sZNear, f = (double)RenderedObject::sZFar;
   double ndcZ = (n * f) / ((f - n) * depth) - n / (f - n);
   ndcZ = std::clamp(ndcZ, 1e-7, 1.0);
-  const double ndcX = vx / (tanV * aspect * depth);
-  const double ndcY = vy / (tanV * depth);
-  if (std::fabs(ndcX) > 1.05 || std::fabs(ndcY) > 1.05) return carries;   // off screen
+
+  if (impostorBatchOn) {
+    const float rec[7] = { (float)ndcX, (float)ndcY, (float)ndcZ,
+                           (float)(2.0 * spriteR * (double)currentPixelScale),
+                           (float)(S.x * amp), (float)(S.y * amp), (float)(S.z * amp) };
+    impostorBatch.insert(impostorBatch.end(), rec, rec + 7);
+    return carries;
+  }
 
   GLboolean depthMask = GL_TRUE;
   glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
@@ -2790,13 +3637,89 @@ bool Renderer::DrawObjectImpostor(const RenderedObject& ro, float temperature,
   if (!psWas) glDisable(GL_PROGRAM_POINT_SIZE);
   glBindVertexArray(0);
 
-  if (std::getenv("IMPOSTOR_DEBUG"))
+  static const bool impostorDebug = std::getenv("IMPOSTOR_DEBUG") != nullptr;   // asked once: this runs for every body in every pass
+  if (impostorDebug)
     std::cerr << "[impostor] type " << type
               << "  px(" << (ndcX + 1.0) * 0.5 * fbWidth << "," << (1.0 - ndcY) * 0.5 * fbHeight << ")"
               << "  screenPx " << screenPx << "  sprite " << spriteR
               << "  fade " << fade
               << "  rgb " << (S.x * amp) << "," << (S.y * amp) << "," << (S.z * amp) << "\n";
   return carries;
+}
+
+// The far dots of a live pass in two draws. Each dot used to be two draws of
+// its own with a dozen state changes round them, and a universe project has
+// hundreds in view: that was most of what a pass over the bodies cost.
+// Every dot's light is added first and every core's depth written after, so
+// where two dots share pixels the far one's light is no longer kept off the
+// near one's core when it happened to be drawn second.
+void Renderer::BeginImpostorBatch() {
+  static const bool on = []{ const char* e = std::getenv("IMPOSTOR_BATCH"); return !e || std::atoi(e) != 0; }();
+  impostorBatch.clear();
+  impostorBatchOn = on && !impostorBatchFailed && !rayTracerView;
+}
+
+void Renderer::FlushImpostorBatch() {
+  if (!impostorBatchOn) return;
+  impostorBatchOn = false;
+  if (impostorBatch.empty()) return;
+  if (!impostorBatchProgram) {
+    GLuint vs = compileShaderFromFile("src/shaders/impostorBatchVert.glsl", GL_VERTEX_SHADER);
+    GLuint fs = compileShaderFromFile("src/shaders/impostorBatchFrag.glsl", GL_FRAGMENT_SHADER);
+    GLuint p = 0; GLint ok = 0;
+    if (vs && fs) {
+      p = glCreateProgram();
+      glAttachShader(p, vs); glAttachShader(p, fs); glLinkProgram(p);
+      glGetProgramiv(p, GL_LINK_STATUS, &ok);
+    }
+    if (vs) glDeleteShader(vs);
+    if (fs) glDeleteShader(fs);
+    if (!ok) {
+      std::cerr << "[impostor] batch shader failed\n";
+      if (p) glDeleteProgram(p);
+      impostorBatchFailed = true;      // the dots of this pass are lost; the next draws them one by one
+      impostorBatch.clear();
+      return;
+    }
+    impostorBatchProgram = p;
+    impBatchLocDepthOnly = glGetUniformLocation(p, "uDepthOnly");
+    glGenVertexArrays(1, &impostorBatchVao);
+    glGenBuffers(1, &impostorBatchVbo);
+    glBindVertexArray(impostorBatchVao);
+    glBindBuffer(GL_ARRAY_BUFFER, impostorBatchVbo);
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 7 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(1); glVertexAttribPointer(1, 1, GL_FLOAT, GL_FALSE, 7 * sizeof(float), (void*)(3 * sizeof(float)));
+    glEnableVertexAttribArray(2); glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 7 * sizeof(float), (void*)(4 * sizeof(float)));
+    glBindVertexArray(0);
+  }
+  const GLsizei n = (GLsizei)(impostorBatch.size() / 7);
+  GLboolean depthMask = GL_TRUE;
+  glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+  const GLboolean blendWas = glIsEnabled(GL_BLEND);
+  const GLboolean psWas    = glIsEnabled(GL_PROGRAM_POINT_SIZE);
+
+  glUseProgram(impostorBatchProgram);
+  glBindVertexArray(impostorBatchVao);
+  glBindBuffer(GL_ARRAY_BUFFER, impostorBatchVbo);
+  glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(impostorBatch.size() * sizeof(float)), impostorBatch.data(), GL_STREAM_DRAW);
+  glEnable(GL_PROGRAM_POINT_SIZE);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_ONE, GL_ONE);
+  glDepthMask(GL_FALSE);
+  glUniform1i(impBatchLocDepthOnly, 0);
+  glDrawArrays(GL_POINTS, 0, n);
+  glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+  glDepthMask(GL_TRUE);
+  glUniform1i(impBatchLocDepthOnly, 1);
+  glDrawArrays(GL_POINTS, 0, n);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+
+  glDepthMask(depthMask);
+  if (!blendWas) glDisable(GL_BLEND);
+  if (!psWas) glDisable(GL_PROGRAM_POINT_SIZE);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  glBindVertexArray(0);
+  impostorBatch.clear();
 }
 
 void Renderer::ResetAutoExposureTransition() {
@@ -2855,9 +3778,29 @@ void Renderer::DrawPhysicsObject(RenderedObject& ro, float mass, float temperatu
     if (dotOnly) {
       AddRimOccluder(ro);
     } else if (ro.meshType == MeshType::sphere && !ro.lensSkipMesh) {
-      ro.uploadPlanetColor(color);
-      ro.realisticShading = realisticRasterView;
-      ro.renderMesh(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight);
+      // A sphere wholly outside the view puts nothing on screen, and its mesh
+      // still went through the vertex stage: a universe project holds a
+      // hundred such bodies a pass (unlit planets and black holes have no far
+      // dot, so their mesh is drawn at any size and in any direction).
+      static const bool meshCull = []{ const char* e = std::getenv("MESH_CULL"); return !e || std::atoi(e) != 0; }();
+      // The same for one a twentieth of a pixel in radius: it covers a pixel
+      // centre on fewer than one frame in a hundred.
+      const double meshR = (double)ro.sphereRadius() * (double)std::max(ro.lensMeshScale, 1.0f);
+      // One never drawn yet is drawn all the same, for what a first draw
+      // sets up, but only a few of those a frame (one while the camera
+      // moves): a solar system that has only ever been dots, turned out of
+      // view, was some hundred such draws in two frames (5 ms each) for
+      // nothing on screen.
+      static unsigned long long firstFrame = 0; static int firstDraws = 0;
+      if (firstFrame != aeFrameCounter) { firstFrame = aeFrameCounter; firstDraws = 0; }
+      const bool outOfView = meshCull && (BodyOutOfView(ro, 4.0 * meshR, 0.0f) || BodyOutOfView(ro, 2.0 * meshR, 0.05f));
+      const bool unseen = outOfView && (ro.drawnOnce() || firstDraws >= (camMoving ? 1 : 3));
+      if (!unseen) {
+        if (outOfView) ++firstDraws;
+        ro.uploadPlanetColor(color);
+        ro.realisticShading = realisticRasterView;
+        ro.renderMesh(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight);
+      }
       AddRimOccluder(ro, objectType != 1.0f && objectType != 3.0f);
       if (objectType != 1.0f && objectType != 3.0f) NoteLitBodyForExposure(ro);   // RT type codes: not a star, not a black hole
     }
@@ -6897,6 +7840,15 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
                         "Soft gas hides it; a planet in front gets a slightly soft edge.");
 
     ImGui::Spacing();
+    PropLabel("Motion Detail");
+    ImGui::SliderFloat("##softmotion", &softMotionMin, 0.3f, 1.0f, "%.2f");
+    ImGui::TextDisabled("While the camera moves, glow, gas and dust are drawn smaller\n"
+                        "when a frame would otherwise take longer than the display's\n"
+                        "refresh. This is the least they may be drawn at (1 = always\n"
+                        "full size). Star points are not touched, and the moment the\n"
+                        "camera is still everything is at full size again.");
+
+    ImGui::Spacing();
     PropLabel("Max Bounces");
     ImGui::SliderInt("##bounce2", &rtMaxBounces, 0, 4, "%d");
 
@@ -8590,6 +9542,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     struct GalRow { int cloud; double d2; std::vector<int> bodies; };
     static std::vector<GalRow> rows; rows.clear();
     static std::vector<int> cloudOfGal; cloudOfGal.clear();
+    static std::unordered_map<uint64_t, int> rowOfGal; rowOfGal.clear();   // (record, galaxy) -> its row
     for (int i = 0; i < (int)clouds.size(); i++) {
       if (!clouds[i] || !clouds[i]->universeMember) continue;
       rows.push_back({i, camDist2(clouds[i]->position, dvec3{0,0,0}), {}});
@@ -8598,9 +9551,14 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       const PhysicsObject& o = physicsObjects[i];
       if (!o.isUniverseSlot() || !o.uniActive) continue;
       if (!passes(bodyKind(o)) || !nameOk(o.name)) continue;
-      for (auto& r : rows)
-        if (clouds[r.cloud]->uniIndex == o.uniGalaxy &&
-            clouds[r.cloud]->uniRecord == o.uniRecord) { r.bodies.push_back(i); break; }
+      // Its galaxy's row, by a table made once a frame: looked for down the
+      // rows, a few hundred bodies against two thousand galaxies was most of
+      // what this list cost.
+      if (rowOfGal.empty())
+        for (size_t k = 0; k < rows.size(); ++k)
+          rowOfGal.emplace(((uint64_t)(uint32_t)clouds[rows[k].cloud]->uniRecord << 32) | (uint32_t)clouds[rows[k].cloud]->uniIndex, (int)k);
+      const auto it = rowOfGal.find(((uint64_t)(uint32_t)o.uniRecord << 32) | (uint32_t)o.uniGalaxy);
+      if (it != rowOfGal.end()) rows[(size_t)it->second].bodies.push_back(i);
     }
     // Showing 2000 empty galaxy rows when you asked for planets is noise: with a
     // body filter on, only galaxies that actually have some are listed.
@@ -8698,6 +9656,23 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       const bool showGhosts = !ghostsHere.empty() && (galOpen || searching);
       if ((bodiesOnly || (searching && !nameOk(cloudLabel(r.cloud)))) && r.bodies.empty() && !showGhosts) continue;
       ++shownGal;
+      // A galaxy that is one line and scrolled out of sight is a gap of a
+      // row's height, as its unloaded bodies below are: two thousand rows
+      // were made in full every frame, each with its arrow and its dot.
+      static float galRowH = 0.0f;
+      const bool plainRow = !showGhosts && !((galOpen || searching || bodiesOnly) && !r.bodies.empty());
+      if (plainRow && galRowH > 1.0f) {
+        const ImVec2 p0 = ImGui::GetCursorScreenPos();
+        if (!ImGui::IsRectVisible(p0, ImVec2(p0.x + 8.0f, p0.y + galRowH))) {
+          const int id = -(2 + r.cloud);
+          rowIds.push_back(id);
+          if (searching && id == sceneCursor && sceneCursorScroll)     // the cursor went here: bring it into view, where it is made
+            ImGui::SetScrollFromPosY(p0.y - ImGui::GetWindowPos().y, 0.5f);
+          ImGui::Dummy(ImVec2(1.0f, std::max(galRowH - ImGui::GetStyle().ItemSpacing.y, 0.0f)));
+          continue;
+        }
+      }
+      const float rowY0 = ImGui::GetCursorPosY();
       {
         const ImVec2 ap = ImGui::GetCursorScreenPos();
         const float  ah = ImGui::GetTextLineHeight();
@@ -8712,6 +9687,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
         ImGui::SameLine(0.0f, 0.0f);
       }
       drawCloudRow(r.cloud);
+      if (plainRow) galRowH = ImGui::GetCursorPosY() - rowY0;
       // Folded, a galaxy shows what is under it only to a search or a kind filter.
       if ((galOpen || searching || bodiesOnly) && !r.bodies.empty()) {
         std::stable_sort(r.bodies.begin(), r.bodies.end(), [&](int a, int b) {
@@ -10694,6 +11670,14 @@ void Renderer::ClearSceneTarget(bool starFieldSky) {
     bg = vec3{bg.x * g, bg.y * g, bg.z * g};
   }
   glClearColor(bg.x, bg.y, bg.z, 1.0f);
+  // A scene drawn into a texture is read back by the post passes, so its
+  // colour is cleared by writing it (ClearColorInParts). The window itself is
+  // never read and keeps the plain clear.
+  GLint fb = 0; glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fb);
+  if (fb != 0) {
+    GLint vp[4]; glGetIntegerv(GL_VIEWPORT, vp);
+    if (vp[0] == 0 && vp[1] == 0 && ClearColorInParts(4, vp[2], vp[3])) { glClear(GL_DEPTH_BUFFER_BIT); return; }
+  }
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 
@@ -11900,7 +12884,13 @@ void Renderer::EnsureBloomTargets(int w, int h) {
   auto make = [&](GLuint& tex) {
     if (!tex) glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, w, h, 0, GL_RGBA, GL_FLOAT, nullptr);
+    // The streak ladder's two scratch pictures are read at six taps a pixel,
+    // thirty-odd passes a frame, and what that costs is the bytes read: half
+    // the size, a fifth off the spike pass, and the finished picture differs
+    // by one level at most. SPIKE_FMT=0 = full size.
+    static const bool smallFmt = []{ const char* e = std::getenv("SPIKE_FMT"); return !e || std::atoi(e) != 0; }();
+    const bool small = smallFmt && (&tex == &spikeTmp[0] || &tex == &spikeTmp[1]);
+    glTexImage2D(GL_TEXTURE_2D, 0, small ? GL_R11F_G11F_B10F : GL_RGBA16F, w, h, 0, GL_RGBA, GL_FLOAT, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -12129,6 +13119,7 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
   // single-channel target. The tonemap turns its gradient + the blurred bloom
   // (the aggregated starlight field) into lit cloud edges.
   bool rimOn = edgeLightStrength > 0.0f && !rimClouds.empty();
+  int  densW = bw, densH = bh;       // the part of the density map drawn into this frame
   if (rimOn) {
     PerfScope perfScope("edge light density pass");
     if (bw != dustDensW || bh != dustDensH || !dustDensFBO) {
@@ -12146,8 +13137,22 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
     }
     glBindFramebuffer(GL_FRAMEBUFFER, dustDensFBO);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dustDensTex, 0);
-    glViewport(0, 0, bw, bh);
+    // While the camera moves the soft layers are drawn smaller (Motion
+    // Detail), and so is this map: into a corner of its texture, which the
+    // tonemap then reads stretched over the view (uDensK). DENS_MOTION=0 = off.
+    static const bool densMotion = []{ const char* e = std::getenv("DENS_MOTION"); return !e || std::atoi(e) != 0; }();
+    if (densMotion && softPassScale < 0.999f) {
+      const float dm = std::sqrt(std::clamp(softPassScale, 0.25f, 1.0f));
+      densW = std::max(1, (int)std::lround((float)bw * dm));
+      densH = std::max(1, (int)std::lround((float)bh * dm));
+    }
+    glViewport(0, 0, densW, densH);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    if (densW < bw || densH < bh) {
+      glEnable(GL_SCISSOR_TEST); glScissor(0, 0, densW, densH);
+      glClear(GL_COLOR_BUFFER_BIT);
+      glDisable(GL_SCISSOR_TEST);
+    } else
     glClear(GL_COLOR_BUFFER_BIT);
     // This pass has always drawn every cloud with whatever the dust loop left
     // on the shared program (the last cloud's values), and that is part of the
@@ -12174,7 +13179,7 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
           needProject = false;
         }
       }
-      rc->renderCloudDustDensity(cameraTranslate, camMatrix, zoom, bw, bh);
+      rc->renderCloudDustDensity(cameraTranslate, camMatrix, zoom, bw, bh, (float)densH / (float)bh);
     }
 
     if (std::getenv("RIM_DEBUG")) {
@@ -12199,8 +13204,11 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
   // Auto exposure: meter the frame and compute this frame's exposure FIRST. The
   // spike source reads it (onset is a saturation level on the exposed image),
   // and so does the tonemap. Every pass below rebinds its own target and program.
-  const GLuint aeTex = autoExposure ? RunAeMeter(srcHDR, aePostRole) : 0;
+  GLuint aeTex = 0;
+  { PerfScope ps("post: exposure meter"); aeTex = autoExposure ? RunAeMeter(srcHDR, aePostRole) : 0; }
   const bool aeLive = aeTex != 0;
+  std::optional<PerfScope> postScope;
+  postScope.emplace("post: bright pass");
 
   glBindFramebuffer(GL_FRAMEBUFFER, bloomFBO);
   glViewport(0, 0, bw, bh);
@@ -12249,6 +13257,7 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
     if ((l = glGetUniformLocation(bloomPrefilterProgram, "uSceneSize")) >= 0) glUniform2f(l, (float)sceneRenderW, (float)sceneRenderH);
   }
   glDrawArrays(GL_TRIANGLES, 0, 6);
+  postScope.reset(); postScope.emplace("post: spikes");
 
   // Diffraction spikes. Two cheap passes before the blur overwrites tex0:
   //  (1) isolate point sources (bloomTex[0] → bloomTex[1]) so only stars spike —
@@ -12311,6 +13320,20 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
           glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dst, 0);
           glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, src);
           glUniform1f(spkLocStride, stride);
+          {
+            float tw[16 * 3];
+            const float dec = decayPerTexel * (len / std::max(fLen, 1.0f));
+            for (int i = 0; i < 16; ++i) {
+              const float D = (float)i * stride;
+              const float w = std::exp(-dec * D);
+              const float t = std::clamp(D / std::max(fLen, 1.0f), 0.0f, 1.0f);
+              for (int c = 0; c < 3; ++c) {
+                const float spec = 0.5f + 0.5f * std::cos(6.28318530718f * (t + (c == 0 ? 0.0f : c == 1 ? 0.33f : 0.67f)));
+                tw[i * 3 + c] = w * (1.0f + (spec - 1.0f) * spikeChroma * t);
+              }
+            }
+            glUniform3fv(glGetUniformLocation(spikeProgram, "uTapW"), 16, tw);
+          }
           glDrawArrays(GL_TRIANGLES, 0, 6);
           src = dst;
           stride *= (float)K;
@@ -12331,6 +13354,7 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
     }
   }
 
+  postScope.reset(); postScope.emplace("post: bloom blur");
   // Separable Gaussian: H (tex0→tex1) then V (tex1→tex0)
   glUseProgram(bloomBlurProgram);
   glUniform1i(bloomBlurLocTex, 0);
@@ -12345,14 +13369,66 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
   glUniform2f(bloomBlurLocDir, 0.0f, 1.0f / (float)bh);
   glDrawArrays(GL_TRIANGLES, 0, 6);
 
+  // The frame's light, added up once: scene + bloom (+ spikes), at the
+  // scene's size. The tonemap reads it at up to eleven points a pixel and
+  // each read was three lookups (tonemapFrag, uLight). TM_COMBINE: 0 = as
+  // before, 1 = scene + bloom, 2 = spikes too.
+  static const int combEnv = []{ const char* e = std::getenv("TM_COMBINE"); return e ? std::atoi(e) : 2; }();
+  static GLuint combFbo = 0, combTex = 0, combProg = 0;
+  static int    combW = 0, combH = 0;
+  int comb = (ppAberration > 0.0f || ppEdgeSoft > 0.0f || ppPointSoft > 0.0f) ? combEnv : 0;   // one read a pixel: nothing to save
+  if (comb != 0) {
+    postScope.reset(); postScope.emplace("post: add up light");
+    if (!combProg) {
+      const char* vs = "#version 430 core\nout vec2 uv;\nvoid main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); uv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }\n";
+      const char* fs = "#version 430 core\nin vec2 uv; out vec4 o; uniform sampler2D uScene; uniform sampler2D uBloom; uniform sampler2D uSpike; uniform vec2 uK;\n"
+                       "void main(){ vec3 l = texture(uScene, uv).rgb + texture(uBloom, uv).rgb * uK.x; if (uK.y > 0.0) l += texture(uSpike, uv).rgb * uK.y; o = vec4(l, 1.0); }\n";
+      const GLuint v = glCreateShader(GL_VERTEX_SHADER);   glShaderSource(v, 1, &vs, nullptr); glCompileShader(v);
+      const GLuint f = glCreateShader(GL_FRAGMENT_SHADER); glShaderSource(f, 1, &fs, nullptr); glCompileShader(f);
+      combProg = glCreateProgram(); glAttachShader(combProg, v); glAttachShader(combProg, f); glLinkProgram(combProg);
+      glDeleteShader(v); glDeleteShader(f);
+      GLint ok = 0; glGetProgramiv(combProg, GL_LINK_STATUS, &ok);
+      if (!ok) { glDeleteProgram(combProg); combProg = 0; }
+    }
+    if (!combProg) comb = 0;
+    else {
+      if (!combFbo) { glGenFramebuffers(1, &combFbo); glGenTextures(1, &combTex); }
+      if (combW != srcW || combH != srcH) {
+        glBindTexture(GL_TEXTURE_2D, combTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, srcW, srcH, 0, GL_RGBA, GL_FLOAT, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        combW = srcW; combH = srcH;
+      }
+      glBindFramebuffer(GL_FRAMEBUFFER, combFbo);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, combTex, 0);
+      glViewport(0, 0, srcW, srcH);
+      glUseProgram(combProg);
+      glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, srcHDR);      glUniform1i(glGetUniformLocation(combProg, "uScene"), 0);
+      glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, bloomTex[0]); glUniform1i(glGetUniformLocation(combProg, "uBloom"), 1);
+      glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, bloomTex[2]); glUniform1i(glGetUniformLocation(combProg, "uSpike"), 2);
+      const float sg = spikesOn ? spikeStrength * (rayTracerView ? 1.3f : 1.0f) : 0.0f;
+      glUniform2f(glGetUniformLocation(combProg, "uK"), bloomStrength, comb == 2 ? sg : 0.0f);
+      glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+  }
+  postScope.reset(); postScope.emplace("post: tonemap");
   // Composite → the caller's framebuffer/viewport
   glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)dstFBO);
   glViewport(vp[0], vp[1], vp[2], vp[3]);
   glUseProgram(tonemapProgram);
+  glActiveTexture(GL_TEXTURE6); glBindTexture(GL_TEXTURE_2D, comb != 0 ? combTex : 0);
+  glUniform1i(glGetUniformLocation(tonemapProgram, "uLight"), 6);
+  glUniform1i(glGetUniformLocation(tonemapProgram, "uCombined"), comb);
   glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, srcHDR);     glUniform1i(tmLocScene, 0);
   glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, bloomTex[0]); glUniform1i(tmLocBloom, 1);
   glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, bloomTex[2]); glUniform1i(tmLocSpike, 2);
   glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, rimOn ? dustDensTex : 0); glUniform1i(tmLocDustDens, 3);
+  glUniform4f(glGetUniformLocation(tonemapProgram, "uDensK"), (float)densW / (float)bw, (float)densH / (float)bh,
+              ((float)densW - 0.5f) / (float)bw, ((float)densH - 0.5f) / (float)bh);
+  softPassScale = 1.0f;
   glUniform1f(tmLocEdgeLight, rimOn ? edgeLightStrength : 0.0f);
   {
     // Dust lit as a body (tonemapFrag, uEdgeVol). EDGE_VOL=0 = the outline alone, as before.
@@ -12444,6 +13520,42 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
   // larger sprites, so RT gets a fixed boost to read as the same population.
   float spikeGain = spikeStrength * (rayTracerView ? 1.3f : 1.0f);
   glUniform1f(tmLocSpikeStr, spikesOn ? spikeGain : 0.0f);
+  {
+    // A view larger than the scene (exploration drawn at a set height and
+    // scaled up): the lens effects and the edge light, up to nineteen lookups
+    // a pixel into pictures of the scene's size or smaller, are worked out at
+    // the scene's size and the view's pixels read the result with one.
+    // TM_SPLIT=0 = one pass, as before.
+    static const bool splitEnv = []{ const char* e = std::getenv("TM_SPLIT"); return !e || std::atoi(e) != 0; }();
+    static GLuint lensFbo = 0, lensTex = 0;
+    static int    lensW = 0, lensH = 0;
+    const bool split = splitEnv && comb != 0 && (double)vp[2] * (double)vp[3] > 1.3 * (double)srcW * (double)srcH;
+    const GLint lStage = glGetUniformLocation(tonemapProgram, "uStage");
+    if (split) {
+      if (!lensFbo) { glGenFramebuffers(1, &lensFbo); glGenTextures(1, &lensTex); }
+      if (lensW != srcW || lensH != srcH) {
+        glActiveTexture(GL_TEXTURE7);
+        glBindTexture(GL_TEXTURE_2D, lensTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, srcW, srcH, 0, GL_RGBA, GL_FLOAT, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        lensW = srcW; lensH = srcH;
+      }
+      glBindFramebuffer(GL_FRAMEBUFFER, lensFbo);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, lensTex, 0);
+      glViewport(0, 0, srcW, srcH);
+      glUniform1i(lStage, 1);
+      glDrawArrays(GL_TRIANGLES, 0, 6);
+      postScope.reset(); postScope.emplace("post: tonemap, view size");
+      glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)dstFBO);
+      glViewport(vp[0], vp[1], vp[2], vp[3]);
+      glActiveTexture(GL_TEXTURE6); glBindTexture(GL_TEXTURE_2D, lensTex);
+      glUniform1i(lStage, 2);
+    } else glUniform1i(lStage, 0);
+  }
   glDrawArrays(GL_TRIANGLES, 0, 6);
 
   if (autoExposure) {

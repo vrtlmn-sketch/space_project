@@ -492,6 +492,7 @@ bool ProjectSerializer::Save(const std::string& path,
     s["dustSkinDepth"]     = settings.dustSkinDepth;
     s["dustSkinContrast"]  = settings.dustSkinContrast;
     s["cineSSAA"]          = settings.cineSSAA;
+    s["softMotionMin"]     = settings.softMotionMin;
     s["dustDetail"]        = settings.dustDetail;
 
     // Simulation
@@ -948,6 +949,7 @@ ProjectData ProjectSerializer::Load(const std::string& path)
     st.dustSkinDepth      = s.value("dustSkinDepth",      8.0f);
     st.dustSkinContrast   = s.value("dustSkinContrast",   SceneSettings{}.dustSkinContrast);
     st.cineSSAA           = s.value("cineSSAA",           SceneSettings{}.cineSSAA);
+    st.softMotionMin      = s.value("softMotionMin",      SceneSettings{}.softMotionMin);
     st.dustDetail         = s.value("dustDetail",         SceneSettings{}.dustDetail);
 
     // Simulation
