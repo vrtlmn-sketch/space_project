@@ -13,12 +13,14 @@ uniform int   uDepthOnly;
 uniform mat4  uShadowMat;
 uniform vec3  uFaceDir;       // shadow maps: toward the sun
 uniform vec4  uImp;           // the photographed ball: centre height, radius
+uniform vec2  uFarFade;       // where the far trees (landFarTreeVert) take over: start, end (metres)
 
 out vec3 vRel;
 out vec2 vUV;
 flat out vec4 vSel;           // which side view (0..12, fractional), which view from above, how much from above, turn
 flat out vec3 vR, vU, vF;
 flat out vec2 vTint;          // shade, distance
+flat out vec2 vFar;           // -1 (the kind is in uLayer), how much of it is there
 
 vec3 turn(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z); }
 
@@ -41,6 +43,7 @@ void main() {
   vSel = vec4(la * 12.0, 12.0 + mod(floor(la * 4.0 + 0.5), 4.0), smoothstep(0.42, 0.78, el), iPar.y);
   vR = r; vU = u; vF = f;
   vTint = vec2(iPar.z, length(iPos.xz - uCamSite.xz));
+  vFar  = vec2(-1.0, uDepthOnly == 1 ? 1.0 : 1.0 - smoothstep(uFarFade.x, uFarFade.y, vTint.y));
   vUV = corner * 0.5 + 0.5;
 
   vec2  dxz = wp.xz - uCamSite.xz;

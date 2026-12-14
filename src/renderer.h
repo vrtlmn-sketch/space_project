@@ -1333,6 +1333,25 @@ public:
   dvec3  landFreeCand{0.0, 1.0, 0.0};
   double landFreeCandAt{0.0};
   int    landFreeSavedObj{-1};        // the world "where you came from" was last noted for
+  double landFreeFloorM{-1.0};        // no ground to show yet: held above this height (metres above the sphere), -1 = not held
+  float  landFreeSlow{1.0f};          // and slowed toward it
+  bool   landFreeFailed{false};       // a site could not be made here: do not hold for one
+  int    landSpinPrevObj{-1};         // the world whose turning was last followed, and how it stood then
+  double landSpinPrev[9]{};
+  double landFreeCamT[3]{};           // the camera the free flight's numbers are for (other passes have other cameras)
+  float  landFreeCamM[9]{};
+  int    landSpinFrame{-1};
+  int    landFreeCarryObj{-1};        // the world free flight is low over: the camera is carried with it after it has been stepped
+  bool   landFreeLive{false};         // the ground's place in the picture was worked out this frame
+  int    landCarryObj{-1}, landCarryFrame{-1};
+  std::string landCarryName;
+  dvec3  landCarryLast{0.0, 0.0, 0.0}, landCarryLastOff{0.0, 0.0, 0.0};
+  bool   LandFreeCarrying() const { return !landed && landFreeCarryObj >= 0; }
+  void   LandFreeCarry(std::vector<PhysicsObject>& physicsObjects);
+  bool   LandSpinStep(int idx, const double R[9], dvec3& axis, double& angle);
+  void   LandFreeNoteCam();
+  bool   LandPassIsFree() const;
+  bool   LandHides(const RenderedObject& ro) const;
   void   StepLandFree(std::vector<PhysicsObject>& physicsObjects);
   void   LandFreeLeave(std::vector<PhysicsObject>& physicsObjects);
   double LandFlySpeed(double heightM) const;

@@ -3628,10 +3628,85 @@ when not landed and no flight down or up is under way):
 - The tilt limit went from 1.5 to 1.56 rad so a view straight down survives.
 
 Known and left:
-- With time playing and no lock on the world (you flew there by hand), it
-  moves away under you as it always has in space flight.
+- (Changed the same day, see "Ground view, second round": the camera is now
+  carried with a world it is low over, lock or no lock.)
 - A world turning under a camera in space flight slides the site away; the
   edge rule above handles it.
 - Walking (not flying) still stops at the site's edge.
 - The site under a camera high in the band is rebuilt when the camera has
   drifted 0.35 of its half width off its middle, only while none of it shows.
+
+
+## Ground view, second round (2026-12-14)
+
+Seven things the user asked for after trying the merged flight. Built, and the
+changed shaders compiled and linked on the real driver; nothing was run or
+looked at by me.
+
+- **Exposure across the change of view.** The highlight limit was switched
+  from space's (0.09) to the ground's (0.21 with air, 0.14 without) at
+  `landApproachFade > 0.5`: the sky went from dark to bright in one frame.
+  It is now blended in stops by a smoothstep of the fade (renderer.cpp, at
+  `aeExLocHiLimit`).
+- **Clouds from any height** (landCompositeFrag.glsl). `cloudSpan` gives the
+  stretch of a ray inside the layer from under it, inside it or over it (the
+  near roots are worked out as c / far root: the plain form loses metres to
+  rounding at a planet's radius). `cloudLayer` is the old march on that
+  stretch, cut off at `tMax`; from under the layer it is the same numbers as
+  before. `cirrusLayer` likewise from over it. **From the base of the layer
+  up, cloud can lie between the eye and the ground**: the half-size sky pass
+  writes it to a second picture (`frontTex`, attachment 1 of `skyFbo`,
+  `FragFront`), cut off at the ground's distance, for every texel that has
+  ground near it, and the composite lays it over ground pixels. From over the
+  layer the weather map does not reach the horizon, so cloud thins out toward
+  the map's edge.
+- **Held while the ground loads** (`landFreeFloorM`, `landFreeSlow`,
+  StepLandFree). Coming down with no ground ready, the camera is slowed and
+  then held at 1.3 x the height the ground starts to show from (248 km on an
+  Earth), until the site is built and has had its 1.2 s. Not if it was
+  already under that height when the ground was lost (an edge crossed low
+  down), and not after a site that could not be made.
+- **The view's freedom comes in gradually** (`freeW` in StepLanding): one
+  weight, 0 below a tenth of the ground view's top and 1 from nine tenths,
+  for the mouse (heading and tilt against the view's own axes), for Space and
+  Shift, for the sideways-tilt keys ( , and . , which now work up there) and
+  for the levelling, whose rate is `2 cos^2(tilt) (1 - freeW)^2`: none at the
+  top, where it used to snap level at 3 a second.
+- **In the editor too.** `StepLandFree` builds and shows the ground in the
+  editor (`build`), and takes or moves the camera only in exploration
+  (`act`). Going to the editor from the ground is `LandFreeLeave` (the camera
+  stays, the ground stays); coming back, the ground view takes the camera
+  again and stands or flies by its height (`landFlyCheck`). The free flight's
+  numbers are for one camera: `LandFreeNoteCam` / `LandPassIsFree` keep the
+  ground out of a pass drawn from another camera, and `LandHides` hides the
+  globe only in a pass that draws the ground (the editor's own viewport does
+  not: `DrawLanding` returns unless `realisticRasterView`).
+- **Carried with the world** (`LandFreeCarry`, called in main.cpp's lock
+  pass after the bodies are stepped; `LandFreeCarrying()` makes it a lock
+  pass). Low over a world (under 10% of its radius) the camera goes with it
+  as it moves, as a lock would, and round with it as it turns by `CoShare`:
+  all of the turn up to twice the height of the cloud tops (10 km on an
+  Earth), none by the height the ground view has gone out at (191 km),
+  evenly per factor of height. The ground view's own flying uses the same
+  share: its camera is fixed to the ground, so the rest of the turn is taken
+  back off (`StepLanding`, "The world turns"). `LandSpinStep` measures the
+  turn between two consecutive frames and ignores one over 0.2 rad (very
+  fast time). Not with a lock on another body.
+- **Trees to the horizon** (landFarTreeVert.glsl, `progFar`, the block after
+  `drawImpostors` in the main pass). Past the placed trees a tree is made on
+  the GPU from its grid cell, as grass is: nothing is stored. Six rings, each
+  twice as far with cells twice as wide (7 m at 870 m, to 57.6 km), and
+  within a ring fewer by (start / distance)^2, each dissolving in and out by
+  dither. Same photographs, same fragment shader as the placed ones
+  (`vFar`: kind and how much of it is there). The placed photographs
+  dissolve out over 760 to 870 m (`uFarFade`) as ring 0 dissolves in: a
+  sin-fract hash does not come out the same on the CPU and the GPU, so the
+  two sets are different trees and cannot simply meet at a line. A far tree
+  grows by (distance / 900 m)^0.5 (`kFarGrow`: one stands for more of them),
+  and stands on the raised far canopy, sunk a little. `LAND_FARTREES=0` = off.
+  Not in the sun's shadow maps.
+- `/tmp/claude-1000/s/053531018786/scratchpad/sc/sc.cpp` (not kept) compiled
+  the ground shaders in a hidden window and printed the driver's log: a
+  shader mistake otherwise shows only when a site is first built. Forty
+  lines with GLFW and glad; worth writing again when these shaders change.
+

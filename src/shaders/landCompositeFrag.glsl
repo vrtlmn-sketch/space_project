@@ -7,11 +7,13 @@
 // and open water mirrors that same sky by asking for it a second time along
 // the reflected ray.
 in vec2 vUV;
-out vec4 FragColor;
+layout (location = 0) out vec4 FragColor;
+layout (location = 1) out vec4 FragFront;   // the half-size pass only: cloud between the eye and the ground (what it adds, what it hides)
 
 uniform sampler2D uColor;       // ground radiance, a = 1 ground, 2 open water (rgb = the water's own colour)
 uniform sampler2D uDistTex;     // metres to the ground
 uniform sampler2D uSkyTex;      // the sky and its clouds, drawn first at half size
+uniform sampler2D uFrontTex;    // and the cloud in front of the ground, from that same pass
 uniform sampler2D uSunLut;
 uniform sampler2D uWeather;     // where clouds are and how tall, drawn once over the whole reach of the sky
 uniform vec4  uWeatherMap;      // its centre, 1 / its width, 1 = use it
@@ -219,12 +221,26 @@ float cloudDensity(vec2 xz, float alt, int oct, float fine) {
   return clamp(d / max(uCloud.w * 0.55, 0.03), 0.0, 1.0);
 }
 
-void addCirrus(float a0, vec3 rd, inout vec3 rgb, inout float alpha) {
+// The high thin layer, seen from under it or from over it. What it adds, and
+// how much of what is behind it it covers.
+void cirrusLayer(float a0, vec3 rd, float tMax, out vec3 add, out float cover, out float a) {
+  add = vec3(0.0); cover = 0.0; a = 0.0;
   float mu = rd.y;
-  if (mu < 0.015) return;
+  if (abs(mu) < 0.015) return;
   float hC = uCloudAlt.y * 2.2;
-  if (a0 > hC) return;
-  float t  = shellDist(a0, mu, hC);
+  float t;
+  if (a0 <= hC) {
+    if (mu < 0.0) return;
+    t = shellDist(a0, mu, hC);
+  } else {
+    if (mu > 0.0) return;
+    float r0 = uRadiusM + a0, b = r0 * mu;
+    float c  = (a0 - hC) * (2.0 * uRadiusM + a0 + hC);
+    float dC = b * b - c;
+    if (dC <= 0.0) return;
+    t = c / (-b + sqrt(dC));
+  }
+  if (t >= tMax) return;
   vec2  w  = uCamXZ + rd.xz * t + vec2(uCloud.z * 9000.0 + uCloudTime * 22.0, uCloudTime * 5.0);
   // long streaks: noise stretched along the wind, bent by a slow warp
   vec2  p  = vec2(w.x * 0.88 + w.y * 0.47, -w.x * 0.47 + w.y * 0.88);
@@ -233,25 +249,59 @@ void addCirrus(float a0, vec3 rd, inout vec3 rgb, inout float alpha) {
   float m  = cfbm(vec3(p / 90000.0, 7.9), 2);
   float d  = smoothstep(0.46, 0.78, n) * smoothstep(0.30, 0.62, m + (uCloud.x - 0.45) * 0.6);
   d *= 0.6 + 0.4 * cfbm(vec3(wp / vec2(9000.0, 2500.0), 4.1), 3);
-  float a = clamp(d * 0.75, 0.0, 0.85) * smoothstep(0.015, 0.10, mu);
-  if (a < 0.003) return;
+  a = clamp(d * 0.75, 0.0, 0.85) * smoothstep(0.015, 0.10, abs(mu));
+  if (a < 0.003) { a = 0.0; return; }
   float sd = dot(rd, uSunDir);
   vec3  L = sunAt(a0, mu, sd, t, hC) * (0.38 + 0.62 * (0.7 * hg(sd, 0.70) + 0.3 * hg(sd, -0.2)) * 12.566 * 0.35)
           + uSkyAmb * 0.55;
   vec3  f = airTrans(a0, mu, t);
-  rgb = rgb * (1.0 - a * dot(f, LUM)) + L * mix(uCloudTint, vec3(1.0), uCloud.y) * a * f;
+  add = L * mix(uCloudTint, vec3(1.0), uCloud.y) * a * f;
+  cover = a * dot(f, LUM);
+}
+void addCirrus(float a0, vec3 rd, inout vec3 rgb, inout float alpha) {
+  vec3 add; float cover, a;
+  cirrusLayer(a0, rd, 1e30, add, cover, a);
+  rgb = rgb * (1.0 - cover) + add;
   alpha = 1.0 - (1.0 - alpha) * (1.0 - a);
 }
 
-void addClouds(float a0, vec3 rd, float dither, int NC, inout vec3 rgb, inout float alpha) {
-  float mu = rd.y;
-  if (a0 >= uCloudAlt.x || mu <= 0.004) return;
-  float c0 = shellDist(a0, mu, uCloudAlt.x), c1 = shellDist(a0, mu, uCloudAlt.y);
-  c1 = min(c1, c0 + 70000.0);
+// The stretch of a ray that lies inside the cloud layer, from wherever the eye
+// is: under it looking up, inside it, or over it looking down.
+bool cloudSpan(float a0, float mu, out float c0, out float c1) {
+  c0 = 0.0; c1 = 0.0;
+  float r0 = uRadiusM + a0, b = r0 * mu;
+  float kB = (uCloudAlt.x - a0) * (2.0 * uRadiusM + uCloudAlt.x + a0);
+  float kT = (uCloudAlt.y - a0) * (2.0 * uRadiusM + uCloudAlt.y + a0);
+  float dB = b * b + kB, dT = b * b + kT;
+  if (a0 < uCloudAlt.x) {                    // under it: in through the base, out through the top
+    if (mu <= 0.004) return false;
+    c0 = -b + sqrt(max(dB, 0.0)); c1 = -b + sqrt(max(dT, 0.0));
+  } else if (a0 <= uCloudAlt.y) {            // in it: from the eye, to the base if looking down at it, else to the top
+    c1 = (mu < 0.0 && dB > 0.0) ? -kB / (-b + sqrt(dB)) : -b + sqrt(max(dT, 0.0));
+  } else {                                   // over it: in through the top, to the base, or out of the top again
+    if (mu >= 0.0 || dT <= 0.0) return false;
+    c0 = -kT / (-b + sqrt(dT));
+    c1 = (dB > 0.0) ? -kB / (-b + sqrt(dB)) : -b + sqrt(dT);
+  }
+  return c1 > c0;
+}
+
+// The cloud along a ray, no further than tMax: what it adds, how much of what
+// is behind it it covers, and how much it lets through.
+void cloudLayer(float a0, vec3 rd, float dither, int NC, float tMax, out vec3 add, out float cover, out float Tc) {
+  add = vec3(0.0); cover = 0.0; Tc = 1.0;
+  float mu = rd.y, c0, c1;
+  if (!cloudSpan(a0, mu, c0, c1)) return;
+  c1 = min(min(c1, c0 + 70000.0), tMax);
+  if (c1 <= c0) return;
+  bool  under = a0 < uCloudAlt.x;
   float dt = (c1 - c0) / float(NC);
   float fine = smoothstep(520.0, 180.0, dt);
-  float low  = smoothstep(0.004, 0.03, mu);            // no edge where the layer meets the horizon
-  float Tc = 1.0, tSum = 0.0, wSum = 0.0;
+  float low  = under ? smoothstep(0.004, 0.03, mu) : 1.0;   // no edge where the layer meets the horizon
+  // from over the layer the eye sees further than the weather was drawn for: it thins out toward the map's edge
+  bool  edge = !under && uWeatherMap.w > 0.5;
+  vec2  drift = vec2(uCloud.z * 4000.0 + uCloudTime * 18.0, uCloud.z * 900.0 + uCloudTime * 5.0);
+  float tSum = 0.0, wSum = 0.0;
   vec3  C = vec3(0.0);
   float sd = dot(rd, uSunDir);
   float ph = mix(hg(sd, 0.78), hg(sd, -0.25), 0.30) * 12.566;
@@ -263,6 +313,10 @@ void addClouds(float a0, vec3 rd, float dither, int NC, inout vec3 rgb, inout fl
     float al = altAt(a0, mu, t);
     vec2  xz = uCamXZ + rd.xz * t;
     float dn = cloudDensity(xz, al, 5, fine) * low * (1.0 - smoothstep(40000.0, 70000.0, t - c0));
+    if (edge) {
+      vec2 e = abs((xz + drift - uWeatherMap.xy) * uWeatherMap.z);
+      dn *= 1.0 - smoothstep(0.40, 0.49, max(e.x, e.y));
+    }
     if (dn <= 0.001) continue;
     float ld = 0.0;
     float ls = (uCloudAlt.y - uCloudAlt.x) * 0.10;
@@ -286,9 +340,28 @@ void addClouds(float a0, vec3 rd, float dither, int NC, inout vec3 rgb, inout fl
   }
   if (wSum > 1e-4) {
     vec3  f = airTrans(a0, mu, tSum / wSum);
-    rgb = rgb * (1.0 - (1.0 - Tc) * dot(f, LUM)) + C * f;
-    alpha = 1.0 - (1.0 - alpha) * Tc;
+    add = C * f;
+    cover = (1.0 - Tc) * dot(f, LUM);
+  } else Tc = 1.0;
+}
+void addClouds(float a0, vec3 rd, float dither, int NC, inout vec3 rgb, inout float alpha) {
+  vec3 add; float cover, Tc;
+  cloudLayer(a0, rd, dither, NC, 1e30, add, cover, Tc);
+  rgb = rgb * (1.0 - cover) + add;
+  alpha = 1.0 - (1.0 - alpha) * Tc;
+}
+// Cloud between the eye and ground t away. Only from the base of the layer up:
+// under it there is none.
+vec4 cloudFront(float a0, vec3 rd, float dither, int NC, float tMax) {
+  vec3 add; float cover, Tc;
+  cloudLayer(a0, rd, dither, NC, tMax, add, cover, Tc);
+  if (a0 > uCloudAlt.y * 2.2) {
+    vec3 ca; float cc, cA;
+    cirrusLayer(a0, rd, tMax, ca, cc, cA);
+    add = add * (1.0 - cc) + ca;
+    cover = 1.0 - (1.0 - cover) * (1.0 - cc);
   }
+  return vec4(add, cover);
 }
 
 // The sky in a direction: rgb, and how much of the space scene it hides.
@@ -310,8 +383,11 @@ vec4 sky(float a0, vec3 rd, float dither, int NV, int NC) {
             * (1.0 - smoothstep(0.99985, 0.99996, dot(rd, uSunDir)));
   alpha = max(alpha, day);
   if (uCloud.x > 0.001) {
-    addCirrus(a0, rd, rgb, alpha);
+    // whichever is further from the eye first
+    bool over = a0 > uCloudAlt.y * 2.2;
+    if (!over) addCirrus(a0, rd, rgb, alpha);
     if (NC > 0) addClouds(a0, rd, dither, NC, rgb, alpha);
+    if (over) addCirrus(a0, rd, rgb, alpha);
   }
   return vec4(rgb, alpha);
 }
@@ -424,6 +500,7 @@ vec3 shadeWater(float a0, vec3 rd, float gd, vec3 body, float dither) {
 }
 
 void main() {
+  FragFront = vec4(0.0);
   if (uPass == 4) { FragColor = vec4(weatherAt(uWeatherMap.xy + (vUV - 0.5) / uWeatherMap.z), 0.0, 1.0); return; }
   if (uPass == 3) {
     vec2 sz = vec2(textureSize(uSunLut, 0));
@@ -440,18 +517,6 @@ void main() {
   bool  air   = uHasAir > 0.5;
   if (!air && !land) discard;
   if (uPass == 2 && !land) { FragColor = texture(uSkyTex, vUV) * uFade; return; }
-  if (uPass == 1) {
-    // nothing to draw where every pixel this one could be spread over is ground
-    vec2 px = 1.0 / vec2(textureSize(uColor, 0));
-    float open = 0.0;
-    for (int j = -1; j <= 1; ++j) for (int i = -1; i <= 1; ++i) {
-      vec4 a4 = textureGather(uColor, vUV + vec2(i, j) * 2.0 * px, 3);
-      open += dot(vec4(lessThan(a4, vec4(0.5))), vec4(1.0));
-    }
-    if (open < 0.5) { FragColor = vec4(0.0); return; }
-    land = false;
-  }
-
   gSca = uScatter * 1.35;
   // Ozone: takes green and orange out of long paths. It is what makes the sky
   // overhead stay blue at dusk and the low sun go red instead of yellow.
@@ -463,6 +528,22 @@ void main() {
   float a0  = max(uCamAlt, 0.0);
   // an ordered pattern, not white noise: its error is spread evenly, so it reads as smooth instead of as grain
   float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  // From the base of the cloud layer up, cloud can lie between the eye and the ground.
+  bool  front = air && uCloud.x > 0.001 && a0 >= uCloudAlt.x;
+
+  if (uPass == 1) {
+    // nothing to draw where every pixel this one could be spread over is ground
+    vec2 px = 1.0 / vec2(textureSize(uColor, 0));
+    float open = 0.0;
+    for (int j = -1; j <= 1; ++j) for (int i = -1; i <= 1; ++i) {
+      vec4 a4 = textureGather(uColor, vUV + vec2(i, j) * 2.0 * px, 3);
+      open += dot(vec4(lessThan(a4, vec4(0.5))), vec4(1.0));
+    }
+    // and no cloud in front of the ground where every such pixel is sky
+    if (front && open < 35.5) FragFront = cloudFront(a0, rd, dither, 64, land ? gd : 1e30);
+    if (open < 0.5) { FragColor = vec4(0.0); return; }
+    land = false;
+  }
 
   if (!land) { FragColor = sky(a0, rd, dither, 32, 110); FragColor.rgb *= uDim; if (uPass != 1) FragColor *= uFade; return; }
   vec3 col = g.rgb;
@@ -471,6 +552,10 @@ void main() {
     vec3 tr;
     vec3 ins = airMarch(a0, rd, gd, dither, 20, tr);
     col = col * tr + ins;
+  }
+  if (front) {
+    vec4 cf = (uPass == 2) ? texture(uFrontTex, vUV) : cloudFront(a0, rd, dither, 48, gd);
+    col = col * (1.0 - cf.a) + cf.rgb;
   }
   FragColor = vec4(col * uDim, 1.0) * uFade;
 }

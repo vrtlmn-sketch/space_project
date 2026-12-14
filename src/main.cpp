@@ -3358,7 +3358,7 @@ int main(int argc, char** argv) {
     PerfMark("g: scene scale");
     renderer.UpdateStarStreak();
     renderer.HandleLandRequest(physicsObjects);
-    const bool lockPass = renderer.ExploreLockActive() || renderer.Landed();
+    const bool lockPass = renderer.ExploreLockActive() || renderer.Landed() || renderer.LandFreeCarrying();
     renderer.BeginImpostorBatch();
     for (int i : objectOrder) {
       physicsObjects[i].Update(physicsObjects, cloudSources, renderer, !lockPass);
@@ -3377,6 +3377,7 @@ int main(int argc, char** argv) {
 
     if (lockPass) {
       renderer.ApplyExploreLock(physicsObjects);
+      renderer.LandFreeCarry(physicsObjects);
       renderer.StepLanding(physicsObjects);
       for (int i : objectOrder) physicsObjects[i].DrawOnly(renderer);
     }

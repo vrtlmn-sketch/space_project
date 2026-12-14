@@ -2388,7 +2388,7 @@ void Renderer::DrawAtmosphere(PhysicsObject& obj) {
   if (obj.inertSlot()) return;
   if (rayTracerView) return;
   if (!obj.atmosphereEnabled || obj.shaderType != ObjectType::Planet) return;
-  if (obj.renderedObject.landedHide || &obj.renderedObject == landApproachHide) return;     // from the ground the air is drawn with the site
+  if (obj.renderedObject.landedHide || LandHides(obj.renderedObject)) return;     // from the ground the air is drawn with the site
   float r = obj.renderRadius() * activeSizeExag();
   // Off screen, or a shell under half a pixel: every generated planet with
   // air was drawing its shell every frame, wherever it was.
@@ -3899,7 +3899,7 @@ void Renderer::NoteLitBodyForExposure(const RenderedObject& ro) {
 void Renderer::DrawPhysicsObject(RenderedObject& ro, float mass, float temperature, float objectType,
                                   vec3 velocity, vec3 color) {
   if (ro.inert) return;            // an unassigned universe-content slot
-  if ((ro.landedHide || &ro == landApproachHide) && !rayTracerView) return;   // the ground is drawn instead (landingMode.cpp)
+  if ((ro.landedHide || LandHides(ro)) && !rayTracerView) return;   // the ground is drawn instead (landingMode.cpp)
   // Far stand-in FIRST, and before the nebula early-out: a nebula that has
   // shrunk below a pixel needs one too, and DrawNebula runs in its own reduced
   // -resolution pass which a sub-pixel volume would never survive.
@@ -4063,7 +4063,7 @@ bool Renderer::UpdateInputs() {
     // two hand over with no change of pace.
     if (landFreeHeightM >= 0.0 && exploring() && !landed) {
       const double mToAU = (double)activeSizeExag() / (units::kKmPerAU * 1000.0);
-      moveStep = std::min(moveStep, (float)(LandFlySpeed(landFreeHeightM) * mToAU / 60.0));
+      moveStep = std::min(moveStep, (float)(LandFlySpeed(landFreeHeightM) * mToAU / 60.0)) * landFreeSlow;
     }
 
     // ── Zoom-adaptive pan speed ──
@@ -13262,7 +13262,12 @@ GLuint Renderer::RunAeMeter(GLuint srcHDR, int role) {
     glUniform1f(aeExLocLimit,    std::max(aeLimit * landDim, 1e-4f));
     // On the ground the bright thing fills the frame: it is the scene, not a highlight to hold down.
     // Under air more so: the pale band of haze along the horizon is always the brightest region.
-    glUniform1f(aeExLocHiLimit,  std::max(((landed || landApproachFade > 0.5f) ? std::max(aeHiLimit, landHasAir ? 0.21f : 0.14f) : aeHiLimit) * landDim, 1e-4f));
+    // It comes in with the ground view, in stops: switched on half way, the sky went from dark to bright in a moment.
+    float gv = landed ? 1.0f : std::clamp(landApproachFade, 0.0f, 1.0f);
+    gv = gv * gv * (3.0f - 2.0f * gv);
+    const float hiSpace = std::max(aeHiLimit, 1e-6f);
+    const float hiLim   = hiSpace * std::pow(std::max(hiSpace, landHasAir ? 0.21f : 0.14f) / hiSpace, gv);
+    glUniform1f(aeExLocHiLimit,  std::max(hiLim * landDim, 1e-4f));
     glUniform1f(aeExLocHiPower,  std::clamp(aeHiPower, 1.0f, 8.0f));
     glUniform1f(aeExLocFloor,    std::pow(2.0f, std::min(aeMaxDarkenStops, 0.0f)));
     // A frame of stars may rise exactly far enough to undo the star field
