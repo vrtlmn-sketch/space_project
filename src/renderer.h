@@ -1321,7 +1321,21 @@ public:
   double landPos[3]{0.0, 0.0, 0.0};   // on the site: east, up, south, metres
   bool   landFlying{false};           // off the ground: Space lifts off, and coming down onto the ground walks again
   bool   landFlyCheck{false};         // a landing put back from memory: work out which of the two it was
-  bool   landAtTop{false};            // held at the top of what the ground view can show
+  float  landRoll{0.0f};             // sideways tilt brought in from space flight; it levels out by itself
+  // Free flight low over a world: its ground is built under the camera and
+  // comes into the picture by height (StepLandFree, landingMode.cpp).
+  int    landFreeObj{-1};             // the world the camera is low over, or -1
+  bool   landFreeOwns{false};         // the site in memory is that world's, and the free flight is using it
+  double landFreeIn{0.0};             // 0..1: a site just built comes in over a moment, one left behind goes out
+  double landFreeHeightM{-1.0};       // height the speed goes by, metres; under 0 = not low over anything
+  double landFreeEyeM{0.0};           // the eye above the ground under it, metres (site built)
+  int    landFreeCandObj{-1};
+  dvec3  landFreeCand{0.0, 1.0, 0.0};
+  double landFreeCandAt{0.0};
+  int    landFreeSavedObj{-1};        // the world "where you came from" was last noted for
+  void   StepLandFree(std::vector<PhysicsObject>& physicsObjects);
+  void   LandFreeLeave(std::vector<PhysicsObject>& physicsObjects);
+  double LandFlySpeed(double heightM) const;
   float  landYaw{0.0f}, landPitch{0.0f};
   double landDatumM{0.0};
   double landEyeM{1.7};            // eye height above the ground, metres
@@ -1353,7 +1367,7 @@ public:
   float  landApproachView[9]{1,0,0, 0,1,0, 0,0,1};
   bool   landDatumReady{false};
   double landDescentH1{0.0};          // where the flight ends, above the sphere: eased to the real ground once it is known
-  void   UpdateLandApproach(PhysicsObject& o, int idx);
+  void   UpdateLandApproach(PhysicsObject& o, int idx, bool free = false);
   void   ComputeLandDatum();
   // Building ahead: the spot under the landing ring, once it has rested there a moment.
   int    landCandObj{-1};

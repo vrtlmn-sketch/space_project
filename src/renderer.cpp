@@ -4058,6 +4058,14 @@ bool Renderer::UpdateInputs() {
         lo, hi);
     }
 
+    // Low over a world you can land on, the speed goes by the height above its
+    // ground, down to a walk: the same rule the ground view flies by, so the
+    // two hand over with no change of pace.
+    if (landFreeHeightM >= 0.0 && exploring() && !landed) {
+      const double mToAU = (double)activeSizeExag() / (units::kKmPerAU * 1000.0);
+      moveStep = std::min(moveStep, (float)(LandFlySpeed(landFreeHeightM) * mToAU / 60.0));
+    }
+
     // ── Zoom-adaptive pan speed ──
     // Rotation scales with FOV: zoomed in = slower panning, so one keypress
     // never throws the target out of a narrow view.

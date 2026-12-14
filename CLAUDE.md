@@ -3561,16 +3561,77 @@ through the surface"). Built and read through, not run.
   is standing again. Ground that only rises under a level flight is flown
   over and does not put you down: that would make a low flight turn into a
   walk on every hill.
-- **The top is 0.3% of the body's radius above its sphere** (19 km on the
-  Earth, 5 km on the Moon, tens of metres on a small moon): the height at
-  which the way down has the ground view fully in (`kLo` in
-  `UpdateLandApproach`). Above it the ground view alone is not the whole
-  picture, and showing more needs the globe blended in, which only the
-  flights down and up do. Not built: carrying on up into space from there.
-- Sideways the walk limit still holds (65 km on the Earth).
+- **The top and the sides are no longer walls**: see "Space flight and the
+  ground view are one" below. (`LAND_FREE=0` puts the old ceiling back.)
 - A landing put back from memory (`RestoreLanding`) works out which state it
   was in from its height (`landFlyCheck`); a new landing stands.
 - Leaving from the air starts the flight up from where you are.
 - Known and left: rocks and trees are scattered again whenever the camera
   has moved 1.5 m, so fast flight does that every frame (as a Ctrl run
   already did). Trees and rocks are flown through.
+
+## Space flight and the ground view are one (2026-12-14)
+
+Asked for by the user: flying close to a world should bring its ground in,
+flying up should leave, both as a transition by height, with the keys for
+landing unchanged, and "the controls should be handed the ground view
+smoothly too". Built and read through, not run.
+
+`Renderer::StepLandFree` (landingMode.cpp, called from `HandleLandRequest`
+when not landed and no flight down or up is under way):
+
+- **The world the camera is lowest over** (height / radius under 0.10, any
+  body `CanLand` accepts) gets a site built at the point UNDER THE CAMERA,
+  once that point has held within a tenth of the site's half width for 0.3 s
+  (so nothing is built while passing over at speed). It uses the ring's
+  machinery (`landPreValid`, `gSite.Begin` / `Step`); the ring does not start
+  a site of its own while a world is being tracked (`landFreeObj >= 0`).
+- **The ground comes in by height** through `UpdateLandApproach(o, idx, true)`
+  and the same draw the flights down and up use (`approach` in `DrawLanding`
+  now also `landFreeOwns`). In free flight the height is above the GROUND
+  under the camera, not above the sphere (a mountain must not start to fade a
+  metre below you), nothing at 3% of the radius, all at 0.3% (30 m at least:
+  `FreeLoM`). A site only just built comes in over 1.2 s (`landFreeIn`).
+- **Under 0.9 of that height the ground view takes the camera** (`LandOn`,
+  then `landPos` and the angles from the approach's own numbers, flying): the
+  same place, the same view, the same zoom. Flying above it, or past the
+  site's edge, gives it back (`LandFreeLeave`, at the END of `StepLanding`
+  so the camera is set and the approach is worked out for the same frame:
+  done at the top, one frame showed the bare globe).
+- **Past the edge of a site** its ground goes out over 0.8 s, a new site is
+  built under the camera and comes in. Until it is there the globe is what
+  you see, from close by: rough, and the build takes seconds.
+- **A floor in space flight too**: the ground once built, the sphere (2 m)
+  before. Only for worlds that can be landed on.
+- "Where you came from" (right click from the ground) is the last place the
+  camera was above 3% of the radius.
+- `l`, Enter and the click with ground already in the picture set you down on
+  THAT ground (the site's middle), not at the ring.
+
+**The controls are handed over, not switched:**
+
+- **One speed rule** (`LandFlySpeed`): 6 m/s at least, else the same
+  0.72 x speed setting x zoom factor x height that space flight has. Space
+  flight low over a landable world takes the smaller of that and its own
+  (its own has a floor of 15 m a frame, which is 900 m/s).
+- **The view is carried exactly**: any view is a heading, a tilt and a
+  sideways tilt (`ViewToAngles`; `landRoll`, new, in `LandingView`). The
+  sideways tilt levels out by itself, at a rate of 3 x cos^2(tilt) a second:
+  not at all while looking straight down, where levelling would spin the
+  picture.
+- **The mouse**: near the ground it turns heading and tilt; by the top it
+  turns the view about its own axes at space's pace (the matrix
+  `rotateCamera` builds, applied to the ground view and read back as angles);
+  a share of each between 0.3 and 0.9 of the top.
+- **Space and Shift**: straight up and down near the ground, the view's own
+  up and down by the top, blended the same way.
+- The tilt limit went from 1.5 to 1.56 rad so a view straight down survives.
+
+Known and left:
+- With time playing and no lock on the world (you flew there by hand), it
+  moves away under you as it always has in space flight.
+- A world turning under a camera in space flight slides the site away; the
+  edge rule above handles it.
+- Walking (not flying) still stops at the site's edge.
+- The site under a camera high in the band is rebuilt when the camera has
+  drifted 0.35 of its half width off its middle, only while none of it shows.
