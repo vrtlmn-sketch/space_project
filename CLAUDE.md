@@ -3813,6 +3813,24 @@ Traps met:
 - `std::clamp(x, lo, hi)` with lo > hi (a small moon's limits) is undefined:
   the limits in `LandFollow` are min(max()).
 
+Found by the user's first flight (three screenshots, fixed from reading):
+- **Quick ground tiled with rock cells at three sizes.** Crags are cut as
+  Voronoi blocks and it is the slumping afterwards that makes tors of them; a
+  quick site has no slumping and no sediment to hold them back. `uQuick`: no
+  crags there.
+- **The sea came out as flat snow with blobs of water in it.** The sea test
+  was `b - max(r, g) > 0.06`: deep sea in a picture is nearly black, so that
+  difference sits at the threshold and the shore noise decided, texel by
+  texel. It is by how blue for its brightness now (`/ max(b, 0.02) > 0.25`,
+  the same in `picSea`, `SeaShare` and `PrepareLanding`), and the shore noise
+  is wider than the distance it moves the shore by, or it breaks into islands.
+- **Stripes and long shadow streaks to the horizon from high up**: past the
+  widest level the arrays were clamped, so its last row was drawn out for
+  hundreds of kilometres. The four arrays repeat mirrored now, and the
+  terrain shader turns a mirrored slope round (`tile` parity in
+  landTerrainFrag). What lies past a site is then its mirror image: wrong
+  against the picture, right in kind, and behind the haze.
+
 Not done, and the user has been told:
 - **The swap from quick to worked ground is a cut**, not a fade: valleys
   appear at once. (Idea: keep the old arrays bound and mix by a uniform.)

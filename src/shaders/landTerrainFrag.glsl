@@ -143,6 +143,12 @@ void main() {
   }
   float sed = A.r, flow = smoothstep(0.30, 0.95, A.g), blocky = A.b, wet = A.a;
   vec2  slope = N.xy;
+  {
+    // Past the widest level the ground is that level mirrored (the textures
+    // repeat so): a mirrored slope leans the other way.
+    vec2 tile = floor(xz / (uTexN * levelSpacing(uLevels - 1)) + 0.5);
+    slope *= 1.0 - 2.0 * mod(abs(tile), 2.0);
+  }
   float ao = N.z;
   float steep = length(slope);
   vec3  V = normalize(-vRel);

@@ -25,6 +25,7 @@ layout (location = 2) out vec4 o2;
 
 uniform int   uMode;
 uniform int   uTop;        // 1 = the coarsest level (no parent)
+uniform int   uQuick;      // 1 = the quick kind of site: nothing is eroded or slumped afterwards
 uniform int   uFinest;     // 1 = the finest level
 uniform float uSpacing;    // metres per texel
 uniform float uN;          // texels per side
@@ -170,12 +171,15 @@ float picSea(vec3 d, vec2 G, out float inland) {
   if (u < 0.0) u += 1.0;
   float v = acos(clamp(d.y, -1.0, 1.0)) / 3.14159265;
   vec3  c = textureLod(uPic, vec2(u, v), 0.0).rgb;
-  float blue = c.b - max(c.r, c.g);
+  // How blue for its brightness: deep sea in a picture is close to black, and
+  // the plain difference of channels there is too small to tell from land.
+  float blue = (c.b - max(c.r, c.g)) / max(c.b, 0.02);
   float lum  = dot(c, vec3(0.299, 0.587, 0.114));
   float dark = smoothstep(0.56, 0.44, lum);
-  inland = 1.0 - smoothstep(-0.10, 0.06, blue) * dark;
-  float w = blue - 0.06 + 0.035 * gfbm(G / 2600.0 + SO.xy, 4);
-  return smoothstep(-0.012, 0.012, w) * dark;
+  inland = 1.0 - smoothstep(0.0, 0.30, blue) * dark;
+  // Noise wider than it shifts the shore by: the shore winds, it does not break into islands.
+  float w = blue - 0.25 + 0.12 * gfbm(G / 9000.0 + SO.xy, 3) + 0.03 * gfbm(G / 1700.0 + SO.yx, 3);
+  return smoothstep(-0.04, 0.04, w) * dark;
 }
 
 // How mountainous a point of a pictured planet is, and how far its range lifts it (0..1).
@@ -282,7 +286,9 @@ void modeBuild() {
   // Where there are mountains and weather, bedrock breaks out of the slopes
   // in fields of crags: big buttresses on the wider levels, tors and blocks
   // on the fine ones.
-  if (M > 0.03 && uTop == 0 && uSpacing < 20.0 && uSpacing > 0.9) {
+  // (Not on the quick kind of site: crags are cut as blocks and it is the
+  // slumping after that makes tors of them. Left raw they tile the ground.)
+  if (uQuick == 0 && M > 0.03 && uTop == 0 && uSpacing < 20.0 && uSpacing > 0.9) {
     float cell  = uSpacing * 16.0;
     float field = gfbm(G / 520.0 + SO.zy, 3) + 0.5 * gnoise(G / (cell * 5.0) + SO.xz) + 0.9 * smoothstep(0.15, 0.6, slopeP);
     float mask  = smoothstep(0.10, 0.55, field) * smoothstep(0.03, 0.35, M) * (1.0 - clamp(sed / 0.5, 0.0, 1.0));

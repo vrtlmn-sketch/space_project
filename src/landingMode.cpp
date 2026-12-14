@@ -83,7 +83,7 @@ float SeaShare(GLuint tex, uint64_t stamp) {
   for (size_t i = 0; i + 3 < t.px.size(); i += 16) {
     const float r = t.px[i] / 255.0f, g = t.px[i + 1] / 255.0f, b = t.px[i + 2] / 255.0f;
     ++n;
-    if (b - std::max(r, g) > 0.06f && r * 0.299f + g * 0.587f + b * 0.114f < 0.5f) ++sea;
+    if ((b - std::max(r, g)) / std::max(b, 0.02f) > 0.25f && r * 0.299f + g * 0.587f + b * 0.114f < 0.5f) ++sea;
   }
   t.seaShare = n ? (float)sea / (float)n : 0.0f;
   return t.seaShare;
@@ -303,7 +303,7 @@ bool Renderer::PrepareLanding(std::vector<PhysicsObject>& physicsObjects, int id
     // A picture of a planet says where its seas are; the recipe does not know.
     const bool pictured = o.surfaceBakedHash == 0;
     const float lum = here.x * 0.299f + here.y * 0.587f + here.z * 0.114f;
-    if (pictured && here.z - std::max(here.x, here.y) > 0.06f && lum < 0.5f && o.atmosphereEnabled) in.ocean = true;
+    if (pictured && (here.z - std::max(here.x, here.y)) / std::max(here.z, 0.02f) > 0.25f && lum < 0.5f && o.atmosphereEnabled) in.ocean = true;
     // A picture with seas in it says where each of them is: the ground reads
     // it place by place, and a site can hold a coast.
     in.picSea = pictured && o.atmosphereEnabled && SeaShare(in.planetTex, stamp) > 0.02f;

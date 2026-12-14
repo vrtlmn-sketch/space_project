@@ -1024,6 +1024,11 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
   b.arrA = MakeArray(GL_RGBA8, kTexN, L);
   b.arrN = MakeArray(GL_RGBA16F, kTexN, L);
   b.arrS = MakeArray(GL_R16F, kTexN, L);
+  for (GLuint t : { b.arrH, b.arrA, b.arrN, b.arrS }) {
+    glBindTexture(GL_TEXTURE_2D_ARRAY, t);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_MIRRORED_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);
+  }
   if (!m.drops) {
     glGenBuffers(1, &m.drops);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, m.drops);
@@ -1056,6 +1061,7 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
   g.f3("uAS", (float)in.aSouth.x, (float)in.aSouth.y, (float)in.aSouth.z);
   g.f2("uGO", (float)in.gO[0], (float)in.gO[1]);
   g.i("uPic", 11); g.i("uPicSea", in.picSea ? 1 : 0);
+  g.i("uQuick", in.quick ? 1 : 0);
   g.f("uLift", (float)(120.0 * R / 6.371e6 * std::clamp((double)r.relief, 0.3, 2.0)));
   g.f("uMtnCell", (float)std::max(in.mtnCell, 1.0)); g.f2("uMtnO", (float)in.mtnO[0], (float)in.mtnO[1]);
   g.f("uN", (float)kTexN);
