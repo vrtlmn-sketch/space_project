@@ -492,14 +492,14 @@ private:
   // Solid bodies drawn this frame, whose screen discs cancel the dust glow.
   // Camera-relative and in DOUBLE: an absolute world float quantises to ~1e8 AU
   // out in a universe, which would put the disc nowhere near the planet.
-  struct RimOccluder { dvec3 rel; float radius; bool reflects{false}; };   // reflects: a body lit by a star, not a light itself
+  struct RimOccluder { dvec3 rel; float radius; bool reflects{false}; float holeR{0.0f}; };   // reflects: a body lit by a star, not a light itself; holeR: a black hole, the radius its shadow is drawn at
   std::vector<RimOccluder> rimOccluders;
   // Outer pass's lists, parked while a record/snap pass builds its own.
   std::vector<RenderedObject*> recSavedRimClouds;
   std::vector<RimOccluder>     recSavedRimOccluders;
   // ONE definition of what counts as an occluder — the push used to live only in
   // Renderer::Draw, which planets never reach, so it never actually ran.
-  void AddRimOccluder(const RenderedObject& ro, bool reflects = false);
+  void AddRimOccluder(const RenderedObject& ro, bool reflects = false, bool hole = false);
   GLuint dustDensFBO{0}, dustDensTex{0};
   int    dustDensW{0}, dustDensH{0};
 
@@ -1850,6 +1850,10 @@ public:
   std::string aimName;
   dvec3     aimOrigin{}, aimOffset{};
   double    aimT{0.0}, aimDur{0.0};
+  double    aimRestX{0.0}, aimRestY{0.0};      // where it sat in the view, in pixels from the middle, when the turn ended
+  bool      aimRestSet{false};
+  double    aimSince{0.0};                     // when it was picked: it is let go a few seconds later
+  double    aimYaw0{0.0}, aimPitch0{0.0};      // on the ground the view is two angles, and the turn is in them
   double    aimFromRot[9]{1,0,0, 0,1,0, 0,0,1};
   void      StartExploreAim(int obj, int cloud, const std::string& name, const UniListed* ghost);
   void      StepExploreAim(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds);

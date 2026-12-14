@@ -785,6 +785,8 @@ void Renderer::StartExploreAim(int obj, int cloud, const std::string& name, cons
   aimObj = ghost ? -1 : obj; aimCloud = ghost ? -1 : cloud;
   aimName = name;
   aimT = 0.0; aimDur = 0.0;
+  aimSince = ImGui::GetTime();
+  aimRestSet = false;
 }
 
 // The turn toward the search's pick, and how long the pick stays pinned.
@@ -792,7 +794,7 @@ void Renderer::StepExploreAim(std::vector<PhysicsObject>& physicsObjects,
                               std::vector<std::unique_ptr<CloudObject>>& clouds) {
   if (!aimPinned) { aimActive = false; return; }
   auto drop = [&] { aimPinned = aimActive = false; };
-  if (!exploring() || exploreSearchOpen || landed || exploreTripActive()) { drop(); return; }
+  if (!exploring() || exploreSearchOpen || exploreTripActive()) { drop(); return; }
   // An unloaded body that the pool has made since: it is an ordinary body now.
   if (aimIsGhost) {
     for (int i = 0; i < (int)physicsObjects.size(); ++i) {
@@ -817,14 +819,47 @@ void Renderer::StepExploreAim(std::vector<PhysicsObject>& physicsObjects,
   if (!(rl > 0.0)) { aimActive = false; return; }
   const dvec3 d{ rel.x / rl, rel.y / rl, rel.z / rl };
 
+  // Let go five seconds after it was picked, so that the view is free for
+  // other things again.
+  if (ImGui::GetTime() - aimSince > 5.0) { drop(); return; }
   if (!aimActive) {
-    // Pinned for as long as it is in the view: turn it out and it is let go.
-    const dvec3 f{ -(double)camMatrix[6], -(double)camMatrix[7], -(double)camMatrix[8] };
-    const double c = std::clamp(f.x * d.x + f.y * d.y + f.z * d.z, -1.0, 1.0);
-    if (std::acos(c) * 180.0 / M_PI > 0.5 * (double)zoom) drop();
+    // Pinned while the view stays on it: look 20 pixels away and it is let
+    // go. Measured from where it sat when the turn ended, which is the middle
+    // unless the turn could not get there (straight down, from the ground).
+    const double vx = camMatrix[0] * d.x + camMatrix[1] * d.y + camMatrix[2] * d.z;
+    const double vy = camMatrix[3] * d.x + camMatrix[4] * d.y + camMatrix[5] * d.z;
+    const double dep = -(camMatrix[6] * d.x + camMatrix[7] * d.y + camMatrix[8] * d.z);
+    if (!(dep > 1e-6)) { drop(); return; }
+    const double k = 0.5 * (double)ImGui::GetIO().DisplaySize.y / std::tan((double)zoom * M_PI / 360.0);
+    const double px = vx / dep * k, py = vy / dep * k;
+    if (!aimRestSet) { aimRestX = px; aimRestY = py; aimRestSet = true; }
+    const double mx = px - aimRestX, my = py - aimRestY;
+    if (mx * mx + my * my > 20.0 * 20.0) drop();
     return;
   }
   if (!exploreFlying()) { aimActive = false; return; }
+  // Standing on a world the view is a heading and a tilt over level ground
+  // (StepLanding builds the camera from them every frame), so the turn is
+  // made in those: the heading the short way round, the horizon kept level.
+  if (landed && landObj >= 0 && landObj < (int)physicsObjects.size()) {
+    dvec3 up, east, south;
+    LandingAxes(physicsObjects[(size_t)landObj], up, east, south);
+    const double lx = d.x * east.x + d.y * east.y + d.z * east.z;
+    const double ly = d.x * up.x + d.y * up.y + d.z * up.z;
+    const double lz = d.x * south.x + d.y * south.y + d.z * south.z;
+    if (aimDur <= 0.0) { aimYaw0 = (double)landYaw; aimPitch0 = (double)landPitch; }
+    double dy = std::fmod(std::atan2(lx, -lz) - aimYaw0, 2.0 * M_PI);
+    if (dy > M_PI) dy -= 2.0 * M_PI;
+    if (dy < -M_PI) dy += 2.0 * M_PI;
+    const double dp = std::clamp(std::asin(std::clamp(ly, -1.0, 1.0)), -1.5, 1.5) - aimPitch0;
+    if (aimDur <= 0.0) aimDur = 0.35 + 0.75 * std::min(std::sqrt(dy * dy + dp * dp), M_PI) / M_PI;
+    aimT = std::min(aimT + (double)std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f) / aimDur, 1.0);
+    const double e = aimT * aimT * aimT * (aimT * (6.0 * aimT - 15.0) + 10.0);
+    landYaw = (float)(aimYaw0 + dy * e); landPitch = (float)(aimPitch0 + dp * e);
+    rtDirty = true;
+    if (aimT >= 1.0) aimActive = false;
+    return;
+  }
   // As on a trip, the turn has the view until it is done (a second at most).
   if (aimDur <= 0.0) for (int i = 0; i < 9; ++i) aimFromRot[i] = gViewRotD[i];
   // The SHORTEST turn: about the one axis square to where you look and where

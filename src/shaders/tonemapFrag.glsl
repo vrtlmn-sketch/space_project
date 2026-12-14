@@ -6,6 +6,10 @@ uniform sampler2D uScene;        // HDR raytracer output
 uniform sampler2D uBloom;        // blurred bright pass
 uniform sampler2D uSpike;        // diffraction-spike streaks
 uniform sampler2D uDustDens;     // screen-space dust density (sharp: wisp texture)
+uniform sampler2D uSolidDepth;   // the scene's depth (reversed: 0 = nothing drawn there)
+uniform float     uSolidOn;
+uniform int       uHoleCount;    // black holes' shadows: the depth rule is not used inside them
+uniform vec4      uHoleDiscs[4];
 uniform sampler2D uLandCover;    // the ground under a landed camera: alpha over 0.5 = ground or water
 uniform float     uLandCoverOn;  // 0 = none, else how solid that ground is drawn
 uniform sampler2D uLandSky;      // the sky over that ground: alpha = how much of space its air hides (all of it by day)
@@ -197,6 +201,14 @@ vec3 lensLight(float pr) {
     rim *= smoothstep(uOccDiscs[oi].z * 0.92, uOccDiscs[oi].z * 1.18, dpx);
   }
 
+  // The discs are a guess at where a body is. The scene's depth says it to
+  // the pixel: anything solid drawn here is in front of the glow.
+  if (uSolidOn > 0.5 && texture(uSolidDepth, vUV).r > 0.0) {
+    bool inHole = false;
+    for (int hi = 0; hi < uHoleCount; hi++)
+      if (distance(vUV * uSceneSize, uHoleDiscs[hi].xy) < uHoleDiscs[hi].z) inHole = true;
+    if (!inHole) rim = vec3(0.0);
+  }
   // Nor on the ground you stand on: it is in front of all of it.
   // Nor through its sky by day, which hides the stars and the dust themselves.
   if (uLandCoverOn > 0.0) {

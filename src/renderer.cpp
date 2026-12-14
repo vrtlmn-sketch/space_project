@@ -694,10 +694,13 @@ static void AppendRtRings(const RenderedObject& ro, const double camT[3],
 // term inside this body's screen disc. Free meshes are skipped: their bounding
 // sphere is far larger than the visible hull, so the disc would blank a circle
 // of legitimate rim light around a ship.
-void Renderer::AddRimOccluder(const RenderedObject& ro, bool reflects) {
+void Renderer::AddRimOccluder(const RenderedObject& ro, bool reflects, bool hole) {
   if (!realisticRasterView) return;              // rim light only exists in the raster path
   if (ro.isFreeMesh() || ro.isNebulaVolume || ro.sphereRadius() <= 0.0f) return;
-  rimOccluders.push_back(RimOccluder{ CameraRelative(ro.coordinates), ro.sphereRadius(), reflects });
+  // The body's own place in its frame counts: without it a generated planet's
+  // disc sat on its star, an orbit's width from the planet.
+  rimOccluders.push_back(RimOccluder{ CameraRelative(ro.coordinates, ro.localOffset), ro.sphereRadius(), reflects,
+                                      hole ? ro.sphereRadius() * std::max(ro.lensMeshScale, 1.0f) : 0.0f });
 }
 
 // The per-frame look settings a cloud draw reads off its RenderedObject.
@@ -3929,7 +3932,7 @@ void Renderer::DrawPhysicsObject(RenderedObject& ro, float mass, float temperatu
         ro.realisticShading = realisticRasterView;
         ro.renderMesh(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight);
       }
-      AddRimOccluder(ro, objectType != 1.0f && objectType != 3.0f);
+      AddRimOccluder(ro, objectType != 1.0f && objectType != 3.0f, objectType == 3.0f);
       if (objectType != 1.0f && objectType != 3.0f) NoteLitBodyForExposure(ro);   // RT type codes: not a star, not a black hole
     }
   }
@@ -4007,6 +4010,7 @@ bool Renderer::UpdateInputs() {
       else if (exploring()) {
         if (showQuitDialog)       showQuitDialog = false;
         else if (exploreMenuOpen) CloseExploreMenu();
+        else if (aimPinned)       aimPinned = aimActive = false;      // Esc lets the search's pick go first
         else                      exploreMenuOpen = true;
       }
       else if (!textEditorCaptured) showQuitDialog = true;
@@ -4265,7 +4269,8 @@ bool Renderer::UpdateInputs() {
       if (rmb) { if (flying && backClickArmed && !backClickHeld) { backClickPressed = true; backClickShift = shift; } }
       else {
         if (backClickPressed && flying) {
-          if (landed && !exploreTripActive()) landRequest = backClickShift ? 2 : 1;
+          if (aimPinned)                      aimPinned = aimActive = false;      // a right click lets the search's pick go, and does nothing else
+          else if (landed && !exploreTripActive()) landRequest = backClickShift ? 2 : 1;
           else if (landDescentActive)         landRequest = 3;
           else                                exploreBackRequest = backClickShift ? 2 : 1;
         }
@@ -13688,13 +13693,24 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
   {
     struct Disc { float x, y, r; };
     constexpr int kMaxDiscs = 8;        // must match uOccDiscs[] in tonemapFrag
-    constexpr int kMaxCand  = 64;
-    Disc cand[kMaxCand];
+    // Every body in front of the camera is a candidate. This list used to
+    // stop at 64 in list order, so in a scene with more bodies than that the
+    // planet in front of you could be left out however large it was.
+    static std::vector<Disc> cand;
+    cand.clear();
     int  nc = 0, overflow = 0;
+    static std::vector<Disc> holes;     // black holes' shadows, as drawn: see uSolid in the tonemap
+    holes.clear();
     for (const RimOccluder& oc : rimOccluders) {
-      if (nc >= kMaxCand) { overflow++; continue; }
       float sx, sy;
       if (!RelToScreen(oc.rel, sx, sy)) continue;    // behind the camera
+      if (oc.holeR > 0.0f) {
+        float hx, hy;
+        const float hr = oc.holeR * 1.15f;
+        if (RelToScreen({oc.rel.x + camMatrix[0]*hr, oc.rel.y + camMatrix[1]*hr, oc.rel.z + camMatrix[2]*hr}, hx, hy))
+          holes.push_back(Disc{ sx - sceneImageOffX, (float)sceneRenderH - (sy - sceneImageOffY),
+                                std::sqrt((hx - sx) * (hx - sx) + (hy - sy) * (hy - sy)) + 2.0f });
+      }
       // radius already carries the size exaggeration: the mesh was generated at
       // visualRadius * activeSizeExag(). Applying it again here scaled the disc
       // by up to 750x and would have blanked the rim across the whole frame.
@@ -13708,13 +13724,14 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
       }
       // RelToScreen yields overlay coords (top-down, incl. image offset);
       // map into the render target's pixel space the tonemap runs over.
-      cand[nc++] = Disc{ sx - sceneImageOffX,
-                         (float)sceneRenderH - (sy - sceneImageOffY),  // flip to GL bottom-up
-                         pr };
+      cand.push_back(Disc{ sx - sceneImageOffX,
+                           (float)sceneRenderH - (sy - sceneImageOffY),  // flip to GL bottom-up
+                           pr });
+      ++nc;
     }
     // Keep the LARGEST discs. The cap is a shader array bound, and filling it in
     // list order let a big near planet leak while a distant speck held a slot.
-    std::sort(cand, cand + nc, [](const Disc& a, const Disc& b) { return a.r > b.r; });
+    std::sort(cand.begin(), cand.end(), [](const Disc& a, const Disc& b) { return a.r > b.r; });
     const int nd = std::min(nc, kMaxDiscs);
     float discs[kMaxDiscs * 4] = {0};
     for (int i = 0; i < nd; i++) {
@@ -13737,6 +13754,22 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
     if (nd > 0) glUniform4fv(glGetUniformLocation(tonemapProgram, "uOccDiscs"), 8, discs);
     glUniform2f(glGetUniformLocation(tonemapProgram, "uSceneSize"),
                 (float)sceneRenderW, (float)sceneRenderH);
+    // What is solid, to the pixel: the scene's own depth. A disc is a guess
+    // (a circle for what perspective draws as an ellipse, too small from
+    // close by, none at all for a body whose middle is behind the camera)
+    // and dust behind a planet glowed on it wherever the guess fell short.
+    // Not inside a black hole's shadow, which keeps the disc rule it had.
+    const GLuint solid = !rimOn ? 0 : srcHDR == cineColorTex ? cineDepthTex : srcHDR == recRasterColorTex ? recRasterDepthTex : 0;
+    glActiveTexture(GL_TEXTURE9); glBindTexture(GL_TEXTURE_2D, solid);
+    glUniform1i(glGetUniformLocation(tonemapProgram, "uSolidDepth"), 9);
+    glUniform1f(glGetUniformLocation(tonemapProgram, "uSolidOn"), solid ? 1.0f : 0.0f);
+    std::sort(holes.begin(), holes.end(), [](const Disc& a, const Disc& b) { return a.r > b.r; });      // the four largest
+    const int nh = std::min((int)holes.size(), 4);
+    float hd[16] = {0};
+    for (int i = 0; i < nh; ++i) { hd[i*4] = holes[i].x; hd[i*4+1] = holes[i].y; hd[i*4+2] = holes[i].r; hd[i*4+3] = 1.0f; }
+    glUniform1i(glGetUniformLocation(tonemapProgram, "uHoleCount"), nh);
+    glUniform4fv(glGetUniformLocation(tonemapProgram, "uHoleDiscs"), 4, hd);
+    glActiveTexture(GL_TEXTURE0);
   }
   glUniform1f(tmLocExposure, ManualExposure());
   // ── Auto exposure ── (computed by RunAeMeter before the bright-pass)

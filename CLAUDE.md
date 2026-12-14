@@ -3441,8 +3441,20 @@ Asked for by the user. Built and read through, not run.
   and a click do not land on a body in the way; `l` still does.
 - The pinned thing's name is drawn 1.6 times the size of a full label
   (`aimKey` in `nameSize`), or above its green marker when it has no label.
-- Let go when: turned out of the view (over half the view angle off the
-  middle), any trip or trip back starts, a landing, the search opens, or the
+- **Standing on a world it turns the heading and tilt** (`landYaw`,
+  `landPitch`), the heading the short way round. The camera there is built
+  from those two every frame (`StepLanding`), so a turn written to the camera
+  matrix is overwritten; and the first version let the pick go as soon as it
+  saw `landed`, so from the ground Enter in the search did nothing at all
+  (the user: "doesn't work on planets"). Enter then takes off and flies there.
+- **Let go five seconds after it was picked** (`aimSince`), and at once by a
+  right click or Esc, which then do nothing else (no trip back, no menu).
+  Asked for by the user so that other things can be looked at.
+- Also let go when: the view is turned so that it sits 20 pixels from where
+  the turn left it (`aimRestX/Y`; it was "out of the view" first, and the
+  user asked for 20 px), any trip or trip back starts (the way down to a
+  landing is one),
+  the search opens, or the
   thing is gone (a universe slot handed to another body: checked by name, a
   nameless thing being "Unnamed" as the search shows it).
 - A body not loaded yet is pinned by where it is and asked to load
@@ -3471,3 +3483,32 @@ The sky counts by what it hides (`uLandSky`, unit 8: the half-size sky
 picture's alpha, which is 1 by day): the first version left the sky out and
 the user saw the glow in a daylight sky. Through a night sky, which hides
 little, dust is lit as from space.
+
+## Edge light is kept off solid things by the scene's DEPTH (2026-12-14)
+
+The user: "I can still see the dust through planets (when not landed)".
+Fixed from reading the code, not run. The tonemap adds Edge Light after
+everything is drawn and kept it off planets with up to eight screen discs.
+Three faults in that, any of which lets dust behind a planet glow on it:
+
+- `AddRimOccluder` left out the body's `localOffset`, so a generated
+  planet's disc sat on its star.
+- The candidate list stopped at 64 in list order (the same fault as the
+  old eight-in-list-order one, a step earlier), so with more bodies than that
+  in front of the camera the planet you are at could be left out.
+- A disc is a circle of radius R / depth: too small from close by, the
+  wrong shape off to one side, and none at all for a body whose middle is
+  behind the camera.
+
+The first two are fixed. For the third the tonemap now reads the scene's
+depth (`uSolidDepth`, unit 9: `cineDepthTex` or `recRasterDepthTex`, chosen
+by which picture is being finished; the raytracer has none and keeps the
+discs alone): depth over 0 means something solid was drawn there, and the
+edge light is taken off. The discs stay for the soft fade over an atmosphere.
+
+- **Not inside a black hole's shadow** (`uHoleDiscs`, the four largest, at
+  the radius the shadow sphere is drawn): there the old disc rule stands, so
+  dust crossing in front of a hole is lit as it was.
+- A far dot's core writes depth too, so a few pixels at each planet or star
+  dot lose the edge light. Clouds, rings, atmospheres, nebulae and the
+  landing ground write none (the ground has its own cover, above).
