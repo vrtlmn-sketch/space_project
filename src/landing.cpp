@@ -1768,7 +1768,7 @@ void LandingSite::Render(const LandFrame& f) {
     }
     // Sky brightness in a direction: the same single scattering the composite marches.
     // From over the clouds the light that falls on them is what the sky gives at their height, not up here.
-    const double altA = f.hasSky ? std::min(alt, std::max(1200.0, radiusM * 2.4e-4) * 3.4) : alt;
+    const double altA = f.hasSky ? std::min(alt, std::max(1200.0, radiusM * 2.4e-4) * 7.0) : alt;
     vec3 sunA = f.sunDir;
     auto sky = [&](double dx, double dy, double dz) {
       const double alt = altA;
@@ -2378,7 +2378,7 @@ void LandingSite::Render(const LandFrame& f) {
   c.v3("uCloudTint", f.cloudTint);
   {
     const float base = (float)std::max(1200.0, radiusM * 2.4e-4);
-    c.f2("uCloudAlt", base, base * 3.4f);
+    c.f2("uCloudAlt", base, base * 7.0f);       // from the flat bases to where a storm's top spreads out
   }
   glBindVertexArray(m.vaoTri);
   static const bool skyFull = std::getenv("LAND_SKYFULL") != nullptr;
@@ -2425,7 +2425,7 @@ void LandingSite::Render(const LandFrame& f) {
     const int WN = 2048;
     const double R = radiusM;
     const float base = (float)std::max(1200.0, R * 2.4e-4);
-    const double top = (double)base * 3.4;
+    const double top = (double)base * 7.0;
     if (!m.weatherTex) {
       glGenTextures(1, &m.weatherTex);
       glBindTexture(GL_TEXTURE_2D, m.weatherTex);

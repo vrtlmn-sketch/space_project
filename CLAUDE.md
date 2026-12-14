@@ -3890,10 +3890,8 @@ five sizes, and a lake that was land from higher up.
   grows with height: 430 m a texel on the ground, 3.6 km from 450 km up.
   Redrawn when the eye nears its edge, when it is 3.2 times too wide, or when
   the look or the banded shear changes.
-- **Where the globe shows solid cloud the layer is solid** (`thr` goes to 0.08
-  at full cover, it was 0.26): a deck with an uneven top. It used to be a
-  field of 4 km puffs everywhere, so a big cloud from space became many small
-  ones.
+- The shape rule of that build (puffs switched on by a threshold that the
+  cover lowered) is gone: see "Clouds grow from the globe's cloud" below.
 - Not linked to the globe (`cloudGlobe` false) the old code path is kept.
 
 **The sky is drawn from about 1000 km down, over the globe**
@@ -3950,3 +3948,68 @@ Known, and the user has been told:
   few seconds, as the globe's does.
 - A region anchor change (about every 800 km) still reshuffles the ground's
   noise; the swap from quick to worked ground is still a cut.
+
+
+## Clouds grow from the globe's cloud: one rule for low, deep, storm and high (2026-12-14)
+
+The user, after the build above: from 600 km the volume clouds were grey where
+the globe's were lit and the patterns did not match; lower down there were no
+clouds at all where the globe showed big ones. "The clouds that we generate
+procedurally in space should create the shapes when you get closer... You
+should be able to fly into one of those crazy big clouds", and: "think about
+what makes clouds the way they are. This shouldn't be a random rule." Built
+and the shaders compiled on the real driver; **not run or looked at by me.**
+
+**What was wrong.** The shape was 3.8 km puffs of noise, and the globe's cloud
+only moved the threshold they had to clear: half cover on the globe left
+almost nothing, full cover a flat sheet. The map also had its own noise added
+(cloud where the globe had none). And the screenshots were at 67 N in
+December: the sun on the horizon. Volume clouds took the sun through the air
+(dim, red), the globe takes it straight.
+
+**The rule** (landCompositeFrag `cloudGlobe`, `cloudReach`, `globeWeather`).
+The weather map holds two things at each place: R = the globe's `cloudField`,
+exactly, and G = cells (four sizes of noise from a hundredth of the radius
+down, laid out on the deck, evened so that its values are spread evenly).
+`rise = 1.2 * cloud - cells` is how strongly the air rises there. Cloud stands
+at a height where `rise > need(height)`, `need = 0.08 + 1.12 * h` (h = share
+of the layer): a flat base at one height, low heaps where rise is small (the
+edges of a system), deep banks in it, towers in its core. Between 0.88 and
+0.94 of the layer `need` drops to 0.96: what reaches the top spreads out, an
+anvil. Billows (the 3.8 km noise) only move that surface, by up to 0.43, and
+by nothing where the globe is clear (`grow`), so nothing forms where the globe
+shows none.
+- The layer is 7 x its base now (1.5 to 10.7 km on an Earth; it was 3.4 x).
+  The numbers that went by the old top are restated from the base
+  (`gHi`, the step counts, the high layer at 1.09 x the top).
+- **High thin cloud is the thin edge of the globe's cloud**
+  (`smoothstep(0.02, 0.30, cloud)` in `cirrusLayer`): it used to follow the
+  cover slider and its own noise, unlinked.
+- `CoShare` still says 2 x 3.4 x base (a feel of the controls, left alone).
+
+**The march** (`cloudLayer`). The layer is deep and mostly empty, and a ray
+along it from above is hundreds of km: capped at 70 km from where it came in,
+the low cloud was never reached. Now two stretches of 70 km: the first from
+where the ray comes in (from over the layer: from where `cloudReach` first
+says cloud can be, 20 looks at the map), the second from where it next can be
+past 40 km, faded in as the first fades out. Inside the layer the first
+stretch's steps start short and grow (squared), so a cloud the eye is in is
+fog at arm's length and not a first sample 600 m off.
+
+**The light.** Unchanged in kind: the sun through the cloud toward it (four
+samples, now at set shares of the layer: 3, 9, 21, 45%), scattered-many-times
+as three terms that each reach deeper and forget the sun's direction more.
+Added: sky light reaches down only as far as the cloud over the point lets it
+(`gColTop`, 900 m to fall to 1/e, a floor of 0.22), and the lit ground's light
+up likewise. A deep cloud's base is dark for the reason a real one is.
+- **From high up the sun on a cloud has no air in the way** (`sunAt`:
+  extinction x (1 - gHi)), because the globe under it is lit that way. As the
+  ground comes in it is the ground view's sun again, for ground and cloud.
+
+Known:
+- At the default pace (an hour a second) the globe's deck goes 166 km a
+  second over the ground, and the cells and towers go with it.
+- The look from the ground under the globe's cloud is all new: deeper, darker
+  under thick cloud.
+- Not timed. The layer is 2.5 x as deep; most samples in it end at one look
+  at the map.
