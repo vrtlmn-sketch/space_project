@@ -1704,7 +1704,7 @@ float Renderer::LandSkyShare(const RenderedObject& ro) const {
   if (off || ro.skyBand <= 0.0f || rayTracerView || !realisticRasterView || !FreeOn()) return 0.0f;
   const dvec3 c = CameraRelative(ro.coordinates, ro.localOffset);
   const double r = (double)ro.skyBand, rel = (std::sqrt(Dot(c, c)) - r) / r;
-  static const double kHi = 0.16, kLo = 0.07;
+  static const double kHi = 0.25, kLo = 0.10;
   const double t = std::clamp(std::log(kHi / std::max(rel, 1e-9)) / std::log(kHi / kLo), 0.0, 1.0);
   return (float)(t * t * (3.0 - 2.0 * t));
 }

@@ -366,6 +366,11 @@ struct LandingSite::Impl {
 
   GLuint landFbo{0}, landCol{0}, landDist{0}, landDepth{0};
   GLuint weatherFbo{0}, weatherTex{0};
+  GLuint noise3{0};                 // the stored cloud noise, a block that repeats
+  GLuint progNoise{0};
+  bool   noiseTried{false};
+  int    noiseSlice{0};             // how many of its slices are filled
+  float  noiseMean[4]{0.5f, 0.5f, 0.5f, 0.5f};
   GLuint grassCmd{0};               // which blocks of grass to draw this frame
   double weatherC[2]{0, 0}, weatherHalf{-1};
   int    weatherGlobe{-1}, weatherAge{0};   // which kind the map holds (1 = the globe's own clouds), frames since it was drawn
@@ -2322,6 +2327,8 @@ void LandingSite::Render(const LandFrame& f) {
   glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, m.landCol);
   glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, m.landDist);
   c.i("uColor", 0); c.i("uDistTex", 1);
+  // always given its own unit: left at 0 it would share one with a flat texture, and nothing at all would be drawn
+  c.i("uNoise3", 13); c.f("uNoiseOn", 0.0f);
   const float* vw = f.hasSky ? f.skyView : f.view;
   const float vinv[9] = { vw[0], vw[3], vw[6], vw[1], vw[4], vw[7], vw[2], vw[5], vw[8] };
   c.m3("uViewInv", vinv);
@@ -2422,6 +2429,60 @@ void LandingSite::Render(const LandFrame& f) {
   static const bool noWeather = std::getenv("LAND_NOWEATHER") != nullptr;
   const bool weatherOn = hasAir && f.cloudCover > 0.001f && !noWeather;
   if (weatherOn) {
+    // The stored cloud noise: filled a few slices a frame the first time
+    // clouds are drawn, used once it is whole.
+    {
+      const int NN = 96, LV = 7;
+      static const bool noNoise = std::getenv("LAND_NONOISE") != nullptr;
+      if (!m.noiseTried && !noNoise) {
+        m.noiseTried = true;
+        m.progNoise = LinkProgram({ CompileStage(GL_VERTEX_SHADER, kTriVS, "tri"),
+                                    CompileStage(GL_FRAGMENT_SHADER, ReadWithIncludes("src/shaders/landNoiseFrag.glsl"), "landNoiseFrag") }, "cloud noise");
+      }
+      if (!m.noise3 && m.progNoise) {
+        glGenTextures(1, &m.noise3);
+        glBindTexture(GL_TEXTURE_3D, m.noise3);
+        glTexStorage3D(GL_TEXTURE_3D, LV, GL_RGBA8, NN, NN, NN);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+        m.noiseSlice = 0;
+      }
+      if (m.noise3 && m.noiseSlice < NN) {
+        GLuint fb = 0;
+        glGenFramebuffers(1, &fb);
+        glBindFramebuffer(GL_FRAMEBUFFER, fb);
+        glViewport(0, 0, NN, NN);
+        glDisable(GL_BLEND);
+        const U n{m.progNoise};
+        glUseProgram(m.progNoise);
+        n.i("uOne", 1);
+        for (int k = 0; k < 8 && m.noiseSlice < NN; ++k, ++m.noiseSlice) {
+          glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, m.noise3, 0, m.noiseSlice);
+          const GLenum one[1] = { GL_COLOR_ATTACHMENT0 };
+          glDrawBuffers(1, one);
+          n.f("uSlice", ((float)m.noiseSlice + 0.5f) / (float)NN);
+          glDrawArrays(GL_TRIANGLES, 0, 3);
+        }
+        glUseProgram(m.progComp);
+        glEnable(GL_BLEND);
+        glBindFramebuffer(GL_FRAMEBUFFER, f.targetFbo);
+        glViewport(0, 0, f.targetW, f.targetH);
+        glDeleteFramebuffers(1, &fb);
+        if (m.noiseSlice >= NN) {
+          glBindTexture(GL_TEXTURE_3D, m.noise3);
+          glGenerateMipmap(GL_TEXTURE_3D);
+          // its last, single value is the mean: what the billows are measured from
+          glGetTexImage(GL_TEXTURE_3D, LV - 1, GL_RGBA, GL_FLOAT, m.noiseMean);
+        }
+      }
+      const bool on = m.noise3 && m.noiseSlice >= NN;
+      glActiveTexture(GL_TEXTURE13); glBindTexture(GL_TEXTURE_3D, on ? m.noise3 : 0);
+      c.f("uNoiseOn", on ? 1.0f : 0.0f);
+      c.f4("uNoiseMean", m.noiseMean[0], m.noiseMean[1], m.noiseMean[2], m.noiseMean[3]);
+    }
     const int WN = 2048;
     const double R = radiusM;
     const float base = (float)std::max(1200.0, R * 2.4e-4);

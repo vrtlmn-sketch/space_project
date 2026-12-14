@@ -3899,8 +3899,8 @@ five sizes, and a lake that was land from higher up.
 clouds used to exist only with a site and under 191 km; above that the globe
 drew its flat cloud layer and its shell: flat clouds from orbit, and a banded
 limb at dusk.
-- `LandSkyShare(ro)`: 0 at 16% of the radius up, 1 by 7% (1019 and 446 km on
-  an Earth). For a planet with air that can be landed on (`ro.skyBand`, set
+- `LandSkyShare(ro)`: 0 at 25% of the radius up, 1 by 10% (1590 and 637 km on
+  an Earth; it was 16% and 7% at first). For a planet with air that can be landed on (`ro.skyBand`, set
   in `PhysicsObject::Update`). It is a function of the camera and the body
   only, so every pass works it out for itself.
 - The globe's flat clouds (`uCloudShow`, defaultFrag) and its air shell
@@ -4013,3 +4013,54 @@ Known:
   under thick cloud.
 - Not timed. The layer is 2.5 x as deep; most samples in it end at one look
   at the map.
+
+
+## Clouds, second round: one mass with massifs, stored noise, and why they were brown (2026-12-14)
+
+The user liked the rule above ("so much better") and then, from space: the
+clouds are brown, and they "look like ground clouds, but many of them"; wanted
+a stage of "just huge ass clouds" (an airliner photograph of a storm with its
+anvil over a field of heaps), starting "the second you start landing", and
+said to really look into realistic cloud generation. Built, shaders compiled
+on the real driver; **not run or looked at by me.**
+
+- **Brown was the air between the eye and the cloud.** `cloudLayer` multiplied
+  the cloud by the air's transmittance (which takes out blue) and kept only a
+  quarter of the air's own blue light in front of it
+  (`rgb * (1 - cover)`, cover = opacity x the transmittance's brightness).
+  This atmosphere is thick (382 km, falloff 4), so a white cloud from space
+  came out tan. Now the air's light up to the cloud is worked out (an 8-step
+  `airMarch` to the cloud's distance) and added whole, and the cloud covers
+  what is behind it by its opacity alone. From high up (`gHi`) the
+  transmittance is made grey, because the globe under the clouds is only
+  dimmed by the sky pass, not reddened. The same for the high thin layer.
+- **A system is one mass** (`cloudRise`): `0.45 x cloud + 0.80 x tower -
+  0.5 x gap`. The first version subtracted the cells at full strength, which
+  cut every system into cells of 64 km and less: many clouds. Now the globe's
+  cloud alone says where cloud is; the cells raise massifs out of it (the top
+  third of the cell values, only where the globe's cloud is over 0.35, steep:
+  the whole rise within 0.18 of cell value) and open gaps only toward a
+  system's thin edge.
+- **Stored noise** (`landNoiseFrag.glsl`, `uNoise3`, `Impl::noise3`): what
+  the games do (Horizon's clouds, Frostbite). Rising air comes up as heads,
+  rounded on top and creased between, which is "distance to the nearest of a
+  scatter of points" and not smooth noise. A 96^3 block that repeats, four
+  channels (smooth lumps carrying heads; heads alone at three sizes), filled
+  eight slices a frame the first time clouds are drawn, then looked up: 16 km
+  to a side, again at 51 km turned another way so the repeat does not show,
+  and at 2.1 km for eating at the edges (wisps low in a cloud, round heads
+  toward its top). Its mean is read from its last mip level and the billows
+  are measured from that. Until it is filled clouds have no billows.
+  `LAND_NONOISE=1` = never filled.
+- **Traps.** (1) The nine calls of the 27-cell loop, inside the composite
+  shader, took the compiler over a minute; in a shader of their own with a
+  loop bound that is a uniform (`uOne`), nothing. (2) A `sampler3D` left at
+  unit 0 shares it with a `sampler2D` and every draw of the program fails
+  with no message: `uNoise3` is given unit 13 on every use, clouds or not.
+  (3) **The composite shader's first compile is what a first approach to a
+  world waits for**: 5 s before these two rounds, 16 s at their worst, 8 s
+  now (every cloud ray carries `cloudLayer` inlined, at five call sites).
+  The unlinked cloud code (`cloudDensity`'s old body, never reached since
+  clouds are always the globe's) was taken out for that. Time it with
+  `MESA_SHADER_CACHE_DISABLE=true` and the scratch checker; with the cache
+  on a second run says nothing.

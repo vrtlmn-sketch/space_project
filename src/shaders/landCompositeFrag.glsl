@@ -16,6 +16,9 @@ uniform sampler2D uSkyTex;      // the sky and its clouds, drawn first at half s
 uniform sampler2D uFrontTex;    // and the cloud in front of the ground, from that same pass
 uniform sampler2D uSunLut;
 uniform sampler2D uWeather;     // where clouds are and how tall, drawn once over the whole reach of the sky
+uniform sampler3D uNoise3;      // the stored cloud noise: a block that repeats in every direction (landNoiseFrag.glsl fills it)
+uniform float uNoiseOn;         // 1 once it is filled
+uniform vec4  uNoiseMean;       // its mean, by channel
 uniform vec4  uWeatherMap;      // its centre, 1 / its width, 1 = use it (of the drifting pattern), 2 = use it (of the site's own ground: the globe's clouds)
 uniform vec4  uGJ;              // site metres -> the region's frame (rows of a 2 x 2), and the site centre in it:
 uniform vec2  uGOf;             // clouds are laid out there, so they stay where they are when the site is built again further on
@@ -238,73 +241,82 @@ vec3 globeWeather(vec3 dF) {
 // edge of a system, deep banks in it, towers in its core. What reaches the top
 // of the weather can rise no further and spreads out there: a storm's anvil.
 float gColTop = 1.0;      // how high the cloud over the last point asked about reaches, as a share of the layer
+float gCloudLod = 0.0;    // which size of the stored noise the step of the march can show
+// How strongly the air rises over a place. The globe's cloud says where there
+// is cloud and how deep the system is; the cells say where in it the air goes
+// up hardest. A system is one mass, low at its edge and deeper in, not a field
+// of separate clouds; out of it stand the massifs where the air really goes
+// up, tens of kilometres across with steep sides, and only toward the thin
+// edge does sinking air open gaps.
+float cloudRise(vec2 wm) {
+  float tower = smoothstep(0.66, 0.84, wm.y) * smoothstep(0.35, 0.80, wm.x);
+  float gap   = smoothstep(0.30, 0.10, wm.y) * (1.0 - wm.x);
+  return 0.45 * wm.x + 0.80 * tower - 0.5 * gap;
+}
+// How hard it must rise to reach a height: more the higher, but what gets to
+// the top of the weather spreads out there (a storm's anvil).
+float cloudNeed(float hgt, out float anvil) {
+  anvil = smoothstep(0.84, 0.88, hgt) * (1.0 - smoothstep(0.94, 0.97, hgt));
+  return mix(0.08 + 1.12 * hgt, 0.96, anvil);
+}
+float billowMean() { return 0.5 * uNoiseMean.r + 0.35 * uNoiseMean.r + 0.15 * dot(uNoiseMean.gba, vec3(0.625, 0.25, 0.125)); }
+// the most billows can add to a cloud's surface
+float billowMax() { return uNoiseOn > 0.5 ? 0.8 * (1.0 - billowMean()) : 0.0; }
 // Over 0 where there could be cloud at a point: one look at the map, no billows.
 float cloudReach(vec3 rel, float alt) {
   float hgt = (alt - uCloudAlt.x) / (uCloudAlt.y - uCloudAlt.x);
   if (hgt <= 0.0 || hgt >= 1.0) return -1.0;
   vec3 wm = globeWeather(normalize(vec3(rel.x, uRadiusM + gEye + rel.y, rel.z)));
   if (wm.z <= 0.0) return -1.0;
-  float anvil = smoothstep(0.84, 0.88, hgt) * (1.0 - smoothstep(0.94, 0.97, hgt));
-  return 1.2 * wm.x - wm.y - mix(0.08 + 1.12 * hgt, 0.96, anvil) + 0.43 * smoothstep(0.0, 0.15, wm.x);
+  float anvil;
+  return cloudRise(wm.xy) - cloudNeed(hgt, anvil) + billowMax() * smoothstep(0.0, 0.15, wm.x);
 }
+// Clouds linked to the globe. Rising air turns to cloud at one height: the
+// flat base. The harder it rises the higher the cloud grows. What reaches the
+// top of the weather can rise no further and spreads out there.
 float cloudGlobe(vec3 rel, float alt, float hgt, int oct, float fine) {
   vec3 dF = normalize(vec3(rel.x, uRadiusM + gEye + rel.y, rel.z));
   vec3 wm = globeWeather(dF);
   if (wm.z <= 0.0) return 0.0;
-  float rise  = 1.2 * wm.x - wm.y;
+  float rise = cloudRise(wm.xy);
   gColTop = rise > 0.96 ? 0.96 : clamp((rise - 0.08) / 1.12, 0.0, 1.0);
-  float anvil = smoothstep(0.84, 0.88, hgt) * (1.0 - smoothstep(0.94, 0.97, hgt));
-  float need  = mix(0.08 + 1.12 * hgt, 0.96, anvil);      // how hard it must rise to reach this height
+  float anvil;
+  float need = cloudNeed(hgt, anvil);
   // billows shape a cloud that is there; they make none where the globe is clear
-  float grow  = smoothstep(0.0, 0.15, wm.x) * (1.0 - 0.6 * anvil);
+  float grow = smoothstep(0.0, 0.15, wm.x) * (1.0 - 0.6 * anvil);
   float m = rise - need;
-  if (m + 0.43 * grow <= 0.0) return 0.0;
+  if (m + billowMax() * grow <= 0.0) return 0.0;
   vec3  pd = uToDeck * dF;
-  vec3  q  = pd * ((uRadiusM + alt * 1.25) / 3800.0) + vec3(0.0, uTime * 0.004, 0.0);   // they also slowly change shape
-  float B  = cfbm(q, 3) + 0.0625 * (fine > 0.0 ? mix(0.5, cn(q * 8.36 + vec3(51.3, 9.9, 29.1)), fine) : 0.5);
-  float d  = m + 0.9 * (B - 0.469) * grow;
-  if (d <= 0.0) return 0.0;
-  if (oct > 3 && fine > 0.01) {
-    // only the thin outer part of a cloud is eaten at; its body is left alone
-    if (d < 0.32) {
-      float e1 = cfbm(q * 4.7 + 4.0, 3);
-      d -= fine * 0.26 * abs(2.0 * e1 - 1.0) * (1.0 - smoothstep(0.0, 0.32, d)) * grow;
+  float d;
+  if (uNoiseOn > 0.5) {
+    // the stored block, 16 km to a side, and again 51 km to a side turned another way, so no repeat shows
+    vec3 q  = pd * ((uRadiusM + alt) / 16000.0);
+    vec4 n1 = textureLod(uNoise3, q + vec3(0.0, uTime / 3600.0, 0.0), gCloudLod);        // they also slowly change shape
+    float n2 = textureLod(uNoise3, q.zxy * 0.3137 + vec3(0.37, 0.11, 0.73), max(gCloudLod - 1.67, 0.0)).r;
+    float B = 0.5 * n2 + 0.35 * n1.r + 0.15 * dot(n1.gba, vec3(0.625, 0.25, 0.125));
+    d = m + 0.8 * (B - billowMean()) * grow;
+    if (d <= 0.0) return 0.0;
+    if (oct > 3 && fine > 0.01 && d < 0.32) {
+      // The thin outer part of a cloud is eaten at, its body left alone: into
+      // wisps low down, where it is falling apart, and round heads toward the
+      // top, where it is still growing.
+      vec3  e   = textureLod(uNoise3, q * 7.63 + vec3(0.5, uTime / 1800.0, 0.5), max(gCloudLod - 2.93, 0.0)).gba;
+      float det = dot(e, vec3(0.625, 0.25, 0.125));
+      float up  = clamp(hgt / max(gColTop, 0.05) * 3.0 - 0.6, 0.0, 1.0);
+      d -= fine * 0.24 * mix(det, 1.0 - det, up) * (1.0 - smoothstep(0.0, 0.32, d)) * grow;
     }
-    if (d < 0.14) {
-      float e2 = cfbm(q * 15.0 + 11.0, 2);
-      d -= fine * 0.10 * e2 * (1.0 - smoothstep(0.0, 0.14, d)) * grow;
-    }
+  } else {
+    // the stored noise is not there yet (it takes a few frames once): the shape without its billows
+    d = m;
+    if (d <= 0.0) return 0.0;
   }
   return clamp(d / max(uCloud.w * 0.55, 0.03), 0.0, 1.0) * smoothstep(0.0, 0.025, hgt) * (1.0 - smoothstep(0.95, 1.0, hgt)) * wm.z;
 }
 float cloudDensity(vec3 rel, float alt, int oct, float fine) {
   float hgt = (alt - uCloudAlt.x) / (uCloudAlt.y - uCloudAlt.x);
   if (hgt <= 0.0 || hgt >= 1.0) return 0.0;
-  if (uWeatherMap.w > 1.5) return cloudGlobe(rel, alt, hgt, oct, fine);
-  vec2 w  = gw(uCamXZ + rel.xz) + vec2(uCloud.z * 4000.0 + uCloudTime * 18.0, uCloud.z * 900.0 + uCloudTime * 5.0);
-  vec2 wt = (uWeatherMap.w > 0.5) ? texture(uWeather, (w - uWeatherMap.xy) * uWeatherMap.z + 0.5).rg : weatherAt(w);
-  float weather = wt.x, tall = wt.y;
-  vec3  q = vec3(w.x, alt * 1.25, w.y) / 3800.0 + vec3(0.0, uTime * 0.004, 0.0);
-  float cover = clamp(uCloud.x * (0.25 + 1.5 * weather), 0.0, 1.0);
-  float topH  = mix(0.28, 1.0, smoothstep(0.40, 0.80, tall) * smoothstep(0.35, 0.65, weather)) ;
-  float prof  = smoothstep(0.0, 0.06, hgt) * smoothstep(topH, topH * 0.40, hgt);
-  if (prof <= 0.0) return 0.0;
-  float thr = mix(0.74, 0.26, cover);
-  if (0.9375 * prof <= thr) return 0.0;          // the most the billows could add still leaves nothing here
-  float d = (cfbm(q, 3) + 0.0625 * (fine > 0.0 ? mix(0.5, cn(q * 8.36 + vec3(51.3, 9.9, 29.1)), fine) : 0.5)) * prof - thr;
-  if (d <= 0.0) return 0.0;
-  if (oct > 3 && fine > 0.01) {
-    // only the thin outer part of a cloud is eaten at; its body is left alone
-    if (d < 0.32) {
-      float e1 = cfbm(q * 4.7 + 4.0, 3);
-      d -= fine * 0.26 * abs(2.0 * e1 - 1.0) * (1.0 - smoothstep(0.0, 0.32, d));
-    }
-    if (d < 0.14) {
-      float e2 = cfbm(q * 15.0 + 11.0, 2);
-      d -= fine * 0.10 * e2 * (1.0 - smoothstep(0.0, 0.14, d));
-    }
-  }
-  return clamp(d / max(uCloud.w * 0.55, 0.03), 0.0, 1.0);
+  // clouds are always the globe's own now; the unlinked kind this used to fall back to was never reached
+  return (uWeatherMap.w > 1.5) ? cloudGlobe(rel, alt, hgt, oct, fine) : 0.0;
 }
 
 // The high thin layer, seen from under it or from over it. What it adds, and
@@ -354,6 +366,7 @@ void cirrusLayer(float a0, vec3 rd, float tMax, out vec3 add, out float cover, o
   vec3  L = sunAt(a0, mu, sd, t, hC) * (0.38 + 0.62 * (0.7 * hg(sd, 0.70) + 0.3 * hg(sd, -0.2)) * 12.566 * 0.35)
           + mix(uSkyAmb, uSkyAmbDay * smoothstep(-0.12, 0.6, msL), gHi) * 0.55;
   vec3  f = airTrans(a0, mu, t);
+  f = mix(f, vec3(dot(f, LUM)), gHi);
   add = L * mix(uCloudTint, vec3(1.0), uCloud.y) * a * f;
   cover = a * dot(f, LUM);
 }
@@ -415,6 +428,7 @@ void cloudLayer(float a0, vec3 rd, float dither, int NC, float tMax, out vec3 ad
   // from over the layer and far off, detail finer than a pixel would only be noise
   float fineFar = under ? 1.0 : 1.0 - smoothstep(100.0, 400.0, start * uTanHalf.y * 4.0 / float(textureSize(uColor, 0).y));
   float thick = uCloudAlt.y - uCloudAlt.x;
+  float pxAng = 3.0 * uTanHalf.y / float(textureSize(uColor, 0).y);      // a pixel and a half, as an angle
   const float kLo[4] = float[4](0.03, 0.09, 0.21, 0.45);      // toward the sun: how far, and how long a stretch each stands for, in layer thicknesses
   const float kLw[4] = float[4](0.06, 0.08, 0.18, 0.30);
   float low  = under ? smoothstep(0.004, 0.03, mu) : 1.0;   // no edge where the layer meets the horizon
@@ -451,6 +465,8 @@ void cloudLayer(float a0, vec3 rd, float dither, int NC, float tMax, out vec3 ad
       float fine = smoothstep(520.0, 180.0, dt) * (seg == 0 ? fineFar : 0.0);
       float al = altAt(a0, mu, t);
       vec3  rel = rd * t;
+      float lod = log2(max(max(dt, t * pxAng), 167.0) / 167.0);
+      gCloudLod = lod;
       // each stretch thins out toward its end, and the second comes in as the first goes
       float w = low * (1.0 - smoothstep(40000.0, 70000.0, t - s0));
       if (seg == 1) w *= smoothstep(40000.0, 70000.0, t - start);
@@ -464,6 +480,7 @@ void cloudLayer(float a0, vec3 rd, float dither, int NC, float tMax, out vec3 ad
       float ld = 0.0;
       // how high the sun stands over this cloud: from high up, not what it is at the eye
       float msL = mix(uSunDir.y, (uSunDir.y * (uRadiusM + a0) + t * sd) / (uRadiusM + al), gHi);
+      gCloudLod = max(lod, 1.5);
       for (int k = 0; k < 4; ++k) {
         float tt = thick * kLo[k];
         ld += cloudDensity(rel + uSunDir * tt, al + msL * tt, 3, 0.0) * thick * kLw[k];
@@ -492,9 +509,23 @@ void cloudLayer(float a0, vec3 rd, float dither, int NC, float tMax, out vec3 ad
     }
   }
   if (wSum > 1e-4) {
-    vec3  f = airTrans(a0, mu, tSum / wSum);
-    add = C * f;
-    cover = (1.0 - Tc) * dot(f, LUM);
+    // The air between the eye and the cloud takes blue out of the cloud's
+    // light and adds its own blue light in front. Only the first, and a white
+    // cloud seen through much air is brown.
+    float tc = tSum / wSum, e0 = 0.0;
+    if (a0 > uThickM) {
+      float b = (uRadiusM + a0) * mu;
+      float dS = b * b - (a0 - uThickM) * (2.0 * uRadiusM + uThickM + a0);
+      e0 = (mu < 0.0 && dS > 0.0) ? min(-b - sqrt(dS), tc) : tc;
+    }
+    vec3 trf;
+    gAirT0 = e0; gAirHit = true;
+    vec3 ins = airMarch(a0, rd, tc, dither, 8, trf);
+    gAirT0 = 0.0; gAirHit = false;
+    // from high up the globe under the clouds is dimmed by the air and not reddened: so are they
+    trf = mix(trf, vec3(dot(trf, LUM)), gHi);
+    add = C * trf + (1.0 - Tc) * ins;
+    cover = 1.0 - Tc;
   } else Tc = 1.0;
 }
 void addClouds(float a0, vec3 rd, float dither, int NC, inout vec3 rgb, inout float alpha) {
