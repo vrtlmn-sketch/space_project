@@ -2396,10 +2396,13 @@ void Renderer::DrawAtmosphere(PhysicsObject& obj) {
   obj.EnsureAtmosphere(activeSizeExag());
   obj.atmosphereObject.coordinates = obj.data.position;
   obj.atmosphereObject.localOffset = obj.localOffset;
+  // High over a world its air is drawn with the ground view's own sky: the shell goes out as that comes in.
+  const float shell = 1.0f - LandSkyShare(obj.renderedObject);
+  if (shell <= 0.0f) return;
   obj.atmosphereObject.renderAtmosphere(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight,
                                         r, r * (1.0f + obj.atmosphereHeight),
                                         obj.atmosphereFalloff, obj.atmosphereIntensity,
-                                        obj.atmosphereScatter);
+                                        obj.atmosphereScatter, shell);
 }
 
 // Convert this object's already-resolved rings into the raytracer's ring
@@ -3900,6 +3903,7 @@ void Renderer::DrawPhysicsObject(RenderedObject& ro, float mass, float temperatu
                                   vec3 velocity, vec3 color) {
   if (ro.inert) return;            // an unassigned universe-content slot
   if ((ro.landedHide || LandHides(ro)) && !rayTracerView) return;   // the ground is drawn instead (landingMode.cpp)
+  ro.cloudShow = 1.0f - LandSkyShare(ro);
   // Far stand-in FIRST, and before the nebula early-out: a nebula that has
   // shrunk below a pixel needs one too, and DrawNebula runs in its own reduced
   // -resolution pass which a sub-pixel volume would never survive.

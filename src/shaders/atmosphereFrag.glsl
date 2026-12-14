@@ -11,6 +11,7 @@ uniform float uPlanetRadius;
 uniform float uAtmosphereRadius;
 uniform float uDensityFalloff;     // altitude density exponent
 uniform float uIntensity;          // overall in-scatter brightness
+uniform float uShow;               // how much of the shell is drawn: less where the ground view's own sky draws the air
 uniform vec3  uScatterColor;       // per-channel scattering ratio (Rayleigh-like)
 
 // Dynamic star lighting (same uniforms as defaultFrag)
@@ -138,5 +139,5 @@ void main()
     // Scalar view transmittance for compositing (blend: ONE, ONE_MINUS_SRC_ALPHA)
     float alpha = 1.0 - exp(-viewOD * dot(coeffs, vec3(0.299, 0.587, 0.114)));
 
-    FragColor = vec4(color, clamp(alpha, 0.0, 1.0));
+    FragColor = vec4(color, clamp(alpha, 0.0, 1.0)) * uShow;
 }

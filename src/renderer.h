@@ -1351,6 +1351,8 @@ public:
   bool   LandSpinStep(int idx, const double R[9], dvec3& axis, double& angle);
   void   LandFreeNoteCam();
   bool   LandPassIsFree() const;
+  float  LandSkyShare(const RenderedObject& ro) const;   // how much of a world's air and clouds the ground view's sky draws from here
+  bool   landSkyInner{false};
   bool   LandHides(const RenderedObject& ro) const;
   void   StepLandFree(std::vector<PhysicsObject>& physicsObjects);
   void   LandFreeLeave(std::vector<PhysicsObject>& physicsObjects);

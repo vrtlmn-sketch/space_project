@@ -370,6 +370,11 @@ struct LandingSite::Impl {
   double weatherC[2]{0, 0}, weatherHalf{-1};
   int    weatherGlobe{-1}, weatherAge{0};   // which kind the map holds (1 = the globe's own clouds), frames since it was drawn
   double weatherPhase{0};
+  double weatherB[3][3]{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};   // the frame the map was drawn in: east, out, south, in the planet's own space
+  double weatherShear{0};
+  double deckAngle{0}, deckTrue{0}, deckVel{0};   // how far the clouds' own shapes have turned with the deck
+  bool   deckInit{false};
+  float  weatherLook[5]{0, 0, 0, 0, 0};
   GLuint lutFbo{0}, lutTex{0};      // air between a point and the sun, by height and sun height
   double lutKey[3]{-1, -1, -1};
   GLuint spaceFbo{0}, spaceTex{0};  // what is behind the ground view, at half size, for the water to mirror
@@ -1308,7 +1313,10 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, 0, 0);
     glCopyImageSubData(m.texH[1 - cur], GL_TEXTURE_2D, 0, 0, 0, 0, b.arrH, GL_TEXTURE_2D_ARRAY, 0, 0, 0, l, kTexN, kTexN, 1);
-    glCopyImageSubData(m.texH[1 - cur], GL_TEXTURE_2D, 0, 0, 0, 0, m.parentH, GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
+    // The next level starts from this one with its sea bed, not from the drawn
+    // level, whose water is flat at 0: from that it could not tell sea from
+    // shore, and its own detail raised islands out of it.
+    glCopyImageSubData(m.texH[cur], GL_TEXTURE_2D, 0, 0, 0, 0, m.parentH, GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
     glCopyImageSubData(m.texA[cur],     GL_TEXTURE_2D, 0, 0, 0, 0, m.parentA, GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
     tick(4);
     co_yield 0; enter();
@@ -1704,8 +1712,16 @@ unsigned LandingSite::SkyCoverTex() const { return (impl && in.hasAir && !std::g
 
 void LandingSite::Render(const LandFrame& f) {
   GlBindGuard guard;
-  if (!impl || !ready) return;
+  const bool so = f.skyOnly;
+  if (so) {
+    // the sky alone, from high up: no site is needed, only the programs
+    if (!impl) impl = new Impl;
+    if (!impl->programs()) return;
+    impl->meshes();
+  } else if (!impl || !ready) return;
   Impl& m = *impl;
+  const double radiusM = so ? f.radiusM : in.radiusM;
+  const bool   hasAir  = so ? f.hasAir : in.hasAir;
 
   GLint prevProg = 0, prevVao = 0, vp[4], prevDepthFunc = GL_GREATER;
   GLint bs = 0, bd = 0, bsa = 0, bda = 0;
@@ -1728,20 +1744,22 @@ void LandingSite::Render(const LandFrame& f) {
   auto mark = [&](int i) { if (!timeIt) return; glFinish(); auto n = std::chrono::steady_clock::now();
                            tSec[i] += std::chrono::duration<double, std::milli>(n - tm0).count(); tm0 = n; };
   const double cx = f.camSite[0], cy = f.camSite[1], cz = f.camSite[2];
-  if (std::fabs(cx - m.rockX) > 1.5 || std::fabs(cz - m.rockZ) > 1.5) m.scatterRocks(in, cx, cz, *this);
-  if (m.forestOn && (std::fabs(cx - m.treeX) > kScatterStep || std::fabs(cz - m.treeZ) > kScatterStep)) m.scatterTrees(in, cx, cz, *this);
+  if (!so) {
+    if (std::fabs(cx - m.rockX) > 1.5 || std::fabs(cz - m.rockZ) > 1.5) m.scatterRocks(in, cx, cz, *this);
+    if (m.forestOn && (std::fabs(cx - m.treeX) > kScatterStep || std::fabs(cz - m.treeZ) > kScatterStep)) m.scatterTrees(in, cx, cz, *this);
+  }
 
   mark(0);
   // ── the sun, through the air ──
-  const Air air{ in.radiusM, std::max((double)f.thickM, 1.0), (double)f.falloff };
+  const Air air{ radiusM, std::max((double)f.thickM, 1.0), (double)f.falloff };
   const double coef[3] = { f.scatter.x * 1.35, f.scatter.y * 1.35, f.scatter.z * 1.35 };
   // Extinction is scattering plus ozone (the same numbers as the composite shader).
   const double ozBlue = std::clamp((double)(f.scatter.z - f.scatter.x) / std::max((double)f.scatter.z, 1e-3), 0.0, 1.0);
   const double ext[3] = { coef[0] + 0.085 * ozBlue, coef[1] + 0.170 * ozBlue, coef[2] + 0.016 * ozBlue };
   const double alt = std::max((double)f.camAltM, 0.0);
   vec3 sunRad = f.sunCol;
-  vec3 skyAmb{0, 0, 0}, skyHor{0, 0, 0}, skyZen{0, 0, 0};
-  if (in.hasAir) {
+  vec3 skyAmb{0, 0, 0}, skyHor{0, 0, 0}, skyZen{0, 0, 0}, skyAmbDay{0, 0, 0};
+  if (hasAir) {
     if (air.hitsPlanet(alt, f.sunDir.y)) sunRad = vec3{0, 0, 0};
     else {
       const double od = air.sunDepth(alt, f.sunDir.y);
@@ -1749,11 +1767,15 @@ void LandingSite::Render(const LandFrame& f) {
                      (float)(f.sunCol.z * std::exp(-od * ext[2])) };
     }
     // Sky brightness in a direction: the same single scattering the composite marches.
+    // From over the clouds the light that falls on them is what the sky gives at their height, not up here.
+    const double altA = f.hasSky ? std::min(alt, std::max(1200.0, radiusM * 2.4e-4) * 3.4) : alt;
+    vec3 sunA = f.sunDir;
     auto sky = [&](double dx, double dy, double dz) {
+      const double alt = altA;
       const double l = std::sqrt(dx * dx + dy * dy + dz * dz);
       dx /= l; dy /= l; dz /= l;
       const double t1 = air.exitDist(alt, dy);
-      const double sd = dx * f.sunDir.x + dy * f.sunDir.y + dz * f.sunDir.z;
+      const double sd = dx * sunA.x + dy * sunA.y + dz * sunA.z;
       const double phase = 0.75 * (1.0 + sd * sd) + 1.5 * std::pow(std::max(sd, 0.0), 8.0);
       double od = 0.0, tp = 0.0, acc[3] = {0, 0, 0};
       const int NV = 14;
@@ -1761,7 +1783,7 @@ void LandingSite::Render(const LandFrame& f) {
         const double f1 = (i + 1.0) / NV, tn = t1 * f1 * f1, tm = 0.5 * (tp + tn);
         const double al = air.altAt(alt, dy, tm), dn = air.dens(al), seg = (tn - tp) / air.thick;
         od += dn * seg;
-        const double ms = (f.sunDir.y * (air.R + alt) + tm * sd) / (air.R + al);
+        const double ms = (sunA.y * (air.R + alt) + tm * sd) / (air.R + al);
         if (!air.hitsPlanet(al, ms)) {
           const double so = air.sunDepth(al, ms);
           for (int c = 0; c < 3; ++c) acc[c] += std::exp(-(od + so) * ext[c]) * dn * seg * phase;
@@ -1772,19 +1794,27 @@ void LandingSite::Render(const LandFrame& f) {
                    (float)(f.sunCol.z * acc[2] * coef[2] * f.intensity) };
     };
     // Light from the whole sky on flat ground: (1/pi) * integral of L cos.
-    const int NE = 4, NA = 8;
-    double wsum = 0.0, a3[3] = {0, 0, 0};
-    for (int e = 0; e < NE; ++e) {
-      const double el = (e + 0.5) / NE * 1.5707963;
-      for (int a = 0; a < NA; ++a) {
-        const double az = (a + 0.5) / NA * 6.2831853;
-        const vec3 L = sky(std::cos(el) * std::cos(az), std::sin(el), std::cos(el) * std::sin(az));
-        const double w = std::sin(el) * std::cos(el);
-        a3[0] += L.x * w; a3[1] += L.y * w; a3[2] += L.z * w; wsum += w;
+    auto ambient = [&]() {
+      const int NE = 4, NA = 8;
+      double wsum = 0.0, a3[3] = {0, 0, 0};
+      for (int e = 0; e < NE; ++e) {
+        const double el = (e + 0.5) / NE * 1.5707963;
+        for (int a = 0; a < NA; ++a) {
+          const double az = (a + 0.5) / NA * 6.2831853;
+          const vec3 L = sky(std::cos(el) * std::cos(az), std::sin(el), std::cos(el) * std::sin(az));
+          const double w = std::sin(el) * std::cos(el);
+          a3[0] += L.x * w; a3[1] += L.y * w; a3[2] += L.z * w; wsum += w;
+        }
       }
+      // integral of cos over the hemisphere is pi, so the mean weighted by cos is the answer
+      return vec3{ (float)(a3[0] / wsum), (float)(a3[1] / wsum), (float)(a3[2] / wsum) };
+    };
+    if (f.hasSky) {                 // under a high sun, for clouds far off that have one (see the composite)
+      sunA = vec3{0.6f, 0.7f, 0.3873f};
+      skyAmbDay = ambient();
+      sunA = f.sunDir;
     }
-    // integral of cos over the hemisphere is pi, so the mean weighted by cos is the answer
-    skyAmb = vec3{ (float)(a3[0] / wsum), (float)(a3[1] / wsum), (float)(a3[2] / wsum) };
+    skyAmb = ambient();
     skyZen = sky(0.0, 1.0, 0.0);
     skyHor = sky(-f.sunDir.x, 0.06, -f.sunDir.z + 1e-4);
   }
@@ -1799,6 +1829,7 @@ void LandingSite::Render(const LandFrame& f) {
   const vec3 bounce{ sunRad.x * std::max(f.sunDir.y, 0.0f) * 0.30f * sunUp, sunRad.y * std::max(f.sunDir.y, 0.0f) * 0.30f * sunUp,
                      sunRad.z * std::max(f.sunDir.y, 0.0f) * 0.30f * sunUp };
 
+  if (!so) {
   // ── the ground's own shadow, rebuilt when the sun has moved ──
   {
     const float dot = f.sunDir.x * m.bakedSun.x + f.sunDir.y * m.bakedSun.y + f.sunDir.z * m.bakedSun.z;
@@ -2040,6 +2071,7 @@ void LandingSite::Render(const LandFrame& f) {
   bindCommon(t);
   bindGrass(t);
   t.v3("uColIce", in.recipe.colIce); t.v3("uColLiquid", in.recipe.colLiquid);
+  t.i("uFarSea", (in.picSea || (in.mtnFromMap && in.ocean)) ? 1 : (!in.mtnFromMap && in.planetTex && in.recipe.liquid) ? 2 : 0);
   t.f("uIce", in.ice);
   t.v3("uSkyHorizon", skyHor); t.v3("uSkyZenith", skyZen);
   t.f("uDebug", (float)f.debug);
@@ -2259,11 +2291,23 @@ void LandingSite::Render(const LandFrame& f) {
     }
   }
 
+  } else {
+    // no ground: its buffer says so everywhere
+    m.target(f.targetW, f.targetH);
+    glBindFramebuffer(GL_FRAMEBUFFER, m.landFbo);
+    const GLenum two[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
+    glDrawBuffers(2, two);
+    glViewport(0, 0, f.targetW, f.targetH);
+    const float c0[4] = { 0, 0, 0, 0 }, c1[4] = { 1e9f, 0, 0, 0 };
+    glClearBufferfv(GL_COLOR, 0, c0);
+    glClearBufferfv(GL_COLOR, 1, c1);
+  }
+
   mark(6);
   // ── over the sky ──
   // First a copy of what is there now, for the water to mirror.
   static const bool noMirror = std::getenv("LAND_NOMIRROR") != nullptr;
-  const bool mirror = m.spaceTex != 0 && !noMirror && f.fade > 0.0f;
+  const bool mirror = m.spaceTex != 0 && !noMirror && f.fade > 0.0f && !so;
   if (mirror) {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, f.targetFbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m.spaceFbo);
@@ -2278,25 +2322,46 @@ void LandingSite::Render(const LandFrame& f) {
   glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, m.landCol);
   glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, m.landDist);
   c.i("uColor", 0); c.i("uDistTex", 1);
-  const float vinv[9] = { f.view[0], f.view[3], f.view[6], f.view[1], f.view[4], f.view[7], f.view[2], f.view[5], f.view[8] };
+  const float* vw = f.hasSky ? f.skyView : f.view;
+  const float vinv[9] = { vw[0], vw[3], vw[6], vw[1], vw[4], vw[7], vw[2], vw[5], vw[8] };
   c.m3("uViewInv", vinv);
-  c.f("uFade", f.fade);
+  c.f("uFade", f.fade); c.f("uGFade", so ? 1.0f : f.groundFade);
+  c.f("uGlobeUnder", (so || f.groundFade < 1.0f) ? 1.0f : 0.0f);
   const float th = std::tan(f.fovYRad * 0.5f);
   c.f2("uTanHalf", th * (float)f.targetW / (float)std::max(f.targetH, 1), th);
-  c.f("uHasAir", in.hasAir ? 1.0f : 0.0f);
+  c.f("uHasAir", hasAir ? 1.0f : 0.0f);
   c.f("uDim", f.dim);
-  c.f("uRadiusM", (float)in.radiusM); c.f("uThickM", std::max(f.thickM, 1.0f));
+  c.f("uRadiusM", (float)radiusM); c.f("uThickM", std::max(f.thickM, 1.0f));
   c.f("uFalloff", f.falloff); c.f("uIntensity", f.intensity);
   c.v3("uScatter", f.scatter);
-  c.f("uCamAlt", f.camAltM);
+  c.f("uCamAlt", f.hasSky ? f.skyAltM : f.camAltM);
   c.f2("uCamXZ", (float)cx, (float)cz);
   c.f("uTime", f.timeS);
   c.f("uCloudTime", f.cloudTimeS);
   c.f4("uGJ", (float)m.gJ[0], (float)m.gJ[1], (float)m.gJ[2], (float)m.gJ[3]);
   c.f2("uGOf", (float)m.gOf[0], (float)m.gOf[1]);
-  c.f3("uWP0", (float)in.p0.x, (float)in.p0.y, (float)in.p0.z);
-  c.f3("uWE",  (float)in.east.x, (float)in.east.y, (float)in.east.z);
-  c.f3("uWN",  (float)in.north.x, (float)in.north.y, (float)in.north.z);
+  // The view's frame in the planet's own space, at the point under the eye: east, out, south.
+  double fr[3][3];
+  if (f.hasSky) std::memcpy(fr, f.fr, sizeof(fr));
+  else {
+    const double rc = radiusM + (double)f.camAltM;       // the camera stands on the site's flat map, this far out
+    const double p[3] = { in.p0.x + (in.east.x * cx - in.north.x * cz) / rc,
+                          in.p0.y + (in.east.y * cx - in.north.y * cz) / rc,
+                          in.p0.z + (in.east.z * cx - in.north.z * cz) / rc };
+    const double pl = std::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+    for (int k = 0; k < 3; ++k) fr[1][k] = p[k] / pl;
+    const double e[3] = { in.east.x, in.east.y, in.east.z }, n[3] = { in.north.x, in.north.y, in.north.z };
+    const double ed = e[0] * fr[1][0] + e[1] * fr[1][1] + e[2] * fr[1][2];
+    double el = 0.0;
+    for (int k = 0; k < 3; ++k) { fr[0][k] = e[k] - ed * fr[1][k]; el += fr[0][k] * fr[0][k]; }
+    el = std::sqrt(std::max(el, 1e-30));
+    for (int k = 0; k < 3; ++k) fr[0][k] /= el;
+    const double nd = n[0] * fr[1][0] + n[1] * fr[1][1] + n[2] * fr[1][2];
+    double nl = 0.0;
+    for (int k = 0; k < 3; ++k) { fr[2][k] = -(n[k] - nd * fr[1][k]); nl += fr[2][k] * fr[2][k]; }
+    nl = std::sqrt(std::max(nl, 1e-30));
+    for (int k = 0; k < 3; ++k) fr[2][k] /= nl;
+  }
   c.f4("uGlobeCloud0", f.cloudGlobe ? f.cloudCover : 0.0f, f.cloudScale, f.cloudBanded, f.cloudTurb);
   c.f4("uGlobeCloud1", f.cloudSoft, 0.0f, f.cloudWhite, f.cloudDrift);
   glActiveTexture(GL_TEXTURE5); glBindTexture(GL_TEXTURE_2D, m.spaceTex);
@@ -2307,18 +2372,18 @@ void LandingSite::Render(const LandFrame& f) {
     c.v3(("uGlintDir" + k).c_str(), f.glintDir[i]); c.v3(("uGlintCol" + k).c_str(), f.glintCol[i]);
   }
   c.f("uDebug", (float)f.debug);
-  c.v3("uSunDir", f.sunDir); c.v3("uSunCol", f.sunCol);
-  c.v3("uSkyAmb", skyAmb);
-  c.f4("uCloud", in.hasAir ? f.cloudCover : 0.0f, f.cloudWhite, f.cloudDrift, f.cloudSoft);
+  c.v3("uSunDir", f.hasSky ? f.skySun : f.sunDir); c.v3("uSunCol", f.sunCol);
+  c.v3("uSkyAmb", skyAmb); c.v3("uSkyAmbDay", skyAmbDay);
+  c.f4("uCloud", hasAir ? f.cloudCover : 0.0f, f.cloudWhite, f.cloudDrift, f.cloudSoft);
   c.v3("uCloudTint", f.cloudTint);
   {
-    const float base = (float)std::max(1200.0, in.radiusM * 2.4e-4);
+    const float base = (float)std::max(1200.0, radiusM * 2.4e-4);
     c.f2("uCloudAlt", base, base * 3.4f);
   }
   glBindVertexArray(m.vaoTri);
   static const bool skyFull = std::getenv("LAND_SKYFULL") != nullptr;
   static const bool noLut = std::getenv("LAND_NOLUT") != nullptr;
-  const bool lutOn = in.hasAir && !noLut;
+  const bool lutOn = hasAir && !noLut;
   if (lutOn) {
     const int LW = 512, LH = 128;
     if (!m.lutTex) {
@@ -2336,7 +2401,7 @@ void LandingSite::Render(const LandFrame& f) {
     }
     glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, m.lutTex);
     c.i("uSunLut", 3);
-    const double key[3] = { in.radiusM, (double)std::max(f.thickM, 1.0f), (double)f.falloff };
+    const double key[3] = { radiusM, (double)std::max(f.thickM, 1.0f), (double)f.falloff };
     if (key[0] != m.lutKey[0] || key[1] != m.lutKey[1] || key[2] != m.lutKey[2]) {
       glBindFramebuffer(GL_FRAMEBUFFER, m.lutFbo);
       const GLenum one[1] = { GL_COLOR_ATTACHMENT0 };
@@ -2355,20 +2420,12 @@ void LandingSite::Render(const LandFrame& f) {
   // Where clouds stand and how tall they grow changes over kilometres, and every
   // step of every cloud ray asks for it: drawn once, over all the sky in reach.
   static const bool noWeather = std::getenv("LAND_NOWEATHER") != nullptr;
-  const bool weatherOn = in.hasAir && f.cloudCover > 0.001f && !noWeather;
+  const bool weatherOn = hasAir && f.cloudCover > 0.001f && !noWeather;
   if (weatherOn) {
     const int WN = 2048;
-    const float base = (float)std::max(1200.0, in.radiusM * 2.4e-4);
-    const double reach = (std::sqrt(2.0 * in.radiusM * (double)base * 3.4) + 70000.0) * 1.05;
-    // Linked to the globe's clouds, the map is of the site's own ground and is
-    // drawn again as the deck drifts; otherwise it is of the drifting pattern.
-    const double gcx = m.gJ[0] * cx + m.gJ[1] * cz + m.gOf[0], gcz = m.gJ[2] * cx + m.gJ[3] * cz + m.gOf[1];
-    const double wx = f.cloudGlobe ? cx : gcx + (double)f.cloudDrift * 4000.0 + (double)f.cloudTimeS * 18.0;
-    const double wz = f.cloudGlobe ? cz : gcz + (double)f.cloudDrift * 900.0 + (double)f.cloudTimeS * 5.0;
-    const double slack = 0.12 * reach, half = reach + slack;
-    const float  wMode = f.cloudGlobe ? 2.0f : 1.0f;
-    ++m.weatherAge;
-    const bool drifted = f.cloudGlobe && (m.weatherGlobe != 1 || (std::fabs((double)f.cloudDrift - m.weatherPhase) * in.radiusM > 2000.0 && m.weatherAge > 30));
+    const double R = radiusM;
+    const float base = (float)std::max(1200.0, R * 2.4e-4);
+    const double top = (double)base * 3.4;
     if (!m.weatherTex) {
       glGenTextures(1, &m.weatherTex);
       glBindTexture(GL_TEXTURE_2D, m.weatherTex);
@@ -2380,28 +2437,104 @@ void LandingSite::Render(const LandFrame& f) {
       glGenFramebuffers(1, &m.weatherFbo);
       glBindFramebuffer(GL_FRAMEBUFFER, m.weatherFbo);
       glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m.weatherTex, 0);
+      glBindFramebuffer(GL_FRAMEBUFFER, f.targetFbo);
       m.weatherHalf = -1.0;
     }
     glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D, m.weatherTex);
     c.i("uWeather", 4);
-    if (m.weatherHalf != half || std::fabs(wx - m.weatherC[0]) > slack || std::fabs(wz - m.weatherC[1]) > slack || drifted || (!f.cloudGlobe && m.weatherGlobe != 0)) {
-      m.weatherC[0] = wx; m.weatherC[1] = wz; m.weatherHalf = half;
-      m.weatherGlobe = f.cloudGlobe ? 1 : 0; m.weatherPhase = (double)f.cloudDrift; m.weatherAge = 0;
+    auto drawMap = [&](double half) {
       glBindFramebuffer(GL_FRAMEBUFFER, m.weatherFbo);
       const GLenum one[1] = { GL_COLOR_ATTACHMENT0 };
       glDrawBuffers(1, one);
       glViewport(0, 0, WN, WN);
       glDisable(GL_BLEND);
-      c.f4("uWeatherMap", (float)wx, (float)wz, (float)(0.5 / half), 0.0f);
       c.i("uPass", 4);
       glDrawArrays(GL_TRIANGLES, 0, 3);
       glEnable(GL_BLEND);
       glBindFramebuffer(GL_FRAMEBUFFER, f.targetFbo);
       glViewport(0, 0, f.targetW, f.targetH);
+      (void)half;
+    };
+    if (f.cloudGlobe) {
+      // The globe's own deck. The map is of the planet round the point under
+      // the eye, as far as cloud can be seen from this height; it is looked up
+      // by the place on the planet, turned by how far the deck has drifted
+      // since, so nothing jumps when it is drawn again.
+      auto dot = [](const double* a, const double* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+      auto rotY = [](const double* v, double a, double* o) {          // about the planet's axis: longitude grows by a
+        const double cs = std::cos(a), sn = std::sin(a);
+        o[0] = v[0] * cs - v[2] * sn; o[1] = v[1]; o[2] = v[0] * sn + v[2] * cs;
+      };
+      const double a0  = std::max((double)f.camAltM, 0.0);
+      const double th  = std::min(std::acos(R / (R + a0)) + std::acos(R / (R + top)) + 70000.0 / R, 1.2);
+      const double reach = R * std::tan(th) * 1.05;
+      const double phase = (double)f.cloudDrift;
+      const double shear = phase * (double)f.cloudBanded * 1.5;
+      const float  look[5] = { f.cloudCover, f.cloudScale, f.cloudBanded, f.cloudTurb, f.cloudSoft };
+      float toMap[9];
+      double camOff = 0.0, camOut = 1.0;
+      auto mapMatrix = [&]() {
+        for (int col = 0; col < 3; ++col) {
+          double v[3];
+          rotY(fr[col], phase - m.weatherPhase, v);
+          for (int r = 0; r < 3; ++r) toMap[r * 3 + col] = (float)dot(m.weatherB[r], v);
+        }
+        camOut = (double)toMap[4];
+        camOff = camOut > 0.05 ? R * std::sqrt((double)toMap[1] * toMap[1] + (double)toMap[7] * toMap[7]) / camOut : 1e30;
+      };
+      mapMatrix();
+      ++m.weatherAge;
+      const bool stale = m.weatherGlobe != 1 || m.weatherHalf <= 0.0 || std::memcmp(look, m.weatherLook, sizeof(look)) != 0
+                      || camOff + reach > m.weatherHalf || reach * 3.2 < m.weatherHalf
+                      || std::fabs(shear - m.weatherShear) > 0.0005;
+      if (stale) {
+        for (int r = 0; r < 3; ++r) for (int k = 0; k < 3; ++k) m.weatherB[r][k] = fr[r][k];
+        m.weatherPhase = phase; m.weatherShear = shear; m.weatherGlobe = 1;
+        // drawn again a moment ago (the deck is sweeping over, or the camera is): wider, so it lasts longer
+        m.weatherHalf = reach * (m.weatherAge < 90 ? 2.0 : 1.25);
+        m.weatherAge = 0;
+        std::memcpy(m.weatherLook, look, sizeof(look));
+        c.f3("uWP0", (float)fr[1][0], (float)fr[1][1], (float)fr[1][2]);
+        c.f3("uWE",  (float)fr[0][0], (float)fr[0][1], (float)fr[0][2]);
+        c.f3("uWN",  (float)-fr[2][0], (float)-fr[2][1], (float)-fr[2][2]);
+        c.f4("uWeatherMap", 0.0f, 0.0f, (float)(0.5 / m.weatherHalf), 0.0f);
+        drawMap(m.weatherHalf);
+        mapMatrix();
+      }
+      // The clouds' own shapes ride with the deck and a little wind. With time
+      // played fast the deck sweeps over faster than a shape can be followed:
+      // the cover still goes at its true pace, the shapes at most 30 m a frame.
+      float toDeck[9];
+      {
+        const double trueA = phase + (double)f.cloudTimeS * 18.0 / R, cap = 30.0 / R;
+        double dA = m.deckInit ? trueA - m.deckTrue : 0.0;
+        m.deckTrue = trueA; m.deckInit = true;
+        dA = std::clamp(dA, -4.0 * cap, 4.0 * cap);
+        m.deckVel += (dA - m.deckVel) * 0.1;
+        m.deckAngle += std::clamp(m.deckVel, -cap, cap);
+        for (int col = 0; col < 3; ++col) {
+          double v[3];
+          rotY(fr[col], m.deckAngle, v);
+          for (int r = 0; r < 3; ++r) toDeck[r * 3 + col] = (float)v[r];
+        }
+      }
+      c.m3("uToMap", toMap); c.m3("uToDeck", toDeck);
+      c.f4("uWeatherMap", 0.0f, 0.0f, (float)(0.5 / m.weatherHalf), 2.0f);
+    } else {
+      const double reach = (std::sqrt(2.0 * R * top) + 70000.0) * 1.05;
+      const double gcx = m.gJ[0] * cx + m.gJ[1] * cz + m.gOf[0], gcz = m.gJ[2] * cx + m.gJ[3] * cz + m.gOf[1];
+      const double wx = gcx + (double)f.cloudDrift * 4000.0 + (double)f.cloudTimeS * 18.0;
+      const double wz = gcz + (double)f.cloudDrift * 900.0 + (double)f.cloudTimeS * 5.0;
+      const double slack = 0.12 * reach, half = reach + slack;
+      if (m.weatherGlobe != 0 || m.weatherHalf != half || std::fabs(wx - m.weatherC[0]) > slack || std::fabs(wz - m.weatherC[1]) > slack) {
+        m.weatherC[0] = wx; m.weatherC[1] = wz; m.weatherHalf = half; m.weatherGlobe = 0;
+        c.f4("uWeatherMap", (float)wx, (float)wz, (float)(0.5 / half), 0.0f);
+        drawMap(half);
+      }
+      c.f4("uWeatherMap", (float)m.weatherC[0], (float)m.weatherC[1], (float)(0.5 / m.weatherHalf), 1.0f);
     }
-    c.f4("uWeatherMap", (float)m.weatherC[0], (float)m.weatherC[1], (float)(0.5 / m.weatherHalf), wMode);
   } else c.f4("uWeatherMap", 0.0f, 0.0f, 1.0f, 0.0f);
-  const bool skyHalf = in.hasAir && !skyFull;
+  const bool skyHalf = hasAir && !skyFull;
   if (skyHalf) {
     glBindFramebuffer(GL_FRAMEBUFFER, m.skyFbo);
     const GLenum two[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };

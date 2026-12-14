@@ -2256,6 +2256,9 @@ void RenderedObject::renderMesh(const double cameraTranslate[3], const float vie
     if (c0 >= 0) glUniform4f(c0, rtCloudP0.x, rtCloudP0.y, rtCloudP0.z, rtCloudP0.w);
     GLint c1 = ulocCached(program, "uCloudP1");
     if (c1 >= 0) glUniform4f(c1, rtCloudP1.x, rtCloudP1.y, rtCloudP1.z, rtCloudP1.w);
+    // how much of the flat cloud layer shows: less where the ground view's own sky draws the clouds
+    GLint cs = ulocCached(program, "uCloudShow");
+    if (cs >= 0) glUniform1f(cs, cloudShow);
   }
   {
     // Ring shadows. The count goes up on EVERY draw, not just when this object
@@ -2546,7 +2549,7 @@ void RenderedObject::renderRing(const double cameraTranslate[3], const float vie
 void RenderedObject::renderAtmosphere(const double cameraTranslate[3], const float viewRot[9], float fovDeg,
                                       int fbWidth, int fbHeight,
                                       float planetRadius, float atmoRadius,
-                                      float falloff, float intensity, vec3 scatter)
+                                      float falloff, float intensity, vec3 scatter, float show)
 {
   if (!hasBeenRendered) {
     setupRender();
@@ -2564,6 +2567,7 @@ void RenderedObject::renderAtmosphere(const double cameraTranslate[3], const flo
   glUniform1f(ulocCached(program, "uAtmosphereRadius"), atmoRadius);
   glUniform1f(ulocCached(program, "uDensityFalloff"),   falloff);
   glUniform1f(ulocCached(program, "uIntensity"),        intensity);
+  glUniform1f(ulocCached(program, "uShow"),             show);
   glUniform3f(ulocCached(program, "uScatterColor"),     scatter.x, scatter.y, scatter.z);
 
   // Back faces only so the shell renders from inside the atmosphere too.

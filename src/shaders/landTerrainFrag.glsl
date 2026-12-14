@@ -25,6 +25,7 @@ uniform float uLunar;
 uniform float uDebug;
 uniform vec3  uGrassCol, uGrassDry;
 uniform float uGrassFar;          // how far out blades are drawn; past it the ground itself is the grass
+uniform int   uFarSea;            // past the built ground, where the sea is: 0 not known, 1 where the planet's picture is blue, 2 its liquid mask
 
 // Pebbles: one stone per cell of a jittered grid, each a low dome. Returns the
 // height in metres; id picks the stone's own shade.
@@ -148,6 +149,28 @@ void main() {
     // repeat so): a mirrored slope leans the other way.
     vec2 tile = floor(xz / (uTexN * levelSpacing(uLevels - 1)) + 0.5);
     slope *= 1.0 - 2.0 * mod(abs(tile), 2.0);
+  }
+  // Past the edge of what was built, and from far enough off anywhere, the
+  // ground is the planet's own picture: its colours and its seas, the same
+  // ones the globe shows from space. Out there it is flat too: the levels
+  // only repeat, and what they hold belongs somewhere else.
+  float edgeT = 0.5 * uTexN * levelSpacing(uLevels - 1);
+  float outK  = smoothstep(0.78 * edgeT, 0.97 * edgeT, max(abs(xz.x), abs(xz.y)));
+  float picK  = max(outK, smoothstep(25000.0, 120000.0, dist));
+  vec4  pic   = vec4(0.0);
+  if (picK > 0.0) {
+    pic = planetTexel(xz, fw);
+    if (outK > 0.0) {
+      float sea = 0.0;
+      if (uFarSea == 1) {
+        float blue = (pic.b - max(pic.r, pic.g)) / max(pic.b, 0.02);
+        sea = smoothstep(0.21, 0.29, blue) * smoothstep(0.56, 0.44, dot(pic.rgb, vec3(0.299, 0.587, 0.114)));
+      } else if (uFarSea == 2) sea = pic.a;
+      wet = mix(wet, sea, outK);
+      slope *= 1.0 - outK;
+      S = mix(S, 1.0, outK);
+      N.z = mix(N.z, 1.0, outK);
+    }
   }
   float ao = N.z;
   float steep = length(slope);
@@ -305,6 +328,10 @@ void main() {
     spec = 0.05 * ic; gloss = 60.0;
   }
 
+  if (picK > 0.0) {
+    albedo = mix(albedo, pic.rgb, picK);
+    spec *= 1.0 - picK;
+  }
   // small hollows between stones and ripples catch less sky
   float cav = clamp(1.0 - 9.0 * max(max(mx.h, mz.h) - m0.h, 0.0) / max(e, 0.004) * 0.02, 0.6, 1.0);
   ao *= mix(cav, 1.0, snow);

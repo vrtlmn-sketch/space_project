@@ -477,6 +477,8 @@ public:
   // P0 = (coverage, scale, bandedness, turbulence); P1 = (softness, altitude,
   // whiteness, driftPhase). coverage 0 = clouds off.
   vec4 rtCloudP0{0.0f, 6.0f, 0.0f, 0.5f};
+  float skyBand{0.0f};      // a world with air that can be landed on: its radius as drawn (AU). High over it the ground view draws its sky
+  float cloudShow{1.0f};    // how much of the flat cloud layer the globe itself draws (Renderer::LandSkyShare)
   vec4 rtCloudP1{0.18f, 0.02f, 1.0f, 0.0f};
   // ── This object's rings, resolved to world units for the frame ──
   // Filled per-frame by PhysicsObject::Update, in the same camera-relative world
@@ -597,7 +599,7 @@ public:
   void renderGrid(const double cameraTranslate[3], const float viewRot[9], float fovDeg = 45.f, int fbWidth = 800, int fbHeight = 600);
   void renderSkybox(const double cameraTranslate[3], const float viewRot[9], float fovDeg, int fbWidth, int fbHeight, float exposure);
   void renderAtmosphere(const double cameraTranslate[3], const float viewRot[9], float fovDeg, int fbWidth, int fbHeight,
-                        float planetRadius, float atmoRadius, float falloff, float intensity, vec3 scatter);
+                        float planetRadius, float atmoRadius, float falloff, float intensity, vec3 scatter, float show = 1.0f);
   void renderMeshRaytraced(const double cameraTranslate[3], std::vector<RayTracerObject>& raytracerObjectList,
                            float mass = 1.0f, float temperature = 0.0f, float objectType = 0.0f,
                            vec3 color = {0.55f, 0.25f, 0.15f},

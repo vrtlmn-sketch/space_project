@@ -311,6 +311,8 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
     renderedObject.starTime = 0.0f;
   }
 
+  renderedObject.skyBand = (shaderType == ObjectType::Planet && atmosphereEnabled && renderer.CanLand(*this))
+                         ? renderRadius() * renderer.activeSizeExag() : 0.0f;
   // Forward the cloud-layer params (both views read the same packing). Drift
   // phase is computed here so a zero drift keeps the RT snapshot unchanged.
   if (shaderType == ObjectType::Planet && cloudsEnabled) {

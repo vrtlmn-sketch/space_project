@@ -3844,3 +3844,109 @@ Not done, and the user has been told:
   with the air and clouds as volumes, and detail added to the picture.
 - A landing put back from memory after flying on can find another region
   anchor and so other small terrain than was left.
+
+
+## Nothing changes shape: water, clouds, air and far ground belong to the PLANET (2026-12-14)
+
+The user's rule, after flying the first build of "the ground follows the
+camera": "stuff shouldn't change shape. It can get more detailed, but stuff
+shouldn't just spawn." Four things broke it, each for its own reason. Built,
+and every shader compiled and linked on the real driver (the scratch checker
+now also does defaultFrag and atmosphereFrag); **nothing was run or looked at
+by me.**
+
+**Water is decided once, by the widest level** (landGenFrag `hasSea`,
+`keepSide`; landing.cpp, the `parentH` copy). Each finer level used to start
+from the FINISHED level above it, where water is flattened to 0. So every
+level saw the sea as flat ground at height 0, added its own detail, and grew
+its own islands in the sea and lakes on low land, at its own scale: lakes at
+five sizes, and a lake that was land from higher up.
+- The next level starts from the SIGNED heights (the sea bed), `texH[cur]`,
+  not the drawn level.
+- A finer level's detail is at most 0.75 of how far the ground is from sea
+  level, so it never crosses it. Low coasts come out smooth.
+- Thermal, stream, un-halve and apply keep a point on its side (`keepSide`).
+- Only on a world with seas (`hasSea`). The widest level's raw build is the
+  truth, and on a pictured world that is the picture.
+
+**Clouds are laid out on the planet, not on the site** (landCompositeFrag
+`cloudDensity(vec3 rel, ...)`, `uToMap`, `uToDeck`; the weather block of
+`LandingSite::Render`).
+- A sample's direction from the planet's centre is worked out from the eye's
+  height and the ray (`dF`). The weather map is looked up through `uToMap` =
+  bake frame x a turn about the planet's axis by how far the deck has drifted
+  since the bake x the frame under the eye. So the map can be drawn again at
+  any time, wider or finer, and nothing jumps. It used to be looked up by site
+  metres and drawn again every 2 km of drift: the cover stood still and then
+  jumped, and at the default pace of time (3600x) that is 80 km twice a second.
+- `cloudField` takes `lon + drift`, so a drift is a turn about +Y that makes
+  longitude grow: `(x, z) -> (x cos a - z sin a, x sin a + z cos a)`.
+- The clouds' own shapes (billows, `tall`, cirrus) are noise in the planet's
+  space turned with the deck (`uToDeck`). Their turn follows the deck's but at
+  most 30 m a frame (`deckAngle`): with time played fast the cover sweeps over
+  at its true pace and the shapes stay readable.
+- The map covers what can be seen of the cloud layer from the eye's height
+  (gnomonic about the point under the eye, `tan` of the horizon angle), so it
+  grows with height: 430 m a texel on the ground, 3.6 km from 450 km up.
+  Redrawn when the eye nears its edge, when it is 3.2 times too wide, or when
+  the look or the banded shear changes.
+- **Where the globe shows solid cloud the layer is solid** (`thr` goes to 0.08
+  at full cover, it was 0.26): a deck with an uneven top. It used to be a
+  field of 4 km puffs everywhere, so a big cloud from space became many small
+  ones.
+- Not linked to the globe (`cloudGlobe` false) the old code path is kept.
+
+**The sky is drawn from about 1000 km down, over the globe**
+(`Renderer::LandSkyShare`, `LandFrame::skyOnly`). The ground view's air and
+clouds used to exist only with a site and under 191 km; above that the globe
+drew its flat cloud layer and its shell: flat clouds from orbit, and a banded
+limb at dusk.
+- `LandSkyShare(ro)`: 0 at 16% of the radius up, 1 by 7% (1019 and 446 km on
+  an Earth). For a planet with air that can be landed on (`ro.skyBand`, set
+  in `PhysicsObject::Update`). It is a function of the camera and the body
+  only, so every pass works it out for itself.
+- The globe's flat clouds (`uCloudShow`, defaultFrag) and its air shell
+  (`uShow`, atmosphereFrag: colour AND alpha) go out by as much. Both are
+  uploaded on every draw. The cloud's shadow on the globe's ground stays.
+- `DrawLanding` with no site in the picture calls `Render` with `skyOnly`:
+  no ground passes, an empty ground buffer, then the same half-size sky pass
+  and composite. It needs the programs, not a site.
+- **Its frame is the point under the camera** (`axC`), exactly, or the limb
+  would not sit on the globe's. A site's frame is about its own middle. With
+  ground in the picture the sky's frame goes from the one to the other as the
+  ground comes in (`w = 1 - groundFade`): by the handover it is the site's,
+  as the ground view has always been.
+- Two fades now: `uFade` (sky) and `uGFade` (ground). Ground that is only
+  part of the picture has the sky-over-the-globe behind it
+  (`L * gF + (1 - gF) * sky`), so the half-size pass also works out the sky
+  under ground texels then (fewer steps).
+- Over the globe the sky does not hide what is under it by day
+  (`uGlobeUnder`: the day cover is for stars).
+- From over the air a ray's march starts where it enters the shell
+  (`gAirT0`), and from high up its steps are finest at the far end, where it
+  comes down into the thick air and the haze (`gHi`, `gAirHit`).
+- From high up the sun is not where it is at the eye: twilight, the sky's
+  second-hand light and the light on clouds go by the sun where the ray or
+  the cloud is (`sunY`, `msL`), and clouds take `uSkyAmbDay` scaled by it.
+  The twilight belts are a ground effect and go out with height.
+- Dusk's dimming (`f.dim`) is the ground view's: raised to `groundFade`.
+- `LAND_HIGHSKY=0` = off.
+
+**Far ground is the planet's picture** (landTerrainFrag `outK`, `picK`,
+`planetTexel`; landTerrainVert). Past the widest level the arrays repeat
+mirrored, so from a few kilometres up the built piece was seen again and
+again to the horizon with its own lakes: the "dark rhombus" from high up.
+- Past 78% of the widest level's half width (to 97%) the ground is flat, its
+  colour is the picture's, and its water is where the picture says
+  (`uFarSea`: 1 = the blue test, 2 = a baked surface's liquid mask in alpha).
+- From 25 km off (all of it by 120 km) the colour is the picture's anywhere:
+  what was made here is finer than can be seen from there, and the picture is
+  what the globe shows from space.
+
+Known, and the user has been told:
+- The globe mesh is 32 segments round: its edge is up to half a percent of
+  the radius inside the true sphere, and the sky's limb is the true one.
+- With time playing at the default pace the cloud cover crosses the sky in a
+  few seconds, as the globe's does.
+- A region anchor change (about every 800 km) still reshuffles the ground's
+  noise; the swap from quick to worked ground is still a cut.

@@ -19,7 +19,12 @@ uniform sampler2D uWeather;     // where clouds are and how tall, drawn once ove
 uniform vec4  uWeatherMap;      // its centre, 1 / its width, 1 = use it (of the drifting pattern), 2 = use it (of the site's own ground: the globe's clouds)
 uniform vec4  uGJ;              // site metres -> the region's frame (rows of a 2 x 2), and the site centre in it:
 uniform vec2  uGOf;             // clouds are laid out there, so they stay where they are when the site is built again further on
-uniform vec3  uWP0, uWE, uWN;   // the site's frame in the planet's own space
+uniform vec3  uWP0, uWE, uWN;   // the frame the weather map is drawn in, in the planet's own space
+// Clouds belong to the planet, not to the piece of ground under the eye. A
+// direction from the planet's centre, in this view's frame (x east, y up, z
+// south at the point under the eye), is taken:
+uniform mat3  uToMap;           // to (east, out, south) of the weather map's frame, turned by how far the deck has drifted since the map was drawn
+uniform mat3  uToDeck;          // to the planet's own space, turned with the deck: the clouds' shapes are laid out there
 uniform vec4  uGlobeCloud0, uGlobeCloud1;   // the globe's cloud deck as its own shader is given it (x of the first = 0: not linked)
 uniform int   uSunLutOn;
 uniform int   uPass;            // 1 = draw that sky, 2 = use it, 0 = march the sky here, 3 = fill the sun table, 4 = draw the weather
@@ -27,7 +32,9 @@ uniform mat3  uViewInv;         // view -> local
 uniform vec2  uTanHalf;         // tan(fov/2) * (aspect, 1)
 uniform float uHasAir;
 uniform float uRadiusM;
-uniform float uFade;      // 1 = the ground view alone; less lets what is behind it (the globe, from space) show through
+uniform float uFade;      // how much of the picture the sky is: its air and clouds, over whatever is behind
+uniform float uGFade;     // and the ground: 1 = the ground view alone; less lets the globe show through, under that sky
+uniform float uGlobeUnder;   // 1 = the globe is what lies under the sky where there is no ground: it is not to be hidden
 uniform float uThickM;          // depth of the atmosphere shell
 uniform float uFalloff;
 uniform float uIntensity;
@@ -37,6 +44,7 @@ uniform vec2  uCamXZ;           // where the eye stands on the site
 uniform vec3  uSunDir;
 uniform vec3  uSunCol;          // colour / d^2, before the air
 uniform vec3  uSkyAmb;          // light from the whole sky
+uniform vec3  uSkyAmbDay;       // the same under a high sun: from high up, clouds far off take it by the sun where they are
 uniform vec4  uCloud;           // coverage (0 = none), whiteness, drift, softness
 uniform vec3  uCloudTint;
 uniform vec2  uCloudAlt;        // base and top of the layer, metres
@@ -51,6 +59,10 @@ uniform float uDim;            // dusk and night: ground and air this much darke
 uniform float uDebug;          // 4 = water's Fresnel weight, 5 = the sky it reflects, 6 = its slope
 
 vec3 gSca, gExt;                // scattering and extinction per unit of depth
+float gEye;                     // the eye's height above the sphere, metres
+float gHi = 0.0;                // 0 near the ground, 1 high over it, where what is in view lies under other suns than the eye's
+float gAirT0 = 0.0;             // where along the ray the air begins (from over it)
+bool  gAirHit = false;          // the ray ends on the ground
 
 // Haze: dust and droplets in the lowest kilometre or two. Grey, thrown mostly
 // forward, and measured in real metres, because the air shell itself is drawn
@@ -139,12 +151,18 @@ vec3 airMarch(float a0, vec3 rd, float t1, float dither, int NV, out vec3 trOut)
   // the sky's own second-hand light: follows the sun well below the horizon
   float f = max(uFalloff, 0.1);
   float vert = (1.0 - exp(-f)) / f - (1.0 - (1.0 + f) * exp(-f)) / (f * f);
-  float twi = smoothstep(-0.32, 0.03, uSunDir.y);
-  float am  = 1.0 / (max(uSunDir.y, 0.0) + 0.16);
+  // how high the sun stands: at the eye, or from high up at the place the ray is deepest in the air
+  float sunY = uSunDir.y;
+  if (gHi > 0.0) {
+    float tR = gAirHit ? t1 : 0.5 * (gAirT0 + t1);
+    sunY = mix(sunY, (uSunDir.y * (uRadiusM + a0) + tR * sd) / (uRadiusM + altAt(a0, mu, tR)), gHi);
+  }
+  float twi = smoothstep(-0.32, 0.03, sunY);
+  float am  = 1.0 / (max(sunY, 0.0) + 0.16);
   vec3  ms  = 0.34 * (gSca / max(max(gSca.r, gSca.g), max(gSca.b, 1e-4))) * exp(-gExt * vert * am) * twi * twi;
   // Twilight: red light from under the horizon mixing with the blue overhead.
   // A pink band low all round the sky, purple above the glow on the sun's side.
-  float twW  = smoothstep(0.26, 0.05, uSunDir.y) * smoothstep(-0.36, -0.08, uSunDir.y);
+  float twW  = smoothstep(0.26, 0.05, sunY) * smoothstep(-0.36, -0.08, sunY) * (1.0 - gHi);
   float toS  = dot(normalize(rd.xz + vec2(1e-5)), normalize(uSunDir.xz + vec2(1e-5)));
   float ev   = max(mu, 0.0);
   float belt = exp(-pow((ev - 0.12) / 0.11, 2.0)) * (0.55 + 0.45 * abs(toS));
@@ -153,10 +171,12 @@ vec3 airMarch(float a0, vec3 rd, float t1, float dither, int NV, out vec3 trOut)
   vec3  msH = (0.30 * exp(-gExt * vert * am * 0.6) * twi * twi + 1.6 * ms) * 0.93;
   float phH = 0.93 * (0.55 * hg(sd, 0.66) + 0.45 * hg(sd, 0.15)) * 12.566;
   vec3  inS = vec3(0.0);
-  float od = 0.0, odH = 0.0, tp = 0.0;
+  float od = 0.0, odH = 0.0, tp = gAirT0;
   for (int i = 0; i < NV; ++i) {
     float f1 = (float(i) + 1.0) / float(NV);
-    float tn = t1 * f1 * f1;                       // steps grow: the air near the eye matters most
+    // steps grow: the air near the eye matters most. From high up it is the
+    // other end that does, where the ray comes down into the thick of it.
+    float tn = gAirT0 + (t1 - gAirT0) * mix(f1 * f1, gAirHit ? 1.0 - (1.0 - f1) * (1.0 - f1) : f1, gHi);
     float tm = mix(tp, tn, dither);
     float al = altAt(a0, mu, tm);
     float dn = dens(al);
@@ -197,22 +217,44 @@ vec3 airTrans(float a0, float mu, float t) {
 // the same soft blob. Flat bases, uneven tops.
 vec2 gw(vec2 xz) { return vec2(dot(uGJ.xy, xz), dot(uGJ.zw, xz)) + uGOf; }
 vec2 weatherAt(vec2 w) { return vec2(cfbm(vec3(w / 34000.0, 3.7), 3), cn(vec3(w / 7000.0 + 40.0, 9.1))); }
-float cloudDensity(vec2 xz, float alt, int oct, float fine) {
+float cloudDensity(vec3 rel, float alt, int oct, float fine) {
   float hgt = (alt - uCloudAlt.x) / (uCloudAlt.y - uCloudAlt.x);
   if (hgt <= 0.0 || hgt >= 1.0) return 0.0;
-  vec2  w  = gw(xz) + vec2(uCloud.z * 4000.0 + uCloudTime * 18.0, uCloud.z * 900.0 + uCloudTime * 5.0);
   bool  globe = uWeatherMap.w > 1.5;
-  vec2  wt = (uWeatherMap.w > 0.5) ? texture(uWeather, ((globe ? xz : w) - uWeatherMap.xy) * uWeatherMap.z + 0.5).rg : weatherAt(w);
-  float weather = wt.x, tall = wt.y;
+  float weather, tall, ef = 1.0;
+  vec3  q;
+  if (globe) {
+    // Linked to the globe. `rel` is the point, from the eye: where over the
+    // planet that is says how much cloud the globe shows there, and the
+    // billows are laid out in the planet's own space, riding with the deck.
+    vec3 dF = normalize(vec3(rel.x, uRadiusM + gEye + rel.y, rel.z));
+    vec3 vm = uToMap * dF;
+    if (vm.y < 0.05) return 0.0;
+    vec2 uv = uRadiusM * vm.xz / vm.y * uWeatherMap.z;
+    float e = max(abs(uv.x), abs(uv.y));
+    if (e >= 0.49) return 0.0;
+    ef = 1.0 - smoothstep(0.42, 0.49, e);            // past what the map was drawn for
+    weather = texture(uWeather, uv + 0.5).r;
+    vec3 pd = uToDeck * dF;
+    tall = cn(pd * (uRadiusM / 7000.0) + vec3(40.0, 9.1, 3.3));
+    q = pd * ((uRadiusM + alt * 1.25) / 3800.0) + vec3(0.0, uTime * 0.004, 0.0);   // they also slowly change shape
+  } else {
+    vec2 w  = gw(uCamXZ + rel.xz) + vec2(uCloud.z * 4000.0 + uCloudTime * 18.0, uCloud.z * 900.0 + uCloudTime * 5.0);
+    vec2 wt = (uWeatherMap.w > 0.5) ? texture(uWeather, (w - uWeatherMap.xy) * uWeatherMap.z + 0.5).rg : weatherAt(w);
+    weather = wt.x; tall = wt.y;
+    q = vec3(w.x, alt * 1.25, w.y) / 3800.0 + vec3(0.0, uTime * 0.004, 0.0);
+  }
   // linked to the globe: as much cloud here as the globe shows over this place
   float cover = globe ? clamp(0.03 + 0.95 * weather, 0.0, 1.0) : clamp(uCloud.x * (0.25 + 1.5 * weather), 0.0, 1.0);
   float topH  = mix(0.28, 1.0, smoothstep(0.40, 0.80, tall) * smoothstep(0.35, 0.65, weather)) ;
   float prof  = smoothstep(0.0, 0.06, hgt) * smoothstep(topH, topH * 0.40, hgt);
   if (prof <= 0.0) return 0.0;
   // detail finer than the march's own step would only alias into stripes
-  float thr = mix(0.74, 0.26, cover);
+  // Where the globe shows solid cloud the layer is solid, a deck with an uneven
+  // top: the billows only open gaps in it toward the edge of the globe's cloud.
+  // A big cloud from space is a big cloud here, not a field of small ones.
+  float thr = mix(0.74, globe ? 0.08 : 0.26, cover);
   if (0.9375 * prof <= thr) return 0.0;          // the most the billows could add still leaves nothing here
-  vec3  q = vec3(w.x, alt * 1.25, w.y) / 3800.0 + vec3(0.0, uTime * 0.004, 0.0);   // they also slowly change shape
   float d = (cfbm(q, 3) + 0.0625 * (fine > 0.0 ? mix(0.5, cn(q * 8.36 + vec3(51.3, 9.9, 29.1)), fine) : 0.5)) * prof - thr;
   if (d <= 0.0) return 0.0;
   if (oct > 3 && fine > 0.01) {
@@ -226,7 +268,7 @@ float cloudDensity(vec2 xz, float alt, int oct, float fine) {
       d -= fine * 0.10 * e2 * (1.0 - smoothstep(0.0, 0.14, d));
     }
   }
-  return clamp(d / max(uCloud.w * 0.55, 0.03), 0.0, 1.0);
+  return clamp(d / max(uCloud.w * 0.55, 0.03), 0.0, 1.0) * ef;
 }
 
 // The high thin layer, seen from under it or from over it. What it adds, and
@@ -249,7 +291,12 @@ void cirrusLayer(float a0, vec3 rd, float tMax, out vec3 add, out float cover, o
     t = c / (-b + sqrt(dC));
   }
   if (t >= tMax) return;
-  vec2  w  = gw(uCamXZ + rd.xz * t) + vec2(uCloud.z * 9000.0 + uCloudTime * 22.0, uCloudTime * 5.0);
+  vec2  w;
+  if (uWeatherMap.w > 1.5) {
+    // by the place on the planet, turning with the deck: east and north in metres
+    vec3 pd = uToDeck * normalize(vec3(rd.x * t, uRadiusM + a0 + rd.y * t, rd.z * t));
+    w = uRadiusM * vec2(atan(pd.z, pd.x), asin(clamp(pd.y, -1.0, 1.0)));
+  } else w = gw(uCamXZ + rd.xz * t) + vec2(uCloud.z * 9000.0 + uCloudTime * 22.0, uCloudTime * 5.0);
   // long streaks: noise stretched along the wind, bent by a slow warp
   vec2  p  = vec2(w.x * 0.88 + w.y * 0.47, -w.x * 0.47 + w.y * 0.88);
   vec2  wp = p + 9000.0 * vec2(cn(vec3(p / 60000.0, 1.0)), cn(vec3(p / 60000.0, 6.0)));
@@ -260,8 +307,9 @@ void cirrusLayer(float a0, vec3 rd, float tMax, out vec3 add, out float cover, o
   a = clamp(d * 0.75, 0.0, 0.85) * smoothstep(0.015, 0.10, abs(mu));
   if (a < 0.003) { a = 0.0; return; }
   float sd = dot(rd, uSunDir);
+  float msL = (uSunDir.y * (uRadiusM + a0) + t * sd) / (uRadiusM + hC);
   vec3  L = sunAt(a0, mu, sd, t, hC) * (0.38 + 0.62 * (0.7 * hg(sd, 0.70) + 0.3 * hg(sd, -0.2)) * 12.566 * 0.35)
-          + uSkyAmb * 0.55;
+          + mix(uSkyAmb, uSkyAmbDay * smoothstep(-0.12, 0.6, msL), gHi) * 0.55;
   vec3  f = airTrans(a0, mu, t);
   add = L * mix(uCloudTint, vec3(1.0), uCloud.y) * a * f;
   cover = a * dot(f, LUM);
@@ -305,9 +353,11 @@ void cloudLayer(float a0, vec3 rd, float dither, int NC, float tMax, out vec3 ad
   bool  under = a0 < uCloudAlt.x;
   float dt = (c1 - c0) / float(NC);
   float fine = smoothstep(520.0, 180.0, dt);
+  // from over the layer and far off, detail finer than a pixel would only be noise
+  if (!under) fine *= 1.0 - smoothstep(100.0, 400.0, c0 * uTanHalf.y * 4.0 / float(textureSize(uColor, 0).y));
   float low  = under ? smoothstep(0.004, 0.03, mu) : 1.0;   // no edge where the layer meets the horizon
   // from over the layer the eye sees further than the weather was drawn for: it thins out toward the map's edge
-  bool  edge = !under && uWeatherMap.w > 0.5;
+  bool  edge = !under && uWeatherMap.w > 0.5 && uWeatherMap.w < 1.5;
   vec2  drift = vec2(uCloud.z * 4000.0 + uCloudTime * 18.0, uCloud.z * 900.0 + uCloudTime * 5.0);
   float tSum = 0.0, wSum = 0.0;
   vec3  C = vec3(0.0);
@@ -319,18 +369,20 @@ void cloudLayer(float a0, vec3 rd, float dither, int NC, float tMax, out vec3 ad
   for (int i = 0; i < NC && Tc > 0.02; ++i) {
     float t = c0 + (float(i) + dither) * dt;
     float al = altAt(a0, mu, t);
-    vec2  xz = uCamXZ + rd.xz * t;
-    float dn = cloudDensity(xz, al, 5, fine) * low * (1.0 - smoothstep(40000.0, 70000.0, t - c0));
+    vec3  rel = rd * t;
+    float dn = cloudDensity(rel, al, 5, fine) * low * (1.0 - smoothstep(40000.0, 70000.0, t - c0));
     if (edge) {
-      vec2 e = abs(((uWeatherMap.w > 1.5 ? xz : gw(xz) + drift) - uWeatherMap.xy) * uWeatherMap.z);
+      vec2 e = abs((gw(uCamXZ + rel.xz) + drift - uWeatherMap.xy) * uWeatherMap.z);
       dn *= 1.0 - smoothstep(0.40, 0.49, max(e.x, e.y));
     }
     if (dn <= 0.001) continue;
     float ld = 0.0;
     float ls = (uCloudAlt.y - uCloudAlt.x) * 0.10;
+    // how high the sun stands over this cloud: from high up, not what it is at the eye
+    float msL = mix(uSunDir.y, (uSunDir.y * (uRadiusM + a0) + t * sd) / (uRadiusM + al), gHi);
     for (int k = 1; k <= 4; ++k) {
       float tt = ls * float(k) * (0.5 + 0.5 * float(k) / 4.0);
-      ld += cloudDensity(xz + uSunDir.xz * tt, al + uSunDir.y * tt, 3, 0.0) * ls * (0.5 + 0.25 * float(k));
+      ld += cloudDensity(rel + uSunDir * tt, al + msL * tt, 3, 0.0) * ls * (0.5 + 0.25 * float(k));
     }
     float tau = ld * kSun;
     float hgt = (al - uCloudAlt.x) / (uCloudAlt.y - uCloudAlt.x);
@@ -339,8 +391,8 @@ void cloudLayer(float a0, vec3 rd, float dither, int NC, float tMax, out vec3 ad
     // deeper and forgets more of where the sun is.
     float e = 0.50 * exp(-tau) * ph + 0.42 * exp(-0.30 * tau) + 0.22 * exp(-0.06 * tau);
     e *= mix(0.60, 1.0, 1.0 - exp(-dn * 5.0 - tau * 2.0));        // thin edges toward the eye are a little darker
-    vec3  L = sunHere * e + uSkyAmb * (0.50 + 0.50 * hgt)
-            + sunHere * max(uSunDir.y, 0.0) * 0.06 * (1.0 - hgt);  // the lit ground below
+    vec3  L = sunHere * e + mix(uSkyAmb, uSkyAmbDay * smoothstep(-0.12, 0.6, msL), gHi) * (0.50 + 0.50 * hgt)
+            + sunHere * max(msL, 0.0) * 0.06 * (1.0 - hgt);        // the lit ground below
     float a = 1.0 - exp(-dn * kExt * dt);
     C += Tc * a * L * white;
     tSum += Tc * a * t; wSum += Tc * a;
@@ -376,12 +428,23 @@ vec4 cloudFront(float a0, vec3 rd, float dither, int NC, float tMax) {
 vec4 sky(float a0, vec3 rd, float dither, int NV, int NC) {
   float mu = rd.y;
   float t1 = exitDist(a0, mu);
-  if (hitsPlanet(a0, mu)) {
+  bool  hit = hitsPlanet(a0, mu);
+  if (hit) {
     float r0 = uRadiusM + a0, b = r0 * mu;
     t1 = min(t1, -b - sqrt(max(b * b - a0 * (2.0 * uRadiusM + a0), 0.0)));
   }
+  float t0 = 0.0;
+  if (a0 > uThickM) {
+    // from over the air: it begins where the ray goes into it, if it does
+    float r0 = uRadiusM + a0, b = r0 * mu;
+    float dS = b * b - (a0 - uThickM) * (2.0 * uRadiusM + uThickM + a0);
+    if (mu >= 0.0 || dS <= 0.0) return vec4(0.0);
+    t0 = -b - sqrt(dS);
+  }
   vec3  tr;
+  gAirT0 = t0; gAirHit = hit;
   vec3  rgb = airMarch(a0, rd, t1, dither, NV, tr);
+  gAirT0 = 0.0; gAirHit = false;
   float alpha = clamp(1.0 - dot(tr, LUM), 0.0, 1.0);
   // By day the sky outshines the stars; the sun itself stays.
   float lumSun = max(dot(uSunCol, LUM), 1e-20);
@@ -389,7 +452,8 @@ vec4 sky(float a0, vec3 rd, float dither, int NV, int NC) {
   // the twilight sky where the stars and the night behind them cut out.
   float day = smoothstep(-4.3, -1.4, log(max(dot(rgb, LUM) / lumSun, 1e-9)) * 0.4343)
             * (1.0 - smoothstep(0.99985, 0.99996, dot(rd, uSunDir)));
-  alpha = max(alpha, day);
+  // not over the globe seen from above: it is lit by the same sun, and it is what is being looked at
+  if (!(hit && uGlobeUnder > 0.5)) alpha = max(alpha, day);
   if (uCloud.x > 0.001) {
     // whichever is further from the eye first
     bool over = a0 > uCloudAlt.y * 2.2;
@@ -515,9 +579,9 @@ void main() {
       // wp is a point of the site: the globe's own deck over it, with the local
       // weather only breaking it up a little
       vec3  d  = normalize(uWP0 + (uWE * wp.x - uWN * wp.y) / uRadiusM);
-      vec2  lw = weatherAt(gw(wp));
+      float lw = cfbm(d * (uRadiusM / 34000.0) + vec3(3.7, 1.1, 8.3), 3);
       float cd = cloudField(d, uGlobeCloud0, uGlobeCloud1);
-      FragColor = vec4(clamp(0.92 * cd + 0.20 * (lw.x - 0.5), 0.0, 1.0), lw.y, 0.0, 1.0);
+      FragColor = vec4(clamp(0.92 * cd + 0.20 * (lw - 0.5), 0.0, 1.0), 0.0, 0.0, 1.0);
     } else FragColor = vec4(weatherAt(wp), 0.0, 1.0);
     return;
   }
@@ -545,6 +609,8 @@ void main() {
   vec2  ndc = vUV * 2.0 - 1.0;
   vec3  rd  = normalize(uViewInv * vec3(ndc * uTanHalf, -1.0));
   float a0  = max(uCamAlt, 0.0);
+  gEye = a0;
+  gHi  = uGlobeUnder > 0.5 ? smoothstep(uCloudAlt.y * 4.0, uCloudAlt.y * 40.0, a0) : 0.0;
   // an ordered pattern, not white noise: its error is spread evenly, so it reads as smooth instead of as grain
   float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   // From the base of the cloud layer up, cloud can lie between the eye and the ground.
@@ -560,21 +626,34 @@ void main() {
     }
     // and no cloud in front of the ground where every such pixel is sky
     if (front && open < 35.5) FragFront = cloudFront(a0, rd, dither, 64, land ? gd : 1e30);
-    if (open < 0.5) { FragColor = vec4(0.0); return; }
+    if (open < 0.5) {
+      if (uGFade >= 1.0) { FragColor = vec4(0.0); return; }
+      // ground that is only part of the picture yet: the sky over the globe shows through it
+      FragColor = sky(a0, rd, dither, 16, 40); FragColor.rgb *= uDim;
+      return;
+    }
     land = false;
   }
 
-  if (!land) { FragColor = sky(a0, rd, dither, 32, 110); FragColor.rgb *= uDim; if (uPass != 1) FragColor *= uFade; return; }
+  if (!land) {
+    FragColor = sky(a0, rd, dither, 32, a0 > uCloudAlt.y * 3.0 ? 64 : 110);
+    FragColor.rgb *= uDim;
+    if (uPass != 1) FragColor *= uFade;
+    return;
+  }
   vec3 col = g.rgb;
   if (water) col = shadeWater(a0, rd, gd, g.rgb, dither);
   if (air && !(water && uDebug > 3.5)) {
     vec3 tr;
+    gAirHit = true;
     vec3 ins = airMarch(a0, rd, gd, dither, 20, tr);
+    gAirHit = false;
     col = col * tr + ins;
   }
   if (front) {
     vec4 cf = (uPass == 2) ? texture(uFrontTex, vUV) : cloudFront(a0, rd, dither, 48, gd);
     col = col * (1.0 - cf.a) + cf.rgb;
   }
-  FragColor = vec4(col * uDim, 1.0) * uFade;
+  FragColor = vec4(col * uDim, 1.0) * uGFade;
+  if (uPass == 2 && uGFade < 1.0) FragColor += (1.0 - uGFade) * uFade * texture(uSkyTex, vUV);
 }

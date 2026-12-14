@@ -39,6 +39,13 @@ void main() {
       h += uForestP.w * fo * shell * (0.65 + 0.7 * ggNoise(gxz(xz) * 0.09) * ggNoise(gxz(xz) * 0.031 + 4.0) * 2.0);
     }
   }
+  // Past the edge of what was built the ground is flat, at the planet's own
+  // level: the levels only repeat out there (the fragment shader gives it the
+  // planet's picture).
+  {
+    float edgeT = 0.5 * uTexN * levelSpacing(uLevels - 1);
+    h *= 1.0 - smoothstep(0.78 * edgeT, 0.97 * edgeT, max(abs(xz.x), abs(xz.y)));
+  }
   // Under the finer ring this one only has to fill what the finer ring's
   // coarser edge might leave open, so it sits a touch lower there.
   if (uInner.w > 0.5) {

@@ -61,6 +61,15 @@ uniform vec2  uMtnO;        // the map's first cell, in cells of the region's fr
 
 float href() { return (uLiquid.x > 0.5) ? seaHeight() : 0.5; }   // the level heights are measured from
 vec2 siteXZ() { return (vUV - 0.5) * uN * uSpacing; }
+// Where there is a sea, heights are measured from it, and which side of it a
+// point is on is decided ONCE, by the raw build of the widest level. No finer
+// level and no later pass may take a point across: land stays land, water
+// stays water, whatever detail or wear is added.
+bool hasSea() { return (uLiquid.x > 0.5 || uPicSea == 1) && uOcean < 0.5; }
+float keepSide(float was, float now) {
+  if (!hasSea()) return now;
+  return was > 0.0 ? max(now, min(was, 0.05)) : min(now, was);
+}
 // A site point's place in the region's frame, less the site centre's (small terms only: exact to centimetres).
 vec2 gLocal(vec2 xz) {
   vec3  t = (uE * xz.x - uNn * xz.y) / uRadiusM;
@@ -219,6 +228,7 @@ void modeBuild() {
   float h = 0.0, sed = 0.0, flow = 0.0, rocky = 0.0;
   float slopeP = 0.0, M = 0.0;
   float sea = 0.0, inland = 1.0;
+  float hPar = 0.0;
   if (uTop == 1) {
     vec3 d = normalize(uP0 + (uE * xz.x - uNn * xz.y) / uRadiusM);   // map v runs south
     if (uMtn.x > 0.5) {
@@ -244,6 +254,7 @@ void modeBuild() {
     // The parent covers four times the ground, so this level is its middle quarter.
     vec2 puv = 0.5 + (vUV - 0.5) * 0.25;
     h = bicubic(uParentH, puv).r;
+    hPar = h;
     // The parent's grid was too coarse to hold a crest: give back what it rounded off.
     if (uMtn.x > 0.5 && uSpacing > 3.9) {
       float ps = uSpacing * 4.0, Mi;
@@ -322,6 +333,13 @@ void modeBuild() {
     h = (uLift + 0.5 * (h + sqrt(h * h + s * s))) * mix(0.02, 1.0, inland);
     h = mix(h, -(30.0 + 300.0 * sea), sea);
   }
+  // A finer level is its parent with detail added, and the detail may not move
+  // the shore: what it adds is held under the height the parent stands above
+  // the sea (or lies below it), so it fades out toward the water's edge.
+  if (uTop == 0 && hasSea()) {
+    float dl = h - hPar, lim = 0.75 * abs(hPar);
+    h = hPar + dl * lim / sqrt(dl * dl + lim * lim + 1e-9);
+  }
   if (uOcean > 0.5) h = min(h, -50.0);
   o0 = vec4(h, 0.0, 0.0, 1.0);
   o1 = vec4(sed, flow, rocky, M);
@@ -352,7 +370,7 @@ void modeThermal() {
   // Hold the border: a level has to meet its parent there.
   vec2  q = abs(vUV - 0.5) * 2.0;
   float edge = (uTop == 1) ? 1.0 : smoothstep(1.0, 0.86, max(q.x, q.y));
-  o0 = vec4(h + dh * edge, 0.0, 0.0, 1.0);
+  o0 = vec4(keepSide(h, h + dh * edge), 0.0, 0.0, 1.0);
   // On a dry world what slides off a face lies below it as blocks.
   float rubble = uMtn.w * clamp(got * edge / (0.04 * uSpacing), 0.0, 1.0);
   o1 = vec4(max(a.r + (dh > 0.0 ? dh : dh * 0.5) * edge, 0.0), a.g, max(a.b, rubble), a.a);
@@ -415,7 +433,7 @@ void modeStream() {
       // the small catchments of a face cut hardest: couloirs, not deeper valleys
       float face = float(uTop == 0) * smoothstep(0.30, 0.80, a.a) * (1.0 - smoothstep(25.0, 220.0, stream / cell));
       float cut = uRate * (0.15 + a.a) * (1.0 + 5.0 * face) * pow(stream, 0.8) * min(slope * slope, 1.0);
-      nh = max(max(h - cut * edge, low), sea);
+      nh = max(max(h - cut * edge, low), min(h, sea + 0.05));
     }
   }
   float trunk = 2.5 * max(log2(stream / cell) - 6.0, 0.0);
@@ -434,7 +452,7 @@ void modeUnhalve() {
   float h = texelFetch(uSrcH, p, 0).r;
   vec4  a = texelFetch(uSrcA, p, 0);
   vec4  b0 = texture(uParentA, vUV), b1 = texture(uParentS, vUV);
-  o0 = vec4(h + texture(uStream, vUV).r - texture(uParentH, vUV).r, 0.0, 0.0, 1.0);
+  o0 = vec4(keepSide(h, h + texture(uStream, vUV).r - texture(uParentH, vUV).r), 0.0, 0.0, 1.0);
   o1 = vec4(a.r + max(b1.r - b0.r, 0.0), max(a.g, b1.g), a.b, a.a);
 }
 void modeStreamInit() {
@@ -478,7 +496,7 @@ void modeApply() {
     dh = max(dh, min(low - h, 0.0) - 0.02 * uSpacing);
     dh = max(dh, -0.2 * uSpacing);
   }
-  o0 = vec4(h + dh, 0.0, 0.0, 1.0);
+  o0 = vec4(keepSide(h, h + dh), 0.0, 0.0, 1.0);
   o1 = vec4(max(a.r + dh, 0.0), a.g + fl * edge, a.b, a.a);
 }
 

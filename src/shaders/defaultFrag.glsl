@@ -27,6 +27,7 @@ uniform int       uTwoSided;         // 1 = flip back-facing normals (free OBJ m
 uniform int       uRealistic;        // 0 = nav look (LDR), 1 = HDR PBR (Cinematic Performant)
 uniform vec4      uCloudP0;          // procedural clouds: (coverage, scale, bandedness, turbulence)
 uniform vec4      uCloudP1;          // (softness, altitude, whiteness, driftPhase); coverage 0 = off
+uniform float     uCloudShow;        // how much of the layer is drawn here: less where the ground view's sky draws the clouds
 
 const float PI = 3.14159265359;
 
@@ -278,7 +279,7 @@ void main() {
         // City lights dim under cloud cover.
         color -= night * cd * 0.8;
 
-        color = mix(color, cloudLo * dayC * limbDark, cd);
+        color = mix(color, cloudLo * dayC * limbDark, cd * uCloudShow);
       }
     }
 

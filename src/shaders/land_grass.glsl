@@ -27,6 +27,18 @@ float forestAt(vec2 xz) {
   return textureLod(uForest, gxz(xz) * uForestP.y, 0.0).r;
 }
 
+// The picture where a pixel covers footM metres of ground: for ground far
+// enough off that it is the picture and nothing finer. a = its liquid mask,
+// where the picture was made here and has one.
+vec4 planetTexel(vec2 xz, float footM) {
+  if (uHasPlanetTex == 0) return vec4(uPlanetColor, 0.0);
+  vec3 d = normalize(uP0 + (uE * xz.x - uNn * xz.y) / uRadiusM);
+  float u = atan(d.z, d.x) / 6.2831853;
+  if (u < 0.0) u += 1.0;
+  float v = acos(clamp(d.y, -1.0, 1.0)) / 3.14159265;
+  float texM = 6.2831853 * uRadiusM / float(textureSize(uPlanetTex, 0).x);
+  return textureLod(uPlanetTex, vec2(u, v), max(log2(footM / texM), 0.0));
+}
 vec3 planetColour(vec2 xz) {
   if (uHasPlanetTex == 0) return uPlanetColor;
   vec3 d = normalize(uP0 + (uE * xz.x - uNn * xz.y) / uRadiusM);

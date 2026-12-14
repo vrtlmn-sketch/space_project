@@ -1695,28 +1695,64 @@ void Renderer::LandingView(float out[9]) const {
   for (int i = 0; i < 3; ++i) { out[i] = right[i]; out[3 + i] = up[i]; out[6 + i] = back[i]; }
 }
 
+// How much of a world's air and clouds is the ground view's own sky from where
+// the camera is: none from far off, where the globe draws its own, all of it
+// from about the height of a low orbit down. The globe's flat cloud layer and
+// its shell of air go out by as much (DrawPhysicsObject, DrawAtmosphere).
+float Renderer::LandSkyShare(const RenderedObject& ro) const {
+  static const bool off = std::getenv("LAND_HIGHSKY") && std::atoi(std::getenv("LAND_HIGHSKY")) == 0;
+  if (off || ro.skyBand <= 0.0f || rayTracerView || !realisticRasterView || !FreeOn()) return 0.0f;
+  const dvec3 c = CameraRelative(ro.coordinates, ro.localOffset);
+  const double r = (double)ro.skyBand, rel = (std::sqrt(Dot(c, c)) - r) / r;
+  static const double kHi = 0.16, kLo = 0.07;
+  const double t = std::clamp(std::log(kHi / std::max(rel, 1e-9)) / std::log(kHi / kLo), 0.0, 1.0);
+  return (float)(t * t * (3.0 - 2.0 * t));
+}
+
 void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
-  landAeDim = 1.0f;
-  landCoverTex = landSkyCoverTex = 0; landCoverFade = 0.0f;
-  const bool approach = !landed && (landDescentActive || landAscentActive || (landFreeOwns && LandPassIsFree())) && landApproachFade > 0.0f;
+  const bool inner = landSkyInner;
+  if (!inner) {
+    landAeDim = 1.0f;
+    landCoverTex = landSkyCoverTex = 0; landCoverFade = 0.0f;
+  }
+  if (rayTracerView || !realisticRasterView) return;
+  const bool approach = !inner && !landed && (landDescentActive || landAscentActive || (landFreeOwns && LandPassIsFree())) && landApproachFade > 0.0f
+                     && gSite.Ready() && landApproachObj >= 0 && landApproachObj < (int)physicsObjects.size();
   // A site that has just been built is drawn a few times with nothing of it shown.
-  const bool warm = !landed && !approach && landWarm > 0 && landPreValid;
-  if ((!landed && !approach && !warm) || rayTracerView || !realisticRasterView || !gSite.Ready()) return;
+  const bool warm = !inner && !landed && !approach && landWarm > 0 && landPreValid && gSite.Ready();
+  // High over a world its air and clouds are drawn here, over the globe.
+  int skyObj = -1; float skyShare = 0.0f;
+  if (!landed) {
+    if (approach) { skyObj = landApproachObj; skyShare = LandSkyShare(physicsObjects[(size_t)landApproachObj].renderedObject); }
+    else for (int i = 0; i < (int)physicsObjects.size(); ++i) {
+      const float sh = LandSkyShare(physicsObjects[(size_t)i].renderedObject);
+      if (sh > skyShare) { skyShare = sh; skyObj = i; }
+    }
+  }
+  const bool skyOnly = !landed && !approach && !warm && skyShare > 0.0f;
+  if (!landed && !approach && !warm && !skyOnly) return;
+  if (landed && !gSite.Ready()) return;
   if (std::getenv("LAND_NODRAW")) return;      // the planet as space draws it, from the landing point
-  const int drawObj = landed ? landObj : warm ? landPreObj : landApproachObj;
+  const int drawObj = landed ? landObj : warm ? landPreObj : approach ? landApproachObj : skyObj;
   if (drawObj < 0 || drawObj >= (int)physicsObjects.size()) return;
   PhysicsObject& o = physicsObjects[(size_t)drawObj];
   RenderedObject& ro = o.renderedObject;
   if (!warm) NoteLitBodyForExposure(ro);
+  const double radiusM = (double)o.renderRadius() * units::kKmPerAU * 1000.0;
 
   LandFrame f;
   if (warm) {
     f.camSite[1] = (double)gSite.Height(0.0, 0.0) + landEyeM;
-    f.fade = 0.0f;
+    f.fade = 0.0f; f.groundFade = 0.0f;
+  } else if (skyOnly) {
+    f.skyOnly = true;
+    f.fade = skyShare; f.groundFade = 0.0f;
+    f.radiusM = radiusM; f.hasAir = o.atmosphereEnabled;
   } else if (approach) {
     for (int i = 0; i < 3; ++i) f.camSite[i] = landApproachCam[i];
     std::memcpy(f.view, landApproachView, sizeof(f.view));
-    f.fade = landApproachFade;
+    f.groundFade = landApproachFade;
+    f.fade = std::max(landApproachFade, skyShare);
   } else {
     f.camSite[0] = landPos[0]; f.camSite[1] = landPos[1]; f.camSite[2] = landPos[2];
     LandingView(f.view);
@@ -1730,7 +1766,56 @@ void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
   f.debug = landDebug;
 
   dvec3 up, east, south;
-  LandingAxes(o, up, east, south);
+  if (!skyOnly) LandingAxes(o, up, east, south);
+  // The sky's own frame, about the point under the camera: over the globe it
+  // has to sit exactly where the globe is. A site's frame is about its own
+  // middle, which the camera is rarely over; the sky goes from the one to the
+  // other as the ground comes in.
+  dvec3 axW[3];
+  if (skyOnly || approach) {
+    const double mToAU = (double)activeSizeExag() / (units::kKmPerAU * 1000.0);
+    const dvec3 pc = CameraRelative(ro.coordinates, ro.localOffset);
+    const dvec3 Pw{ -pc.x, -pc.y, -pc.z };
+    const double dist = std::sqrt(Dot(Pw, Pw));
+    const dvec3 upC = dist > 0.0 ? dvec3{ Pw.x / dist, Pw.y / dist, Pw.z / dist } : dvec3{0, 1, 0};
+    const double altTrue = (dist - (double)o.renderRadius() * (double)activeSizeExag()) / mToAU;
+    double R9[9];
+    EulerDegToMat3d(ro.rotationDeg, R9);
+    dvec3 axC[3];
+    float w = 1.0f;
+    if (skyOnly) {
+      dvec3 e = Cross(Mul(R9, dvec3{0, 1, 0}), upC);
+      if (Dot(e, e) < 1e-12) e = Cross(Mul(R9, dvec3{1, 0, 0}), upC);
+      e = Norm(e);
+      axC[0] = e; axC[1] = upC; axC[2] = Cross(e, upC);
+      for (int j = 0; j < 3; ++j) axW[j] = axC[j];
+      east = axC[0]; up = axC[1]; south = axC[2];
+      f.camSite[0] = 0.0; f.camSite[1] = altTrue; f.camSite[2] = 0.0;
+      f.camAltM = (float)std::max(altTrue, 1.0);
+    } else {
+      const dvec3 axS[3] = { east, up, south };
+      dvec3 axis = Cross(up, upC);
+      const double sl = std::sqrt(Dot(axis, axis)), ang = std::atan2(sl, Dot(up, upC));
+      w = 1.0f - landApproachFade;
+      for (int j = 0; j < 3; ++j) {
+        if (sl > 1e-12) {
+          const dvec3 a{ axis.x / sl, axis.y / sl, axis.z / sl };
+          axC[j] = RotAxis(axS[j], a, ang);
+          axW[j] = RotAxis(axS[j], a, ang * (double)w);
+        } else axC[j] = axW[j] = axS[j];
+      }
+    }
+    f.hasSky = true;
+    for (int r = 0; r < 3; ++r) for (int j = 0; j < 3; ++j)
+      f.skyView[r * 3 + j] = (float)((double)camMatrix[r * 3] * axW[j].x + (double)camMatrix[r * 3 + 1] * axW[j].y + (double)camMatrix[r * 3 + 2] * axW[j].z);
+    for (int j = 0; j < 3; ++j) {
+      const dvec3 p = MulT(R9, axC[j]);
+      f.fr[j][0] = p.x; f.fr[j][1] = p.y; f.fr[j][2] = p.z;
+    }
+    f.skyAltM = (float)std::max((double)f.camAltM + (altTrue - (double)f.camAltM) * (double)w, 1.0);
+    if (skyOnly) std::memcpy(f.view, f.skyView, sizeof(f.view));
+  }
+  dvec3 sunW{0, 1, 0};
   const int nL = (int)std::min(ro.litPositions.size(), ro.litColors.size());
   // Brightest first: that one casts the shadows.
   int order[8]; double power[8]; int n = std::min(nL, 8);
@@ -1749,7 +1834,7 @@ void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
     const vec3 dl{ (float)Dot(dw, east), (float)Dot(dw, up), (float)Dot(dw, south) };
     const vec3 rad{ (float)(c.x / d2), (float)(c.y / d2), (float)(c.z / d2) };
     if (k == 0) {
-      f.sunDir = dl; f.sunCol = rad;
+      f.sunDir = dl; f.sunCol = rad; sunW = dw;
       // Dusk is dark. Left alone, the exposure lifts a setting sun's light back to noon's.
       if (landHasAir && !std::getenv("LAND_NODIM")) {
         float t = std::clamp((0.22f - dl.y) / 0.45f, 0.0f, 1.0f); t = t * t * (3.0f - 2.0f * t);
@@ -1769,14 +1854,19 @@ void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
       f.fillDir[f.fillCount] = dl; f.fillCol[f.fillCount] = rad; ++f.fillCount;
     }
   }
-  f.thickM    = (float)((double)o.atmosphereHeight * gSite.Inputs().radiusM);
+  if (f.hasSky) {
+    f.skySun = vec3{ (float)Dot(sunW, axW[0]), (float)Dot(sunW, axW[1]), (float)Dot(sunW, axW[2]) };
+    // dusk's dimming belongs to the ground view: from space the globe is not dimmed, and neither is its sky
+    f.dim = std::pow(f.dim, skyOnly ? 0.0f : landApproachFade);
+  }
+  f.thickM    = (float)((double)o.atmosphereHeight * radiusM);
   f.falloff   = o.atmosphereFalloff;
   f.intensity = o.atmosphereIntensity;
   f.scatter   = o.atmosphereScatter;
   if (o.cloudsEnabled && o.atmosphereEnabled) {
     f.cloudCover = o.cloudCoverage; f.cloudWhite = o.cloudWhiteness;
     f.cloudDrift = (o.cloudDrift != 0.0f) ? o.cloudPhase : 0.0f;    f.cloudSoft  = o.cloudSoftness;
-    f.cloudTint  = gSite.Inputs().planetColor;
+    f.cloudTint  = skyOnly ? (ro.hasMeanColor() ? ro.meanColor : o.data.color) : gSite.Inputs().planetColor;
     f.cloudGlobe = true;
     f.cloudScale = o.cloudScale; f.cloudBanded = o.cloudBanded; f.cloudTurb = o.cloudTurbulence;
   }
@@ -1825,10 +1915,15 @@ void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
     for (int q = 0; q < nb; ++q) { f.glintDir[q] = best[q].dir; f.glintCol[q] = best[q].col; }
   }
   if (approach) landAeDim = 1.0f + (landAeDim - 1.0f) * landApproachFade;
+  if (skyOnly) landAeDim = 1.0f;
   if (std::getenv("LAND_NOSITE")) return;      // everything but the ground, for timing
   gSite.Render(f);
   if (!warm && f.fade > 0.0f) { landCoverTex = gSite.CoverTex(); landSkyCoverTex = gSite.SkyCoverTex(); landCoverFade = f.fade; }
-  if (warm) landAeDim = 1.0f;
+  if (warm) {
+    landAeDim = 1.0f;
+    // the sky over the globe is still to be drawn on these frames
+    if (skyShare > 0.0f) { landSkyInner = true; DrawLanding(physicsObjects); landSkyInner = false; }
+  }
 
   // A line of text, briefly: where you are, or why you could not land.
 }
