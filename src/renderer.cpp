@@ -4248,7 +4248,7 @@ bool Renderer::UpdateInputs() {
       // ground leaves: a landing is the last step of the way you came, and
       // going back undoes it first. On the way down a right click gives the
       // landing up.
-      const bool canLandNow = !landed && !exploreTripActive() &&
+      const bool canLandNow = !aimPinned && !landed && !exploreTripActive() &&
                               (landHintObj >= 0 || (landMarkCount > 0 && exploreFocusObj < 0 && exploreFocusCloud < 0));
       // A press counts only after the button or key has been seen RELEASED
       // while flying. "Not held last frame" was not enough: the Enter or the
@@ -4279,17 +4279,19 @@ bool Renderer::UpdateInputs() {
       // picks a search result must not also act here.
       const bool ent = glfwGetKey(window, GLFW_KEY_ENTER) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_KP_ENTER) == GLFW_PRESS;
       const bool fly = exploreFlying() && !ImGui::GetIO().WantTextInput;
-      if (!fly) goKeyArmed = goKeyPressed = false;
+      if (!fly) goKeyArmed = goKeyPressed = goKeyShift = false;
       else if (!ent) goKeyArmed = true;
-      if (ent) { if (fly && goKeyArmed) goKeyPressed = true; }
+      if (ent) { if (fly && goKeyArmed) { goKeyPressed = true; if (shift) goKeyShift = true; } }
       else {
         if (goKeyPressed && fly) {
+          // Enter is t and l in one key: fly there, or fly down. Shift is
+          // the at-once version, as with T, L and a Shift click.
           if (landDescentActive || landAscentActive)        landRequest = 2;
           else if (exploreTravelActive || travelBackActive) exploreSkipRequest = 1;
-          else if (canLandNow)                              landRequest = 2;
-          else                                              exploreTravelRequest = 2;
+          else if (canLandNow)                              landRequest = goKeyShift ? 2 : 1;
+          else                                              exploreTravelRequest = goKeyShift ? 2 : 1;
         }
-        goKeyPressed = false;
+        goKeyPressed = goKeyShift = false;
       }
     }
 

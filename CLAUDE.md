@@ -3405,11 +3405,14 @@ and key paths the harness does not reach.
   step: on the ground it leaves (flies up to where you came down from),
   otherwise it travels back as before. On the way down it gives the landing
   up and puts the camera back where the descent began (`landRequest` 3).
-- **Enter** is the fast way of what a left click would do: land at once, or
-  jump to what is highlighted. With a trip under way it arrives now: a flight
-  or a flight back lands on its next step (`exploreSkipRequest`), a descent
-  sets down as soon as the ground is built (`landDescentSkip`), an ascent
-  ends where you came from.
+- **Enter is `t` and `l` in one key**, the plain version, not the fast one:
+  it flies to what is highlighted, or flies down to a body you are at. The
+  user asked for fast first and then took it back ("enter should also be
+  landing not fast landing, just like l"). Shift + Enter is the at-once
+  version, as `T`, `L` and a Shift click are. With a trip under way Enter
+  arrives now: a flight or a flight back lands on its next step
+  (`exploreSkipRequest`), a descent sets down as soon as the ground is built
+  (`landDescentSkip`), an ascent ends where you came from.
 - **A press counts only after the key or button has been seen RELEASED while
   flying** (`goKeyArmed`, `travelClickArmed`, `backClickArmed`). "Not held
   last frame" was not enough and the user hit it at once: the Enter that
@@ -3417,3 +3420,31 @@ and key paths the harness does not reach.
   travelled there and then landed.
 - `t` / `T`, `l` / `L` still work. The hints on screen name the click, the
   right click and Enter.
+
+## Enter in the search turns the view to the pick and pins it (2026-12-14)
+
+Asked for by the user. Built and read through, not run.
+
+- **Enter in the search no longer jumps.** It closes the search and turns the
+  view to the pick (`StartExploreAim`, `StepExploreAim` in exploreSearch.cpp).
+  Double-click and the two words under the picture still travel.
+- **The turn is the SHORTEST one**: about the one axis square to where the
+  view looks and where the pick is, by the angle between them (Rodrigues on
+  the rows of the matrix the turn began from). Not yaw-then-pitch and not a
+  blend to a roll-free facing, either of which can swing the long way round.
+  0.35 s for a small turn to 1.1 s for a half turn; like a trip, it has the
+  view until it is done.
+- **The pick stays PINNED while it is in the view** (`aimPinned`): it is the
+  highlighted thing in the labels whatever is in front of it or nearer the
+  middle, and `t`, `T`, Enter and a left click go to it
+  (`StepExploreTravel` takes it over `exploreFocusObj`). While pinned, Enter
+  and a click do not land on a body in the way; `l` still does.
+- The pinned thing's name is drawn 1.6 times the size of a full label
+  (`aimKey` in `nameSize`), or above its green marker when it has no label.
+- Let go when: turned out of the view (over half the view angle off the
+  middle), any trip or trip back starts, a landing, the search opens, or the
+  thing is gone (a universe slot handed to another body: checked by name, a
+  nameless thing being "Unnamed" as the search shows it).
+- A body not loaded yet is pinned by where it is and asked to load
+  (`uniPin`); once the pool has made it, it is an ordinary pinned body. It
+  has no label, so the hint is drawn under its green marker.

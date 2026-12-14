@@ -1552,7 +1552,7 @@ public:
   bool   exploreTravelActive{false};
   bool   travelKeyPressed{false}, travelKeyShift{false};
   bool   travelClickPressed{false}, travelClickShift{false}, backClickPressed{false}, backClickShift{false};
-  bool   goKeyPressed{false};                          // Enter: the fast way of whatever a left click would do
+  bool   goKeyPressed{false}, goKeyShift{false};       // Enter: what a left click would do (Shift = at once)
   bool   goKeyArmed{false}, travelClickArmed{false}, backClickArmed{false};   // seen RELEASED while flying: only then does a press count
   int    exploreSkipRequest{0};                        // 1 = a trip under way arrives now
   bool   travelClickHeld{false}, backClickHeld{false};   // button state last frame, for press edges
@@ -1836,6 +1836,19 @@ public:
   // it real wherever you are (uniPinActive), and a Travel waiting on that
   // starts once it is (uniPinTravel).
   UniListed uniPin;
+  // The search's pick (Enter in the search): the camera turns to face it, and
+  // while it stays in view it is what t / T / Enter / a click travel to,
+  // whatever else lies along the line of sight.
+  bool      aimPinned{false}, aimActive{false};
+  bool      aimIsGhost{false};          // not loaded yet: known by where it is
+  UniListed aimGhost;
+  int       aimObj{-1}, aimCloud{-1};
+  std::string aimName;
+  dvec3     aimOrigin{}, aimOffset{};
+  double    aimT{0.0}, aimDur{0.0};
+  double    aimFromRot[9]{1,0,0, 0,1,0, 0,0,1};
+  void      StartExploreAim(int obj, int cloud, const std::string& name, const UniListed* ghost);
+  void      StepExploreAim(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds);
   bool      uniPinActive{false}, uniPinTravel{false};
   int       uniPinWait{0};
   bool      universeSelected{false};   // the Universe row itself: the inspector shows its settings button

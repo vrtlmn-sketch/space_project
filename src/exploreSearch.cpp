@@ -641,9 +641,32 @@ void Renderer::StepExploreTravel(std::vector<PhysicsObject>& physicsObjects,
   // The search names its own target; otherwise it is whatever is highlighted
   // (which, inside a galaxy and looking at its centre, is the galaxy itself).
   const bool pend = (travelPendObj >= 0 || travelPendCloud >= 0);
-  const int  wantObj   = pend ? travelPendObj   : exploreFocusObj;
-  const int  wantCloud = pend ? travelPendCloud : exploreFocusCloud;
+  int  wantObj   = pend ? travelPendObj   : exploreFocusObj;
+  int  wantCloud = pend ? travelPendCloud : exploreFocusCloud;
   travelPendObj = travelPendCloud = -1;
+  // The search's pick, while pinned, is where t / T / Enter go: not whatever
+  // happens to be under the middle of the view in front of it.
+  if (req != 0 && !pend && aimPinned) {
+    if (!aimIsGhost) { wantObj = aimObj; wantCloud = aimCloud; }
+    else if (req == 1) {                 // not loaded yet: the trip starts when it is
+      uniPin = aimGhost; uniPinActive = true; uniPinTravel = true; uniPinWait = 0;
+      wantObj = wantCloud = -1;
+    } else {                             // jump: it loads on arrival
+      const UniListed u = aimGhost;
+      uniPin = u; uniPinActive = true; uniPinTravel = false;
+      aimPinned = aimActive = false;
+      travelBackActive = exploreTravelActive = false;
+      PushTravelBack();
+      travelBackHintAt = ImGui::GetTime();
+      exploreLockObj = -1;
+      exploreGalaxyView = false;
+      float gr = u.radius * activeSizeExag();
+      if (u.kind == 1) gr *= 2.6f;
+      LocateCameraOn(u.origin, u.offset, std::max(gr, 1e-9f));
+      return;
+    }
+  }
+  if (req != 0 || backReq != 0) aimPinned = aimActive = false;
 
   dvec3 origin, offset; float effR = 0.0f;
   if (req != 0 && (wantObj >= 0 || wantCloud >= 0) &&
@@ -755,10 +778,91 @@ void Renderer::StepExploreTravel(std::vector<PhysicsObject>& physicsObjects,
   }
 }
 
+void Renderer::StartExploreAim(int obj, int cloud, const std::string& name, const UniListed* ghost) {
+  aimPinned = aimActive = true;
+  aimIsGhost = (ghost != nullptr);
+  if (ghost) { aimGhost = *ghost; uniPin = *ghost; uniPinActive = true; uniPinTravel = false; }   // have it loaded
+  aimObj = ghost ? -1 : obj; aimCloud = ghost ? -1 : cloud;
+  aimName = name;
+  aimT = 0.0; aimDur = 0.0;
+}
+
+// The turn toward the search's pick, and how long the pick stays pinned.
+void Renderer::StepExploreAim(std::vector<PhysicsObject>& physicsObjects,
+                              std::vector<std::unique_ptr<CloudObject>>& clouds) {
+  if (!aimPinned) { aimActive = false; return; }
+  auto drop = [&] { aimPinned = aimActive = false; };
+  if (!exploring() || exploreSearchOpen || landed || exploreTripActive()) { drop(); return; }
+  // An unloaded body that the pool has made since: it is an ordinary body now.
+  if (aimIsGhost) {
+    for (int i = 0; i < (int)physicsObjects.size(); ++i) {
+      const PhysicsObject& o = physicsObjects[(size_t)i];
+      if (o.isUniverseSlot() && o.uniActive && o.uniRecord == aimGhost.rec && o.uniGalaxy == aimGhost.gal && o.uniContent == aimGhost.key) {
+        aimIsGhost = false; aimObj = i; aimCloud = -1; aimName = o.name; break;
+      }
+    }
+  }
+  if (aimIsGhost) { aimOrigin = aimGhost.origin; aimOffset = aimGhost.offset; }
+  else {
+    // Still the same thing? A universe slot can be handed to another body.
+    const bool haveObj = aimObj >= 0 && aimObj < (int)physicsObjects.size();
+    const bool haveCloud = !haveObj && aimCloud >= 0 && aimCloud < (int)clouds.size() && clouds[(size_t)aimCloud];
+    if (!haveObj && !haveCloud) { drop(); return; }
+    const std::string& nm = haveObj ? physicsObjects[(size_t)aimObj].name : clouds[(size_t)aimCloud]->name;
+    float effR = 0.0f;
+    if ((nm.empty() ? std::string("Unnamed") : nm) != aimName || !ExploreTarget(physicsObjects, clouds, aimObj, aimCloud, aimOrigin, aimOffset, effR)) { drop(); return; }
+  }
+  const dvec3 rel = CameraRelative(aimOrigin, aimOffset);
+  const double rl = std::sqrt(rel.x * rel.x + rel.y * rel.y + rel.z * rel.z);
+  if (!(rl > 0.0)) { aimActive = false; return; }
+  const dvec3 d{ rel.x / rl, rel.y / rl, rel.z / rl };
+
+  if (!aimActive) {
+    // Pinned for as long as it is in the view: turn it out and it is let go.
+    const dvec3 f{ -(double)camMatrix[6], -(double)camMatrix[7], -(double)camMatrix[8] };
+    const double c = std::clamp(f.x * d.x + f.y * d.y + f.z * d.z, -1.0, 1.0);
+    if (std::acos(c) * 180.0 / M_PI > 0.5 * (double)zoom) drop();
+    return;
+  }
+  if (!exploreFlying()) { aimActive = false; return; }
+  // As on a trip, the turn has the view until it is done (a second at most).
+  if (aimDur <= 0.0) for (int i = 0; i < 9; ++i) aimFromRot[i] = gViewRotD[i];
+  // The SHORTEST turn: about the one axis square to where you look and where
+  // it is, by the angle between them. No yaw-then-pitch, no roll put right on
+  // the way, so the view never swings round the long way or circles.
+  const dvec3 f0{ -aimFromRot[6], -aimFromRot[7], -aimFromRot[8] };
+  dvec3 ax{ f0.y * d.z - f0.z * d.y, f0.z * d.x - f0.x * d.z, f0.x * d.y - f0.y * d.x };
+  const double sn = std::sqrt(ax.x * ax.x + ax.y * ax.y + ax.z * ax.z);
+  const double cs = f0.x * d.x + f0.y * d.y + f0.z * d.z;
+  double th = std::atan2(sn, cs);
+  if (sn > 1e-9) { ax.x /= sn; ax.y /= sn; ax.z /= sn; }
+  else { ax = dvec3{ aimFromRot[3], aimFromRot[4], aimFromRot[5] }; th = cs > 0.0 ? 0.0 : M_PI; }   // dead behind: round the view's own up
+  if (aimDur <= 0.0) aimDur = 0.35 + 0.75 * th / M_PI;        // a small turn is quick, a half turn about a second
+  aimT = std::min(aimT + (double)std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f) / aimDur, 1.0);
+  const double e = aimT * aimT * aimT * (aimT * (6.0 * aimT - 15.0) + 10.0);
+  const double a = th * e, ca = std::cos(a), sa = std::sin(a);
+  double m[9];
+  for (int r = 0; r < 3; ++r) {
+    const dvec3 v{ aimFromRot[r * 3], aimFromRot[r * 3 + 1], aimFromRot[r * 3 + 2] };
+    const double k = (ax.x * v.x + ax.y * v.y + ax.z * v.z) * (1.0 - ca);
+    m[r * 3]     = v.x * ca + (ax.y * v.z - ax.z * v.y) * sa + ax.x * k;
+    m[r * 3 + 1] = v.y * ca + (ax.z * v.x - ax.x * v.z) * sa + ax.y * k;
+    m[r * 3 + 2] = v.z * ca + (ax.x * v.y - ax.y * v.x) * sa + ax.z * k;
+  }
+  SetCameraMatrixD(m);
+  rtDirty = true;
+  if (aimT >= 1.0) { aimActive = false; invalidateZoomAnchor(); }
+}
+
 void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
                                  std::vector<std::unique_ptr<CloudObject>>& clouds) {
+  StepExploreAim(physicsObjects, clouds);
   mapFocusActive = false;
-  if (!exploreSearchOpen) return;
+  if (!exploreSearchOpen) {
+    // The pinned pick keeps the search's marker: on the maps and in the view.
+    if (aimPinned) { mapFocusActive = true; mapFocusName = aimName; mapFocusOrigin = aimOrigin; mapFocusOffset = aimOffset; }
+    return;
+  }
 
   // ── Build the list ──
   struct Entry { int obj; int cloud; int kind; double dist; int score; int depth; int ghost{-1}; };
@@ -906,6 +1010,7 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
   bool scrollToSel = false;
   bool travel = false;
   bool travelSlow = false;      // fly there instead of jumping
+  bool aim = false;             // Enter: turn the view to it, and pin it for t / T / Enter
   // Left and right step through All, Galaxies, Black holes... as up and down step through the list.
   if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) exploreFilter = std::min(exploreFilter + 1, 5);
   if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow))  exploreFilter = std::max(exploreFilter - 1, 0);
@@ -913,7 +1018,7 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
     if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) { sel = std::min(sel + 1, (int)list.size() - 1); scrollToSel = true; }
     if (ImGui::IsKeyPressed(ImGuiKey_UpArrow))   { sel = std::max(sel - 1, 0);                    scrollToSel = true; }
     if (sel >= 0 && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)))
-      travel = true;
+      aim = true;
   }
 
   // ── Window: one column in the space left of the maps. The list, and under
@@ -1168,7 +1273,7 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", paused ? tips[k] : "Pause the simulation (p) to travel.");
       }
     }
-    centreText(paused ? "Enter or double-click fast travels."
+    centreText(paused ? "Enter turns the view to it. Double-click fast travels."
                       : "Pause the simulation (p) to travel.", true);
   } else {
     centreText("Nothing selected.", true);
@@ -1194,7 +1299,11 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
     mapFocusName   = u.name;
     mapFocusOrigin = u.origin;
     mapFocusOffset = u.offset;
-    if (paused && travelSlow) {
+    if (aim) {
+      const UniListed pick = u;          // (closing the search may not keep the list)
+      StartExploreAim(-1, -1, pick.name, &pick);
+      CloseExploreSearch();
+    } else if (paused && travelSlow) {
       uniPin = u; uniPinActive = true; uniPinTravel = true; uniPinWait = 0;
       CloseExploreSearch();
     } else if (paused && travel) {
@@ -1229,8 +1338,11 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
       mapFocusOffset = dvec3{0.0, 0.0, 0.0};
     }
   }
-  if (!paused) travel = travelSlow = false;       // Enter and double-click too
-  if (travelSlow && sel >= 0) {
+  if (!paused) travel = travelSlow = false;       // double-click too
+  if (aim && sel >= 0) {
+    StartExploreAim(exploreSelObj, exploreSelCloud, mapFocusName, nullptr);
+    CloseExploreSearch();
+  } else if (travelSlow && sel >= 0) {
     // Hand the target to StepExploreTravel, which runs later this frame once
     // the search is closed and flight is back.
     travelPendObj   = exploreSelObj;

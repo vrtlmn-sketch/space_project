@@ -1189,6 +1189,14 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
       } else if (centre == g) centre = -1;
     }
   }
+  // The search's pick, while pinned, is the highlighted one whatever is in
+  // front of it or nearer the middle.
+  bool aimHint = aimPinned;
+  long long aimKey = -1;             // its label, if it has one: drawn larger
+  if (aimPinned && !aimIsGhost) {
+    const long long k = aimObj >= 0 ? (long long)aimObj : ((1LL << 40) | (long long)aimCloud);
+    for (size_t i = 0; i < cands.size(); ++i) if (cands[i].key == k) { centre = (int)i; aimHint = false; aimKey = k; break; }
+  }
   long long centreKey = (centre >= 0) ? cands[(size_t)centre].key : -1;
   const bool centreInside = (centre >= 0) && cands[(size_t)centre].inside;
   const double centreDist = (centre >= 0) ? cands[(size_t)centre].dist : -1.0;   // for the scale bar
@@ -1212,8 +1220,8 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
     std::snprintf(travelHintBuf, sizeof(travelHintBuf), "Travelling  -  Enter to arrive, steer to stop");
   else
     std::snprintf(travelHintBuf, sizeof(travelHintBuf), "%s%s%s",
-                  !canTravel ? "" : centreInside ? "Take in [click]   " : "Travel [click]   Fast travel [Enter]   ", "Info [i]",
-                  landHintObj >= 0 ? "   Land [click]   Fast land [Enter]" : "");
+                  !canTravel ? "" : centreInside ? "Take in [Enter]   " : "Travel [Enter]   Fast travel [T]   ", "Info [i]",
+                  landHintObj >= 0 ? "   Land [Enter]   Fast land [L]" : "");
   const char* travelHint = travelHintBuf;
   {
     const int infoReq = exploreInfoRequest;
@@ -1245,6 +1253,7 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
   auto nameSize = [&](const Cand& c) {
     float k = c.shrink;
     if (k < 1.0f) { auto st = gLabelState.find(c.key); if (st != gLabelState.end()) k += (1.0f - k) * st->second.focus; }
+    if (c.key == aimKey) return fs * 1.10f * std::max(k, 1.0f) * 1.6f;      // what the search found
     return fs * (0.88f + 0.22f * c.t) * k;
   };
   auto subSizeOf = [&](const Cand& c) {
@@ -1494,6 +1503,16 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
         const float ph = (float)std::fmod(now / 2.0, 1.0);          // one slow pulse every 2 s
         dl->AddCircle(ImVec2(sx, sy), 6.0f + 14.0f * ph, C(accent, (1.0f - ph) * 0.7f * A), 32, 1.5f);
         dl->AddCircle(ImVec2(sx, sy), 6.0f, C(accent, 0.9f * A), 24, 1.5f);
+        if (aimHint) {                 // it has no label of its own: its name, as large as a found label, and the hint
+          const float nsz = fs * 1.10f * 1.6f;
+          const ImVec2 ns = font->CalcTextSizeA(nsz, FLT_MAX, 0.0f, nm);
+          dl->AddText(font, nsz, ImVec2(std::floor(sx - ns.x * 0.5f), std::floor(sy - 26.0f - ns.y)), C(accent, 0.95f * A), nm);
+          if (exploreFlying() && paused) {
+            const char* t = "Travel [Enter]   Fast travel [T]";
+            const ImVec2 ts = ImGui::CalcTextSize(t);
+            dl->AddText(ImVec2(std::floor(sx - ts.x * 0.5f), std::floor(sy + 26.0f)), C(accent, 0.9f * A), t);
+          }
+        }
       }
     }
   }
