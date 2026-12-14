@@ -337,6 +337,7 @@ bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const
   landObj = idx; landed = true;
   landPos[0] = 0.0; landPos[2] = 0.0;
   landPos[1] = (double)gSite.Height(0.0, 0.0) + landEyeM;
+  landFlying = landFlyCheck = landAtTop = false;
   landYaw = 0.0f; landPitch = -0.04f;
   if (zoom < 20.0f || zoom > 90.0f) zoom = 60.0f;
   // The lowest ground within reach: the camera is kept above the planet's
@@ -430,6 +431,7 @@ void Renderer::RestoreLanding(std::vector<PhysicsObject>& physicsObjects, const 
   EulerDegToMat3d(o.renderedObject.rotationDeg, R);
   if (!LandOn(physicsObjects, m.obj, Mul(R, m.p0), true)) return;
   for (int i = 0; i < 3; ++i) { landPos[i] = m.pos[i]; landSavedTranslate[i] = m.savedTranslate[i]; }
+  landFlyCheck = true;
   landYaw = m.yaw; landPitch = m.pitch; zoom = m.zoom;
   std::memcpy(landSavedMatrix, m.savedMatrix, sizeof(landSavedMatrix));
   landSavedZoom = m.savedZoom;
@@ -912,12 +914,49 @@ void Renderer::StepLanding(std::vector<PhysicsObject>& physicsObjects) {
     if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) fwd  -= 1.0;
     if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) side += 1.0;
     if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) side -= 1.0;
-    double speed = 6.0;                                                   // a walk
-    if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS) speed = 36.0;
-    if (glfwGetKey(window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS) speed = 240.0;
+    const bool keyUp   = glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS;
+    const bool keyDown = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS;
+    const bool keyFast = glfwGetKey(window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS;
     const double cy = std::cos((double)landYaw), sy = std::sin((double)landYaw);
-    landPos[0] += (sy * fwd + cy * side) * speed * dt;
-    landPos[2] += (-cy * fwd + sy * side) * speed * dt;
+    const double feet0 = (double)gSite.Height(landPos[0], landPos[2]) + landEyeM;
+    // A landing put back from memory (the editor and back, a trip back):
+    // standing or flying, by where it was left.
+    if (landFlyCheck) { landFlyCheck = false; landFlying = landPos[1] > feet0 + 0.5; }
+    // Space lifts off. In the air the keys are the ones flight in space has:
+    // W and S go where you look, Space up, Shift down.
+    if (!landFlying && keyUp) landFlying = true;
+    landAtTop = false;
+    if (!landFlying) {
+      double speed = 6.0;                                                   // a walk
+      if (keyDown) speed = 36.0;
+      if (keyFast) speed = 240.0;
+      landPos[0] += (sy * fwd + cy * side) * speed * dt;
+      landPos[2] += (-cy * fwd + sy * side) * speed * dt;
+    } else {
+      // As in space, the speed goes by how far the nearest ground is: a walk
+      // just above it, kilometres a second from kilometres up.
+      const double h = std::max(landPos[1] - feet0, 0.0);
+      double speed = std::max(6.0, 0.5 * h);
+      if (keyFast) speed *= 6.0;
+      const double cp = std::cos((double)landPitch), sp = std::sin((double)landPitch);
+      const double vert = (keyUp ? 1.0 : 0.0) - (keyDown ? 1.0 : 0.0);
+      const double dy = (sp * fwd + vert) * speed * dt;
+      landPos[0] += (sy * cp * fwd + cy * side) * speed * dt;
+      landPos[2] += (-cy * cp * fwd + sy * side) * speed * dt;
+      landPos[1] += dy;
+      // The top: as high as the ground view alone still shows the whole
+      // picture (the height at which the way down has it fully in).
+      const double top = landDatumM + 0.003 * gSite.Inputs().radiusM;
+      if (landPos[1] > top) { landPos[1] = top; landAtTop = true; }
+      // The ground stops you. Coming down onto it is standing on it again;
+      // ground that only rises under a level flight is flown over.
+      const double feet = (double)gSite.Height(std::clamp(landPos[0], -gSite.WalkLimit(), gSite.WalkLimit()),
+                                               std::clamp(landPos[2], -gSite.WalkLimit(), gSite.WalkLimit())) + landEyeM;
+      if (landPos[1] <= feet) {
+        landPos[1] = feet;
+        if (dy < 0.0 && !keyUp) landFlying = false;
+      }
+    }
     const double lim = gSite.WalkLimit();
     landPos[0] = std::clamp(landPos[0], -lim, lim);
     landPos[2] = std::clamp(landPos[2], -lim, lim);
@@ -927,9 +966,12 @@ void Renderer::StepLanding(std::vector<PhysicsObject>& physicsObjects) {
     }
   }
   // Feet follow the ground; the eye eases to it so small bumps do not jolt.
+  // In the air the ground is only a floor.
   const double want = (double)gSite.Height(landPos[0], landPos[2]) + landEyeM;
-  const double k = landHeadless ? 1.0 : 1.0 - std::exp(-(double)dt * 14.0);
-  landPos[1] += (want - landPos[1]) * k;
+  if (!landFlying && !landFlyCheck) {
+    const double k = landHeadless ? 1.0 : 1.0 - std::exp(-(double)dt * 14.0);
+    landPos[1] += (want - landPos[1]) * k;
+  } else if (landPos[1] < want) landPos[1] = want;
 
   dvec3 up, east, south;
   LandingAxes(o, up, east, south);
@@ -1134,7 +1176,17 @@ void Renderer::DrawLandingHud() {
     }
   }
   // Standing on a body: the way back stays on screen.
-  if (landed && !landHeadless && exploreFlying()) { line("Info [i]   Leave [right click]", 1.0f); return; }
+  if (landed && !landHeadless && exploreFlying()) {
+    if (!landFlying) line("Info [i]   Leave [right click]   Fly [Space]", 1.0f);
+    else {
+      const double h = std::max(landPos[1] - ((double)gSite.Height(landPos[0], landPos[2]) + landEyeM), 0.0);
+      char b[160];
+      if (h >= 1000.0) std::snprintf(b, sizeof(b), "%s   Up [Space]   Down [Shift]   %.2f km above the ground", landAtTop ? "As high as the ground view goes  -  Leave [right click]" : "Info [i]   Leave [right click]", h / 1000.0);
+      else             std::snprintf(b, sizeof(b), "%s   Up [Space]   Down [Shift]   %.0f m above the ground", landAtTop ? "As high as the ground view goes  -  Leave [right click]" : "Info [i]   Leave [right click]", h);
+      line(b, 1.0f);
+    }
+    return;
+  }
   if (landMessageAt < 0.0) return;
   const double age = ImGui::GetTime() - landMessageAt;
   if (age > 4.0) return;

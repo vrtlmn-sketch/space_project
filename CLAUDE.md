@@ -3542,3 +3542,35 @@ Asked for by the user. Built and read through, not run.
   north, azimuth grows to the LEFT. Pre-existing and not touched: un-mirroring
   the globe is a look change to every planet and must also flip the landing
   frame. If it is ever fixed, these two readouts need no change.
+
+## Flying in the ground view (2026-12-14)
+
+Asked for by the user ("fly when landed... up and down too. I can't go
+through the surface"). Built and read through, not run.
+
+`StepLanding` (landingMode.cpp) has two states, `landFlying` off or on:
+
+- **Standing** is what it was: W A S D along level ground, the eye eased to
+  the ground's height, Shift runs, Ctrl runs faster.
+- **Space lifts off.** In the air the keys are the ones flight in space has:
+  W and S go where you look (tilt included), A and D sideways, Space up,
+  Shift down, Ctrl six times as fast. Speed is `max(6 m/s, half the height
+  above the ground a second)`, the same idea as the scene scale in space.
+- **The ground is a floor** (`Height` + eye height, at the place you are
+  over). Coming DOWN onto it (Shift, or flying forward while looking down)
+  is standing again. Ground that only rises under a level flight is flown
+  over and does not put you down: that would make a low flight turn into a
+  walk on every hill.
+- **The top is 0.3% of the body's radius above its sphere** (19 km on the
+  Earth, 5 km on the Moon, tens of metres on a small moon): the height at
+  which the way down has the ground view fully in (`kLo` in
+  `UpdateLandApproach`). Above it the ground view alone is not the whole
+  picture, and showing more needs the globe blended in, which only the
+  flights down and up do. Not built: carrying on up into space from there.
+- Sideways the walk limit still holds (65 km on the Earth).
+- A landing put back from memory (`RestoreLanding`) works out which state it
+  was in from its height (`landFlyCheck`); a new landing stands.
+- Leaving from the air starts the flight up from where you are.
+- Known and left: rocks and trees are scattered again whenever the camera
+  has moved 1.5 m, so fast flight does that every frame (as a Ctrl run
+  already did). Trees and rocks are flown through.

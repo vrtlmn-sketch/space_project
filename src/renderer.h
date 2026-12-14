@@ -1319,6 +1319,9 @@ public:
   dvec3  landMark[49];
   void   StepLandDescent(std::vector<PhysicsObject>& physicsObjects);
   double landPos[3]{0.0, 0.0, 0.0};   // on the site: east, up, south, metres
+  bool   landFlying{false};           // off the ground: Space lifts off, and coming down onto the ground walks again
+  bool   landFlyCheck{false};         // a landing put back from memory: work out which of the two it was
+  bool   landAtTop{false};            // held at the top of what the ground view can show
   float  landYaw{0.0f}, landPitch{0.0f};
   double landDatumM{0.0};
   double landEyeM{1.7};            // eye height above the ground, metres
