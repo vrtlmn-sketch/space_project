@@ -94,8 +94,8 @@ extern float  gLensSizeRefRel[3], gLensSizeRefFy, gLensSizeRefH;   // shadow (ph
 // behave the same in a flat galaxy, a spherical one, two colliding ones, or
 // empty space.
 extern int    gLfCount;          // resolvable holes; 0 = the map is skipped entirely
-extern double gTurnSlip;
-extern long   gTurnSlipFrame;
+extern bool   gSoftDustFresh;   // dust is drawn whole every frame, never in turns
+extern double gSoftDustMs;      // its part of gSoftMs
 extern int    gSoftTurns;        // soft layers in turns: how many frames a cloud's glow and dust are spread over (1 = all every frame)
 extern long   gSoftTurnFrame;    // counts frames for it
 extern double gLfNearestAll;     // distance to the nearest hole worth bending for, in view or not (0 = none)

@@ -13,6 +13,9 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <atomic>
+#include <thread>
+#include <chrono>
 #include <map>
 
 #include <stb_image.h>
@@ -2732,12 +2735,56 @@ static GLuint packTextureArray(const std::vector<GLuint>& sources, int LW, int L
 //  - half resolution while the mouse is held (dragging a slider), full on release
 //  - a generated universe body waits until it is more than a dot on screen
 //  - a small body whose mesh was reset to a sphere (size change) is rebuilt
+// The GPU's own clock, against its highest (amdgpu: pp_dpm_sclk). A GPU with
+// room to spare slows its clock until it is busy most of the time, so the
+// time it takes over a frame says nothing of how much more it could do, and
+// a frame can come out long with the clock a quarter of the way up. Read on
+// a thread of its own (a read is a third of a millisecond), only while the
+// camera moves. 1 when it cannot be read: everything then goes by the times
+// alone, as before. GPU_CLOCK=0 = not read.
+namespace {
+struct GpuClock {
+  std::atomic<float>     ratio{1.0f};
+  std::atomic<long long> liveMs{0};
+  std::atomic<bool>      started{false};
+  static long long nowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+  void touch() {
+    liveMs.store(nowMs());
+    if (started.exchange(true)) return;
+    std::thread([this] {
+      std::string path;
+      for (int c = 0; c < 4 && path.empty(); ++c) {
+        const std::string p = "/sys/class/drm/card" + std::to_string(c) + "/device/pp_dpm_sclk";
+        if (std::ifstream(p).good()) path = p;
+      }
+      if (path.empty()) return;
+      float ema = 1.0f;
+      for (;;) {
+        if (nowMs() - liveMs.load() > 500) { std::this_thread::sleep_for(std::chrono::milliseconds(200)); continue; }
+        std::ifstream f(path);
+        std::string line;
+        float cur = 0.0f, mx = 0.0f;
+        while (std::getline(f, line)) {
+          const size_t c = line.find(':');
+          if (c == std::string::npos) continue;
+          const float v = (float)std::atof(line.c_str() + c + 1);
+          mx = std::max(mx, v);
+          if (line.find('*') != std::string::npos) cur = v;
+        }
+        if (mx > 0.0f && cur > 0.0f) { ema += 0.35f * (cur / mx - ema); ratio.store(ema); }
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+      }
+    }).detach();
+  }
+};
+GpuClock gGpuClock;
+}
+
 void Renderer::NoteCameraMotion() {
   static const bool on = []{ const char* e = std::getenv("BAKE_TURNS"); return !e || std::atoi(e) != 0; }();
   double p[3];
   for (int i = 0; i < 3; ++i) p[i] = gCamAnchor[i] - (double)cameraTranslate[i];
   bool moved = (zoom != camWasZoom);
-  const double camStep = std::sqrt((p[0] - camWasPos[0]) * (p[0] - camWasPos[0]) + (p[1] - camWasPos[1]) * (p[1] - camWasPos[1]) + (p[2] - camWasPos[2]) * (p[2] - camWasPos[2]));
   for (int i = 0; i < 3; ++i) moved = moved || p[i] != camWasPos[i];
   for (int i = 0; i < 9; ++i) moved = moved || camMatrix[i] != camWasRot[i];
   for (int i = 0; i < 3; ++i) camWasPos[i] = p[i];
@@ -2769,6 +2816,12 @@ void Renderer::NoteCameraMotion() {
     static unsigned seen = 0;
     static int      wait = 0;
     const float floorK = std::clamp(minEnv > 0.0f ? minEnv : softMotionMin, 0.3f, 1.0f);
+    // Dust is drawn whole every frame, so more turns do not make it cheaper.
+    // Where every turn is in use and the frame is still long (by a black
+    // hole, deep in a disc), the layers go under Motion Detail, to no less
+    // than two thirds of it: softer while the camera moves, and in the right place.
+    // Not with Motion Detail at 1, which asks for full size always.
+    const float hardK = (floorK >= 0.999f) ? 1.0f : std::max(0.3f, 0.67f * floorK);
     if (floorK >= 0.999f) share = shown = 1.0f;
     float target = tgtEnv;
     if (target <= 0.0f) {
@@ -2800,23 +2853,52 @@ void Renderer::NoteCameraMotion() {
     // What the soft layers themselves cost the GPU is measured (gSoftMs,
     // renderedObject.cpp), so each change is worked out, not felt for: their
     // cost goes as the square of the share and as one over the turns.
-    static int overRun = 0, noDown = 0;
-    if (!wasLive && live) wait = std::max(wait, 3);          // the cost read is of frames before the move
+    // The size is held STEADY. It used to climb until a frame was long, fall
+    // a fifth, and climb again, about once a second, and every change of
+    // size shows: the galaxy's middle is a few percent brighter in a smaller
+    // picture, the exposure follows it, and the whole screen flickered; and
+    // the dust's fine edges are drawn or left out by the size of a pixel, so
+    // they came and went. Now the size that held is remembered (ceilS) and
+    // the next one up is tried only now and then: after holdLen frames, a
+    // little further each time it holds, and twice as long after each time
+    // it does not. One long frame alone changes nothing.
+    static float ceilS = 1.0f, undoS = 1.0f;
+    static int   ceilHold = 0, ceilWins = 0, holdLen = 45, sinceUp = 100000, turnBack = 300;
+    static float upWas[4] = {1.0f, 1.0f, 1.0f, 1.0f};        // the last steps up: the size before each, and when
+    static unsigned upAt[4] = {0, 0, 0, 0};
+    static int   upN = 0;
+    static int overRun = 0, noDown = 0, sinceDown = 100000;
+    if (sinceDown < 100000) ++sinceDown;
+    if (sinceUp < 100000) ++sinceUp;
+    if (!wasLive && live) { wait = std::max(wait, 3); holdLen = 45; }   // the cost read is of frames before the move
     wasLive = live;
     if (noDown > 0) --noDown;
+    // (A frame the CPU alone made long, a galaxy made real or a picture
+    // baked, is not the soft layers' to make good: it used to send them to
+    // their smallest and most turns for the seconds it takes to climb back.)
+    const bool cpuHitch = gFrameCpuMs > (double)target && gFrameCpuMs > gFrameGpuMs + 2.0;
+    static const bool clockOn = []{ const char* e = std::getenv("GPU_CLOCK"); return !e || std::atoi(e) != 0; }();
+    if (clockOn && softOn && live) gGpuClock.touch();
+    const float clk  = clockOn ? std::clamp(gGpuClock.ratio.load(), 0.1f, 1.0f) : 1.0f;
+    const float clkK = std::pow(clk, 0.85f);                 // what the GPU's time would be with its clock all the way up, against what it is
+    const bool  lazy = clk < 0.9f;                           // the clock is held back: a long frame is not for want of room
+    if (softOn && live && gFrameGpuSerial != seen && cpuHitch) seen = gFrameGpuSerial;
     if (softOn && live && gFrameGpuSerial != seen && --wait <= 0) {
       seen = gFrameGpuSerial;
       const float cost = (float)std::max(gFrameGpuMs, gFrameCpuMs);
       const float goal = target * 0.95f;
       const float S = std::min((float)gSoftMs, cost);
+      // Dust is drawn whole every frame (renderedObject.cpp, lowIsDust): its
+      // part of the cost goes with the share alone, the rest also with the turns.
+      const float Sd = gSoftDustFresh ? std::clamp((float)gSoftDustMs, 0.0f, S) : 0.0f, Sl = S - Sd;
       const int   N   = turns;
-      const float fl2 = floorK * floorK, s2 = share * share;
+      const float s2 = share * share;
       // (Nor while the sky picture stands in for them, as it does through a
       // turn: its frames are cheap and say nothing of what drawing costs. The
       // share crept up to full on them and the first frames after were long.)
       const bool tilesUp = sky.shownAt + 4 >= aeFrameCounter || sky.restAt + 4 >= aeFrameCounter;   // (or a frame of rest)
       if (S < 0.3f || tilesUp) overRun = 0;                  // no soft layers were drawn small: nothing here changes the frame
-      else if (cost > target * 1.03f) {
+      else if (cost > target * 1.03f && !lazy) {
         // What the soft layers may cost. Never under two milliseconds: a
         // frame that is long for some other reason is not theirs to make good.
         // (A GPU that cannot keep up reads as just over the display's own
@@ -2826,73 +2908,101 @@ void Renderer::NoteCameraMotion() {
         const float B    = std::max(S - (cost - goal) * (1.0f + 0.5f * (float)std::min(overRun, 2)), 2.0f);
         const bool  sure = overRun >= 1;                     // the second read over in a row: not one long frame
         ++overRun;
-        float want2 = s2 * std::min(B / S, 1.0f);
-        if (!sure) want2 = std::max(want2, 0.64f * s2);
-        if (want2 >= fl2) { share = std::sqrt(want2); wait = 3; }
-        else {
-          const bool wasFloor = share <= floorK * 1.001f;
-          share = floorK;
-          wait  = 3;
-          if (turnsMax > 1 && (sure || wasFloor)) {
-            const float atFloor = S * fl2 / s2;              // at the floor, these turns
-            int n2 = (int)std::ceil((float)N * atFloor / B - 0.15f);
-            if (!sure) n2 = std::min(n2, N + 1);
-            n2 = std::clamp(n2, N, turnsMax);
-            if (n2 != N) { turns = n2; wait = 8; noDown = 240; }   // (a new run starts with one whole frame: let it pass)
-          }
+        if (!sure && cost < target * 1.3f) {
+          wait = 1;                                          // one long frame: see whether the next is too
+        } else if (sinceUp < 50 && share > undoS) {
+          // A step up was one too many: back to the size before it (before
+          // the first of them, when several were taken in the last third of
+          // a second), and not past it again for twice as long as last time.
+          float back = undoS;
+          for (int i = 0; i < upN; ++i) if (gSoftTurnFrame - upAt[i] <= 24u) back = std::min(back, upWas[i]);
+          share = back; ceilS = back; ceilWins = 0; upN = 0;
+          holdLen = std::min(holdLen * 2, 1200); ceilHold = holdLen;
+          sinceUp = 100000; overRun = 0; wait = 4;
+        } else if (sinceDown < 50 && N < turnsMax) {
+          // The turn given back was one too few: taken again, and not given
+          // back for twice as long as last time.
+          turns = N + 1; turnBack = std::min(turnBack * 2, 1200); noDown = turnBack;
+          sinceDown = 100000; overRun = 0; wait = 8;
+        } else {
+        // Turns first, up to four. A kept share laid where it belongs is
+        // hard to tell from one drawn this frame: against every sprite drawn
+        // every frame at the same size, no pixel swings over 4 levels at two
+        // turns and a hundred or so at six, where any smaller size differs
+        // in thousands. Past four turns, laying the kept pictures costs what
+        // the sprites save. Then the size, down to Motion Detail; then the
+        // last turns.
+        const int turnSoft = std::min(4, turnsMax);
+        int n2 = N;
+        if (N < turnSoft && Sl > 0.2f) {
+          n2 = (B - Sd > 0.2f) ? (int)std::ceil((float)N * Sl / (B - Sd) - 0.15f) : turnSoft;
+          n2 = std::clamp(n2, N + 1, turnSoft);
+        } else if (share <= floorK * 1.001f && N < turnsMax) n2 = N + 1;
+        if (n2 == N) {
+          const float lowB = (N >= turnsMax && gSoftDustFresh) ? hardK : floorK;
+          const float want2 = std::max(s2 * std::min(B / std::max(S, 1e-3f), 1.0f), 0.56f * s2);   // (the GPU's times overstate how far over it is: no fall of more than a quarter at once)
+          share = std::sqrt(std::max(want2, lowB * lowB));
+          ceilS = share; ceilHold = holdLen; ceilWins = 0;
+        } else { ceilS = 1.0f; ceilHold = 0; ceilWins = 0; }   // more turns: what fits is not known any more
+        sinceUp = 100000;
+        wait  = 3;
+        if (n2 != N) {                                       // (a new run starts with one whole frame: let it pass)
+          turns = n2; wait = 8;
+          noDown = (sinceDown < 150) ? 600 : 240;            // a turn given back too soon: not again for a while
+        }
         }
       } else {
         overRun = 0;
-        if (cost < target * 0.86f) {
+        // (Under 0.955 of the frame, not 0.86: a GPU with room to spare slows
+        // its own clock until it is busy about 0.85 to 0.9 of the time, so its
+        // frame time reads 13 to 14.3 ms whatever the work, and "clearly
+        // under" was a coin toss. The climb back from one long frame took ten
+        // seconds of small, hopping dust.)
+        // With the clock held back, the room there is can be worked out:
+        // the frame as it would be with the clock all the way up (costN),
+        // and the size that brings that to 0.85 of what a frame has.
+        const float costN = std::max((float)gFrameGpuMs * clkK, (float)gFrameCpuMs);
+        const float SN = S * clkK;
+        // (At the size that held, the wait for the next try runs whatever the
+        // times say: they sit just under a frame at any load, and waiting for
+        // them to read low left the size small for minutes.)
+        if ((lazy ? costN < goal * 0.82f : cost < target * 0.955f) || (share < 0.999f && share >= ceilS * 0.999f)) {
           const float H = 0.9f * (goal - cost);
-          // One turn fewer, at the floor if need be: taken when it fits with
-          // room to spare, and not soon after the turns went up (each change
-          // of turns starts with a whole frame).
-          const float H2 = 0.88f * target - cost - 1.0f;     // (less what putting the run together again costs, once)
-          if (N > 1 && noDown == 0 && S * (fl2 / s2 * (float)N / (float)(N - 1) - 1.0f) < H2) {
-            const float fit2 = s2 * (S + H2) / S * (float)(N - 1) / (float)N;
-            share = std::sqrt(std::clamp(fit2, fl2, 1.0f));
-            turns = N - 1; wait = 8; noDown = 60;
-          } else if (share < 1.0f) {
-            share *= std::clamp(std::sqrt(1.0f + 0.5f * H / std::max(S, 0.5f)), 1.01f, 1.06f);
-            wait = 2;
+          if (share < 0.999f) {
+            float up = lazy ? share * std::min(std::sqrt(1.0f + (0.85f * goal - costN) / std::max(SN, 0.5f)), 1.25f)
+                            : share * std::clamp(std::sqrt(1.0f + 0.5f * H / std::max(S, 0.5f)), 1.02f, 1.06f);
+            if (share >= ceilS * 0.999f) {
+              // at the size that held: the next one up after a while
+              if (ceilHold > 0) { ceilHold -= 2; up = share; }
+              else {
+                static const float stepUp[3] = {0.06f, 0.08f, 0.10f};
+                ceilS = lazy ? std::min(1.0f, up) : std::min(1.0f, share * (1.0f + stepUp[std::min(ceilWins, 2)]));
+                up = ceilS; ++ceilWins;
+                ceilHold = 12; holdLen = std::max(45, holdLen / 2);   // (the last one held: the next soon)
+              }
+            } else up = std::min(up, ceilS);
+            if (up > share * 1.0001f) {
+              undoS = share; sinceUp = 0;
+              if (upN == 4) { for (int i = 0; i < 3; ++i) { upWas[i] = upWas[i + 1]; upAt[i] = upAt[i + 1]; } upN = 3; }
+              upWas[upN] = share; upAt[upN] = gSoftTurnFrame; ++upN;
+              share = std::min(1.0f, up);
+            }
+            wait = lazy ? 6 : 2;
+          } else if (N > 1 && noDown == 0) {
+            // At full size: one turn fewer is tried (what it costs cannot
+            // be read off the GPU's times), and taken again if it is too much.
+            turns = N - 1; wait = 8; noDown = 90; sinceDown = 0; ceilS = 1.0f;
           }
         }
       }
-      share = std::clamp(share, floorK, 1.0f);
+      share = std::clamp(share, (turns >= turnsMax && gSoftDustFresh) ? hardK : floorK, 1.0f);
     }
-    share = std::clamp(share, floorK, 1.0f);
+    share = std::clamp(share, (turns >= turnsMax && gSoftDustFresh) ? hardK : floorK, 1.0f);
     if (std::fabs(share / shown - 1.0f) > 0.05f || share == floorK || share == 1.0f) shown = share;   // not a new size every frame: the picture's grid would crawl
-    // A kept share is turned to the new view exactly, and shifted for the
-    // camera's movement as if the cloud sat at one distance (renderedObject.cpp,
-    // turnDepths). What is not at that distance is left behind by a little more
-    // each frame the share is kept, then jumps when the share is drawn again:
-    // dust that trails the stars and snaps back. So the number of turns is
-    // held to what keeps that under TURN_ERR pixels of a 1080 line view
-    // (default 2, 0 = no limit), and the layers are drawn smaller instead, as
-    // far under Motion Detail as the turns given up pay for: what moves fast
-    // across the view does not show the detail. Turning costs no turns.
-    int   tOut = turnsForce > 0 ? turnsForce : turns;
-    float sOut = shown;
-    {
-      static const float errPx = []{ const char* e = std::getenv("TURN_ERR"); return e ? (float)std::atof(e) : 2.0f; }();
-      static double held = 0.0;
-      static int    cap = 6, upFor = 0;
-      const double now = (gTurnSlipFrame + 3 >= gSoftTurnFrame) ? gTurnSlip * camStep * 1080.0 : 0.0;
-      held = std::max(now, held * 0.85);
-      const int want = (errPx <= 0.0f || held <= 1e-9) ? 6 : (int)std::clamp(1.0 + std::floor((double)errPx / held), 1.0, 6.0);
-      if (want <= cap) { cap = want; upFor = 0; }
-      else if (++upFor >= 12) { cap = want; upFor = 0; }       // (not a turn more for one slow frame: each change begins a run)
-      if (errPx > 0.0f && floorK < 0.999f && cap < tOut) {
-        sOut = std::clamp(shown * std::sqrt((float)cap / (float)tOut), std::max(0.18f, 0.45f * floorK), 1.0f);
-        tOut = cap;
-      }
-      softSlipPx = (float)held;
-    }
-    softScaleNow = (softOn && (live || hold)) ? sOut : 1.0f;
-    softTurnsNow = (softOn && (live || hold)) ? tOut : 1;
+    softScaleNow = (softOn && (live || hold)) ? shown : 1.0f;
+    softTurnsNow = (softOn && (live || hold)) ? (turnsForce > 0 ? turnsForce : turns) : 1;
     { static const bool dbg = std::getenv("SOFT_DBG") != nullptr; static float was = -1.0f; static long n = 0; ++n;
-      static int wasT = 0; if (dbg && (softScaleNow != was || softTurnsNow != wasT)) { std::fprintf(stderr, "[soft] frame %ld share %.3f turns %d (gpu %.1f cpu %.1f soft %.1f target %.1f, off %.2f px a frame)\n", n, softScaleNow, softTurnsNow, gFrameGpuMs, gFrameCpuMs, gSoftMs, target, softSlipPx); was = softScaleNow; wasT = softTurnsNow; } }
+      static int wasT = 0; if (dbg && (softScaleNow != was || softTurnsNow != wasT)) { std::fprintf(stderr, "[soft] frame %ld share %.3f turns %d (clock %.2f gpu %.1f cpu %.1f soft %.1f, dust %.1f of it, target %.1f)\n", n, softScaleNow, softTurnsNow, gGpuClock.ratio.load(), gFrameGpuMs, gFrameCpuMs, gSoftMs, gSoftDustMs, target); was = softScaleNow; wasT = softTurnsNow; } }
   }
 }
 

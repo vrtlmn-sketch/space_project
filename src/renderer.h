@@ -398,7 +398,6 @@ public:
   float  softTargetMs{15.5f};       // the frame time the controller aims for
   int    softTurnsNow{1};           // this frame: how many frames the soft cloud layers are spread over (NoteCameraMotion)
   float  softScaleNow{1.0f};        // this frame's share of full size for the soft cloud layers (NoteCameraMotion)
-  float softSlipPx{0.0f};
   int    sceneLiveHold{0};          // frames left in which the picture counts as changing because a simulating cloud took a step
   void   NoteSceneStepped() { sceneLiveHold = 45; }
   // Works out the black hole lens for the camera as it stands (main.cpp sets it each frame).

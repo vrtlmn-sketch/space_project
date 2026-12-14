@@ -2905,21 +2905,68 @@ pixel (blackhole) of the pictures before.
 
 **While the camera moves** (`Renderer::NoteCameraMotion`):
 
-- The soft layers are drawn at a share of their size, chosen from the measured
-  cost of the last frames to keep the frame inside the display's refresh. The
-  floor is a setting: Quality & Speed -> **Motion Detail** (`softMotionMin`,
-  0.45, saved in projects; 1 = always full size). The moment the camera is
-  still everything is full size again. `SOFT_MOTION=0` = off, `SOFT_MIN`,
-  `SOFT_TARGET_MS`, `SOFT_DBG=1` prints every change.
-- When the floor still costs more than a frame has, the layers are drawn **in
-  turns** (renderedObject.cpp, "Soft layers in turns"): each frame draws one
-  share of the sprites and keeps the picture, the other shares are the last
-  frames' pictures turned to this frame's view. Up to 6 turns (`SOFT_TURNS`,
-  1 = never; `SOFT_TURNS_FORCE`). Star points are never in turns. A change in
-  the number of turns puts the old turns together as the new run's first
-  picture (`TURN_REGROUP`); each share has its own index list, dealt at random
+- **Turns first, size last.** The layers are drawn **in turns**
+  (renderedObject.cpp, "Soft layers in turns"): each frame draws one share of
+  the sprites and keeps the picture, the other shares are the last frames'
+  pictures laid where they belong in this frame's view. Up to 4 turns are
+  taken before anything is drawn smaller (`SOFT_TURNS`, 1 = never;
+  `SOFT_TURNS_FORCE`); then the size, a share of full, down to Quality &
+  Speed -> **Motion Detail** (`softMotionMin`, 0.45, saved in projects; 1 =
+  always full size); then turns 5 and 6. Past four turns, laying the kept
+  pictures costs what the sprites save (three full-screen steps, each reading
+  every kept picture). The moment the camera is still everything is full size
+  again. `SOFT_MOTION=0` = off, `SOFT_MIN`, `SOFT_TARGET_MS`, `SOFT_DBG=1`
+  prints every change. Star points are never in turns. A change in the number
+  of turns puts the old turns together as the new run's first picture
+  (`TURN_REGROUP`); each share has its own index list, dealt at random
   (`TURN_INDEX`: the black hole scene's particles repeat every five, and every
   fifth in one share made one frame in five 4 ms longer).
+- **Why that order, measured (2026-12-14).** Twelve consecutive frames of a
+  flight, each against the same frame with every sprite drawn every frame at
+  full size (the one gain that best fits the frame is taken out, then the
+  pixels whose difference swings over 4 levels across the twelve are counted).
+  Full size in 2 turns, dust included: 0 px. 3 turns: 1 to 6. 6 turns: 17 to
+  165. Dust drawn fresh at 0.66 of the size: 2 800 to 4 400. At 0.56: 6 100.
+  The user saw no jitter with everything drawn live at full size, and jitter
+  in every build that drew smaller. A build that kept dust out of the turns
+  and paid for it in size (0.3 to 0.6 of full) was worse, and the user said
+  "still the same". **The measure counts any size but full as different**
+  (0.85 gives 2 800): the full-size picture has its own grid, shared by
+  anything else at that size, so it says how far from the full-size picture a
+  frame is, not how much it shimmers in itself.
+- **The size is held steady.** It used to climb until a frame was long, fall
+  a fifth and climb again, about once a second, and every change of size
+  shows: the whole picture's brightness goes with the size (below), so the
+  screen flickered. Now (`ceilS`, `holdLen` in `NoteCameraMotion`): one long
+  frame alone changes nothing (two reads in a row do); a step up that is
+  followed by a long frame within 50 frames is taken back, and not tried
+  again for twice as long as the last time (45 frames, to 1200); a step that
+  holds is followed by the next after 12. No fall is more than a quarter at
+  once. A turn is given back by trying (at full size, every 90 frames) and
+  taken again if it was too much.
+- **The picture's brightness depends on the size of the GLOW picture**, and
+  this is not fixed. Stills at a fixed exposure: the glow and gas picture at
+  a third of its size makes the brightest 1% of the frame 9.4% brighter (6.2%
+  with the bulge drawn straight, `BULGE_PYR=0`); the dust picture at a third
+  changes 0.3%. Auto exposure meters the brightest region, so a moving frame
+  at a third of the size came out 5% darker overall. Not the cause: lobes
+  under a pixel wide (dimming them by the area changed nothing).
+- **The GPU's times cannot show room to spare.** radeonsi slows the GPU's
+  clock (`pp_dpm_sclk`, 200 to 1800 MHz) until it is busy most of the time,
+  so a frame reads 13 to 14.3 ms at a third of the load as at all of it, and
+  a frame can come out LONG with the clock part way up. Acting on those long
+  frames by drawing smaller made the GPU slower still, and the size sank to
+  its floor and stayed. `GpuClock` (renderer.cpp) reads the clock on a thread
+  of its own while the camera moves (a read is a third of a millisecond); a
+  long frame counts only with the clock over 0.9 of its highest.
+  `GPU_CLOCK=0` = not read; where the file is missing everything goes by the
+  times alone.
+- Tried and taken out the same day, each measured as no help: a least width
+  for dust puffs in the small picture, a wider lobe in the glow pyramid while
+  moving, softening the step of a lane's edge by the pixel it crosses,
+  enlarging the small dust picture by blending depth and not darkness, and a
+  dust picture kept larger than the glow's (the glow at 0.3 is what darkened
+  the frame 12 to 15%, see above).
 - After a stop the moving picture is kept until the sky picture's tiles take
   over (`SOFT_HOLD`).
 - **A kept share is shifted for how far the camera has moved since it was
@@ -2936,20 +2983,38 @@ pixel (blackhole) of the pictures before.
   sideways pan from inside the Milky Way's reach, against the layers drawn
   whole every frame: the shift halves the difference, and the distance is
   about the best one (half of it was as bad as no shift).
-- **One distance is not enough from inside a galaxy, so the turns follow how
-  fast things slide.** Near dust crosses the view several times faster than
-  far dust, and a kept picture moves at one speed: the user still saw dust
-  jitter on every pan (and none while turning, which is exact).
-  `turnDepths` also works out how much of the cloud is NOT at the one
-  distance (mean |1/d - 1/D|, `gTurnSlip`), and `NoteCameraMotion` holds the
-  turns to what keeps the left-behind part under `TURN_ERR` pixels of a 1080
-  line view (default 2, 0 = no limit): six turns under 0.4 px a frame, one
-  over 2. The layers are drawn smaller for the turns given up (share x
-  sqrt(turns kept / turns wanted), no lower than 0.45 x Motion Detail and
-  0.18), so a fast pan is soft and exact and not sharp and jittering. Fewer
-  turns at once, more only after 12 frames. Not with Motion Detail at 1.
-  `SOFT_DBG=1` prints the pixels a frame; `TURN_DBG=1` the distances.
-  NOT RUN when written: the user asked to look themselves.
+- **Dust can be kept out of the turns** (`TURN_DUST=0`; `gSoftDustFresh`,
+  `lowIsDust` in renderCloud): every puff drawn every frame, only glow and
+  gas spread over the turns. It was the default for a day and is off again:
+  it costs the dust's whole fill every frame, which the size then pays for,
+  and the smaller size shows far more than a kept share does (see the
+  measurements above). With it on, the lay shader takes dust from this
+  frame's picture only (`uDustAll`), the controller is told the dust's part
+  of the cost (`gSoftDustMs`), and with every turn in use the share may go
+  under Motion Detail (to two thirds of it, no less than 0.3).
+- Putting a run together again, the newest picture is the last frame's and is
+  moved like the older ones (`uShift0`).
+- **Tried and taken out: holding the turns to how fast things slide**
+  (`TURN_ERR`), with the share cut to pay for the turns given up. Every
+  change of turns began a run and changed the layers' size, the limit moved
+  with the mouse, and the user saw the whole screen flicker.
+- **On battery the GPU is slower and the controller keeps more turns**: the
+  user's first reports of jitter were unplugged. Ask before timing.
+- **Film grain hides everything when comparing frames in time.** The setting
+  is `"ppGrain"` in the project; set it to 0 in a copy.
+- **The distance is measured by PART OF THE VIEW** (`TURN_MAP=0` = the one
+  distance). `turnDepths` bins up to 16 384 of the cloud's particles into a
+  32 x 18 grid over the view (mean 1/d per cell, for glow and for dust,
+  smoothed, leaning on the one distance where a cell has few), and the lay
+  shader reads it (`uNear`, unit 34) to scale each kept share's shift. The
+  near and far sides of a disc, and the top and bottom of the sky from inside
+  one, then move at their own speeds. Same fast pan, six turns forced, against
+  everything drawn whole: pixels over 8 levels apart 240 000 with no shift,
+  53 000 with one distance, 8 000 with the map (5 000 is what drawing the
+  layers smaller costs on its own). Nothing on the GPU but one 32 x 18
+  texture.
+- What the dust costs is in SMALL puffs: 82% of its pixels are in puffs under
+  64 px wide, so a pyramid by size (as the glow has) would save little.
 - `CAM_FLY_VIEW=1` makes `CAM_FLY`'s x,y,z the view's right, up and forward.
 - The simulation gets a smaller share of a moving frame (`SIM_BUDGET_MOVE`,
   5 ms).
