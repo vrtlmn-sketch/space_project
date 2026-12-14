@@ -8,6 +8,12 @@
 // the reflected ray.
 in vec2 vUV;
 layout (location = 0) out vec4 FragColor;
+layout (location = 2) out vec4 FragOk;      // the half-size pass only: r = the sky here was worked out, g = the cloud in front was
+// The half-size pass a part at a time (landSkyKeepFrag): xy = which texel of
+// each block of four this frame works out, z = 1 while it does. The target is
+// then a quarter the size, one texel to a block.
+uniform vec4  uKeep;
+uniform vec2  uKeepSize;      // the half-size picture's size
 layout (location = 1) out vec4 FragFront;   // the half-size pass only: cloud between the eye and the ground (what it adds, what it hides)
 
 uniform sampler2D uColor;       // ground radiance, a = 1 ground, 2 open water (rgb = the water's own colour)
@@ -589,6 +595,61 @@ vec4 sky(float a0, vec3 rd, float dither, int NV, int NC) {
 }
 
 // ── Water ──
+// The sky by direction, for the sea to mirror: its upper half laid out as a
+// square (pass 5 fills it, a part a frame). Every pixel of water used to march
+// the air and the clouds twice over for what it mirrors.
+uniform sampler2D uDome;
+uniform float uDomeOn;
+uniform float uFastW;         // 1 = the wave trains' fixed numbers are read from the table below
+vec4 skyDome(vec3 d) {
+  d.y = max(d.y, 0.0);
+  vec3 n = d / (abs(d.x) + abs(d.y) + abs(d.z));
+  return textureLod(uDome, vec2(n.x + n.z, n.x - n.z) * 0.5 + 0.5, 0.0);
+}
+// What the loop in waterSlope works out for each train from its number alone:
+// direction, wave number, steepness; pace, length.
+const vec4 kWaveA[20] = vec4[20](
+  vec4(0.988771081, 0.149438173, 0.0897597894, 0.0297500007),
+  vec4(0.755425513, 0.655234516, 0.126422256, 0.0613719448),
+  vec4(0.947487533, 0.319792777, 0.183083504, 0.0718170479),
+  vec4(0.54613471, 0.837697387, 0.272837967, 0.0982316583),
+  vec4(0.843451321, 0.537205577, 0.418751657, 0.0859755352),
+  vec4(0.996155739, 0.0875999853, 0.605073273, 0.123719417),
+  vec4(0.641127884, 0.767434061, 0.899624109, 0.111463323),
+  vec4(0.936434329, 0.350842893, 1.37746453, 0.0992072001),
+  vec4(0.316615373, 0.948554039, 1.98591101, 0.086951077),
+  vec4(0.767843544, 0.640637398, 2.94586396, 0.124694958),
+  vec4(0.996082544, 0.0884281173, 4.49989176, 0.112438835),
+  vec4(0.455124021, 0.890428066, 6.47308874, 0.100182734),
+  vec4(0.89845866, 0.439058095, 9.58002281, 0.0879266337),
+  vec4(0.970702231, -0.24028559, 14.5991755, 0.125670493),
+  vec4(0.63200742, 0.774962306, 20.9541512, 0.113414392),
+  vec4(0.988395333, 0.151903644, 30.9406548, 0.101158246),
+  vec4(0.184867695, 0.98276341, 47.039875, 0.0889021531),
+  vec4(0.817494571, 0.575936258, 67.3662491, 0.126646057),
+  vec4(0.977855802, -0.209279731, 99.244957, 0.114389911),
+  vec4(0.41659376, 0.909092784, 150.52977, 0.102133811));
+const vec2 kWaveB[20] = vec2[20](
+  vec2(0.93837285, 70.0),
+  vec2(1.11364377, 49.6999969),
+  vec2(1.34016764, 34.3186874),
+  vec2(1.63601363, 23.0289993),
+  vec2(2.02680874, 15.0045624),
+  vec2(2.43634343, 10.3841724),
+  vec2(2.9707427, 6.98423433),
+  vec2(3.67599344, 4.56141376),
+  vec2(4.41381788, 3.16388059),
+  vec2(5.375772, 2.13288379),
+  vec2(6.64409065, 1.3962971),
+  vec2(7.96875191, 0.970662653),
+  vec2(9.69432926, 0.655863285),
+  vec2(11.9673681, 0.43037948),
+  vec2(14.3373718, 0.299853981),
+  vec2(17.4220505, 0.20307216),
+  vec2(21.4816475, 0.133571476),
+  vec2(25.7072544, 0.0932690427),
+  vec2(31.2024536, 0.0633098707),
+  vec2(38.4278183, 0.0417404845));
 // Slope of the sea at a point: a dozen wave trains from long swell to ripples,
 // each running its own way. Trains too fine for this pixel are left out of the
 // slope and counted in `rough` instead: far water is not flat, it is a blur of
@@ -600,6 +661,25 @@ vec2 waterSlope(vec2 xz, float fw, out float rough) {
   vec2 q = xz + 1.6 * vec2(sin(xz.y / 7.3 + 0.4 * sin(xz.x / 5.1)), sin(xz.x / 9.1 + 0.4 * sin(xz.y / 6.3)))
               + 9.0 * vec2(sin(xz.y / 61.0 + 1.0), sin(xz.x / 47.0 + 2.0));
   float L = 70.0;
+  if (uFastW > 0.5) {
+    for (int i = 0; i < 20; ++i) {
+      float fi = float(i);
+      vec4  A  = kWaveA[i];
+      vec2  B  = kWaveB[i];
+      vec2  d  = A.xy;
+      float dq = dot(d, q);
+      float st = A.w * (0.55 + 0.45 * sin(dot(q, vec2(-d.y, d.x)) * A.z / 5.3 + fi * 2.0) + 0.35 * sin(dq * A.z / 7.9 + fi));
+      float keep = 1.0 - smoothstep(0.05, 0.28, fw / B.y);
+      // a train too fine for this pixel only roughens it: its own shape is not needed
+      if (keep <= 0.0) { rough += 0.18 * st * st; continue; }
+      float x  = dq * A.z + uTime * B.x + fi * 1.7;
+      float w  = exp(sin(x) - 1.0) * cos(x);
+      s += d * st * w * keep;
+      rough += 0.18 * st * st * (1.0 - keep * keep);
+      q -= d * w * B.y * 0.045 * keep;
+    }
+    return s;
+  }
   for (int i = 0; i < 20; ++i) {
     float fi = float(i);
     // Every train runs within a fan round the wind, at an angle and a length
@@ -655,7 +735,9 @@ vec3 shadeWater(float a0, vec3 rd, float gd, vec3 body, float dither) {
     vec3  jo = (jt * cos(ja) + jb * sin(ja)) * 0.10;
     vec3  Ra = normalize(R + jo), Rb = normalize(R - jo);
     Ra.y = abs(Ra.y) + 0.003; Rb.y = abs(Rb.y) + 0.003;
-    vec4 sa = sky(a0, Ra, dither, 8, 20), sb = sky(a0, Rb, 1.0 - dither, 8, 20);
+    vec4 sa, sb;
+    if (uDomeOn > 0.5) { sa = skyDome(Ra); sb = skyDome(Rb); }
+    else { sa = sky(a0, Ra, dither, 8, 20); sb = sky(a0, Rb, 1.0 - dither, 8, 20); }
     refl = 0.5 * (sa.rgb + sb.rgb);
     skyA = 0.5 * (sa.a + sb.a);
     float msun = uSunDir.y;
@@ -697,6 +779,7 @@ vec3 shadeWater(float a0, vec3 rd, float gd, vec3 body, float dither) {
 
 void main() {
   FragFront = vec4(0.0);
+  FragOk    = vec4(0.0);
   if (uPass == 4) {
     vec2 wp = uWeatherMap.xy + (vUV - 0.5) / uWeatherMap.z;
     if (uGlobeCloud0.x > 0.0) {
@@ -722,8 +805,12 @@ void main() {
     FragColor = vec4(sunDepthMarch(q.y * q.y * uThickM, mu), 0.0, 0.0, 1.0);
     return;
   }
-  vec4  g     = texture(uColor, vUV);
-  float gd    = texture(uDistTex, vUV).r;
+  bool  part  = uPass == 1 && uKeep.z > 0.5;
+  // the place in the half-size picture this is worked out for
+  vec2  fc    = part ? floor(gl_FragCoord.xy) * 2.0 + uKeep.xy + 0.5 : gl_FragCoord.xy;
+  vec2  uv    = part ? fc / uKeepSize : vUV;
+  vec4  g     = texture(uColor, uv);
+  float gd    = texture(uDistTex, uv).r;
   bool  land  = g.a > 0.5;
   bool  water = g.a > 1.5;
   bool  air   = uHasAir > 0.5;
@@ -735,37 +822,59 @@ void main() {
   float blue = clamp((uScatter.b - uScatter.r) / max(uScatter.b, 1e-3), 0.0, 1.0);
   gExt = gSca + vec3(0.085, 0.170, 0.016) * blue;
 
-  vec2  ndc = vUV * 2.0 - 1.0;
+  vec2  ndc = uv * 2.0 - 1.0;
   vec3  rd  = normalize(uViewInv * vec3(ndc * uTanHalf, -1.0));
   float a0  = max(uCamAlt, 0.0);
   gEye = a0;
   gHi  = uGlobeUnder > 0.5 ? smoothstep(uCloudAlt.x * 13.6, uCloudAlt.x * 136.0, a0) : 0.0;
   // an ordered pattern, not white noise: its error is spread evenly, so it reads as smooth instead of as grain
-  float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  float dither = fract(52.9829189 * fract(dot(fc, vec2(0.06711056, 0.00583715))));
   // From the base of the cloud layer up, cloud can lie between the eye and the ground.
   bool  front = air && uCloud.x > 0.001 && a0 >= uCloudAlt.x;
 
+  if (uPass == 5) {
+    // the sky by direction, for the sea to mirror (skyDome)
+    vec2 e = vUV * 2.0 - 1.0;
+    vec2 t = 0.5 * vec2(e.x + e.y, e.x - e.y);
+    rd = normalize(vec3(t.x, max(1.0 - abs(t.x) - abs(t.y), 0.0), t.y));
+    rd.y = max(rd.y, 0.003);
+    rd = normalize(rd);
+    land = false;
+  }
   if (uPass == 1) {
     // nothing to draw where every pixel this one could be spread over is ground
     vec2 px = 1.0 / vec2(textureSize(uColor, 0));
-    float open = 0.0;
+    float open = 0.0, full = 35.5;
+    if (part) {
+      // This texel may stand in for any of its block of four: by what the whole block is spread over.
+      vec2 bc = (floor(gl_FragCoord.xy) * 2.0 + 1.0) / uKeepSize;
+      for (int j = 0; j < 4; ++j) for (int i = 0; i < 4; ++i) {
+        vec4 a4 = textureGather(uColor, bc + (vec2(i, j) * 2.0 - 3.0) * px, 3);
+        open += dot(vec4(lessThan(a4, vec4(0.5))), vec4(1.0));
+      }
+      full = 63.5;
+    } else
     for (int j = -1; j <= 1; ++j) for (int i = -1; i <= 1; ++i) {
       vec4 a4 = textureGather(uColor, vUV + vec2(i, j) * 2.0 * px, 3);
       open += dot(vec4(lessThan(a4, vec4(0.5))), vec4(1.0));
     }
     // and no cloud in front of the ground where every such pixel is sky
-    if (front && open < 35.5) FragFront = cloudFront(a0, rd, dither, 64, land ? gd : 1e30);
+    if (front && open < full) { FragFront = cloudFront(a0, rd, dither, 64, land ? gd : 1e30); FragOk.g = 1.0; }
     if (open < 0.5) {
       if (uGFade >= 1.0) { FragColor = vec4(0.0); return; }
       // ground that is only part of the picture yet: the sky over the globe shows through it
+      FragOk.r = 1.0;
       FragColor = sky(a0, rd, dither, 16, 40); FragColor.rgb *= uDim;
       return;
     }
+    FragOk.r = 1.0;
     land = false;
   }
 
   if (!land) {
-    FragColor = sky(a0, rd, dither, 32, a0 > uCloudAlt.x * 10.0 ? 64 : 110);
+    bool dome = uPass == 5;      // as the sea asks for it: fewer steps, and not dimmed here
+    FragColor = sky(a0, rd, dither, dome ? 8 : 32, dome ? 20 : (a0 > uCloudAlt.x * 10.0 ? 64 : 110));
+    if (dome) return;
     FragColor.rgb *= uDim;
     if (uPass != 1) FragColor *= uFade;
     return;

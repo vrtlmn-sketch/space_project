@@ -1445,6 +1445,8 @@ void CloudObject::Update(Renderer& renderer, const std::vector<PhysicsObjectStru
       cardPosLast = position;
     }
     if (renderer.TryFarGalaxy(renderedObject)) return;
+    // under a full daylight sky: no picture of it laid or made, nothing drawn
+    if (renderedObject.drawnOnce() && renderer.SpaceHiddenNow()) { renderedObject.cloudFarHandled = true; return; }
     const int card = renderer.GalaxyCardState(renderedObject);
     if (card == 1) return;
     renderedObject.uploadTemperature(drawTemperature());

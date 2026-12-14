@@ -22,6 +22,8 @@
 // eroded. The same maps then say what the ground is made of and where rocks
 // lie. Nothing here touches the space renderer: Render() draws the ground into
 // its own buffer and lays it over whatever sky is already in the target.
+LandFast gLandFast;
+
 namespace {
 
 constexpr int   kTexN      = 1024;
@@ -163,6 +165,8 @@ constexpr float kBushReach = 260.0f;
 // into each other between these distances, and each ring out is twice as far.
 constexpr float kFarTree0 = 760.0f, kFarTree1 = 870.0f, kFarGrow = 0.5f;
 constexpr int   kFarRings = 6;
+constexpr int   kImpBands = 8;                 // far trees are drawn nearest first, in this many bands of distance
+constexpr float kImpBandEdge[kImpBands] = { 0.0f, 75.0f, 105.0f, 150.0f, 215.0f, 310.0f, 440.0f, 630.0f };
 constexpr float kScatterStep = 12.0f;       // trees are re-sorted when the camera has moved this far
 constexpr int   kImpTile = 160, kImpCols = 8, kImpRows = 2, kImpSide = 12;   // photographs: 12 from the side, 4 from above
 const float kLeafCol[kTreeSpecies][3] = { {0.042f, 0.078f, 0.048f}, {0.105f, 0.180f, 0.050f}, {0.065f, 0.130f, 0.035f}, {0.085f, 0.160f, 0.045f}, {0.080f, 0.150f, 0.045f} };
@@ -346,9 +350,10 @@ struct LandingSite::Impl {
   std::vector<RockInst> inst;
   int      first[kRockLods][kRockVars]{};
   int      count[kRockLods][kRockVars]{};
-  struct ShadowKeep { double c[3]{}; float ox{0}, oy{0}; float sun[3]{}; int frame{0}; bool valid{false}; } keep[3];   // a shadow map stays until the eye or the sun has moved
+  struct ShadowKeep { double c[3]{}; float ox{0}, oy{0}; float sun[3]{}; int frame{0}; bool valid{false}; double wall{0}; } keep[3];   // a shadow map stays until the eye or the sun has moved
   int      shadowFrame{0};
   double   rockX{1e30}, rockZ{1e30};
+  bool     hidesSpace{false};      // the frame just drawn left nothing of space to see
 
   struct TreeGpu { GLuint vao{0}, vbo{0}, ibo{0}; int nTrunk{0}, nMain{0}, nStem{0}, cards{0}; float height{1}, crownY{0}, crownR{1}, boundY{0}, boundR{1}; };
   TreeGpu  tree[kTreeKinds];
@@ -358,6 +363,10 @@ struct LandingSite::Impl {
   bool     forestOn{false};
   int      tfirst[2][kTreeKinds]{};          // 0 = real meshes, 1 = photographs
   int      tcount[2][kTreeKinds]{};
+  std::vector<TreeInst> tinst;               // the whole scatter, as it lies at the start of treeInstVbo
+  std::vector<TreeInst> tvis;                // a frame's pick of the real meshes, written after it
+  int      tmesh{0};                         // how many real meshes there are in all
+  int      tband[kTreeKinds][kImpBands + 1]{};   // photographs lie nearest first: where each band of distance starts
   double   treeX{1e30}, treeZ{1e30};
 
   GLuint shadowFbo{0}, shadowTex[3]{0, 0, 0};   // toward the sun: near, far. Straight down: what the rocks hide of the sky
@@ -385,6 +394,23 @@ struct LandingSite::Impl {
   GLuint spaceFbo{0}, spaceTex{0};  // what is behind the ground view, at half size, for the water to mirror
   GLuint frontTex{0};               // cloud in front of the ground, from the same half-size pass
   GLuint skyFbo{0}, skyTex{0};      // the sky and clouds at half size: they are soft, and cost per pixel
+  // The sky a part at a time (gLandFast.sky): one texel in four is worked out
+  // each frame, into a picture a quarter the size, and the other three are the
+  // last frame's, looked up by direction (landSkyKeepFrag).
+  GLuint skyOk{0}, skyOld{0}, frontOld{0}, okOld{0};
+  GLuint skyQFbo{0}, skyQ{0}, frontQ{0};
+  GLuint domeFbo{0}, domeTex{0};    // the sky by direction, for water to mirror (gLandFast.water)
+  int    domeRow{0};
+  bool   domeValid{false};
+  GLuint progKeep{0};
+  bool   keepTried{false};
+  struct SkyKeep {
+    bool   valid{false}, hasSky{false}, so{false};
+    int    phase{0};
+    float  vinv[9]{}, tanX{1}, tanY{1}, dim{1};
+    double pos[3]{}, deck{0};
+    vec3   sun{0, 1, 0};
+  } skyKeep;
   int    landW{0}, landH{0};
 
   bool programs();
@@ -725,16 +751,35 @@ void LandingSite::Impl::scatterTrees(const LandInputs& in, double cx, double cz,
         place(kBush * kTreeVars + var, q, (float)std::sqrt(d2), kBushFade0, kBushFade1);
       }
   }
-  std::vector<TreeInst> all;
+  // Photographs nearest first. A tree in front then hides the ones behind it
+  // before they are lit, where in the order of the grid each pixel of a wood's
+  // edge was lit once for every tree in line behind it. The picture is the
+  // same: nothing here is blended.
+  auto distOf = [&](const TreeInst& q) { const double dx = q.pos[0] - cx, dz = q.pos[2] - cz; return (float)std::sqrt(dx * dx + dz * dz); };
+  for (int k = 0; k < kTreeKinds; ++k) {
+    std::vector<TreeInst>& B = bucket[1][k];
+    std::sort(B.begin(), B.end(), [&](const TreeInst& a, const TreeInst& b) { return distOf(a) < distOf(b); });
+    int at = 0;
+    for (int b = 0; b < kImpBands; ++b) {
+      while (at < (int)B.size() && distOf(B[(size_t)at]) < kImpBandEdge[b]) ++at;
+      tband[k][b] = at;
+    }
+    tband[k][kImpBands] = (int)B.size();
+  }
+  std::vector<TreeInst>& all = tinst;
+  all.clear();
   for (int b = 0; b < 2; ++b)
     for (int k = 0; k < kTreeKinds; ++k) {
       tfirst[b][k] = (int)all.size();
       tcount[b][k] = (int)bucket[b][k].size();
       all.insert(all.end(), bucket[b][k].begin(), bucket[b][k].end());
     }
+  tmesh = 0;
+  for (int k = 0; k < kTreeKinds; ++k) tmesh += tcount[0][k];
   glBindBuffer(GL_ARRAY_BUFFER, treeInstVbo);
-  glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(std::max<size_t>(all.size(), 1) * sizeof(TreeInst)),
-               all.empty() ? nullptr : all.data(), GL_DYNAMIC_DRAW);
+  // room after the scatter for two picks of the real meshes: the ones a shadow map needs, and the ones in view
+  glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((all.size() + 2 * (size_t)tmesh + 1) * sizeof(TreeInst)), nullptr, GL_DYNAMIC_DRAW);
+  if (!all.empty()) glBufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)(all.size() * sizeof(TreeInst)), all.data());
   if (std::getenv("LAND_TREE_DEBUG")) {
     std::cerr << "[trees] leaves/stem triangles:";
     for (int k = 0; k < kTreeKinds; k += kTreeVars) std::cerr << ' ' << tree[k].cards << '/' << tree[k].nStem / 3;
@@ -871,6 +916,28 @@ void LandingSite::Impl::target(int w, int h) {
   glBindFramebuffer(GL_FRAMEBUFFER, skyFbo);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, skyTex, 0);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, frontTex, 0);
+  {
+    const int hw = (w + 1) / 2, hh = (h + 1) / 2, qw = (hw + 1) / 2, qh = (hh + 1) / 2;
+    auto mk2 = [&](GLuint& t, GLenum internal, int tw, int th, GLenum filter) {
+      if (t) glDeleteTextures(1, &t);
+      glGenTextures(1, &t);
+      glBindTexture(GL_TEXTURE_2D, t);
+      glTexStorage2D(GL_TEXTURE_2D, 1, internal, tw, th);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (GLint)filter);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLint)filter);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    };
+    mk2(skyOk, GL_RG8, hw, hh, GL_LINEAR);       mk2(okOld, GL_RG8, hw, hh, GL_LINEAR);
+    mk2(skyOld, GL_RGBA16F, hw, hh, GL_LINEAR);  mk2(frontOld, GL_RGBA16F, hw, hh, GL_LINEAR);
+    mk2(skyQ, GL_RGBA16F, qw, qh, GL_NEAREST);   mk2(frontQ, GL_RGBA16F, qw, qh, GL_NEAREST);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, skyOk, 0);
+    if (!skyQFbo) glGenFramebuffers(1, &skyQFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, skyQFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, skyQ, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, frontQ, 0);
+    skyKeep.valid = false;
+  }
   if (spaceTex) glDeleteTextures(1, &spaceTex);
   if (!spaceFbo) glGenFramebuffers(1, &spaceFbo);
   glGenTextures(1, &spaceTex);
@@ -1713,6 +1780,7 @@ void LandingSite::Impl::scatterRocks(const LandInputs& in, double cx, double cz,
 
 // ─── Drawing ─────────────────────────────────────────────────────────────────
 unsigned LandingSite::CoverTex() const { return impl ? impl->landCol : 0u; }
+bool LandingSite::HidesSpace() const { return impl && impl->hidesSpace; }
 unsigned LandingSite::SkyCoverTex() const { return (impl && in.hasAir && !std::getenv("LAND_SKYFULL")) ? impl->skyTex : 0u; }
 
 void LandingSite::Render(const LandFrame& f) {
@@ -1775,8 +1843,9 @@ void LandingSite::Render(const LandFrame& f) {
     // From over the clouds the light that falls on them is what the sky gives at their height, not up here.
     const double altA = f.hasSky ? std::min(alt, std::max(1200.0, radiusM * 2.4e-4) * 7.0) : alt;
     vec3 sunA = f.sunDir;
+    double altEval = altA;
     auto sky = [&](double dx, double dy, double dz) {
-      const double alt = altA;
+      const double alt = altEval;
       const double l = std::sqrt(dx * dx + dy * dy + dz * dz);
       dx /= l; dy /= l; dz /= l;
       const double t1 = air.exitDist(alt, dy);
@@ -1822,7 +1891,26 @@ void LandingSite::Render(const LandFrame& f) {
     skyAmb = ambient();
     skyZen = sky(0.0, 1.0, 0.0);
     skyHor = sky(-f.sunDir.x, 0.06, -f.sunDir.z + 1e-4);
-  }
+    // By day the sky leaves nothing of space to see (`day` in the composite's
+    // sky()): if that holds for the dimmest part of it, with room to spare,
+    // space need not be drawn under it at all.
+    m.hidesSpace = false;
+    if (!so && f.fade >= 1.0f && f.groundFade >= 1.0f && f.sunDir.y > 0.03f) {
+      const double lumSun = f.sunCol.x * 0.299 + f.sunCol.y * 0.587 + f.sunCol.z * 0.114;
+      altEval = alt;
+      vec3   L = sky(0.0, 1.0, 0.0);
+      double least = L.x * 0.299 + L.y * 0.587 + L.z * 0.114;
+      const double els[3] = { 0.07, 0.30, 0.90 };
+      for (int e = 0; e < 3; ++e)
+        for (int a = 0; a < 8; ++a) {
+          const double az = a * 0.7853982;
+          L = sky(std::cos(els[e]) * std::cos(az), std::sin(els[e]), std::cos(els[e]) * std::sin(az));
+          least = std::min(least, L.x * 0.299 + L.y * 0.587 + L.z * 0.114);
+        }
+      altEval = altA;
+      m.hidesSpace = lumSun > 0.0 && std::log10(std::max(least / lumSun, 1e-12)) > -1.4 + 0.2;
+    }
+  } else m.hidesSpace = false;
   // Night is not black: starlight and the sky's own faint glow leave the ground
   // just visible. Given back through the dusk dimming, so it only shows once that has set in.
   if (f.dim < 1.0f) {
@@ -1842,9 +1930,9 @@ void LandingSite::Render(const LandFrame& f) {
   }
 
   // Near trees as meshes. `share` > 0 fixes how much of each crown is drawn; otherwise distance decides.
-  auto drawTrees = [&](const U& u, float share) {
+  auto drawTrees = [&](const U& u, float share, const int* first, const int* count) {
     for (int k = 0; k < kTreeKinds; ++k) {
-      if (m.tcount[0][k] <= 0) continue;
+      if (count[k] <= 0) continue;
       const Impl::TreeGpu& T = m.tree[k];
       const int sp = k / kTreeVars;
       u.f4("uTree", T.height, T.crownY, T.crownR, kLeafAspect[sp]);
@@ -1855,29 +1943,38 @@ void LandingSite::Render(const LandFrame& f) {
       u.f3("uLod", sp == kBush ? 12.0f : kTreeLodRef, share, 1.0f);
       if (sp == kBush) u.f2("uFade", kBushFade0, kBushFade1); else u.f2("uFade", kTreeFade0, kTreeFade1);
       glBindVertexArray(T.vao);
-      glDrawElementsInstancedBaseInstance(GL_TRIANGLES, T.nStem, GL_UNSIGNED_INT, nullptr, m.tcount[0][k], (GLuint)m.tfirst[0][k]);
+      glDrawElementsInstancedBaseInstance(GL_TRIANGLES, T.nStem, GL_UNSIGNED_INT, nullptr, count[k], (GLuint)first[k]);
       const int cards = share > 0.0f ? (int)std::ceil((float)T.cards * share) : T.cards;
       glDrawElementsInstancedBaseInstance(GL_TRIANGLES, cards * 6, GL_UNSIGNED_INT, (void*)((size_t)T.nStem * sizeof(unsigned)),
-                                          m.tcount[0][k], (GLuint)m.tfirst[0][k]);
+                                          count[k], (GLuint)first[k]);
     }
   };
+  // A tree's ball, about the camera: where its middle is and how far anything of it reaches.
+  auto treeBall = [&](const TreeInst& q, const Impl::TreeGpu& T, float c[3]) {
+    c[0] = (float)(q.pos[0] - cx); c[1] = (float)(q.pos[1] + T.boundY * q.par[0] - cy); c[2] = (float)(q.pos[2] - cz);
+    return T.boundR * q.par[0] * std::max(1.0f, q.par[3]) + 3.0f;      // thinned sprigs are drawn larger, and the wind leans it
+  };
   // Far trees as photographs.
-  auto drawImpostors = [&](const U& u) {
+  auto drawImpostors = [&](const U& u, bool banded) {
     glActiveTexture(GL_TEXTURE10); glBindTexture(GL_TEXTURE_2D_ARRAY, m.impCol);
     glActiveTexture(GL_TEXTURE11); glBindTexture(GL_TEXTURE_2D_ARRAY, m.impNrm);
     u.i("uImpCol", 10); u.i("uImpNrm", 11);
     u.f("uTile", (float)kImpTile);
     glBindVertexArray(m.impVao);
-    for (int k = 0; k < kTreeKinds; ++k) {
-      if (m.tcount[1][k] <= 0) continue;
-      const Impl::TreeGpu& T = m.tree[k];
-      const int sp = k / kTreeVars;
-      u.i("uLayer", k);
-      u.f4("uImp", T.boundY, T.boundR, 0.0f, 0.0f);
-      u.f("uUnder", std::clamp(in.forest * 1.4f, 0.0f, 1.0f) * (sp == kBush ? 1.0f : 0.8f));
-      if (sp == kBush) u.f2("uFade", kBushFade0, kBushFade1); else u.f2("uFade", kTreeFade0, kTreeFade1);
-      glDrawArraysInstancedBaseInstance(GL_TRIANGLE_STRIP, 0, 4, m.tcount[1][k], (GLuint)m.tfirst[1][k]);
-    }
+    // nearest band first, every kind of tree in it, then the next band out (or each kind whole)
+    for (int b = 0; b < (banded ? kImpBands : 1); ++b)
+      for (int k = 0; k < kTreeKinds; ++k) {
+        const int at = banded ? m.tband[k][b] : 0;
+        const int n  = banded ? m.tband[k][b + 1] - at : m.tcount[1][k];
+        if (n <= 0) continue;
+        const Impl::TreeGpu& T = m.tree[k];
+        const int sp = k / kTreeVars;
+        u.i("uLayer", k);
+        u.f4("uImp", T.boundY, T.boundR, 0.0f, 0.0f);
+        u.f("uUnder", std::clamp(in.forest * 1.4f, 0.0f, 1.0f) * (sp == kBush ? 1.0f : 0.8f));
+        if (sp == kBush) u.f2("uFade", kBushFade0, kBushFade1); else u.f2("uFade", kTreeFade0, kTreeFade1);
+        glDrawArraysInstancedBaseInstance(GL_TRIANGLE_STRIP, 0, 4, n, (GLuint)(m.tfirst[1][k] + at));
+      }
   };
 
   mark(1);
@@ -1906,7 +2003,9 @@ void LandingSite::Render(const LandFrame& f) {
       Impl::ShadowKeep& K = m.keep[c];
       const float kd[3] = { (float)(cx - K.c[0]), (float)(cyS - K.c[1]), (float)(cz - K.c[2]) };
       // Trees move in the wind, so the near map follows them; a stone's shadow does not move.
-      const bool sway = m.forestOn && c == 0 && (m.shadowFrame - K.frame) >= 2;
+      // (every other frame; at a high frame rate, twenty times a second: a crown leans over seconds)
+      const double wallNow = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+      const bool sway = m.forestOn && c == 0 && (m.shadowFrame - K.frame) >= 2 && (!gLandFast.shadows || wallNow - K.wall >= 0.05);
       const bool fresh = !K.valid || sway || noKeep || m.shadowFrame <= 2 || K.sun[0] * Sx + K.sun[1] * Sy + K.sun[2] * Sz < 0.999998f
                       || kd[0] * kd[0] + kd[1] * kd[1] + kd[2] * kd[2] > 0.01f * radii[c] * radii[c];
       // a kept map is still looking down the sun it was drawn with
@@ -1921,7 +2020,7 @@ void LandingSite::Render(const LandFrame& f) {
         const double px = cx * X[0] + cyS * X[1] + cz * X[2], py = cx * Y[0] + cyS * Y[1] + cz * Y[2];
         K.ox = -(float)std::fmod(px, (double)texel) / Rr; K.oy = -(float)std::fmod(py, (double)texel) / Rr;
         K.c[0] = cx; K.c[1] = cyS; K.c[2] = cz; K.sun[0] = Sx; K.sun[1] = Sy; K.sun[2] = Sz;
-        K.frame = m.shadowFrame; K.valid = true;
+        K.frame = m.shadowFrame; K.valid = true; K.wall = wallNow;
       }
       const float d[3] = { (float)(cx - K.c[0]), (float)(cy - K.c[1]), (float)(cz - K.c[2]) };
       float* M = shadowMat[c];
@@ -1953,7 +2052,31 @@ void LandingSite::Render(const LandFrame& f) {
         tr.f("uTime", f.timeS);
         tr.i("uShadowNear", 5); tr.i("uShadowFar", 6); tr.i("uShadowTop", 8);
         tr.m4("uShadowMat", M);
-        drawTrees(tr, c == 0 ? 0.0f : 0.25f);
+        int sf[kTreeKinds], sn[kTreeKinds];
+        const int* pf = m.tfirst[0]; const int* pn = m.tcount[0];
+        if (c == 0 && gLandFast.shadows && m.tmesh > 0) {
+          // Only the trees that stand over this map as the sun sees it: the
+          // rest were drawn whole and clipped away.
+          m.tvis.clear();
+          for (int k = 0; k < kTreeKinds; ++k) {
+            sf[k] = (int)(m.tinst.size() + m.tvis.size());
+            for (int i = 0; i < m.tcount[0][k]; ++i) {
+              const TreeInst& q = m.tinst[(size_t)(m.tfirst[0][k] + i)];
+              float b[3];
+              const float R = treeBall(q, m.tree[k], b) / Rr;
+              const float px = M[0] * b[0] + M[4] * b[1] + M[8] * b[2] + M[12], py = M[1] * b[0] + M[5] * b[1] + M[9] * b[2] + M[13];
+              if (std::fabs(px) > 1.0f + R || std::fabs(py) > 1.0f + R) continue;
+              m.tvis.push_back(q);
+            }
+            sn[k] = (int)(m.tinst.size() + m.tvis.size()) - sf[k];
+          }
+          if (!m.tvis.empty()) {
+            glBindBuffer(GL_ARRAY_BUFFER, m.treeInstVbo);
+            glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)(m.tinst.size() * sizeof(TreeInst)), (GLsizeiptr)(m.tvis.size() * sizeof(TreeInst)), m.tvis.data());
+          }
+          pf = sf; pn = sn;
+        }
+        drawTrees(tr, c == 0 ? 0.0f : 0.25f, pf, pn);
         if (c == 1) {
           const U im{m.progImp};
           glUseProgram(m.progImp);
@@ -1963,7 +2086,7 @@ void LandingSite::Render(const LandFrame& f) {
           im.i("uShadowNear", 5); im.i("uShadowFar", 6); im.i("uShadowTop", 8);
           im.m4("uShadowMat", M);
           im.f3("uFaceDir", Lx, Ly, Lz);
-          drawImpostors(im);
+          drawImpostors(im, false);
         }
       }
     }
@@ -2071,10 +2194,16 @@ void LandingSite::Render(const LandFrame& f) {
     u.f3("uCanopyCol", cc[0], cc[1], cc[2]);
   };
 
+  // The ground costs the most to the pixel of anything here, so it is drawn
+  // after what stands on it: a pixel a rock, a tree or a blade covers is then
+  // never worked out. Nothing in these passes is blended, so the order changes
+  // no pixel.
+  auto drawGround = [&]() {
   const U t{m.progTerrain};
   glUseProgram(m.progTerrain);
   bindCommon(t);
   bindGrass(t);
+  t.f("uFast", gLandFast.ground ? 1.0f : 0.0f);
   t.v3("uColIce", in.recipe.colIce); t.v3("uColLiquid", in.recipe.colLiquid);
   t.i("uFarSea", (in.picSea || (in.mtnFromMap && in.ocean)) ? 1 : (!in.mtnFromMap && in.planetTex && in.recipe.liquid) ? 2 : 0);
   t.f("uIce", in.ice);
@@ -2083,15 +2212,30 @@ void LandingSite::Render(const LandFrame& f) {
   glBindVertexArray(m.gridVao);
   const double topHalf = 0.5 * kTexN * (double)m.levelSpacing(m.levels - 1);
   double prevC[2] = {0, 0};
-  for (int k = 0; k < 24; ++k) {
+  // The rings are sized for an eye on the ground. From the air the inner ones
+  // are cells far under a pixel, all of them straight below: start at the ring
+  // whose cells are, from here, the size every ring's are at its edge.
+  int k0 = 0;
+  if (gLandFast.ground) {
+    const double up = cy - (double)Height(cx, cz);
+    double nearM = up;
+    for (int a = 0; a < 8 && up > 32.0; ++a)
+      for (int rr = 1; rr <= 2; ++rr) {
+        const double rad = 0.5 * rr * up, gx = cx + rad * std::cos(a * 0.7853982), gz = cz + rad * std::sin(a * 0.7853982);
+        const double dy = cy - (double)Height(gx, gz);
+        nearM = std::min(nearM, dy > 0.0 ? std::sqrt(rad * rad + dy * dy) : 0.0);
+      }
+    if (nearM > 32.0) k0 = std::min((int)std::floor(std::log2(nearM / 16.0)), 20);
+  }
+  for (int k = k0; k < 24; ++k) {
     const double step = (double)kRing0 * std::pow(2.0, k);
     const double c[2] = { std::floor(cx / (2.0 * step)) * 2.0 * step, std::floor(cz / (2.0 * step)) * 2.0 * step };
     t.f("uRingStep", (float)step);
     t.f2("uRingCentre", (float)c[0], (float)c[1]);
-    t.f4("uInner", (float)prevC[0], (float)prevC[1], (float)(64.0 * step), k > 0 ? 1.0f : 0.0f);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, k == 0 ? m.iboFull : m.iboRing);
+    t.f4("uInner", (float)prevC[0], (float)prevC[1], (float)(64.0 * step), k > k0 ? 1.0f : 0.0f);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, k == k0 ? m.iboFull : m.iboRing);
     {
-      const int w = k == 0 ? 0 : 1;
+      const int w = k == k0 ? 0 : 1;
       GLsizei cnt[64]; const void* off[64]; int nb = 0;
       const double bs = step * (kGridN / 8), x0 = c[0] - 0.5 * kGridN * step, z0 = c[1] - 0.5 * kGridN * step;
       for (int B = 0; B < 64; ++B) {
@@ -2110,6 +2254,8 @@ void LandingSite::Render(const LandFrame& f) {
     prevC[0] = c[0]; prevC[1] = c[1];
     if (0.5 * kGridN * step > topHalf * 1.05) break;
   }
+  };
+  if (!gLandFast.ground) drawGround();
 
   mark(3);
   const U rk{m.progRock};
@@ -2178,15 +2324,53 @@ void LandingSite::Render(const LandFrame& f) {
     bindCommon(tr);
     tr.i("uDepthOnly", 0);
     tr.f("uTime", f.timeS);
-    drawTrees(tr, 0.0f);
+    {
+      int vf[kTreeKinds], vn[kTreeKinds];
+      const int* pf = m.tfirst[0]; const int* pn = m.tcount[0];
+      if (gLandFast.trees && m.tmesh > 0) {
+        // Only the trees in view and inside the distance where the last of
+        // their pixels gives way to the photograph, nearest first. Every tree
+        // of the scatter used to go through the vertex shader, leaf by leaf,
+        // behind the camera or not.
+        struct Pick { float d; int i; };
+        static std::vector<Pick> pk;
+        m.tvis.clear();
+        for (int k = 0; k < kTreeKinds; ++k) {
+          const float fade1 = (k / kTreeVars == kBush) ? kBushFade1 : kTreeFade1;
+          pk.clear();
+          for (int i = 0; i < m.tcount[0][k]; ++i) {
+            const TreeInst& q = m.tinst[(size_t)(m.tfirst[0][k] + i)];
+            float b[3];
+            const float R = treeBall(q, m.tree[k], b);
+            const float d = std::sqrt(b[0] * b[0] + b[2] * b[2]);
+            if (d >= fade1) continue;
+            const float lo[3] = { b[0] - R, b[1] - R, b[2] - R }, hi[3] = { b[0] + R, b[1] + R, b[2] + R };
+            if (!boxInView(lo, hi)) continue;
+            pk.push_back({ d, m.tfirst[0][k] + i });
+          }
+          std::sort(pk.begin(), pk.end(), [](const Pick& a, const Pick& b) { return a.d < b.d; });
+          vf[k] = (int)(m.tinst.size() + (size_t)m.tmesh + m.tvis.size());
+          for (const Pick& p : pk) m.tvis.push_back(m.tinst[(size_t)p.i]);
+          vn[k] = (int)pk.size();
+        }
+        if (!m.tvis.empty()) {
+          glBindBuffer(GL_ARRAY_BUFFER, m.treeInstVbo);
+          glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)((m.tinst.size() + (size_t)m.tmesh) * sizeof(TreeInst)),
+                          (GLsizeiptr)(m.tvis.size() * sizeof(TreeInst)), m.tvis.data());
+        }
+        pf = vf; pn = vn;
+      }
+      drawTrees(tr, 0.0f, pf, pn);
+    }
     const U im{m.progImp};
     glUseProgram(m.progImp);
     bindCommon(im);
     im.i("uDepthOnly", 0);
+    im.f("uFastT", gLandFast.trees ? 1.0f : 0.0f);
     static const bool farOff = std::getenv("LAND_FARTREES") && std::atoi(std::getenv("LAND_FARTREES")) == 0;
     const bool farOn = m.progFar != 0 && !farOff;
     if (farOn) im.f2("uFarFade", kFarTree0, kFarTree1); else im.f2("uFarFade", 1e9f, 2e9f);
-    drawImpostors(im);
+    drawImpostors(im, gLandFast.trees);
     // Trees from there to the horizon, made on the GPU: nothing is stored for them.
     if (farOn) {
       const U fr{m.progFar};
@@ -2295,6 +2479,7 @@ void LandingSite::Render(const LandFrame& f) {
       inner = outer;
     }
   }
+  if (gLandFast.ground) { mark(6); drawGround(); mark(3); }
 
   } else {
     // no ground: its buffer says so everywhere
@@ -2595,15 +2780,117 @@ void LandingSite::Render(const LandFrame& f) {
       c.f4("uWeatherMap", (float)m.weatherC[0], (float)m.weatherC[1], (float)(0.5 / m.weatherHalf), 1.0f);
     }
   } else c.f4("uWeatherMap", 0.0f, 0.0f, 1.0f, 0.0f);
+  // The sky by direction, for water to mirror. A quarter of it a frame in the
+  // main view (what it shows changes slowly, and the sea blurs it); whole for
+  // a picture that stands alone.
+  const bool domeOn = gLandFast.water && hasAir && !so;
+  if (domeOn) {
+    const int DN = 256;
+    if (!m.domeTex) {
+      m.domeTex = MakeTex2D(GL_RGBA16F, DN, GL_LINEAR);
+      glGenFramebuffers(1, &m.domeFbo);
+      glBindFramebuffer(GL_FRAMEBUFFER, m.domeFbo);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m.domeTex, 0);
+      m.domeValid = false;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, m.domeFbo);
+    glViewport(0, 0, DN, DN);
+    glDisable(GL_BLEND);
+    c.i("uPass", 5);
+    const bool whole = !f.live || !m.domeValid;
+    const GLboolean wasSc = glIsEnabled(GL_SCISSOR_TEST);
+    GLint sb[4]; glGetIntegerv(GL_SCISSOR_BOX, sb);
+    if (whole) glDisable(GL_SCISSOR_TEST);
+    else { glEnable(GL_SCISSOR_TEST); glScissor(0, m.domeRow * (DN / 4), DN, DN / 4); m.domeRow = (m.domeRow + 1) & 3; }
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glScissor(sb[0], sb[1], sb[2], sb[3]);
+    if (wasSc) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+    m.domeValid = true;
+    glEnable(GL_BLEND);
+    glBindFramebuffer(GL_FRAMEBUFFER, f.targetFbo);
+    glViewport(0, 0, f.targetW, f.targetH);
+    glActiveTexture(GL_TEXTURE19); glBindTexture(GL_TEXTURE_2D, m.domeTex);
+  }
+  c.i("uDome", 19); c.f("uDomeOn", domeOn ? 1.0f : 0.0f); c.f("uFastW", gLandFast.water ? 1.0f : 0.0f);
   const bool skyHalf = hasAir && !skyFull;
   if (skyHalf) {
+    const int hw = (f.targetW + 1) / 2, hh = (f.targetH + 1) / 2;
+    const GLenum three[3] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2 };
+    if (!m.keepTried) {
+      m.keepTried = true;
+      m.progKeep = LinkProgram({ CompileStage(GL_VERTEX_SHADER, kTriVS, "tri"),
+                                 CompileStage(GL_FRAGMENT_SHADER, ReadWithIncludes("src/shaders/landSkyKeepFrag.glsl"), "landSkyKeepFrag") }, "sky keep");
+    }
+    // Sky kept from the last frame is good while nothing in it has gone
+    // further than a texel shows in the frames a texel waits for its turn:
+    // the camera against the nearest cloud, the cloud cover over the ground,
+    // the sun. Past that (fast flight near cloud, time played fast) the whole
+    // pass is run, as it always was.
+    Impl::SkyKeep& K = m.skyKeep;
+    const float  cbase  = (float)std::max(1200.0, radiusM * 2.4e-4);
+    const double a0s    = std::max((double)(f.hasSky ? f.skyAltM : f.camAltM), 0.0);
+    const bool   cloudy = hasAir && f.cloudCover > 0.001f;
+    const vec3   sunS   = f.hasSky ? f.skySun : f.sunDir;
+    const float  thX    = th * (float)f.targetW / (float)std::max(f.targetH, 1);
+    double pos[3] = { cx, cy, cz };
+    if (f.hasSky) for (int a = 0; a < 3; ++a) pos[a] = f.fr[1][a] * (radiusM + a0s);
+    const double deck = cloudy ? ((double)f.cloudDrift + (double)f.cloudTimeS * 18.0 / radiusM) * radiusM : 0.0;
+    bool part = gLandFast.sky && f.live && K.valid && m.progKeep && K.hasSky == f.hasSky && K.so == so;
+    if (part) {
+      const double nearM = !cloudy ? 20000.0
+                         : std::max(a0s < cbase ? cbase - a0s : a0s > cbase * 7.63 ? a0s - cbase * 7.63 : 0.0, 300.0);
+      const double mv = std::sqrt((pos[0] - K.pos[0]) * (pos[0] - K.pos[0]) + (pos[1] - K.pos[1]) * (pos[1] - K.pos[1]) +
+                                  (pos[2] - K.pos[2]) * (pos[2] - K.pos[2]))
+                      + std::fabs(deck - K.deck) + (cloudy ? std::fabs(m.deckVel) * radiusM : 0.0);
+      const double texel = 4.0 * (double)th / (double)std::max(f.targetH, 1);
+      const double ds = std::sqrt((double)(sunS.x - K.sun.x) * (sunS.x - K.sun.x) + (double)(sunS.y - K.sun.y) * (sunS.y - K.sun.y) +
+                                  (double)(sunS.z - K.sun.z) * (sunS.z - K.sun.z));
+      part = mv / nearM < 0.6 * texel && ds < 3.5e-4 && std::fabs(f.dim - K.dim) <= 0.004f * K.dim;
+    }
+    std::swap(m.skyTex, m.skyOld); std::swap(m.frontTex, m.frontOld); std::swap(m.skyOk, m.okOld);
     glBindFramebuffer(GL_FRAMEBUFFER, m.skyFbo);
-    const GLenum two[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
-    glDrawBuffers(2, two);
-    glViewport(0, 0, (f.targetW + 1) / 2, (f.targetH + 1) / 2);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m.skyTex, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, m.frontTex, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, m.skyOk, 0);
+    glDrawBuffers(3, three);
     glDisable(GL_BLEND);
     c.i("uPass", 1);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    if (part) {
+      static const int phx[4] = { 0, 1, 1, 0 }, phy[4] = { 0, 1, 0, 1 };
+      K.phase = (K.phase + 1) & 3;
+      glBindFramebuffer(GL_FRAMEBUFFER, m.skyQFbo);
+      glDrawBuffers(2, three);
+      glViewport(0, 0, (hw + 1) / 2, (hh + 1) / 2);
+      c.f4("uKeep", (float)phx[K.phase], (float)phy[K.phase], 1.0f, 0.0f);
+      c.f2("uKeepSize", (float)hw, (float)hh);
+      glDrawArrays(GL_TRIANGLES, 0, 3);
+      c.f4("uKeep", 0.0f, 0.0f, 0.0f, 0.0f);
+      const U k{m.progKeep};
+      glUseProgram(m.progKeep);
+      glBindFramebuffer(GL_FRAMEBUFFER, m.skyFbo);
+      glViewport(0, 0, hw, hh);
+      glActiveTexture(GL_TEXTURE14); glBindTexture(GL_TEXTURE_2D, m.skyQ);
+      glActiveTexture(GL_TEXTURE15); glBindTexture(GL_TEXTURE_2D, m.frontQ);
+      glActiveTexture(GL_TEXTURE16); glBindTexture(GL_TEXTURE_2D, m.skyOld);
+      glActiveTexture(GL_TEXTURE17); glBindTexture(GL_TEXTURE_2D, m.frontOld);
+      glActiveTexture(GL_TEXTURE18); glBindTexture(GL_TEXTURE_2D, m.okOld);
+      k.i("uColor", 0); k.i("uQSky", 14); k.i("uQFront", 15); k.i("uOSky", 16); k.i("uOFront", 17); k.i("uOOk", 18);
+      glUniform2i(k.loc("uPhase"), phx[K.phase], phy[K.phase]);
+      k.m3("uViewInv", vinv); k.m3("uPrevViewInv", K.vinv);
+      k.f2("uTanHalf", thX, th); k.f2("uPrevTanHalf", K.tanX, K.tanY);
+      k.f("uAll", (!so && f.groundFade < 1.0f) ? 1.0f : 0.0f);
+      k.f("uFront", (cloudy && a0s >= (double)cbase) ? 1.0f : 0.0f);
+      glDrawArrays(GL_TRIANGLES, 0, 3);
+      glUseProgram(m.progComp);
+    } else {
+      glViewport(0, 0, hw, hh);
+      c.f4("uKeep", 0.0f, 0.0f, 0.0f, 0.0f);
+      glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+    K.valid = true; K.hasSky = f.hasSky; K.so = so;
+    std::memcpy(K.vinv, vinv, sizeof(K.vinv));
+    K.tanX = thX; K.tanY = th; K.dim = f.dim; K.sun = sunS; K.deck = deck;
+    for (int a = 0; a < 3; ++a) K.pos[a] = pos[a];
     glEnable(GL_BLEND);
     glBindFramebuffer(GL_FRAMEBUFFER, f.targetFbo);
     glViewport(0, 0, f.targetW, f.targetH);

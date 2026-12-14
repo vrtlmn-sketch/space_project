@@ -25,6 +25,7 @@ uniform float uLunar;
 uniform float uDebug;
 uniform vec3  uGrassCol, uGrassDry;
 uniform float uGrassFar;          // how far out blades are drawn; past it the ground itself is the grass
+uniform float uFast;              // 1 = the quicker ways below (Quality & Speed -> Ground View)
 uniform int   uFarSea;            // past the built ground, where the sea is: 0 not known, 1 where the planet's picture is blue, 2 its liquid mask
 
 // Pebbles: one stone per cell of a jittered grid, each a low dome. Returns the
@@ -122,6 +123,16 @@ float rockRelief(vec3 p, float fw, out float bedId) {
   return r;
 }
 
+// The slope of a height worked out at this pixel, from how it differs at the
+// pixels beside and below it: metres per metre along site x and z.
+vec2 screenSlope(float h, vec2 xz) {
+  vec2  ax = dFdx(xz), ay = dFdy(xz);
+  float hx = dFdx(h),  hy = dFdy(h);
+  float det = ax.x * ay.y - ax.y * ay.x;
+  if (abs(det) < 1e-12) return vec2(0.0);
+  return vec2(hx * ay.y - hy * ax.y, hy * ax.x - hx * ay.x) / det;
+}
+
 void main() {
   initSeed();
   float dist = length(vRel);
@@ -205,25 +216,45 @@ void main() {
   // ── Small-scale shape ──
   float e = max(fw * 0.75, 0.0015);
   Micro m0 = micro(xz, fw, sand, gravel, rock);
-  Micro mx = micro(xz + vec2(e, 0.0), fw, sand, gravel, rock);
-  Micro mz = micro(xz + vec2(0.0, e), fw, sand, gravel, rock);
-  vec2  ds = vec2(mx.h - m0.h, mz.h - m0.h) / e;
+  // The small shapes' slope took three readings of them, here and a step off
+  // each way. The pixels beside this one have each made their own reading
+  // already: the slope is taken from those, and one reading does.
+  vec2  ds = screenSlope(m0.h, xz);
+  float rise;                      // how far the ground climbs to the next reading, the steeper way
+  if (uFast > 0.5) rise = max(max(ds.x, ds.y), 0.0) * e;
+  else {
+    Micro mx = micro(xz + vec2(e, 0.0), fw, sand, gravel, rock);
+    Micro mz = micro(xz + vec2(0.0, e), fw, sand, gravel, rock);
+    ds = vec2(mx.h - m0.h, mz.h - m0.h) / e;
+    rise = max(max(mx.h, mz.h) - m0.h, 0.0);
+  }
   ds *= smoothstep(600.0, 60.0, dist);
   // mountain rock: its beds and fractures tilt the light
   float mtn = max(max(high, smoothstep(0.30, 0.70, blocky)), smoothstep(0.50, 0.80, steep * mix(0.68, 1.0, max(max(high, bare), 1.0 - uGround.w))));
   mtn = max(mtn, 0.8 * bare * smoothstep(0.25, 0.55, steep));
-  float bedId = 0.5, relief = 0.0;
+  float bedId = 0.5, relief = 0.0, reliefRaw = 0.0, reliefK = 0.0;
+  vec2  dRelief = vec2(0.0);
   if (mtn * rock > 0.01 && fw < 28.0 && steep > 0.22) {
     float er = max(fw * 0.8, 0.25), b1;
     vec3  P  = vec3(xz.x, vHeight, xz.y);
     relief = rockRelief(P, fw, bedId);
-    float rx = rockRelief(P + vec3(er, slope.x * er, 0.0), fw, b1);
-    float rz = rockRelief(P + vec3(0.0, slope.y * er, er), fw, b1);
+    reliefRaw = relief;
     // beds and joints show where rock is cut, not on its flat top
     float cut = smoothstep(0.22, 0.55, steep);
-    ds += 0.75 * mtn * rock * cut * vec2(rx - relief, rz - relief) / er;
+    reliefK = 0.75 * mtn * rock * cut;
+    if (uFast < 0.5) {
+      float rx = rockRelief(P + vec3(er, slope.x * er, 0.0), fw, b1);
+      float rz = rockRelief(P + vec3(0.0, slope.y * er, er), fw, b1);
+      dRelief = vec2(rx - relief, rz - relief) / er;
+    }
     bedId = mix(0.5, bedId, cut); relief *= cut;
   }
+  // (the same one reading for the rock's own relief; where it is not read its weight is nothing)
+  {
+    vec2 sr = screenSlope(reliefRaw, xz);
+    if (uFast > 0.5) dRelief = sr;
+  }
+  ds += reliefK * dRelief;
   vec3  Nn = normalize(vec3(-(slope.x + ds.x), 1.0, -(slope.y + ds.y)));
   vec3  Ng = normalize(vec3(-slope.x, 1.0, -slope.y));
 
@@ -250,9 +281,13 @@ void main() {
   vec3 sandC  = mix(base, base * vec3(1.10, 1.02, 0.94), 0.6) * (1.03 + 0.08 * n2);
   vec3 rockC  = mix(base * 0.62, vec3(lum) * 0.55, 0.40);
   // strata: beds a few tens of centimetres thick, showing wherever rock is cut
-  float bed = vHeight / 0.45 + 1.5 * gnoise(xz * 0.02) + 0.3 * gnoise(xz * 0.4);
-  float bd  = h12(vec2(floor(bed), 3.0));
-  rockC *= 0.78 + 0.40 * mix(bd, h12(vec2(floor(bed) + 1.0, 3.0)), smoothstep(0.80, 1.0, fract(bed)));
+  float bd = 0.5;
+  // (the rock's colour goes nowhere unless there is rock, mountain or a stone here)
+  if (uFast < 0.5 || rock > 0.0 || mtn > 0.001 || m0.stone > 0.0005) {
+    float bed = vHeight / 0.45 + 1.5 * gnoise(xz * 0.02) + 0.3 * gnoise(xz * 0.4);
+    bd = h12(vec2(floor(bed), 3.0));
+    rockC *= 0.78 + 0.40 * mix(bd, h12(vec2(floor(bed) + 1.0, 3.0)), smoothstep(0.80, 1.0, fract(bed)));
+  }
   rockC *= 0.9 + 0.2 * n2;
   // Mountain rock is its own stone, not the colour of the country below:
   // grey beds with rusty and pale ones among them, and grey scree under it.
@@ -282,7 +317,8 @@ void main() {
     // unresolved gravel still darkens and speckles the ground
     float far = smoothstep(0.007, 0.06, fw);
     albedo = mix(albedo, albedo * 0.80, gravel * 0.6 * far);
-    albedo *= 1.0 - 0.10 * gravel * (0.5 + gnoise(xz * 23.0)) * (1.0 - far);
+    if (uFast < 0.5 || (far < 1.0 && gravel > 0.0))
+      albedo *= 1.0 - 0.10 * gravel * (0.5 + gnoise(xz * 23.0)) * (1.0 - far);
   }
   albedo *= 1.0 - 0.12 * m0.ripple * (1.0 - smoothstep(0.02, 0.10, fw));
   // dark streaks down slopes where water ran
@@ -333,7 +369,7 @@ void main() {
     spec *= 1.0 - picK;
   }
   // small hollows between stones and ripples catch less sky
-  float cav = clamp(1.0 - 9.0 * max(max(mx.h, mz.h) - m0.h, 0.0) / max(e, 0.004) * 0.02, 0.6, 1.0);
+  float cav = clamp(1.0 - 9.0 * rise / max(e, 0.004) * 0.02, 0.6, 1.0);
   ao *= mix(cav, 1.0, snow);
 
   ao *= rockSky(vRel);

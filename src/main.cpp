@@ -3541,7 +3541,9 @@ int main(int argc, char** argv) {
     renderer.EndNebulaPass();
     }
     PerfMark("l: nebula pass");
+    renderer.landMainPass = true;
     renderer.DrawLanding(physicsObjects);
+    renderer.landMainPass = false;
     PerfMark("m: landing");
 
     // ── Two-pass black-hole lensing (viewport): the back field is now in the cine

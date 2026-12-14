@@ -1,4 +1,5 @@
 #include "renderer.h"
+#include "landing.h"
 #include "gestureInput.h"
 #include "lensForward.h"
 #include "dynamics.h"
@@ -2099,10 +2100,16 @@ void Renderer::FarFrozenDustTail(RenderedObject& ro) {
   ro.uploadDustInfluenceOnly(dustLoopInfluence);
 }
 
+bool Renderer::SpaceHiddenNow() const {
+  return gLandFast.hidden && farCacheSlot == 0 && realisticRasterView && !rayTracerView && !galaxyCardBaking && !skyBaking
+      && aeFrameCounter == landHideStamp + 1;
+}
+
 void Renderer::FlushFarGalaxies() {
   PerfScope perfScope("far field flush");
   if (farCacheSlot >= 0) {
     FarCache& fc = farCache[farCacheSlot];
+    if (!fc.drawn && fc.rep && !fc.recs.empty() && SpaceHiddenNow()) { fc.drawn = true; fc.rep = nullptr; }
     if (!fc.drawn && fc.rep && !fc.recs.empty()) {
       fc.drawn = true;
       { PerfScope ps("far field: records"); RenderedObject::updateFarCacheRecords(fc.recs, fc.centres, cameraTranslate); }
@@ -2137,6 +2144,8 @@ void Renderer::Draw(RenderedObject& ro) {
     // than it is. Not with a lens (it moves images), and not before the
     // cloud's first draw, which is where its one-off setup is done.
     // CLOUD_CULL=0 = draw them all.
+    // Under a full daylight sky nothing of a cloud can be seen (SpaceHiddenNow).
+    if (ro.meshType == MeshType::cloud && ro.drawnOnce() && SpaceHiddenNow()) { ro.cloudFarHandled = true; return; }
     if (ro.meshType == MeshType::cloud && realisticRasterView && !ro.isStarfield && ro.drawnOnce() &&
         gLfCount == 0 && ro.cloudBound() > 0.0f && !galaxyCardBaking && !skyBaking) {
       static const bool cullOn = []{ const char* e = std::getenv("CLOUD_CULL"); return !e || std::atoi(e) != 0; }();
@@ -8099,6 +8108,18 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
       ImGui::TextDisabled("Frames the glow and gas are spread over (1 = all of them\n"
                           "every frame). With Fresh Dust off, the dust as well.");
     }
+
+    ImGui::Spacing();
+    PropLabel("Ground View");
+    ImGui::Checkbox("Ground##lfground", &gLandFast.ground);
+    ImGui::SameLine(); ImGui::Checkbox("Trees##lftrees", &gLandFast.trees);
+    ImGui::SameLine(); ImGui::Checkbox("Shadows##lfshadows", &gLandFast.shadows);
+    ImGui::Checkbox("Sky##lfsky", &gLandFast.sky);
+    ImGui::SameLine(); ImGui::Checkbox("Hidden Space##lfhidden", &gLandFast.hidden);
+    ImGui::SameLine(); ImGui::Checkbox("Water##lfwater", &gLandFast.water);
+    ImGui::TextDisabled("Quicker ways of drawing a world you are on or low over,\n"
+                        "one tick box each. Untick one to see the picture and the\n"
+                        "speed without it. Not saved.");
 
     ImGui::Spacing();
     PropLabel("Max Bounces");

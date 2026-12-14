@@ -4064,3 +4064,83 @@ on the real driver; **not run or looked at by me.**
   clouds are always the globe's) was taken out for that. Time it with
   `MESA_SHADER_CACHE_DISABLE=true` and the scratch checker; with the cache
   on a second run says nothing.
+
+
+## Ground view speed: six tick boxes, written from reading and never run (2026-12-15)
+
+The user's instruction for this round: "No measurement first. Only code. Then I
+do a test run." Built, and every ground shader compiled and linked on the real
+driver. **None of it was run, timed or looked at by me.** Quality & Speed ->
+**Ground View** has one tick box for each (`gLandFast`, landing.h; all on, not
+saved), so each can be switched while flying: the user asked for that in place
+of environment switches, which need a restart.
+
+What a frame on a forested Earth was made of before this (harness, 1280x720,
+82 to 91 ms): trees 27 to 30, ground 17 to 21, the near shadow map 14 to 16,
+grass 8, sky 8, composite 6. A bare world (Mars) was 14 to 28.
+
+- **Ground.** Drawn LAST of the opaque passes (after rocks, trees and grass),
+  so a pixel something stands on is never shaded: its shader is the dearest per
+  pixel. The clipmap starts at the ring the camera's height calls for (the
+  nearest ground within reach, sampled at 16 points round it; rings finer than
+  a sixteenth of that distance are left out). The small relief's slope and the
+  rock relief's slope are read from ONE reading and the screen's own
+  differences (`screenSlope`), where each was read three times. Two noises are
+  only read where what they feed is not zero.
+- **Trees.** The real meshes are picked each frame: only those in view and
+  inside the distance where their last pixel gives way to the photograph,
+  nearest first (`tinst`, `tvis`; the picks are written after the scatter in
+  `treeInstVbo`). Photographs are sorted nearest first when scattered and drawn
+  in eight bands of distance, every kind in a band before the next band, so
+  early depth test throws out the hidden ones before they are lit. A photograph
+  none of whose pixels would be kept (nearer than its fade start, or past the
+  far trees' takeover) is collapsed in the vertex shader (`uFastT`). Nothing is
+  blended in these passes, so order cannot change the picture.
+- **Shadows.** The near sun map is drawn with only the trees that stand over it
+  as the sun sees it (their ball against the map's square), where every mesh
+  tree was drawn and clipped. Its redraw for swaying crowns is at most twenty
+  times a second (it was every other frame).
+- **Sky.** One texel in four of the half-size sky is worked out each frame,
+  into a picture a quarter the size (`uKeep` in landCompositeFrag: the same
+  shader, so the same sky), and `landSkyKeepFrag.glsl` fills the half-size
+  picture: that texel fresh, the others from the last frame's picture, looked
+  up by direction. Two flags a texel (`skyOk`: sky worked out, front cloud
+  worked out) say whether the last frame has anything for a direction; where it
+  has not, this frame's texel of the same block of four stands in.
+  - **It must be a smaller target, not a branch.** A wave of 64 pixels on this
+    GPU runs both sides of a branch its pixels disagree on, so "skip three
+    pixels in four" in the half-size pass would have cost what it costs now.
+  - Used only while nothing moves further than about half a texel a frame:
+    camera against the nearest cloud, the cloud cover over the ground, the sun,
+    the dusk dimming. Past that (fast flight near cloud, time played at its
+    default hour a second) the whole pass runs as before. Time is paused by
+    default in exploration, and then clouds stand still.
+  - Only in the main view's own frames (`LandFrame::live`, set from
+    `landMainPass`): Snap, recordings, the harness and the Cinematic View run
+    the whole pass.
+  - Camera movement is not followed, only turning. The next step, if this is
+    not enough in flight, is to keep each texel's distance and move it by that.
+- **Hidden Space.** By day the sky's alpha is 1 everywhere but the sun
+  (`day` in `sky()`), so nothing of space shows. The CPU's copy of the air
+  works out the dimmest of 25 sky directions; if even that is 1.6 times (0.2
+  in log10) the brightness at which `day` reaches 1, the frame is noted
+  (`landHideStamp`) and on the next one no cloud of space is drawn: not the
+  far field, not galaxy pictures, not real clouds (`SpaceHiddenNow`, in
+  `Draw`, `FlushFarGalaxies`, `CloudObject::Update`). Planets, the sun, far
+  dots and nebulae are still drawn.
+- **Water.** What made water dear was not the wave sum: every water pixel, at
+  full size, marched the air and the clouds TWICE for what it mirrors. The sky
+  is now kept by direction in a 256 x 256 picture of the upper half (hemi-
+  octahedral, `uDome`, pass 5, a quarter of its rows a frame in the main view,
+  whole otherwise) and water looks its two samples up there. The twenty wave
+  trains' fixed numbers (direction, wave number, steepness, pace, length) are a
+  table (`kWaveA`, `kWaveB`, worked out in float32 as the loop did), and a
+  train too fine for the pixel skips its own shape and only adds roughness.
+  The table must be made again if the loop's constants change.
+
+The composite shader's first compile went from 18.0 to 18.8 s for all ground
+shaders together with the cache off (the sixth `sky()` use was avoided: pass 5
+goes through the same call as the half-size pass).
+
+Not done: the ground's 20 steps of air for every ground pixel at full size, a
+depth pre-pass for mesh leaves, the ground view at a smaller size.

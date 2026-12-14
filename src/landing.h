@@ -4,6 +4,11 @@
 #include "mathStructs.h"
 #include "surfaceGen.h"
 
+// Ways the ground view is drawn faster, each of which can be switched while
+// running (Quality & Speed -> Ground View) to see what it does.
+struct LandFast { bool ground{true}, trees{true}, shadows{true}, sky{true}, hidden{true}, water{true}; };
+extern LandFast gLandFast;
+
 // A landing site: the ground around one point on a planet, generated from the
 // planet's surface recipe and drawn at walking height. See landing.cpp.
 struct LandInputs {
@@ -58,6 +63,7 @@ struct LandFrame {
   // the globe, with no ground at all (skyOnly) or with ground that is only
   // part of the picture yet.
   bool   skyOnly{false};
+  bool   live{false};             // the main view's own frame, one after another: sky may be kept from the last one
   bool   hasSky{false};           // the four below are set
   float  skyView[9]{1,0,0, 0,1,0, 0,0,1};   // (east, up, south) at the point under the camera -> view
   vec3   skySun{0, 1, 0};
@@ -110,6 +116,7 @@ class LandingSite {
   double WalkLimit() const;                      // how far from the centre the ground is worth walking
   void   Render(const LandFrame& f);             // over whatever is bound in f.targetFbo
   unsigned CoverTex() const;                     // the ground as last drawn: alpha over 0.5 where there is ground or water
+  bool     HidesSpace() const;                   // the frame just drawn covered all of space: a full daylight sky and the ground
   unsigned SkyCoverTex() const;                  // the sky as last drawn (alpha = how much of space the air hides), or 0
   const LandInputs& Inputs() const { return in; }
   static double TopHalfExtentM(double radiusM);  // half the width of the widest level

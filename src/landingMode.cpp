@@ -1917,7 +1917,9 @@ void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
   if (approach) landAeDim = 1.0f + (landAeDim - 1.0f) * landApproachFade;
   if (skyOnly) landAeDim = 1.0f;
   if (std::getenv("LAND_NOSITE")) return;      // everything but the ground, for timing
+  f.live = landMainPass;
   gSite.Render(f);
+  if (!warm && !inner && landMainPass && gSite.HidesSpace()) landHideStamp = aeFrameCounter;
   if (!warm && f.fade > 0.0f) { landCoverTex = gSite.CoverTex(); landSkyCoverTex = gSite.SkyCoverTex(); landCoverFade = f.fade; }
   if (warm) {
     landAeDim = 1.0f;

@@ -1290,6 +1290,12 @@ public:
   bool landHasAir{false};
   bool   landHeadless{false};      // set by the harness: stay landed outside exploration
   int    landObj{-1};
+  // On a world by day the sky and the ground cover all of space. The main
+  // view's ground pass notes the frame it found that on; the frame after it,
+  // the clouds of space are not drawn (Draw, FlushFarGalaxies).
+  bool landMainPass{false};
+  unsigned long long landHideStamp{~0ull - 8};
+  bool SpaceHiddenNow() const;
   int    landRequest{0};           // 1 = l (fly down, or leave), 2 = L (land at once; on the way down or up: arrive now), 3 = give up the way down
   bool   landKeyPressed{false}, landKeyShift{false};
   bool   landDescentSkip{false};   // Enter on the way down: set down as soon as the ground is built

@@ -14,6 +14,8 @@ uniform mat4  uShadowMat;
 uniform vec3  uFaceDir;       // shadow maps: toward the sun
 uniform vec4  uImp;           // the photographed ball: centre height, radius
 uniform vec2  uFarFade;       // where the far trees (landFarTreeVert) take over: start, end (metres)
+uniform vec2  uFade;          // where this takes over from the real tree: start, end (metres)
+uniform float uFastT;         // 1 = leave out a piece none of whose pixels would be kept
 
 out vec3 vRel;
 out vec2 vUV;
@@ -45,6 +47,10 @@ void main() {
   vTint = vec2(iPar.z, length(iPos.xz - uCamSite.xz));
   vFar  = vec2(-1.0, uDepthOnly == 1 ? 1.0 : 1.0 - smoothstep(uFarFade.x, uFarFade.y, vTint.y));
   vUV = corner * 0.5 + 0.5;
+  // Nearer than where the photograph starts to come in, or past where it has
+  // gone out, every pixel of it is thrown away: and close by that is a piece
+  // hundreds of pixels tall.
+  if (uFastT > 0.5 && uDepthOnly == 0 && (vTint.y <= uFade.x || vFar.y <= 0.0)) { vRel = vec3(0.0); gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
 
   vec2  dxz = wp.xz - uCamSite.xz;
   float rr  = min(length(dxz), uRadiusM * 0.98);
