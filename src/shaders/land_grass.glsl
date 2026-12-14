@@ -14,9 +14,17 @@ uniform sampler2D uForest;        // how wooded the ground is, repeating
 uniform vec4  uForestP;           // 1 = there is forest, 1 / the map's width in metres, how far out trees are drawn, canopy height
 uniform vec3  uCanopyCol;
 
+// A site point in the region's frame: what is laid out by this stays where it is when the site is built again further on.
+#ifndef LAND_GXZ
+#define LAND_GXZ
+uniform vec4  uGJ;                // site metres -> the region's frame (rows of a 2 x 2)
+uniform vec2  uGOf;               // the site centre in that frame
+vec2 gxz(vec2 xz) { return vec2(dot(uGJ.xy, xz), dot(uGJ.zw, xz)) + uGOf; }
+#endif
+
 float forestAt(vec2 xz) {
   if (uForestP.x < 0.5) return 0.0;
-  return textureLod(uForest, xz * uForestP.y, 0.0).r;
+  return textureLod(uForest, gxz(xz) * uForestP.y, 0.0).r;
 }
 
 vec3 planetColour(vec2 xz) {
@@ -52,8 +60,9 @@ float grassCover(vec2 xz, vec3 pc, float steep, float wet, float fw) {
     float gr = max(pc.g, 1e-3);
     where *= smoothstep(-0.10, 0.03, (pc.g - pc.r) / gr) * smoothstep(0.98, 0.88, pc.b / gr);
   }
-  float prov  = ggNoise(xz * 0.0011 + 3.1) + 0.5 * ggNoise(xz * 0.0043 + 8.7);        // kilometre provinces
-  float clump = ggNoise(xz * 0.031 + 1.9) + 0.5 * ggNoise(xz * 0.11 + 5.3);           // patches of tens of metres
+  vec2  gp    = gxz(xz);
+  float prov  = ggNoise(gp * 0.0011 + 3.1) + 0.5 * ggNoise(gp * 0.0043 + 8.7);        // kilometre provinces
+  float clump = ggNoise(gp * 0.031 + 1.9) + 0.5 * ggNoise(xz * 0.11 + 5.3);           // patches of tens of metres
   float fine  = ggNoise(xz * 0.9 + 7.7) * (1.0 - smoothstep(0.3, 1.2, fw));
   // The place decides whether there is grass; the Plants amount and the noise
   // only decide how solid it is. Where the place says yes, the noise alone
@@ -63,5 +72,5 @@ float grassCover(vec2 xz, vec3 pc, float steep, float wet, float fw) {
 }
 // 0 = lush, 1 = dry and yellow.
 float grassDry(vec2 xz) {
-  return clamp(1.0 - uPlants.z * 0.75 + 1.1 * (ggNoise(xz * 0.017 + 12.0) - 0.5) + 0.5 * (ggNoise(xz * 0.23 + 2.0) - 0.5), 0.0, 1.0);
+  return clamp(1.0 - uPlants.z * 0.75 + 1.1 * (ggNoise(gxz(xz) * 0.017 + 12.0) - 0.5) + 0.5 * (ggNoise(xz * 0.23 + 2.0) - 0.5), 0.0, 1.0);
 }

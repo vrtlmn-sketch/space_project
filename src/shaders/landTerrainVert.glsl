@@ -36,7 +36,7 @@ void main() {
       float wet = textureLod(uLA, fuv, 0.0).a;
       float st  = length(textureLod(uLN, fuv, 0.0).xy);
       float fo  = forestAt(xz) * treeLine(xz, h) * (wet > 0.5 ? 0.0 : 1.0) * (1.0 - smoothstep(0.55, 0.9, st));
-      h += uForestP.w * fo * shell * (0.65 + 0.7 * ggNoise(xz * 0.09) * ggNoise(xz * 0.031 + 4.0) * 2.0);
+      h += uForestP.w * fo * shell * (0.65 + 0.7 * ggNoise(gxz(xz) * 0.09) * ggNoise(gxz(xz) * 0.031 + 4.0) * 2.0);
     }
   }
   // Under the finer ring this one only has to fill what the finer ring's

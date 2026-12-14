@@ -1388,6 +1388,7 @@ public:
   double landDescentH1{0.0};          // where the flight ends, above the sphere: eased to the real ground once it is known
   void   UpdateLandApproach(PhysicsObject& o, int idx, bool free = false);
   void   ComputeLandDatum();
+  bool LandFollow(std::vector<PhysicsObject>& physicsObjects, int idx, const dvec3& subP, double eyeM, bool landedMode, bool mayMove);
   // Building ahead: the spot under the landing ring, once it has rested there a moment.
   int    landCandObj{-1};
   dvec3  landCandDir{0, 1, 0};

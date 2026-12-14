@@ -80,18 +80,20 @@ float planetCraters(vec3 d) {
   return c;
 }
 float seaHeight() { return mix(0.5 - 0.42 * uTerrain.x, 0.5 + 0.42 * uTerrain.x, uLiquid.y); }
-float planetTerrain(vec3 d) {
-  vec3  p = d * uTerrain.y + SO;
+// `k` scales what stands on the continents (ranges, roughness): 1 = the globe's own.
+float planetTerrainK(vec3 d, float k) {
+  vec3  p = d * uTerrain.y + SP;
   vec3  w = vec3(fbm(p + 1.7, 3), fbm(p + 9.2, 3), fbm(p + 5.1, 3)) - 0.5;
   float c = fbm(p + w * 0.9, 5);
   float h = 0.5 + (c - 0.5) * 2.0 * uTerrain.x;
   float land = (uLiquid.x > 0.5) ? smoothstep(seaHeight() - 0.02, seaHeight() + 0.10, h) : 1.0;
   float m = ridged(d * uTerrain.w + SP * 1.3, 5);
-  h += uTerrain.z * 0.35 * m * m * land;
-  h += uDetail.x * 0.06 * (fbm(d * 28.0 + SP, 4) - 0.5);
+  h += k * uTerrain.z * 0.35 * m * m * land;
+  h += k * uDetail.x * 0.06 * (fbm(d * 28.0 + SP, 4) - 0.5);
   h += planetCraters(d) * uCrater.z;
   return h;
 }
+float planetTerrain(vec3 d) { return planetTerrainK(d, 1.0); }
 void initSeed() {
   SP = vec3(fract(uSeed * 0.1031), fract(uSeed * 0.11369), fract(uSeed * 0.13787)) * 97.0 + 3.0;
   SO = SP + uSiteSeed;
@@ -117,6 +119,18 @@ float gnoise(vec2 p) {
   float b = dot(gdir(i + vec2(1, 0)),  f - vec2(1, 0));
   float c = dot(gdir(i + vec2(0, 1)),  f - vec2(0, 1));
   float d = dot(gdir(i + vec2(1, 1)),  f - vec2(1, 1));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+// The same, on a lattice that repeats every `per` cells (hashed at `o` past
+// the wrap): what lets a level's detail be the same ground from any site.
+float gnoiseW(vec2 p, float per, vec2 o) {
+  vec2 i = floor(p), f = p - i;
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  vec2 i0 = mod(i, per) + o, i1 = mod(i + 1.0, per) + o;
+  float a = dot(gdir(i0),                f);
+  float b = dot(gdir(vec2(i1.x, i0.y)),  f - vec2(1, 0));
+  float c = dot(gdir(vec2(i0.x, i1.y)),  f - vec2(0, 1));
+  float d = dot(gdir(i1),                f - vec2(1, 1));
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 float gfbm(vec2 p, int oct) {

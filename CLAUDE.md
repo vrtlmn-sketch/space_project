@@ -3710,3 +3710,119 @@ looked at by me.
   shader mistake otherwise shows only when a site is first built. Forty
   lines with GLFW and glad; worth writing again when these shaders change.
 
+
+## The ground follows the camera: region frame, quick and worked sites (2026-12-14)
+
+Asked for by the user after flying the merged ground view: coming down was
+"atmosphere and then bamn ground", past a site's edge the raw globe showed
+from close by under "Preparing the ground 72%", and the ground could not be
+flown over because one site is all there was. Built, and every ground shader
+compiled and linked on the real driver; **nothing was run or looked at by me.**
+
+**The ground is a function of the place on the planet, not of the site.**
+Before, every site re-rolled its terrain: noise in site metres, a seed from the
+landing point, heights measured from the landing point, a basin round it, the
+mountain map laid over the site. A second site next to the first was different
+ground. Now:
+
+- A site belongs to a **region** (`LandInputs::anchor`, `aEast`, `aSouth`;
+  chosen in `PrepareLanding`: the place snapped to a 1/12 lattice of the unit
+  cube, kept until the place is 0.13 rad from it). Noise is laid out in the
+  region's frame: `G = uGO + gLocal(xz)` in landGenFrag, with `uGO` worked out
+  in double on the CPU (`in.gO`). Seeds (`siteSeed`, `in.seed`) come from the
+  anchor. Crossing into another region (about 800 km on an Earth) reshuffles
+  everything smaller than the planet's own height function.
+- **Fine levels use a wrapped copy**: `Gf = uGOw + gLocal(xz)`, `uGOw = gO mod
+  (256 x 16 x spacing)`, with lattice-wrapped noise (`gnoiseW`, and `perM` in
+  `band`, `crags`, `craterField`). At 900 km from the anchor a float holds
+  6 cm; a level of 25 cm spacing needs better.
+- **Heights are from the planet's own level** (`href()`: the sea where there is
+  one, the height function's middle otherwise), not from the landing point.
+  `H0()` and `lowGround` are gone. The snow line is absolute for the same
+  reason (`in.snowLine = line`, it was `line - base`).
+- **A pictured world's seas are read place by place** (`picSea`, `in.picSea`:
+  only if over 2% of the picture is sea by the blue test, so Mars is not
+  touched). A site can hold a coast. Land is kept above the sea whatever the
+  noise says (`uLift`, a soft clamp at the END of the top level's build, after
+  ranges, bands and craters: applied before them, long bands flooded inland).
+  With a pictured sea only 0.12 of the height function's broad swell is kept:
+  the snow and tree lines assume land near 200 m, and the full swell stood
+  continents kilometres up. What the function puts ON the continents is kept
+  by how rough the picture's relief map is there (0.15 on its plains).
+  `in.ocean` is false for such a world (it would skip erosion for the site).
+- **The mountain map is 20 x 20 on the region's lattice** (`mtnCell`, `mtnO`),
+  so two sites read the same cells.
+- Trees, rocks, the forest map, snow edge and the wide grass patterns are laid
+  out in the same frame (`gxz()` in land_grass.glsl and land_snow.glsl, guarded
+  by `LAND_GXZ`; `uGJ`, `uGOf` set in `bindCommon`; CPU side `gJ`, `gOf` in
+  `buildForest`). Tree and rock cells are cells of the region. **Grass blades
+  and the far trees made on the GPU are still site cells**: they change at
+  every swap.
+
+**Two kinds of site.** `in.quick`: raw levels and the finish pass only, no
+valleys, rain or slumping; about a second of GPU. The worked kind is what a
+site always was. `LandingSite` builds into a waiting slot (`bld`) while the
+standing site is drawn: `BeginNext`, `NextReady`, `NextIs`, `Is`,
+`CancelNext`, `Swap`. `Begin` is as before (nothing left standing, takes over
+by itself when done). `Destroy` gives up a pending build too. One build at a
+time.
+
+**`Renderer::LandFollow`** (landingMode.cpp) is the policy, called from
+`StepLandFree` (space flight over a shown site) and from `StepLanding`
+(the ground view, flying; standing, only the in-place upgrade):
+
+- Further off the middle than `max(height, 400 m)` a next site is begun, where
+  the camera will be when it is built (velocity x 1.5 s quick, 12 s worked, at
+  most 0.9 of that distance). When ready it is swapped in; if the camera has
+  turned away from it, it is dropped. In the ground view the camera's place
+  and heading are restated in the new site's map (same point of the planet,
+  same height, heading carried through both maps; tilt kept as it is).
+- Above `DetailTopM` (3.8 km on an Earth) sites are quick. Under it they are
+  worked, and a worked site in the same place as the quick one standing is
+  built from the SAME inputs (same frame: the swap moves nothing but the
+  erosion).
+- **Flight is slowed where it would leave ground good enough for its height**
+  (`gFollow.slow`: 1 until half way to 3.4 x height off the middle, 0.1 at it).
+  It regulates itself: worked sites take many seconds, so low flight settles
+  at the speed they can be built at.
+- Coming down onto quick ground: slowed to a quarter through the upper half of
+  the detail zone and held 300 m up (`floorM`, 8% of the zone) with "Detail
+  loading N%" until the worked site stands. Not if you were already lower.
+- A build gets 35% of a frame (4 to 16 ms), 33 ms with the view still.
+- The first site in free flight is quick, so the hold at the top of the
+  ground's fade is a second or two.
+- The height datum is that of the first site of a flight and is kept across
+  swaps and across the handover to the ground view (heights are absolute, so
+  nothing may move). `ComputeLandDatum` starts from the lowest ground, not 0.
+- A site only flown over is not kept in memory (`MarkUsed(false)`), and has no
+  glade (`in.glade`): the clearing is for a place landed on.
+
+**Clouds on the ground are the globe's clouds.** The weather map is baked from
+`cloudField` (clouds_common.glsl, the globe's own) at each texel's place on the
+planet (`uWeatherMap.w` = 2, `uGlobeCloud0/1`, `uWP0/uWE/uWN`), with the local
+weather noise only breaking it up, and baked again when the deck has drifted
+2 km. Cover is then `0.03 + 0.95 x` that, not the slider times noise. The
+clouds' own billows are laid out in the region's frame (`gw()`).
+
+Traps met:
+- `PrepareLanding` read back the planet's picture and its normal map on every
+  call (megabytes). It is called every second or two now: `ReadTex` keeps them.
+- An include used by a shader that does not include its partner: `gxz` lived
+  in land_grass.glsl, land_snow.glsl used it, and the tree picture shader
+  includes only the latter. Only the shader check showed it.
+- `std::clamp(x, lo, hi)` with lo > hi (a small moon's limits) is undefined:
+  the limits in `LandFollow` are min(max()).
+
+Not done, and the user has been told:
+- **The swap from quick to worked ground is a cut**, not a fade: valleys
+  appear at once. (Idea: keep the old arrays bound and mix by a uniform.)
+- Erosion is not the same across two worked sites: small shapes near the
+  camera change at a swap in low flight.
+- Forest share and the snow line are still one value for a site (from the
+  picture at its middle), so woods can change at a swap.
+- The view from between orbit and the ground view's top (the user's reference
+  photographs: cloud decks with depth, relief under a low sun) is still the
+  globe fading into the site. It wants the planet drawn as a curved ground
+  with the air and clouds as volumes, and detail added to the picture.
+- A landing put back from memory after flying on can find another region
+  anchor and so other small terrain than was left.

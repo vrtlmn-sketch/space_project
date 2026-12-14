@@ -9,8 +9,17 @@
 struct LandInputs {
   SurfaceRecipe recipe;
   double   radiusM{1.0e6};
-  float    siteSeed[3]{0, 0, 0};                        // this place's own offset into the fine noise
+  float    siteSeed[3]{0, 0, 0};                        // the region's own offset into the fine noise
   dvec3    p0{0, 1, 0}, east{1, 0, 0}, north{0, 0, 1};   // site frame in the planet's own space
+  // The region the site is in: a point of the planet and its east and south.
+  // The ground is laid out in this frame, so every site of a region holds the
+  // same ground where they overlap (see landGenFrag.glsl). gO is the site's
+  // centre in it, metres.
+  dvec3    anchor{0, 1, 0}, aEast{1, 0, 0}, aSouth{0, 0, 1};
+  double   gO[2]{0, 0};
+  bool     quick{false};          // no erosion: built in about a second, for the ground that follows a flying camera
+  bool     glade{true};           // a clearing in the forest round the middle: for a place landed on, not for ground flown over
+  bool     picSea{false};         // the planet's picture says where the water is, point by point
   bool     hasAir{false};
   bool     ocean{false};          // the landing point is open water (textured planets)
   float    ice{0.0f};
@@ -22,12 +31,15 @@ struct LandInputs {
   float    forest{0.0f};          // how wooded the country round the landing point is, 0..1
   float    warmth{0.6f};          // 0 = cold (conifers), 1 = hot (palms)
   float    climate{1.0f};         // how well things grow at this spot, 0..1 (generated planets)
-  // Mountains. A pictured planet says where its ranges are (mtnMap, 16 x 16 over
-  // the widest level, row 0 north); a generated one has them in its own height function.
+  // Mountains. A pictured planet says where its ranges are (mtnMap, 20 x 20
+  // cells of the region's frame, the first at mtnO, each mtnCell metres); a
+  // generated one has them in its own height function.
   bool     mtnFromMap{false};
   std::vector<float> mtnMap;
+  double   mtnCell{1.0};
+  double   mtnO[2]{0, 0};
   bool     snowOn{false};
-  float    snowLine{1e9f}, treeLine{1e9f};   // metres above the landing point
+  float    snowLine{1e9f}, treeLine{1e9f};   // metres, as the ground's heights are measured
   float    lapse{0.0f};           // warmth lost per metre of height
 };
 
@@ -52,6 +64,10 @@ struct LandFrame {
   int    debug{0};
   float cloudCover{0.0f}, cloudWhite{1.0f}, cloudDrift{0.0f}, cloudSoft{0.18f};   // 0 cover = no clouds
   vec3  cloudTint{1, 1, 1};
+  // The globe's own cloud deck (its scale, bands, swirl): where it shows cloud
+  // from space is where the sky is clouded here.
+  bool  cloudGlobe{false};
+  float cloudScale{6.0f}, cloudBanded{0.0f}, cloudTurb{0.5f};
   float timeS{0.0f};          // seconds, for waves and swaying plants
   float cloudTimeS{0.0f};     // seconds of wind: runs faster while time is played fast
   vec3  glintDir[3];          // other worlds bright enough to lay a path on water (local), and their light here
@@ -66,11 +82,19 @@ class LandingSite {
   bool   Step(double budgetMs);
   bool   Building() const;
   float  Progress() const;                       // 0..1 through the build
+  // The same, with the site that is there left standing and drawn until the
+  // new one is whole: Step as usual, and Swap once NextReady.
+  bool   BeginNext(const LandInputs& in);
+  bool   NextReady() const;
+  bool   NextIs(const LandInputs& in) const;     // being built, or built and waiting, for these inputs
+  bool   Is(const LandInputs& in) const;         // the site that is standing was built for these inputs
+  void   CancelNext();
+  bool   Swap();
   void   Destroy();
-  void   MarkUsed();                             // landed on: worth keeping in memory after leaving
+  void   MarkUsed(bool on = true);               // stood on: worth keeping in memory after leaving
   void   Prewarm();                              // what every site needs and no site owns: programs, meshes, tree models
   bool   Ready() const { return ready; }
-  float  Height(double x, double z) const;       // metres above the landing point
+  float  Height(double x, double z) const;       // metres, from the planet's own level
   double WalkLimit() const;                      // how far from the centre the ground is worth walking
   void   Render(const LandFrame& f);             // over whatever is bound in f.targetFbo
   unsigned CoverTex() const;                     // the ground as last drawn: alpha over 0.5 where there is ground or water
@@ -83,4 +107,5 @@ class LandingSite {
   Impl* impl{nullptr};
   LandInputs in;
   bool ready{false};
+  void dropStanding();
 };

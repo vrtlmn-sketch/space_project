@@ -150,7 +150,7 @@ void main() {
   // ── What is here ──
   float n1 = gfbm(xz * 0.07 + SO.xy, 3);                 // 14 m patches
   float n2 = gfbm(xz * 0.9 + SO.yz, 3);                  // 1 m patches
-  float n3 = gnoise(xz * 0.011 + SO.zx);                 // 90 m provinces
+  float n3 = gnoise(gxz(xz) * 0.011 + SO.zx);            // 90 m provinces
   float sedAmt = clamp(sed * 1.4 + (uGround.y - 0.5) * 0.9 + 0.30 * n1 + 0.10 * n2, 0.0, 1.0);
   // Where nothing grows there is no soil to hide the rock: a desert's hills are stone.
   vec3  base = planetColour(xz);
@@ -229,7 +229,7 @@ void main() {
   // grey beds with rusty and pale ones among them, and grey scree under it.
   if (mtn > 0.001) {
     float hue = bedId;
-    float patchy = gnoise(xz * 0.0017 + 31.0);
+    float patchy = gnoise(gxz(xz) * 0.0017 + 31.0);
     vec3  stone = mix(vec3(0.22, 0.21, 0.21), vec3(0.27, 0.22, 0.19), smoothstep(0.70, 0.95, hue) * smoothstep(0.45, 0.75, patchy));
     stone = mix(stone, vec3(0.30, 0.29, 0.28), 0.6 * smoothstep(0.0, 0.2, hue) * (1.0 - smoothstep(0.2, 0.4, hue)));
     stone *= 0.88 + 0.24 * hue;

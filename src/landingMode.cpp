@@ -19,27 +19,74 @@
 namespace {
 LandingSite gSite;
 static LandInputs landPreIn;      // what the descent prepared (Renderer::landPreValid)
+// The ground following a flying camera (Renderer::LandFollow).
+struct LandFollowState {
+  int    obj{-1};
+  dvec3  prevSub{0, 1, 0};        // the point under the camera last frame, in the world's own frame
+  double prevAt{-1.0};
+  dvec3  vel{0, 0, 0};            // how fast that point moves over the ground, metres a second
+  LandInputs nextIn;              // the site being built to take over
+  bool   nextValid{false};
+  double slow{1.0};               // flight is slowed by this where it would outrun the ground
+  double floorM{-1.0};            // held this far above ground that is still waiting for its detail (-1 not decided, 0 none)
+  double retryAt{0.0};
+};
+static LandFollowState gFollow;
 
-// The colour of a texture at (u, v), read from a small mip.
-bool TexelAt(GLuint tex, double u, double v, vec3& out) {
-  if (!tex) return false;
+// A texture read back at a size no wider than maxW, and kept: in flight a site
+// is prepared every second or two, and each read is megabytes.
+struct TexRead {
+  GLuint tex{0}; uint64_t stamp{0}; int maxW{0};
+  GLint w0{0}, h0{0}, lw{0}, lh{0};
+  std::vector<unsigned char> px;
+  float seaShare{-1.0f};
+};
+TexRead& ReadTex(GLuint tex, int maxW, uint64_t stamp) {
+  static TexRead slots[4];
+  static int next = 0;
   glBindTexture(GL_TEXTURE_2D, tex);
   GLint w = 0, h = 0, level = 0;
   glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
   glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
-  while (w > 1024 && h > 1) { w /= 2; h /= 2; ++level; }
-  GLint lw = 0, lh = 0;
-  glGetTexLevelParameteriv(GL_TEXTURE_2D, level, GL_TEXTURE_WIDTH, &lw);
-  glGetTexLevelParameteriv(GL_TEXTURE_2D, level, GL_TEXTURE_HEIGHT, &lh);
-  if (lw <= 0 || lh <= 0) return false;
-  std::vector<unsigned char> px((size_t)lw * (size_t)lh * 4);
+  for (TexRead& t : slots) if (t.tex == tex && t.maxW == maxW && t.stamp == stamp && t.w0 == w && t.h0 == h) return t;
+  TexRead& t = slots[next];
+  next = (next + 1) % 4;
+  t = TexRead{};
+  t.tex = tex; t.maxW = maxW; t.stamp = stamp; t.w0 = w; t.h0 = h;
+  while (w > maxW && h > 1) { w /= 2; h /= 2; ++level; }
+  glGetTexLevelParameteriv(GL_TEXTURE_2D, level, GL_TEXTURE_WIDTH, &t.lw);
+  glGetTexLevelParameteriv(GL_TEXTURE_2D, level, GL_TEXTURE_HEIGHT, &t.lh);
+  if (t.lw <= 0 || t.lh <= 0) { t.lw = t.lh = 0; return t; }
+  t.px.resize((size_t)t.lw * (size_t)t.lh * 4);
   glPixelStorei(GL_PACK_ALIGNMENT, 1);
-  glGetTexImage(GL_TEXTURE_2D, level, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+  glGetTexImage(GL_TEXTURE_2D, level, GL_RGBA, GL_UNSIGNED_BYTE, t.px.data());
   glPixelStorei(GL_PACK_ALIGNMENT, 4);
+  return t;
+}
+// The colour of a texture at (u, v), read from a small mip.
+bool TexelAt(GLuint tex, double u, double v, vec3& out, uint64_t stamp = 0) {
+  if (!tex) return false;
+  const TexRead& t = ReadTex(tex, 1024, stamp);
+  if (t.px.empty()) return false;
+  const int lw = t.lw, lh = t.lh;
   const int x = std::clamp((int)(u * lw), 0, lw - 1), y = std::clamp((int)(v * lh), 0, lh - 1);
-  const unsigned char* p = &px[((size_t)y * (size_t)lw + (size_t)x) * 4];
+  const unsigned char* p = &t.px[((size_t)y * (size_t)lw + (size_t)x) * 4];
   out = vec3{ (float)p[0] / 255.0f, (float)p[1] / 255.0f, (float)p[2] / 255.0f };
   return true;
+}
+// How much of a planet's picture is sea, by the rule the ground itself goes by.
+float SeaShare(GLuint tex, uint64_t stamp) {
+  if (!tex) return 0.0f;
+  TexRead& t = ReadTex(tex, 1024, stamp);
+  if (t.seaShare >= 0.0f || t.px.empty()) return std::max(t.seaShare, 0.0f);
+  size_t n = 0, sea = 0;
+  for (size_t i = 0; i + 3 < t.px.size(); i += 16) {
+    const float r = t.px[i] / 255.0f, g = t.px[i + 1] / 255.0f, b = t.px[i + 2] / 255.0f;
+    ++n;
+    if (b - std::max(r, g) > 0.06f && r * 0.299f + g * 0.587f + b * 0.114f < 0.5f) ++sea;
+  }
+  t.seaShare = n ? (float)sea / (float)n : 0.0f;
+  return t.seaShare;
 }
 dvec3 Cross(const dvec3& a, const dvec3& b) { return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x }; }
 double Dot(const dvec3& a, const dvec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
@@ -50,28 +97,14 @@ dvec3 Mul(const double R[9], const dvec3& v) {
 dvec3 MulT(const double R[9], const dvec3& v) {
   return { R[0] * v.x + R[3] * v.y + R[6] * v.z, R[1] * v.x + R[4] * v.y + R[7] * v.z, R[2] * v.x + R[5] * v.y + R[8] * v.z };
 }
-// How mountainous the ground is over the widest level of a site, 16 x 16, row 0
-// north. A normal map is rough where the planet has relief; with none, ranges
-// are placed by the planet's seed.
-std::vector<float> MountainMap(GLuint normalTex, const LandInputs& in, double half) {
-  std::vector<float> out(256, 0.0f);
-  GLint lw = 0, lh = 0;
-  std::vector<unsigned char> px;
-  if (normalTex) {
-    glBindTexture(GL_TEXTURE_2D, normalTex);
-    GLint w = 0, h = 0, level = 0;
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
-    while (w > 2048 && h > 1) { w /= 2; h /= 2; ++level; }
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, level, GL_TEXTURE_WIDTH, &lw);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, level, GL_TEXTURE_HEIGHT, &lh);
-    if (lw > 0 && lh > 0) {
-      px.resize((size_t)lw * (size_t)lh * 4);
-      glPixelStorei(GL_PACK_ALIGNMENT, 1);
-      glGetTexImage(GL_TEXTURE_2D, level, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
-      glPixelStorei(GL_PACK_ALIGNMENT, 4);
-    }
-  }
+// How mountainous the ground is, 20 x 20 over the widest level of a site and a
+// little past it, on a lattice that belongs to the region and not to the site:
+// two sites next to each other read the same cells. A normal map is rough where
+// the planet has relief; with none, ranges are placed by the planet's seed.
+std::vector<float> MountainMap(GLuint normalTex, LandInputs& in, double half, uint64_t stamp) {
+  std::vector<float> out(400, 0.0f);
+  const TexRead* tr = normalTex ? &ReadTex(normalTex, 2048, stamp) : nullptr;
+  const int lw = tr ? tr->lw : 0, lh = tr ? tr->lh : 0;
   auto hash3 = [&](double x, double y, double z) {
     const double v = std::sin(x * 127.1 + y * 311.7 + z * 74.7 + (double)(in.recipe.seed % 9973u)) * 43758.5453;
     return v - std::floor(v);
@@ -88,14 +121,18 @@ std::vector<float> MountainMap(GLuint normalTex, const LandInputs& in, double ha
     return acc;
   };
   const double cellM = 2.0 * half / 16.0;
-  for (int j = 0; j < 16; ++j)
-    for (int i = 0; i < 16; ++i) {
-      const double x = ((i + 0.5) / 16.0 - 0.5) * 2.0 * half, z = ((j + 0.5) / 16.0 - 0.5) * 2.0 * half;
-      const dvec3 d = Norm(dvec3{ in.p0.x + (in.east.x * x - in.north.x * z) / in.radiusM,
-                                  in.p0.y + (in.east.y * x - in.north.y * z) / in.radiusM,
-                                  in.p0.z + (in.east.z * x - in.north.z * z) / in.radiusM });
+  const double i0x = std::floor((in.gO[0] - half) / cellM) - 1.0, i0z = std::floor((in.gO[1] - half) / cellM) - 1.0;
+  in.mtnCell = cellM; in.mtnO[0] = i0x; in.mtnO[1] = i0z;
+  for (int j = 0; j < 20; ++j)
+    for (int i = 0; i < 20; ++i) {
+      const double tx = (i0x + i + 0.5) * cellM / in.radiusM, tz = (i0z + j + 0.5) * cellM / in.radiusM;
+      const double up = std::sqrt(std::max(1.0 - tx * tx - tz * tz, 0.0));
+      const dvec3 d = Norm(dvec3{ in.anchor.x * up + in.aEast.x * tx + in.aSouth.x * tz,
+                                  in.anchor.y * up + in.aEast.y * tx + in.aSouth.y * tz,
+                                  in.anchor.z * up + in.aEast.z * tx + in.aSouth.z * tz });
       double rough;
-      if (!px.empty()) {
+      if (tr && !tr->px.empty()) {
+        const std::vector<unsigned char>& px = tr->px;
         double u = std::atan2(d.z, d.x) / 6.283185307179586;
         if (u < 0.0) u += 1.0;
         const double v = std::acos(std::clamp(d.y, -1.0, 1.0)) / 3.141592653589793;
@@ -110,12 +147,11 @@ std::vector<float> MountainMap(GLuint normalTex, const LandInputs& in, double ha
             acc += std::sqrt(nx * nx + ny * ny); ++n;
           }
         rough = acc / n;
-        out[(size_t)j * 16 + i] = (float)std::clamp((rough - 0.03) / 0.10, 0.0, 1.0);
+        out[(size_t)j * 20 + i] = (float)std::clamp((rough - 0.03) / 0.10, 0.0, 1.0);
       } else {
         rough = 0.6 * noise3(dvec3{ d.x * 5.0, d.y * 5.0, d.z * 5.0 }) + 0.4 * noise3(dvec3{ d.x * 13.0 + 7.0, d.y * 13.0, d.z * 13.0 });
-        out[(size_t)j * 16 + i] = (float)std::clamp((rough - 0.50) / 0.20, 0.0, 1.0);
+        out[(size_t)j * 20 + i] = (float)std::clamp((rough - 0.50) / 0.20, 0.0, 1.0);
       }
-      if (i == 8 && j == 8 && std::getenv("LAND_TREE_DEBUG")) std::cerr << "[land] relief read at the landing point: " << rough << "\n";
     }
   return out;
 }
@@ -124,6 +160,9 @@ std::vector<float> MountainMap(GLuint normalTex, const LandInputs& in, double ha
 double FadeHi() { static const double v = std::getenv("LAND_FADE_HI") ? std::atof(std::getenv("LAND_FADE_HI")) : 0.03;  return v; }
 double FadeLo() { static const double v = std::getenv("LAND_FADE_LO") ? std::atof(std::getenv("LAND_FADE_LO")) : 0.003; return v; }
 double FreeLoM(double radiusM) { return std::max(FadeLo() * radiusM, 30.0); }
+// Under this height above the ground its worked detail (valleys, erosion) is
+// built; above it the ground is the quick kind that keeps up with any flight.
+double DetailTopM(double radiusM) { const double lo = FreeLoM(radiusM); return std::max(0.2 * lo, std::min(2.0 * lo, 400.0)); }
 bool   FreeOn() { static const bool v = !(std::getenv("LAND_FREE") && std::atoi(std::getenv("LAND_FREE")) == 0); return v; }
 // A view in the site's frame (rows right, up, back; east, up, south) as the
 // ground view's heading, tilt and sideways tilt. Exact: LandingView gives the
@@ -208,11 +247,34 @@ bool Renderer::PrepareLanding(std::vector<PhysicsObject>& physicsObjects, int id
   EulerDegToMat3d(o.renderedObject.rotationDeg, R);
   in = LandInputs{};
   in.p0 = Norm(MulT(R, dirWorld));
+  const double radiusM0 = radiusM;
   {
-    // The same place always gives the same ground; a place a kilometre off does not.
+    // The ground is laid out in a frame that belongs to a region of the
+    // planet, a few hundred kilometres across on an Earth, and not to the
+    // site: sites built one after another as you fly are then pieces of one
+    // ground. The region is kept until the place is well outside it.
+    static int regObj = -1;
+    static std::string regName;
+    static dvec3 regA{0, 1, 0};
+    if (regObj != idx || regName != o.name || Dot(in.p0, regA) < std::cos(0.13)) {
+      const double q = 12.0;
+      regA = Norm(dvec3{ std::round(in.p0.x * q) / q, std::round(in.p0.y * q) / q, std::round(in.p0.z * q) / q });
+      regObj = idx; regName = o.name;
+    }
+    in.anchor = regA;
+    dvec3 ae = Cross(dvec3{0, 1, 0}, in.anchor);
+    if (Dot(ae, ae) < 1e-10) ae = dvec3{1, 0, 0};
+    in.aEast = Norm(ae);
+    const dvec3 an = Norm(Cross(in.anchor, in.aEast));
+    in.aSouth = dvec3{ -an.x, -an.y, -an.z };
+    in.gO[0] = radiusM0 * Dot(in.p0, in.aEast);
+    in.gO[1] = radiusM0 * Dot(in.p0, in.aSouth);
+  }
+  {
+    // The same region always gives the same ground.
     auto hsh = [](double x, double y, double z, double k) { double v = std::sin(x * 127.1 + y * 311.7 + z * 74.7 + k) * 43758.5453; return (float)(v - std::floor(v)); };
     const double q = 1.0e4;
-    const double qx = std::round(in.p0.x * q), qy = std::round(in.p0.y * q), qz = std::round(in.p0.z * q);
+    const double qx = std::round(in.anchor.x * q), qy = std::round(in.anchor.y * q), qz = std::round(in.anchor.z * q);
     for (int k = 0; k < 3; ++k) in.siteSeed[k] = hsh(qx, qy, qz, 17.0 * k) * 61.0;
     if (std::getenv("LAND_SITESEED")) { const float v = (float)std::atof(std::getenv("LAND_SITESEED")); in.siteSeed[0] = v; in.siteSeed[1] = v * 1.7f; in.siteSeed[2] = v * 2.3f; }
   }
@@ -225,7 +287,7 @@ bool Renderer::PrepareLanding(std::vector<PhysicsObject>& physicsObjects, int id
   in.hasAir  = o.atmosphereEnabled;
   landHasAir = in.hasAir;
   in.seed    = o.surface.seed * 2654435761u
-             + (uint32_t)(std::fabs(in.p0.x) * 9.1e5) + (uint32_t)(std::fabs(in.p0.y) * 7.3e5) + (uint32_t)(std::fabs(in.p0.z) * 5.7e5);
+             + (uint32_t)(std::fabs(in.anchor.x) * 9.1e5) + (uint32_t)(std::fabs(in.anchor.y) * 7.3e5) + (uint32_t)(std::fabs(in.anchor.z) * 5.7e5);
   RenderedObject& ro = o.renderedObject;
   in.planetTex   = ro.textureLoaded() ? ro.textureHandle() : 0;
   in.planetColor = ro.hasMeanColor() ? ro.meanColor : o.data.color;
@@ -234,14 +296,20 @@ bool Renderer::PrepareLanding(std::vector<PhysicsObject>& physicsObjects, int id
   const double v = std::acos(std::clamp(in.p0.y, -1.0, 1.0)) / 3.141592653589793;
   vec3 here{0.5f, 0.5f, 0.5f};
   bool gotHere = false;
-  if (TexelAt(in.planetTex, u, v, here)) {
+  const uint64_t stamp = (uint64_t)o.surfaceBakedHash;
+  if (TexelAt(in.planetTex, u, v, here, stamp)) {
     gotHere = true;
     in.planetColor = here;
     // A picture of a planet says where its seas are; the recipe does not know.
     const bool pictured = o.surfaceBakedHash == 0;
     const float lum = here.x * 0.299f + here.y * 0.587f + here.z * 0.114f;
     if (pictured && here.z - std::max(here.x, here.y) > 0.06f && lum < 0.5f && o.atmosphereEnabled) in.ocean = true;
+    // A picture with seas in it says where each of them is: the ground reads
+    // it place by place, and a site can hold a coast.
+    in.picSea = pictured && o.atmosphereEnabled && SeaShare(in.planetTex, stamp) > 0.02f;
   }
+  const bool seaHere = in.ocean;
+  if (in.picSea) in.ocean = false;
   if (o.surfaceBakedHash != 0 && o.surface.ice > 0.001f) {
     const float t = std::clamp(((float)std::fabs(in.p0.y) - (1.0f - o.surface.ice)) / 0.06f, 0.0f, 1.0f);
     in.ice = t * t * (3.0f - 2.0f * t);
@@ -279,9 +347,10 @@ bool Renderer::PrepareLanding(std::vector<PhysicsObject>& physicsObjects, int id
   float mtnHere = o.surface.mountains * 0.5f;
   if (picturedGlobe) {
     in.mtnFromMap = true;
-    in.mtnMap = MountainMap(ro.normalMapLoaded() ? ro.normalMapHandle() : 0, in, LandingSite::TopHalfExtentM(radiusM));
-    if (const char* e = std::getenv("LAND_MOUNTAINS")) in.mtnMap.assign(256, (float)std::atof(e));
-    mtnHere = 0.25f * (in.mtnMap[119] + in.mtnMap[120] + in.mtnMap[135] + in.mtnMap[136]);
+    in.mtnMap = MountainMap(ro.normalMapLoaded() ? ro.normalMapHandle() : 0, in, LandingSite::TopHalfExtentM(radiusM), stamp);
+    if (const char* e = std::getenv("LAND_MOUNTAINS")) in.mtnMap.assign(400, (float)std::atof(e));
+    const int kx = std::clamp((int)(in.gO[0] / in.mtnCell - in.mtnO[0]), 0, 19), kz = std::clamp((int)(in.gO[1] / in.mtnCell - in.mtnO[1]), 0, 19);
+    mtnHere = in.mtnMap[(size_t)kz * 20 + (size_t)kx];
   }
   // Snow lies above a height set by how cold the place is; trees climb a little way into it.
   {
@@ -293,11 +362,12 @@ bool Renderer::PrepareLanding(std::vector<PhysicsObject>& physicsObjects, int id
     // white in the picture, on a world with weather, is snow or ice
     const float mxc = std::max({ here.x, here.y, here.z }), mnc = std::min({ here.x, here.y, here.z });
     if (picturedGlobe && gotHere && mnc > 0.70f && mxc - mnc < 0.12f) line = std::min(line, base - 400.0 * scale);
-    in.snowLine = (float)(line - base);
+    // heights are from the planet's own level now, and so is the line
+    in.snowLine = (float)line;
     in.treeLine = in.snowLine + (float)(350.0 * scale);
     in.lapse    = (float)(0.72 / (5200.0 * scale));
     if (const char* e = std::getenv("LAND_SNOWLINE")) { in.snowOn = true; in.snowLine = (float)std::atof(e); in.treeLine = in.snowLine + (float)(350.0 * scale); }
-    std::cerr << "[land] mountains " << mtnHere << " warmth " << in.warmth << " snow " << (in.snowOn ? "on" : "off") << " line " << in.snowLine << " m, trees to " << in.treeLine << " m\n";
+    if (std::getenv("LAND_TREE_DEBUG")) std::cerr << "[land] mountains " << mtnHere << " warmth " << in.warmth << " snow " << (in.snowOn ? "on" : "off") << " line " << in.snowLine << " m, trees to " << in.treeLine << " m\n";
   }
   if (const char* e = std::getenv("LAND_PLANTS")) in.plants = (float)std::atof(e);
   if (in.plants > 0.0f) {
@@ -312,10 +382,10 @@ bool Renderer::PrepareLanding(std::vector<PhysicsObject>& physicsObjects, int id
             * (0.45f + 0.55f * ss(0.50f, 0.25f, lum));
     }
     const float t = std::clamp((in.plants * where - 0.25f) / 0.6f, 0.0f, 1.0f);
-    in.forest = in.ocean ? 0.0f : t * t * (3.0f - 2.0f * t);
+    in.forest = seaHere ? 0.0f : t * t * (3.0f - 2.0f * t);
     if (const char* e = std::getenv("LAND_FOREST")) in.forest = (float)std::atof(e);
     if (const char* e = std::getenv("LAND_WARMTH")) in.warmth = (float)std::atof(e);
-    std::cerr << "[land] plants " << in.plants << " forest " << in.forest << " warmth " << in.warmth << "\n";
+    if (std::getenv("LAND_TREE_DEBUG")) std::cerr << "[land] plants " << in.plants << " forest " << in.forest << " warmth " << in.warmth << "\n";
   }
   return true;
 }
@@ -384,8 +454,156 @@ bool Renderer::LandOn(std::vector<PhysicsObject>& physicsObjects, int idx, const
   return true;
 }
 
+// The ground keeps up with a flying camera. A site is one piece of ground
+// round one point; this builds the next piece ahead of the camera while the
+// standing one is still drawn, and puts it in its place when it is whole.
+// High up the pieces are the quick kind (no valleys or erosion: about a
+// second each). Low down they are the worked kind, which take many seconds,
+// so flight is slowed where it would leave the ground that is good enough for
+// its height, and on first coming down it is held a little above the quick
+// ground until the worked ground has taken its place.
+//   subP: the point under the camera, in the world's own frame.
+//   eyeM: the camera's height above the ground.
+// True when the standing site was replaced this frame.
+bool Renderer::LandFollow(std::vector<PhysicsObject>& physicsObjects, int idx, const dvec3& subP, double eyeM, bool landedMode, bool mayMove) {
+  if (idx < 0 || idx >= (int)physicsObjects.size() || !gSite.Ready()) return false;
+  PhysicsObject& o = physicsObjects[(size_t)idx];
+  const double Rm  = gSite.Inputs().radiusM;
+  const double now = ImGui::GetTime();
+  const double dtS = (double)std::clamp(ImGui::GetIO().DeltaTime, 0.001f, 0.1f);
+  LandFollowState& F = gFollow;
+  if (F.obj != idx || F.prevAt < 0.0 || now - F.prevAt > 0.5) { F.vel = dvec3{0, 0, 0}; F.slow = 1.0; F.floorM = -1.0; F.nextValid = false; }
+  else {
+    const double k = 1.0 - std::exp(-dtS / 0.4);
+    F.vel.x += ((subP.x - F.prevSub.x) * Rm / dtS - F.vel.x) * k;
+    F.vel.y += ((subP.y - F.prevSub.y) * Rm / dtS - F.vel.y) * k;
+    F.vel.z += ((subP.z - F.prevSub.z) * Rm / dtS - F.vel.z) * k;
+  }
+  F.obj = idx; F.prevSub = subP; F.prevAt = now;
+  // how far off a site's middle the camera is, as the site's own map measures it
+  auto boxOf = [&](const LandInputs& s) {
+    const double c = Dot(subP, s.p0);
+    if (c <= 0.05) return 1e30;
+    return std::max(std::fabs(Dot(subP, s.east)), std::fabs(Dot(subP, s.north))) * Rm / c;
+  };
+  const bool   curQuick = gSite.Inputs().quick;
+  const double wl   = gSite.WalkLimit();
+  const double thr  = std::min(std::max(eyeM, 400.0), 0.45 * wl);          // further off the middle than this, a new site is wanted
+  const double edge = std::min(std::max(3.4 * eyeM, 1200.0), 0.9 * wl);    // and past this the standing one is too coarse for this height
+  const double hDet = DetailTopM(Rm);
+  const bool   wantDetail = landedMode && (!mayMove || eyeM < (curQuick ? 1.0 : 1.5) * hDet);
+  double box = boxOf(gSite.Inputs());
+
+  // some of the build, out of what the frame can spare
+  if (gSite.Building()) {
+    const double frameMs = std::max(dtS * 1000.0 - landBuildMs, 4.0);
+    const double t0 = glfwGetTime();
+    gSite.Step(now - landStillSince > 0.3 ? 33.0 : std::clamp(frameMs * 0.35, 4.0, 16.0));
+    landBuildMs = (glfwGetTime() - t0) * 1000.0;
+  } else landBuildMs = 0.0;
+
+  bool swapped = false;
+  if (F.nextValid && !gSite.NextIs(F.nextIn)) F.nextValid = false;           // given up somewhere else
+  if (!F.nextValid && gSite.Building()) gSite.CancelNext();                  // not one of ours
+  if (F.nextValid) {
+    const double nb = boxOf(F.nextIn);
+    if (gSite.NextReady()) {
+      if (!mayMove || nb < box || nb < thr) {
+        const dvec3 p0 = gSite.Inputs().p0, e0 = gSite.Inputs().east, n0 = gSite.Inputs().north;
+        if (gSite.Swap()) {
+          const LandInputs& nw = gSite.Inputs();
+          if (landedMode) {
+            // the same place over the planet and the same way of looking, in the new site's own map
+            auto toDir = [&](double x, double z) {
+              return Norm(dvec3{ p0.x + (e0.x * x - n0.x * z) / Rm, p0.y + (e0.y * x - n0.y * z) / Rm, p0.z + (e0.z * x - n0.z * z) / Rm });
+            };
+            auto toXZ = [&](const dvec3& d, double& x, double& z) {
+              const double k = Rm / std::max(Dot(d, nw.p0), 0.05);
+              x = Dot(d, nw.east) * k; z = -Dot(d, nw.north) * k;
+            };
+            const double fx = std::sin((double)landYaw), fz = -std::cos((double)landYaw);
+            double x0, z0, x1, z1;
+            toXZ(toDir(landPos[0], landPos[2]), x0, z0);
+            toXZ(toDir(landPos[0] + fx * 1000.0, landPos[2] + fz * 1000.0), x1, z1);
+            landPos[0] = x0; landPos[2] = z0;
+            float dy = (float)std::atan2(x1 - x0, -(z1 - z0)) - landYaw;
+            dy -= 6.2831853f * std::round(dy / 6.2831853f);
+            landYaw += dy;
+          } else {
+            landPreIn = nw;
+            landPreValid = true; landPreObj = idx; landPreName = o.name; landPreSeenAt = now;
+          }
+          landP0 = nw.p0; landE = nw.east; landN = nw.north;
+          swapped = true;
+          box = boxOf(nw);
+        }
+      } else gSite.CancelNext();                    // the camera turned away from it: the standing one is the better
+      F.nextValid = false;
+    } else if (mayMove && nb > 1.3 * edge && nb > box) {
+      gSite.CancelNext(); F.nextValid = false;      // being built for where the camera is no longer going
+    } else if (mayMove && F.nextIn.quick && wantDetail && box < 0.6 * edge) {
+      gSite.CancelNext(); F.nextValid = false;      // low enough for the worked kind now
+    }
+  }
+  const bool quickNow = gSite.Inputs().quick;
+  if (!gSite.Building() && !gSite.NextReady() && now >= F.retryAt) {
+    const bool upgrade = wantDetail && quickNow;
+    const bool moved   = mayMove && box > thr;
+    const bool   quick = !wantDetail;
+    // where the camera will be about when it is built, but never so far ahead that stopping would leave it behind
+    const double T = quick ? 1.5 : 12.0;
+    dvec3 lead{ F.vel.x * T, F.vel.y * T, F.vel.z * T };
+    const double ll = std::sqrt(Dot(lead, lead)), cap = 0.9 * thr;
+    // racing over at a speed no site would be built in time for: none is started
+    if ((upgrade || moved) && !(quick && ll > 2.0 * edge)) {
+      if (ll > cap) { lead.x *= cap / ll; lead.y *= cap / ll; lead.z *= cap / ll; }
+      LandInputs ni;
+      bool ok = true;
+      if (!mayMove || (upgrade && box + std::min(ll, cap) < 0.5 * thr)) {
+        ni = gSite.Inputs();                         // the same piece of ground, worked
+      } else {
+        double R9[9];
+        EulerDegToMat3d(o.renderedObject.rotationDeg, R9);
+        const dvec3 c = Norm(dvec3{ subP.x + lead.x / Rm, subP.y + lead.y / Rm, subP.z + lead.z / Rm });
+        ok = PrepareLanding(physicsObjects, idx, Mul(R9, c), ni);
+        ni.glade = false;
+      }
+      ni.quick = quick;
+      if (ok && !gSite.Is(ni) && gSite.BeginNext(ni)) { F.nextIn = ni; F.nextValid = true; F.retryAt = now + 0.2; }
+      else F.retryAt = now + 3.0;
+    }
+  }
+
+  // Slowed where flight would leave the ground that is good enough for this height.
+  double want = 1.0;
+  if (mayMove) {
+    const double lo = FreeLoM(Rm);
+    double w = landedMode ? 1.0 : 1.0 - std::clamp((eyeM - 2.0 * lo) / (2.0 * lo), 0.0, 1.0);
+    if (now < F.retryAt - 1.0) w = 0.0;              // a site that cannot be made holds nobody back
+    want = 1.0 - w * (1.0 - std::clamp((edge - box) / (0.5 * edge), 0.1, 1.0));
+  }
+  // Coming down onto quick ground: slowed through the height its detail is
+  // built at, and held above it by a little until the worked ground stands.
+  if (landedMode && mayMove && quickNow && wantDetail) {
+    const double fl = std::max(0.08 * hDet, 25.0);
+    if (F.floorM < 0.0) F.floorM = eyeM >= fl ? fl : 0.0;
+    want = std::min(want, 0.25 + 0.75 * std::clamp((eyeM - 0.5 * hDet) / (0.5 * hDet), 0.0, 1.0));
+    if (F.floorM > 0.0) {
+      want = std::min(want, std::clamp((eyeM - F.floorM) / (0.6 * F.floorM), 0.08, 1.0));
+      if (eyeM < 2.0 * F.floorM) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Detail loading  %d%%", (int)((gSite.Building() ? gSite.Progress() : 0.0f) * 100.0f));
+        landMessage = buf; landMessageAt = now - 0.3;
+      }
+    }
+  } else F.floorM = -1.0;
+  // down at once, back up over a second: a swap must not kick the speed
+  F.slow += (want - F.slow) * (1.0 - std::exp(-dtS / (want < F.slow ? 0.15 : 1.0)));
+  return swapped;
+}
+
 void Renderer::ComputeLandDatum() {
-  double lo = 0.0;
+  double lo = 1e30;
   const double lim = std::min(gSite.WalkLimit(), 4000.0);
   for (int j = -8; j <= 8; ++j) for (int i = -8; i <= 8; ++i)
     lo = std::min(lo, (double)gSite.Height(lim * i / 8.0, lim * j / 8.0));
@@ -682,7 +900,7 @@ void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
         landP0 = landPreIn.p0; landE = landPreIn.east; landN = landPreIn.north;
         landWarm = 4;
       }
-    } else landBuildMs = 0.0;
+    } else if (!gSite.Building()) landBuildMs = 0.0;
   }
   if (req == 0) return;
   // Low over ground that is already in the picture: it is the ground you are set down on.
@@ -780,6 +998,12 @@ void Renderer::StepLandFree(std::vector<PhysicsObject>& physicsObjects) {
   const bool mine  = landPreValid && landPreObj == best && landPreName == o.name && (gSite.Ready() || gSite.Building());
   const bool ready = mine && gSite.Ready();
   const double wall = ready ? gSite.WalkLimit() : 0.5 * T;
+  // The ground follows the camera: the next piece is built ahead and takes over.
+  double followSlow = 1.0;
+  if (ready && landWarm == 0 && build) {
+    LandFollow(physicsObjects, best, subP, altM, false, true);
+    followSlow = gFollow.slow;
+  }
   // How far off the middle of the site the camera is, as the ground view's own limit measures it.
   double box = 1e30;
   if (mine && Dot(subP, landPreIn.p0) > 0.0)
@@ -822,7 +1046,10 @@ void Renderer::StepLandFree(std::vector<PhysicsObject>& physicsObjects) {
         landSavedZoom = zoom;
         landFreeSavedObj = best;
       }
+      const double datum0 = landDatumM;
       if (LandOn(physicsObjects, best, Norm(Mul(R9, landPreIn.p0)), true)) {
+        landDatumM = datum0; landDatumReady = true;             // heights are the planet's own: nothing moves at the handover
+        gSite.MarkUsed(false);                                  // ground flown over is not ground to keep
         landPos[0] = std::clamp(cam3[0], -gSite.WalkLimit(), gSite.WalkLimit());
         landPos[2] = std::clamp(cam3[2], -gSite.WalkLimit(), gSite.WalkLimit());
         landPos[1] = std::max(cam3[1], (double)gSite.Height(landPos[0], landPos[2]) + landEyeM);
@@ -844,12 +1071,14 @@ void Renderer::StepLandFree(std::vector<PhysicsObject>& physicsObjects) {
   // behind and nothing of it shows. Not while passing over at speed: the
   // point under the camera has to hold for a moment first.
   const bool unseen = !ready || landFreeIn <= 0.0 || landApproachFade <= 0.0f;
-  if (build && unseen && (!mine || box > 0.7 * wall)) {
+  if (build && unseen && (!mine || box > 0.7 * wall) && !(ready && gSite.Building())) {
     const dvec3 x = Cross(subP, landFreeCand);
     if (landFreeCandObj != best || Dot(subP, landFreeCand) < 0.0 || std::sqrt(Dot(x, x)) * Rm > 0.1 * T) {
       landFreeCandObj = best; landFreeCand = subP; landFreeCandAt = now;
-    } else if (now - landFreeCandAt > 0.3) {
+    } else if (now - landFreeCandAt > 0.15) {
       landPreValid = PrepareLanding(physicsObjects, best, Pn, landPreIn);
+      landPreIn.quick = true;                          // the kind that is there in a second: its detail comes when you are low
+      landPreIn.glade = false;
       landPreObj = best; landPreName = o.name; landPreSeenAt = now;
       landFreeIn = 0.0; landDatumReady = false; landApproachFade = 0.0f; landApproachHide = nullptr;
       if (landPreValid) {
@@ -877,6 +1106,7 @@ void Renderer::StepLandFree(std::vector<PhysicsObject>& physicsObjects) {
         invalidateZoomAnchor();
       }
       landFreeSlow = (float)std::clamp((altM - landFreeFloorM) / (0.6 * landFreeFloorM), 0.08, 1.0);
+      followSlow = 1.0;
       if (altM < 1.25 * landFreeFloorM) {
         char buf[64];
         std::snprintf(buf, sizeof(buf), "Preparing the ground  %d%%", (int)((mine ? gSite.Progress() : 0.0f) * 100.0f));
@@ -884,6 +1114,7 @@ void Renderer::StepLandFree(std::vector<PhysicsObject>& physicsObjects) {
       }
     }
   }
+  if (act) landFreeSlow = std::min(landFreeSlow, (float)followSlow);
   LandFreeNoteCam();
 }
 
@@ -1247,6 +1478,17 @@ void Renderer::StepLanding(std::vector<PhysicsObject>& physicsObjects) {
   ImGuiIO& io = ImGui::GetIO();
   const float dt = std::clamp(io.DeltaTime, 0.0f, 0.1f);
   bool leaveFree = false;
+  // The ground follows a flying camera, and ground stood on gets its detail.
+  if (FreeOn() && !landHeadless) {
+    const double Rm = gSite.Inputs().radiusM;
+    const dvec3 sub = Norm(dvec3{ landP0.x + (landE.x * landPos[0] - landN.x * landPos[2]) / Rm,
+                                  landP0.y + (landE.y * landPos[0] - landN.y * landPos[2]) / Rm,
+                                  landP0.z + (landE.z * landPos[0] - landN.z * landPos[2]) / Rm });
+    const double lim0 = gSite.WalkLimit();
+    const double eye = landPos[1] - (double)gSite.Height(std::clamp(landPos[0], -lim0, lim0), std::clamp(landPos[2], -lim0, lim0));
+    LandFollow(physicsObjects, landObj, sub, std::max(eye, 0.0), true, landFlying || landFlyCheck);
+    if (!landFlying && !gSite.Inputs().quick) gSite.MarkUsed();
+  }
   const double topM = FreeLoM(gSite.Inputs().radiusM);      // the top of the ground view, above the ground under you
   // How much of space flight's way with the view there is at this height: none
   // near the ground, all of it by the top, so nothing changes at the top itself.
@@ -1326,6 +1568,7 @@ void Renderer::StepLanding(std::vector<PhysicsObject>& physicsObjects) {
       const double h = std::max(landPos[1] - feet0, 0.0);
       double speed = LandFlySpeed(h);
       if (keyFast) speed *= 6.0;
+      if (FreeOn() && !landHeadless) speed = std::max(speed * gFollow.slow, std::min(speed, 2.0));
       const double cp = std::cos((double)landPitch), sp = std::sin((double)landPitch);
       const double vert = (keyUp ? 1.0 : 0.0) - (keyDown ? 1.0 : 0.0);
       // Space and Shift: straight up and down near the ground, and the
@@ -1354,6 +1597,8 @@ void Renderer::StepLanding(std::vector<PhysicsObject>& physicsObjects) {
       // ground that only rises under a level flight is flown over.
       const double feet = (double)gSite.Height(std::clamp(landPos[0], -gSite.WalkLimit(), gSite.WalkLimit()),
                                                std::clamp(landPos[2], -gSite.WalkLimit(), gSite.WalkLimit())) + landEyeM;
+      if (FreeOn() && !landHeadless && gFollow.floorM > 0.0 && gSite.Inputs().quick)
+        landPos[1] = std::max(landPos[1], feet - landEyeM + gFollow.floorM);       // its detail is still loading
       if (landPos[1] <= feet) {
         landPos[1] = feet;
         if (dy < 0.0 && !keyUp) landFlying = false;
@@ -1530,8 +1775,10 @@ void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
   f.scatter   = o.atmosphereScatter;
   if (o.cloudsEnabled && o.atmosphereEnabled) {
     f.cloudCover = o.cloudCoverage; f.cloudWhite = o.cloudWhiteness;
-    f.cloudDrift = o.cloudPhase;    f.cloudSoft  = o.cloudSoftness;
+    f.cloudDrift = (o.cloudDrift != 0.0f) ? o.cloudPhase : 0.0f;    f.cloudSoft  = o.cloudSoftness;
     f.cloudTint  = gSite.Inputs().planetColor;
+    f.cloudGlobe = true;
+    f.cloudScale = o.cloudScale; f.cloudBanded = o.cloudBanded; f.cloudTurb = o.cloudTurbulence;
   }
   // Waves, plants and wind run on the world's own time: still while it is
   // paused, backwards when it plays backwards, and faster with the pace of time

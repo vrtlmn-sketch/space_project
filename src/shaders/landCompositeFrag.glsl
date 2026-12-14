@@ -16,7 +16,11 @@ uniform sampler2D uSkyTex;      // the sky and its clouds, drawn first at half s
 uniform sampler2D uFrontTex;    // and the cloud in front of the ground, from that same pass
 uniform sampler2D uSunLut;
 uniform sampler2D uWeather;     // where clouds are and how tall, drawn once over the whole reach of the sky
-uniform vec4  uWeatherMap;      // its centre, 1 / its width, 1 = use it
+uniform vec4  uWeatherMap;      // its centre, 1 / its width, 1 = use it (of the drifting pattern), 2 = use it (of the site's own ground: the globe's clouds)
+uniform vec4  uGJ;              // site metres -> the region's frame (rows of a 2 x 2), and the site centre in it:
+uniform vec2  uGOf;             // clouds are laid out there, so they stay where they are when the site is built again further on
+uniform vec3  uWP0, uWE, uWN;   // the site's frame in the planet's own space
+uniform vec4  uGlobeCloud0, uGlobeCloud1;   // the globe's cloud deck as its own shader is given it (x of the first = 0: not linked)
 uniform int   uSunLutOn;
 uniform int   uPass;            // 1 = draw that sky, 2 = use it, 0 = march the sky here, 3 = fill the sun table, 4 = draw the weather
 uniform mat3  uViewInv;         // view -> local
@@ -116,6 +120,7 @@ float cn(vec3 x) {
   return mix(mix(mix(ch(i), ch(i + vec3(1,0,0)), f.x), mix(ch(i + vec3(0,1,0)), ch(i + vec3(1,1,0)), f.x), f.y),
              mix(mix(ch(i + vec3(0,0,1)), ch(i + vec3(1,0,1)), f.x), mix(ch(i + vec3(0,1,1)), ch(i + vec3(1,1,1)), f.x), f.y), f.z);
 }
+#include "clouds_common.glsl"
 float cfbm(vec3 p, int oct) {
   float a = 0.5, s = 0.0;
   for (int i = 0; i < oct; ++i) { s += a * cn(p); p = p * 2.03 + vec3(17.1, 3.3, 9.7); a *= 0.5; }
@@ -190,14 +195,17 @@ vec3 airTrans(float a0, float mu, float t) {
 // A slow weather field says where clouds are at all and how tall they grow;
 // billows shape them; finer, sharper noise eats at their edges so no two are
 // the same soft blob. Flat bases, uneven tops.
+vec2 gw(vec2 xz) { return vec2(dot(uGJ.xy, xz), dot(uGJ.zw, xz)) + uGOf; }
 vec2 weatherAt(vec2 w) { return vec2(cfbm(vec3(w / 34000.0, 3.7), 3), cn(vec3(w / 7000.0 + 40.0, 9.1))); }
 float cloudDensity(vec2 xz, float alt, int oct, float fine) {
   float hgt = (alt - uCloudAlt.x) / (uCloudAlt.y - uCloudAlt.x);
   if (hgt <= 0.0 || hgt >= 1.0) return 0.0;
-  vec2  w  = xz + vec2(uCloud.z * 4000.0 + uCloudTime * 18.0, uCloud.z * 900.0 + uCloudTime * 5.0);
-  vec2  wt = (uWeatherMap.w > 0.5) ? texture(uWeather, (w - uWeatherMap.xy) * uWeatherMap.z + 0.5).rg : weatherAt(w);
+  vec2  w  = gw(xz) + vec2(uCloud.z * 4000.0 + uCloudTime * 18.0, uCloud.z * 900.0 + uCloudTime * 5.0);
+  bool  globe = uWeatherMap.w > 1.5;
+  vec2  wt = (uWeatherMap.w > 0.5) ? texture(uWeather, ((globe ? xz : w) - uWeatherMap.xy) * uWeatherMap.z + 0.5).rg : weatherAt(w);
   float weather = wt.x, tall = wt.y;
-  float cover = clamp(uCloud.x * (0.25 + 1.5 * weather), 0.0, 1.0);
+  // linked to the globe: as much cloud here as the globe shows over this place
+  float cover = globe ? clamp(0.03 + 0.95 * weather, 0.0, 1.0) : clamp(uCloud.x * (0.25 + 1.5 * weather), 0.0, 1.0);
   float topH  = mix(0.28, 1.0, smoothstep(0.40, 0.80, tall) * smoothstep(0.35, 0.65, weather)) ;
   float prof  = smoothstep(0.0, 0.06, hgt) * smoothstep(topH, topH * 0.40, hgt);
   if (prof <= 0.0) return 0.0;
@@ -241,7 +249,7 @@ void cirrusLayer(float a0, vec3 rd, float tMax, out vec3 add, out float cover, o
     t = c / (-b + sqrt(dC));
   }
   if (t >= tMax) return;
-  vec2  w  = uCamXZ + rd.xz * t + vec2(uCloud.z * 9000.0 + uCloudTime * 22.0, uCloudTime * 5.0);
+  vec2  w  = gw(uCamXZ + rd.xz * t) + vec2(uCloud.z * 9000.0 + uCloudTime * 22.0, uCloudTime * 5.0);
   // long streaks: noise stretched along the wind, bent by a slow warp
   vec2  p  = vec2(w.x * 0.88 + w.y * 0.47, -w.x * 0.47 + w.y * 0.88);
   vec2  wp = p + 9000.0 * vec2(cn(vec3(p / 60000.0, 1.0)), cn(vec3(p / 60000.0, 6.0)));
@@ -314,7 +322,7 @@ void cloudLayer(float a0, vec3 rd, float dither, int NC, float tMax, out vec3 ad
     vec2  xz = uCamXZ + rd.xz * t;
     float dn = cloudDensity(xz, al, 5, fine) * low * (1.0 - smoothstep(40000.0, 70000.0, t - c0));
     if (edge) {
-      vec2 e = abs((xz + drift - uWeatherMap.xy) * uWeatherMap.z);
+      vec2 e = abs(((uWeatherMap.w > 1.5 ? xz : gw(xz) + drift) - uWeatherMap.xy) * uWeatherMap.z);
       dn *= 1.0 - smoothstep(0.40, 0.49, max(e.x, e.y));
     }
     if (dn <= 0.001) continue;
@@ -501,7 +509,18 @@ vec3 shadeWater(float a0, vec3 rd, float gd, vec3 body, float dither) {
 
 void main() {
   FragFront = vec4(0.0);
-  if (uPass == 4) { FragColor = vec4(weatherAt(uWeatherMap.xy + (vUV - 0.5) / uWeatherMap.z), 0.0, 1.0); return; }
+  if (uPass == 4) {
+    vec2 wp = uWeatherMap.xy + (vUV - 0.5) / uWeatherMap.z;
+    if (uGlobeCloud0.x > 0.0) {
+      // wp is a point of the site: the globe's own deck over it, with the local
+      // weather only breaking it up a little
+      vec3  d  = normalize(uWP0 + (uWE * wp.x - uWN * wp.y) / uRadiusM);
+      vec2  lw = weatherAt(gw(wp));
+      float cd = cloudField(d, uGlobeCloud0, uGlobeCloud1);
+      FragColor = vec4(clamp(0.92 * cd + 0.20 * (lw.x - 0.5), 0.0, 1.0), lw.y, 0.0, 1.0);
+    } else FragColor = vec4(weatherAt(wp), 0.0, 1.0);
+    return;
+  }
   if (uPass == 3) {
     vec2 sz = vec2(textureSize(uSunLut, 0));
     vec2 q = (gl_FragCoord.xy - 0.5) / (sz - 1.0);
