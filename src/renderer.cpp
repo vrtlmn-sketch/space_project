@@ -13661,6 +13661,16 @@ void Renderer::RunPostProcess(GLuint srcHDR, int srcW, int srcH) {
   glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, bloomTex[0]); glUniform1i(tmLocBloom, 1);
   glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, bloomTex[2]); glUniform1i(tmLocSpike, 2);
   glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, rimOn ? dustDensTex : 0); glUniform1i(tmLocDustDens, 3);
+  {
+    // The ground hides the dust behind it (landingMode.cpp sets this per pass).
+    const bool cover = rimOn && landCoverTex != 0 && landCoverFade > 0.0f;
+    glActiveTexture(GL_TEXTURE7); glBindTexture(GL_TEXTURE_2D, cover ? landCoverTex : 0);
+    glUniform1i(glGetUniformLocation(tonemapProgram, "uLandCover"), 7);
+    glUniform1f(glGetUniformLocation(tonemapProgram, "uLandCoverOn"), cover ? landCoverFade : 0.0f);
+    glActiveTexture(GL_TEXTURE8); glBindTexture(GL_TEXTURE_2D, cover ? landSkyCoverTex : 0);
+    glUniform1i(glGetUniformLocation(tonemapProgram, "uLandSky"), 8);
+    glUniform1f(glGetUniformLocation(tonemapProgram, "uLandSkyOn"), (cover && landSkyCoverTex != 0) ? 1.0f : 0.0f);
+  }
   glUniform4f(glGetUniformLocation(tonemapProgram, "uDensK"), (float)densW / (float)bw, (float)densH / (float)bh,
               ((float)densW - 0.5f) / (float)bw, ((float)densH - 0.5f) / (float)bh);
   softPassScale = 1.0f;

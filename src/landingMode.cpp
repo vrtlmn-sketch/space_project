@@ -925,6 +925,7 @@ void Renderer::LandingView(float out[9]) const {
 
 void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
   landAeDim = 1.0f;
+  landCoverTex = landSkyCoverTex = 0; landCoverFade = 0.0f;
   const bool approach = !landed && (landDescentActive || landAscentActive) && landApproachFade > 0.0f;
   // A site that has just been built is drawn a few times with nothing of it shown.
   const bool warm = !landed && !approach && landWarm > 0 && landPreValid;
@@ -1052,6 +1053,7 @@ void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
   if (approach) landAeDim = 1.0f + (landAeDim - 1.0f) * landApproachFade;
   if (std::getenv("LAND_NOSITE")) return;      // everything but the ground, for timing
   gSite.Render(f);
+  if (!warm && f.fade > 0.0f) { landCoverTex = gSite.CoverTex(); landSkyCoverTex = gSite.SkyCoverTex(); landCoverFade = f.fade; }
   if (warm) landAeDim = 1.0f;
 
   // A line of text, briefly: where you are, or why you could not land.

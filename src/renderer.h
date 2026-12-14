@@ -1145,6 +1145,10 @@ public:
   // sky never rises above rtExposure. Live tuning values, NOT saved in projects
   // yet. On by default.
   bool  autoExposure{true};
+  // The ground drawn over this pass's scene, for the tonemap: dust behind it
+  // must not be lit in front of it. 0 = no ground in this pass.
+  unsigned landCoverTex{0}, landSkyCoverTex{0};
+  float    landCoverFade{0.0f};
   float landAeDim{1.0f};            // landed under a low or set sun: the picture is allowed to stay this much darker
   float aeLimit{0.18f};             // average on-screen brightness to aim for
   float aeMaxDarkenStops{-16.0f};    // furthest a bright frame can pull exposure down

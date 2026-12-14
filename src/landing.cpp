@@ -1562,6 +1562,9 @@ void LandingSite::Impl::scatterRocks(const LandInputs& in, double cx, double cz,
 }
 
 // ─── Drawing ─────────────────────────────────────────────────────────────────
+unsigned LandingSite::CoverTex() const { return impl ? impl->landCol : 0u; }
+unsigned LandingSite::SkyCoverTex() const { return (impl && in.hasAir && !std::getenv("LAND_SKYFULL")) ? impl->skyTex : 0u; }
+
 void LandingSite::Render(const LandFrame& f) {
   GlBindGuard guard;
   if (!impl || !ready) return;

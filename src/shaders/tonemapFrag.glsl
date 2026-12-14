@@ -6,6 +6,10 @@ uniform sampler2D uScene;        // HDR raytracer output
 uniform sampler2D uBloom;        // blurred bright pass
 uniform sampler2D uSpike;        // diffraction-spike streaks
 uniform sampler2D uDustDens;     // screen-space dust density (sharp: wisp texture)
+uniform sampler2D uLandCover;    // the ground under a landed camera: alpha over 0.5 = ground or water
+uniform float     uLandCoverOn;  // 0 = none, else how solid that ground is drawn
+uniform sampler2D uLandSky;      // the sky over that ground: alpha = how much of space its air hides (all of it by day)
+uniform float     uLandSkyOn;
 uniform vec4      uDensK;        // the part of uDustDens in use: xy = its share of the texture, zw = the last texel centre in it
 uniform float     uEdgeLight;    // thin rim-light strength (0 = off)
 uniform vec3      uEdgeVol;      // x > 0: dust is lit as a body, not only along its outline; y = how far the light is followed (texels), z = how fast it dies inside the dust
@@ -191,6 +195,14 @@ vec3 lensLight(float pr) {
     if (uOccDiscs[oi].w < 0.5) continue;
     float dpx = distance(vUV * uSceneSize, uOccDiscs[oi].xy);
     rim *= smoothstep(uOccDiscs[oi].z * 0.92, uOccDiscs[oi].z * 1.18, dpx);
+  }
+
+  // Nor on the ground you stand on: it is in front of all of it.
+  // Nor through its sky by day, which hides the stars and the dust themselves.
+  if (uLandCoverOn > 0.0) {
+    float hid = step(0.5, texture(uLandCover, vUV).a);
+    if (uLandSkyOn > 0.5) hid = max(hid, clamp(texture(uLandSky, vUV).a, 0.0, 1.0));
+    rim *= 1.0 - uLandCoverOn * hid;
   }
 
   vec3  light;

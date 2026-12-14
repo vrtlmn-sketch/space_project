@@ -3448,3 +3448,26 @@ Asked for by the user. Built and read through, not run.
 - A body not loaded yet is pinned by where it is and asked to load
   (`uniPin`); once the pool has made it, it is an ordinary pinned body. It
   has no label, so the hint is drawn under its green marker.
+
+## The ground hides the dust's edge light (2026-12-14)
+
+Reported by the user from the ground at night: dark puffs and a brown band
+of the Milky Way drawn over the ground, with no stars. Fixed from reading
+the code, not run.
+
+The ground is laid over the scene after the clouds and covers them. Edge
+Light is added later, in the tonemap, from the dust map and the blurred
+light, and knows nothing of what is in front: planets are kept clear by the
+occluder discs, and the ground is not a disc. So thin dust behind the ground
+glowed on it (a night exposure is high, which is why it only shows at
+night), thick puffs glowed less and read as dark blobs, and the lit side of
+the lanes as the band.
+
+`DrawLanding` now hands the tonemap the ground's own picture for the pass
+(`landCoverTex`, `landCoverFade`; alpha over 0.5 = ground or water) and the
+edge light is taken off there (`uLandCover`, unit 7). Cleared at the top of
+every `DrawLanding`, which every raster site calls before its post chain.
+The sky counts by what it hides (`uLandSky`, unit 8: the half-size sky
+picture's alpha, which is 1 by day): the first version left the sky out and
+the user saw the glow in a daylight sky. Through a night sky, which hides
+little, dust is lit as from space.

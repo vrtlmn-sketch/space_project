@@ -73,6 +73,8 @@ class LandingSite {
   float  Height(double x, double z) const;       // metres above the landing point
   double WalkLimit() const;                      // how far from the centre the ground is worth walking
   void   Render(const LandFrame& f);             // over whatever is bound in f.targetFbo
+  unsigned CoverTex() const;                     // the ground as last drawn: alpha over 0.5 where there is ground or water
+  unsigned SkyCoverTex() const;                  // the sky as last drawn (alpha = how much of space the air hides), or 0
   const LandInputs& Inputs() const { return in; }
   static double TopHalfExtentM(double radiusM);  // half the width of the widest level
 
