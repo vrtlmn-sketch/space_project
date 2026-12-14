@@ -3391,3 +3391,29 @@ exposed up to the star ceiling; that is exposure, not this rule.
 - Not seen: a generated galaxy across the stand-in to real switch (the
   harness's parked camera does not aim at it on a project whose saved angles
   are not zero), cards, the kept far field.
+
+## Exploration: click, right click and Enter (2026-12-14)
+
+Asked for by the user. Built and read through, not run: these are live mouse
+and key paths the harness does not reach.
+
+- **Left click** does what is on offer for the highlighted body: a trip to it,
+  or, if you are already at it and it has ground (`landHintObj`, or the ring
+  with nothing else highlighted), a landing. The two never compete: a body
+  you have arrived at is not offered as a trip. Shift = at once.
+- **Right click** (and `b`) goes back one step, and a landing is the last
+  step: on the ground it leaves (flies up to where you came down from),
+  otherwise it travels back as before. On the way down it gives the landing
+  up and puts the camera back where the descent began (`landRequest` 3).
+- **Enter** is the fast way of what a left click would do: land at once, or
+  jump to what is highlighted. With a trip under way it arrives now: a flight
+  or a flight back lands on its next step (`exploreSkipRequest`), a descent
+  sets down as soon as the ground is built (`landDescentSkip`), an ascent
+  ends where you came from.
+- **A press counts only after the key or button has been seen RELEASED while
+  flying** (`goKeyArmed`, `travelClickArmed`, `backClickArmed`). "Not held
+  last frame" was not enough and the user hit it at once: the Enter that
+  picks a search result is still down when the search closes, so it
+  travelled there and then landed.
+- `t` / `T`, `l` / `L` still work. The hints on screen name the click, the
+  right click and Enter.

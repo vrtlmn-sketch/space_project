@@ -488,8 +488,32 @@ void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
   if (!landDescentActive && !landAscentActive) landApproachFade = 0.0f;
   // A site nobody is using any more: a descent or a climb that ended or was given up.
   if (!landed && !landDescentActive && !landAscentActive && !landPreValid && (gSite.Ready() || gSite.Building())) gSite.Destroy();
-  if (landDescentActive) { if (req == 0) StepLandDescent(physicsObjects); return; }
-  if (landAscentActive) { if (req == 0) StepLandAscent(physicsObjects); return; }
+  if (landDescentActive) {
+    if (req == 3) {
+      // Given up: back to where the way down began, as leaving the ground does.
+      landDescentActive = false;
+      if (landDescentObj >= 0 && landDescentObj < (int)physicsObjects.size()) {
+        const RenderedObject& ro = physicsObjects[(size_t)landDescentObj].renderedObject;
+        const double c[3] = { ro.coordinates.x, ro.coordinates.y, ro.coordinates.z };
+        const double l[3] = { ro.localOffset.x, ro.localOffset.y, ro.localOffset.z };
+        for (int i = 0; i < 3; ++i) cameraTranslate[i] = landSavedTranslate[i] - (c[i] - gCamAnchor[i]) - l[i];
+        SetCameraMatrix(landSavedMatrix);
+        zoom = landSavedZoom;
+        invalidateZoomAnchor();
+        rtDirty = true;
+      }
+      return;
+    }
+    if (req == 2) landDescentSkip = true;            // Enter: set down as soon as the ground is built
+    if (req != 1) StepLandDescent(physicsObjects);
+    return;
+  }
+  if (landAscentActive) {
+    if (req == 2) landAscentT = 2.0;                 // Enter: back where you came from, now
+    if (req != 1) StepLandAscent(physicsObjects);
+    return;
+  }
+  if (req == 3) return;
   if (landed) {
     if (req == 1 && !landHeadless) StartLandAscent(physicsObjects);      // l: fly up
     else if (req != 0) LeaveLanding(physicsObjects);                     // L: at once
@@ -591,6 +615,7 @@ void Renderer::StartLandDescent(std::vector<PhysicsObject>& physicsObjects, int 
   landDescentFrom = Norm(from);
   landDescentH0   = std::max(std::sqrt(Dot(from, from)) - r, r * 1e-9);
   landDescentT    = 0.0;
+  landDescentSkip = false;
   landDescentWall = 0.0;
   std::memcpy(landDescentRot0, camMatrix, sizeof(camMatrix));
   landDescentZoom0 = zoom;
@@ -759,7 +784,7 @@ void Renderer::StepLandDescent(std::vector<PhysicsObject>& physicsObjects) {
   }
   // The flight starts once the ground is built, and is one move from where you are to the ground.
   const double total = std::max((double)travelSeconds * 1.25, 4.5);
-  if (siteReady) landDescentT = std::min(landDescentT + 2.0 * dtS / total, 2.0);
+  if (siteReady) landDescentT = landDescentSkip ? 2.0 : std::min(landDescentT + 2.0 * dtS / total, 2.0);
   auto ease = [](double x) { return x * x * x * (x * (6.0 * x - 15.0) + 10.0); };
   const double t = 0.5 * landDescentT;         // one move, start to ground
   const double e = ease(t);
@@ -1052,7 +1077,7 @@ void Renderer::DrawLandingHud() {
     }
   }
   // Standing on a body: the way back stays on screen.
-  if (landed && !landHeadless && exploreFlying()) { line("Info [i]   Leave [l]", 1.0f); return; }
+  if (landed && !landHeadless && exploreFlying()) { line("Info [i]   Leave [right click]", 1.0f); return; }
   if (landMessageAt < 0.0) return;
   const double age = ImGui::GetTime() - landMessageAt;
   if (age > 4.0) return;

@@ -1209,11 +1209,11 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
       && cands[(size_t)centre].arrived && CanLand(physicsObjects[(size_t)centreKey])) landHintObj = (int)centreKey;
   char travelHintBuf[144];
   if (exploreTripActive())
-    std::snprintf(travelHintBuf, sizeof(travelHintBuf), "Travelling  -  steer to stop");
+    std::snprintf(travelHintBuf, sizeof(travelHintBuf), "Travelling  -  Enter to arrive, steer to stop");
   else
     std::snprintf(travelHintBuf, sizeof(travelHintBuf), "%s%s%s",
-                  !canTravel ? "" : centreInside ? "Take in [t]   " : "Travel [t]   Fast travel [T]   ", "Info [i]",
-                  landHintObj >= 0 ? "   Land [l]   Fast land [L]" : "");
+                  !canTravel ? "" : centreInside ? "Take in [click]   " : "Travel [click]   Fast travel [Enter]   ", "Info [i]",
+                  landHintObj >= 0 ? "   Land [click]   Fast land [Enter]" : "");
   const char* travelHint = travelHintBuf;
   {
     const int infoReq = exploreInfoRequest;
@@ -1771,7 +1771,7 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
     const double age = now - travelBackHintAt;
     if (!travelBackStack.empty() && paused && exploreFlying() && !exploreTripActive() && age >= 0.0 && age < 3.0) {
       const float a = (float)std::min({age / 0.2, (3.0 - age) / 0.5, 1.0}) * A;
-      const char* txt = "Travel back [b]";
+      const char* txt = "Travel back [right click]";
       const float sz = fs * 1.05f;
       const ImVec2 ts = font->CalcTextSizeA(sz, FLT_MAX, 0.0f, txt);
       const ImVec2 tp(std::floor(mid.x - ts.x * 0.5f), std::floor(oy + H * 0.89f));   // low: the description sits above it

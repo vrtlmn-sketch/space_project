@@ -4243,11 +4243,54 @@ bool Renderer::UpdateInputs() {
                           glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
       const bool lmb = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT)  == GLFW_PRESS;
       const bool rmb = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
-      if (lmb) { if (flying && !travelClickHeld) { travelClickPressed = true; travelClickShift = shift; } }
-      else { if (travelClickPressed && flying) exploreTravelRequest = travelClickShift ? 2 : 1; travelClickPressed = false; }
-      if (rmb) { if (flying && !backClickHeld) { backClickPressed = true; backClickShift = shift; } }
-      else { if (backClickPressed && flying) exploreBackRequest = backClickShift ? 2 : 1; backClickPressed = false; }
+      // A left click on a body you are at and can stand on lands on it (it
+      // is not offered as a trip: you are there), and a right click on the
+      // ground leaves: a landing is the last step of the way you came, and
+      // going back undoes it first. On the way down a right click gives the
+      // landing up.
+      const bool canLandNow = !landed && !exploreTripActive() &&
+                              (landHintObj >= 0 || (landMarkCount > 0 && exploreFocusObj < 0 && exploreFocusCloud < 0));
+      // A press counts only after the button or key has been seen RELEASED
+      // while flying. "Not held last frame" was not enough: the Enter or the
+      // double click that picks a search result is still down when the
+      // search closes, and it went on to act here as well (travelled there,
+      // then landed).
+      if (!flying) { travelClickArmed = backClickArmed = false; travelClickPressed = backClickPressed = false; }
+      else { if (!lmb) travelClickArmed = true; if (!rmb) backClickArmed = true; }
+      if (lmb) { if (flying && travelClickArmed && !travelClickHeld) { travelClickPressed = true; travelClickShift = shift; } }
+      else {
+        if (travelClickPressed && flying) { if (canLandNow) landRequest = travelClickShift ? 2 : 1; else exploreTravelRequest = travelClickShift ? 2 : 1; }
+        travelClickPressed = false;
+      }
+      if (rmb) { if (flying && backClickArmed && !backClickHeld) { backClickPressed = true; backClickShift = shift; } }
+      else {
+        if (backClickPressed && flying) {
+          if (landed && !exploreTripActive()) landRequest = backClickShift ? 2 : 1;
+          else if (landDescentActive)         landRequest = 3;
+          else                                exploreBackRequest = backClickShift ? 2 : 1;
+        }
+        backClickPressed = false;
+      }
       travelClickHeld = lmb; backClickHeld = rmb;
+      // Enter = the fast way of what a left click would do: land at once on
+      // a body you are at, else jump to what is highlighted. With a trip
+      // under way (a flight, a way down or up) it arrives now. As with the
+      // mouse, a press only counts if it began while flying: the Enter that
+      // picks a search result must not also act here.
+      const bool ent = glfwGetKey(window, GLFW_KEY_ENTER) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_KP_ENTER) == GLFW_PRESS;
+      const bool fly = exploreFlying() && !ImGui::GetIO().WantTextInput;
+      if (!fly) goKeyArmed = goKeyPressed = false;
+      else if (!ent) goKeyArmed = true;
+      if (ent) { if (fly && goKeyArmed) goKeyPressed = true; }
+      else {
+        if (goKeyPressed && fly) {
+          if (landDescentActive || landAscentActive)        landRequest = 2;
+          else if (exploreTravelActive || travelBackActive) exploreSkipRequest = 1;
+          else if (canLandNow)                              landRequest = 2;
+          else                                              exploreTravelRequest = 2;
+        }
+        goKeyPressed = false;
+      }
     }
 
     // l = land on the body ahead, or leave it (exploration).
@@ -4273,7 +4316,11 @@ bool Renderer::UpdateInputs() {
       if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
           glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS) backKeyShift = true;
     } else {
-      if (backKeyPressed && exploreFlying()) exploreBackRequest = backKeyShift ? 2 : 1;
+      if (backKeyPressed && exploreFlying()) {         // (as the right click: on the ground, back is up)
+        if (landed && !exploreTripActive()) landRequest = backKeyShift ? 2 : 1;
+        else if (landDescentActive)         landRequest = 3;
+        else                                exploreBackRequest = backKeyShift ? 2 : 1;
+      }
       backKeyPressed = backKeyShift = false;
     }
 

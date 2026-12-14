@@ -1286,8 +1286,9 @@ public:
   bool landHasAir{false};
   bool   landHeadless{false};      // set by the harness: stay landed outside exploration
   int    landObj{-1};
-  int    landRequest{0};           // 1 = l (fly down, or leave), 2 = L (land at once)
+  int    landRequest{0};           // 1 = l (fly down, or leave), 2 = L (land at once; on the way down or up: arrive now), 3 = give up the way down
   bool   landKeyPressed{false}, landKeyShift{false};
+  bool   landDescentSkip{false};   // Enter on the way down: set down as soon as the ground is built
   // Flying down to the spot before the ground takes over.
   bool   landDescentActive{false};
   int    landDescentObj{-1};
@@ -1551,6 +1552,9 @@ public:
   bool   exploreTravelActive{false};
   bool   travelKeyPressed{false}, travelKeyShift{false};
   bool   travelClickPressed{false}, travelClickShift{false}, backClickPressed{false}, backClickShift{false};
+  bool   goKeyPressed{false};                          // Enter: the fast way of whatever a left click would do
+  bool   goKeyArmed{false}, travelClickArmed{false}, backClickArmed{false};   // seen RELEASED while flying: only then does a press count
+  int    exploreSkipRequest{0};                        // 1 = a trip under way arrives now
   bool   travelClickHeld{false}, backClickHeld{false};   // button state last frame, for press edges
   int    travelObj{-1}, travelCloud{-1};
   std::string travelName;                              // a recycled universe slot is a different body

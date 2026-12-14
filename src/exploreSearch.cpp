@@ -518,6 +518,12 @@ void Renderer::StepExploreTravel(std::vector<PhysicsObject>& physicsObjects,
   exploreTravelRequest = 0;
   const int backReq = paused ? exploreBackRequest : 0;
   exploreBackRequest = 0;
+  // Enter with a trip under way: it arrives now (the next step lands exactly).
+  if (exploreSkipRequest != 0) {
+    exploreSkipRequest = 0;
+    if (travelBackActive)    travelBackT = 1.0;
+    if (exploreTravelActive) travelT = 1.0;
+  }
   if (!paused) travelPendObj = travelPendCloud = -1;
   landTakeoff.valid = false;
   if (landed && (req != 0 || backReq != 0)) {
