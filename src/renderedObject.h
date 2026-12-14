@@ -65,6 +65,7 @@ extern bool   gSoftTimeOn;   // this pass: time the soft layers on the GPU (the 
 extern double gSoftMs;       // what they cost in the last frame read back, ms
 void SoftTimeFrameEnd();
 extern bool gSkySeed;
+extern double gSkySeedCam[3];
 extern bool gSoftTurnRest;
 extern int  gCardGlowPart, gCardGlowParts;
 extern bool gCardGlowOnly;
@@ -94,6 +95,8 @@ extern float  gLensSizeRefRel[3], gLensSizeRefFy, gLensSizeRefH;   // shadow (ph
 // behave the same in a flat galaxy, a spherical one, two colliding ones, or
 // empty space.
 extern int    gLfCount;          // resolvable holes; 0 = the map is skipped entirely
+extern float  gSoftScaleL, gSoftPuffMin, gSoftEdgeMin;
+extern bool   gSoftFade;
 extern bool   gSoftDustFresh;   // dust is drawn whole every frame, never in turns
 extern double gSoftDustMs;      // its part of gSoftMs
 extern int    gSoftTurns;        // soft layers in turns: how many frames a cloud's glow and dust are spread over (1 = all every frame)

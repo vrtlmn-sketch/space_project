@@ -51,6 +51,7 @@ in float vDust;             // dust density at this particle (0 = not dusty)
 uniform int   uGasSel;
 uniform float uDustWeave;      // Filaments look (0 = each puff its own shape)
 uniform float uDustTear;       // Torn Edges look
+uniform vec2  uSoftAA;         // moving camera: x (vertex shader) least puff width; y = least half-width of a lane edge, in pixels
 uniform float uFwScale;        // pixel size of this target against the full-size picture (0 or 1 = the same)
 uniform float uPointSharp;     // Sharp Points look
 flat in float vGasW;
@@ -371,6 +372,14 @@ void main() {
                     pat += 0.46 * uDustTear * hf;
                     float mid = 0.5 * (rlo + rhi), hw = 0.5 * (rhi - rlo) * mix(1.0, 0.18, uDustTear);
                     rlo = mid - hw; rhi = mid + hw;
+                }
+                // A dust picture drawn smaller for a moving camera: the step
+                // across a lane's edge is at least uSoftAA.y pixels each way.
+                // Narrower, a pixel is in the lane or out of it by where its
+                // centre falls, and the edge crawls as the camera moves.
+                if (uSoftAA.y > 0.0) {
+                    float am = 0.5 * (rlo + rhi), ah = max(0.5 * (rhi - rlo), uSoftAA.y * fwidth(pat));
+                    rlo = am - ah; rhi = am + ah;
                 }
                 float ramp = smoothstep(rlo, rhi, pat);
                 ramp = mix(ramp, ramp * ramp, 0.6);

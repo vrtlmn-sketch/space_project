@@ -3153,3 +3153,173 @@ turned out of view. A small body's BVH is built when the raytracer first asks.
   cost as much as was saved, and at 0.5% the saved Universe 2 view came out
   11% darker.
 - A measured tile cost to pace the sky tiles by (never read; removed).
+
+## Kept dust is moved as SHEETS of the disc, not by a guessed distance (2026-12-14)
+
+Not yet confirmed by the user's eye when written. What was reported: small dust
+jitters while the camera moves, worst coming down over a galaxy while looking
+along it at the far arms, and a galaxy looks different moving and still.
+
+**The cause.** A kept share (see "Smooth camera") is a flat picture, and laying
+it into a later frame's view moves each pixel by one over the distance of what
+is in it. That distance came from the cloud's STARS (`turnDepths`: a mean by
+part of the view, smoothed, near stars counting for more), bulge included, and
+the dust is not where the stars are. Worked out from the Milky Way's star file
+with no rendering (looking along the disc from 5 to 20 kly up): 19 to 50% too
+near in the far arms. So kept dust there was moved too far every frame and put
+back when its turn came: the jitter, and a lane drawn as four copies a little
+out of place, which is the moving picture looking unlike the still one.
+
+- **A test that only TURNS the camera cannot show any of this.** Turning needs
+  no distance. Every earlier jitter test turned, or flew out along the view.
+  The case that shows it is a straight descent with the angle held
+  (`CAM_FLY=0,-3000000,0`, world axes).
+- **No better guess removes it.** A slope fitted across the view with local
+  corrections (`TURN_FIT`, kept: it is what glow and round clouds use) halves
+  it. The best any one distance per pixel can do from the stars is still 17 to
+  65% off low over the disc.
+- **Drawing the dust whole every frame is exact and cannot be paid for**: a
+  whole dust draw is four times a share, about 12.9 ms against 2.9 (+0.9 to
+  join the shares) in a low grazing view at 1280x720. Dust is pixels: 13 puffs
+  deep there, 1.8 ms a million. A free fragment shader would only halve it
+  (plain glow sprites cost 0.9 ms a million).
+
+**What ships** (`sheetSetup`, `th.sh*`, `uPl` in the lay shader;
+`TURN_SHEETS=0` = off). A flat cloud's dust lies in its plane, in a layer
+1.9 dust scale heights either side (past that cloudVert gives none). The shares
+are dealt by HEIGHT in that layer, so each kept picture is one thin sheet, and
+what a pixel of it shows is where the line of sight meets that sheet's plane:
+`1/d = (normal . line) / offset`, exact, nothing measured. Lines that miss the
+plane, or meet it past the cloud, take the cloud's far side.
+
+- Stars outside the layer are dealt by a hash of their index, so every share
+  still has its part of glow and gas. Glow is moved as before (the fitted map).
+- The lists are per cloud now (`ShareList::owner`, `gen`), built from
+  `th.shOf`; sky tile shares stay random.
+- Each sheet's height is the mean of its puffs as they stand, every frame, so
+  a stepped cloud takes its sheets with it. Past 1.5x its dealt thickness the
+  sheets are dealt again when the next run begins; past 3x they are not used.
+- Only for `dustScaleH > 0`, `dustAxisQ < 0.6`, 2000 stars or more. A round
+  cloud has no plane and keeps the map.
+- Worked out offline at 3M AU a frame, four turns, how far a puff is from its
+  true place at its oldest: camera 8 kly or more above the disc, median 0.08 px
+  and 90th 0.19; 4 kly, 0.20 and 0.48; 2 kly, 0.45 and 1.2. **Low over the
+  layer it is not solved**: the camera is nearly in the sheets. What would
+  solve it is drawing fresh, each frame, only the puffs whose own error is over
+  a set part of a pixel (a puff knows its true distance and its sheet's).
+- `TURN_DBG=1` prints, from the particles themselves, how far off the sheets'
+  distances are against the map's (descent, frame 60: 1.0% against 5.0%).
+
+**Also in this change (stop, stay still, move again):**
+
+- A run's first picture is shown ALONE until every share has been drawn
+  (`uSolo`). Mixed with the shares drawn so far it counted those shares'
+  sprites twice: grainy glow and blotchy dust for the first turns of every run.
+- A run begun from sky tiles stamps its first picture with where the tiles
+  were made (`gSkySeedCam`), not where the camera is now.
+- **The glow's brightness no longer goes with the size of its picture**
+  (`uCoreFloor`): the star point's one-pixel floor in the unresolved gain was a
+  pixel of whatever picture was being drawn. At a third of the size the
+  brightest 1% was 9.4% up; now within 0.3%. This replaces the "not fixed" note
+  under "Smooth camera".
+- **Shares and sky tiles are about 2% brighter than a whole draw**, from the
+  16-bit float pictures: a faint sprite added to a bright pixel is rounded
+  away, and less is lost the fewer sprites a picture holds. `SOFT32=1` (32-bit
+  light pictures) removes it and costs a fifth of the soft layers' time; not on.
+- Auto exposure eases a change under a quarter stop slowly (aeSmoothFrag: the
+  step shrinks as the square of what is left), where anything under 0.13 stops
+  used to land in one frame. A look change; the user has been told.
+- `CAM_PAUSE=a,b` holds the harness camera still between two frames.
+- A harness window the compositor does not show gets about a frame a second
+  with `vblank_mode=1`; use `vblank_mode=0` for text-only runs.
+- The default milky_way still changed on 2026-12-14 at about 14:20 for a reason
+  outside the code (the committed build gives the new one too). Stills from
+  before that cannot be compared with later ones.
+
+## Moving Picture set by hand (2026-12-14, on trial)
+
+The sheets above did not stop the jitter to the user's eye ("still jitters").
+Quality & Speed -> **Moving Picture** now has "Set by hand" (`softManual`, on by
+default, saved in projects with the six values below). On, `NoteCameraMotion`'s
+own choice of size and turns is overridden whenever the camera moves, and
+nothing changes by itself:
+
+- **Fresh Dust** (`softDustFresh` -> `gSoftDustFresh`): every puff drawn every
+  frame at its own place; only glow and gas are spread over the turns. A run is
+  of one kind (`th.fresh`), so ticking it starts a new one.
+- **Dust Size** / **Glow Size** (`softDustSize`, `softGlowSize`): the two
+  pictures have their own shares now (`gSoftScale` for dust, `gSoftScaleL` for
+  glow and gas).
+- **Smallest Puff** / **Lane Edge** (`softPuffMin`, `softEdgeMin` -> `uSoftAA`):
+  in the moving dust picture no puff is narrower than so many of its pixels
+  (wider by g, thinner by g squared; a rod is thickened before it is
+  lengthened) and the step across a lane's edge is at least so wide. Only in
+  this mode and only while moving; a still picture is untouched.
+- **Glow Turns** (`softGlowTurns`).
+- With fresh dust the lay shader reads this frame's dust from its own sampler
+  (`uDF`), so a run's first picture can be shown alone (`uSolo`) in this mode
+  too.
+
+Written with no test run at the user's instruction: built only. The defaults
+(0.6, 0.6, 4 turns, 3 px, 0.75 px) are guesses for the user to tune.
+
+**Later the same day.** The user: "glow still moves", and asked for the clouds
+drawn as before the speed work, only smaller. So the defaults of the hand-set
+mode are now that: Glow Turns **1** (nothing is kept from earlier frames, so
+nothing can sit out of place), Fresh Dust on, Dust Size and Glow Size **0.7**,
+Smallest Puff and Lane Edge **0**, and **Same When Still** (`softAlways`, on):
+the same sizes with the camera still and no sky picture (`SkyBeforeLight`
+returns early), so there is one picture, moving or not. A project saved between
+the two builds holds the first build's values (4 turns, 0.6, 3 px, 0.75 px).
+
+## Recorded frames: the head already on disk is handed back (frameStore.h)
+
+The program was killed for memory twice (anon 3.1 and 3.4 GB) with the
+simulation playing. `FrameStore` wrote frames past its 1 GB budget to disk but
+kept them in the buffer as a dead head until the head was as large as the live
+part, so a store held 2 GB, and 3 for a moment whenever the vector grew (the
+copy took the dead head along). Slow to reach at a step a second; since a
+halo-held galaxy takes a step every frame (84 MB a second for 60 000 stars) it
+is half a minute. Measured before the fix: +46 MB a second without limit; a
+moving camera with the simulation paused sits flat at 690 MB.
+
+- The head's pages are given back with `madvise(MADV_DONTNEED)` as soon as they
+  are on disk (`releaseHead`, page-rounded inward, tracked per buffer address).
+- The buffer is compacted before it would have to grow, so growing never
+  copies the head.
+- Not run after the fix (the user had asked for no runs): built only.
+
+## A share drawn again FADES in (gSoftFade, 2026-12-14)
+
+Confirmed by the user's eye ("the suggested settings actually work really
+well") and made the default at their word. It was built and proofread, never
+run by me; no timing or picture of it has been measured.
+
+A kept share is laid a little out of place (the distance it is moved by is a
+guess), more so the older it is, and when its turn came the new picture
+replaced it at once: every share jumped back to its place once every `n`
+frames. That saw-tooth is the trembling of glow and dust while the camera
+moves. No better guess removes it (see the sheets above); the fade removes the
+JUMP instead. Each share keeps the picture before its latest (slots
+`kTurnMax + 1 + k`, the textures swapped when the share is drawn again, so
+nothing is copied), and the lay shader mixes the two: the new one at
+(age + 1) / n, the old at the rest; light as it is, dust by its depth
+(`pow`). Worked out for any n: every share then shows at a steady n - 1 frames
+of age, where it swung between 0 and n - 1. A steady error is a small steady
+offset while moving, and nothing snaps.
+
+- A run's first picture is still shown alone until every share has been drawn,
+  then all the shares come in together over the next n frames. It holds every
+  share and cannot be split among them: mixed with some shares more than
+  others it double-counts their sprites (the grain `uSolo` was added to end).
+- The weights always sum to one share per share (`uW.y`), so brightness and
+  dust depth are those of the un-faded lay.
+- The lay reads up to 2n - 1 pictures a pixel where it read n; the shader's
+  arrays are 14 and it uses 30 samplers (radeonsi allows 32 a stage). Dust
+  pictures moved to units 36 and up.
+- Fade Turns tick box (Moving Picture), `softFade` in projects, `TURN_FADE=0`.
+- The hand-set defaults are now the kept method with the fade: Fresh Dust
+  off, Glow Turns 4, Dust Size 0.85, Glow Size 0.7, Smallest Puff 3 px, Lane
+  Edge 0.75 px, Same When Still on. The **Suggested** button puts them back
+  (its values are written out in renderer.cpp: keep them in step with
+  renderer.h and `SceneSettings`).

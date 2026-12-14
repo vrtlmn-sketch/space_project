@@ -169,6 +169,7 @@ struct PassProbe {
 };
 int gSkyMode = 0;
 bool gSkySeed = false;
+double gSkySeedCam[3] = {0.0, 0.0, 0.0};      // where the camera stood when the tiles a run is begun from were made
 bool gSoftTurnRest = false;
 // A galaxy card redrawn over several frames (Renderer::GalaxyCardBake): this
 // frame's stretch of the glow sprites, and whether the frame stops there.
@@ -241,6 +242,15 @@ int    gLensDustToBuffer = 0;
 int      gLfCount = 0;
 double   gLfNearestAll = 0.0;
 int      gSoftTurns = 1;
+// Glow and gas are added up in 16-bit pictures, in which a faint sprite
+// added to a pixel that is already bright is rounded away. How much goes
+// depends on how many sprites one picture holds: the same glow drawn as four
+// shares, or as a sky tile in parts, comes out about 2% brighter than drawn
+// whole (measured; in 32 bits all three agree to 0.1%, and the still picture
+// is 3.4% brighter). SOFT32=1 = 32-bit: exact, and a fifth more of the soft
+// layers' time, which a moving frame does not have. Dust multiplies, which
+// rounds the same however it is split.
+static const GLint kLightFmt = []{ const char* e = std::getenv("SOFT32"); return (e && std::atoi(e) != 0) ? GL_RGBA32F : GL_RGBA16F; }();
 bool     gSoftDustFresh = []{ const char* e = std::getenv("TURN_DUST"); return e && std::atoi(e) == 0; }();
 long     gSoftTurnFrame = 0;
 double   gLfAllKey = 0.0;
@@ -256,6 +266,9 @@ float    gLfMaxSprite       = 0.35f;
 float    gLfTuneScale       = 0.0f;      // 0 = off: size lensed sprites from the live ratio, as before
 float    gLfHazeArc         = 1.0f;
 float    gSpriteRefHeight   = 1080.0f;
+bool     gSoftFade          = []{ const char* e = std::getenv("TURN_FADE"); return !e || std::atoi(e) != 0; }();   // a share drawn again comes in over the turns (layTurn)
+float    gSoftScaleL        = 1.0f;      // the same for glow and gas alone (set by hand: Renderer::softGlowSize)
+float    gSoftPuffMin = 0.0f, gSoftEdgeMin = 0.0f;   // a moving dust picture: the least width of a puff and of a lane's edge, in its pixels (0 = any)
 float    gSoftScale         = 1.0f;      // the soft layers' size while the camera moves (Renderer::NoteCameraMotion); 1 = full
 
 // Clear the colour of (0,0,w,h) of the bound target, in two parts.
@@ -4616,6 +4629,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     // what they lose is detail a moving picture does not show, and they are
     // most of what a frame costs. Still, they are at full size again.
     const float softM = (gSkyMode == 1) ? 1.0f : std::clamp(gSoftScale, 0.25f, 1.0f);
+    const float softML = (gSkyMode == 1) ? 1.0f : std::clamp(gSoftScaleL, 0.25f, 1.0f);   // glow and gas: their own share
     const float lowK = ((lowEnv >= 0.0f) ? lowEnv : std::clamp(0.75f / std::max(cinePixelScale, 1e-3f), 0.5f, 1.0f)) * softM;
     GLint prevFbo = 0, prevVp[4] = {0, 0, 0, 0};
     GLfloat prevClear[4] = {0, 0, 0, 0};
@@ -4656,25 +4670,85 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     // and that picture stands in for the shares not drawn yet. One cloud at
     // a time (the first to ask); star points are never in turns.
     constexpr int kTurnMax = 6, kTurnFull = kTurnMax;
+    // Slots past kTurnFull hold, for each share, the picture BEFORE its
+    // latest (the fade, below): share k's is kTurnMax + 1 + k.
+    constexpr int kTurnSlots = 2 * kTurnMax + 1, kLayMax = 2 * kTurnMax + 2;
     struct TurnHist {
-      GLuint light[kTurnMax + 1] = {}, over[kTurnMax + 1] = {}, dust[kTurnMax + 1] = {};
+      GLuint light[kTurnSlots] = {}, over[kTurnSlots] = {}, dust[kTurnSlots] = {};
       const void* owner = nullptr;
       long   frame = -10, start = -10, step = 0;
       int    n = 0, slot = 0, count = 0;
-      bool   full = false, rest = false;
-      bool   okL[kTurnMax + 1] = {}, okO[kTurnMax + 1] = {}, okD[kTurnMax + 1] = {};
-      double rot[kTurnMax + 1][9] = {};
-      double posA[kTurnMax + 1][3] = {}, posT[kTurnMax + 1][3] = {};   // where the camera was when each was drawn (anchor, translate)
+      bool   full = false, rest = false, fresh = false;
+      long   born[kTurnSlots] = {};                                      // the frame each picture was drawn on
+      bool   okL[kTurnSlots] = {}, okO[kTurnSlots] = {}, okD[kTurnSlots] = {};
+      double rot[kTurnSlots][9] = {};
+      double posA[kTurnSlots][3] = {}, posT[kTurnSlots][3] = {};   // where the camera was when each was drawn (anchor, translate)
       long   depthFrame = -10; double depthL = 0.0, depthD = 0.0;       // how far off the cloud's glow and its dust are, this frame
       const void* depthOwner = nullptr; double slipL = 0.0, slipD = 0.0;
       enum { GW = 32, GH = 18 };                                        // the same by part of the view: one over the distance, against the one above
       float  map[GW * GH * 2] = {}; bool mapDirty = false; GLuint mapTex = 0;
-      float  sL[kTurnMax + 1][2] = {}, sO[kTurnMax + 1][2] = {}, sD[kTurnMax + 1][2] = {};
-      int    aL[kTurnMax + 1][2] = {}, aO[kTurnMax + 1][2] = {}, aD[kTurnMax + 1][2] = {};   // each texture's own size
+      float  mapB[(GW + 2) * (GH + 2) * 2] = {};                         // the same with a cell more all round, as it is sent
+      // Dust in sheets (sheetSetup, below): the shares of a flat cloud are layers of it by height.
+      const void* shOwner = nullptr; int shParts = 0; long shGen = 0;
+      bool   shOn = false, shStale = false, plOn = false;
+      double shCut[kTurnMax + 2] = {};                                   // the heights between one sheet and the next
+      double shH[kTurnMax + 1] = {};                                     // each sheet's height now (the mean of its puffs); [kTurnFull] = of all of them
+      double shSpread0 = 0.0;                                            // how thick a sheet was when the puffs were dealt
+      std::vector<unsigned char> shOf;                                   // which share each particle is in (+128 = not in the dust layer: dealt at random)
+      double plN[3] = {}, plO = 0.0, dFar = 0.0;                         // this frame, in the view: the plane's normal, its offset through the cloud's middle, the cloud's far side
+      float  sL[kTurnSlots][2] = {}, sO[kTurnSlots][2] = {}, sD[kTurnSlots][2] = {};
+      int    aL[kTurnSlots][2] = {}, aO[kTurnSlots][2] = {}, aD[kTurnSlots][2] = {};   // each texture's own size
       double tanV = 0.0, aspect = 0.0, lensKey = 0.0;
       GLuint prog = 0;
     };
     static TurnHist th;
+    // Dust in sheets. A kept share is a flat picture, and to lay it into a
+    // later frame's view every pixel of it has to be moved by how far off
+    // the thing in that pixel is. That distance used to be worked out from
+    // where the cloud's STARS are (a smoothed mean by part of the view, the
+    // near ones counting for more), and the dust is not where the stars
+    // are: looking along a disc at its far arms it came out a fifth to a
+    // half too near, so every kept share of dust there was moved too far
+    // each frame and put back when its turn came to be drawn again. That is
+    // dust that jitters while the camera moves, and a galaxy that looks
+    // different moving and still (each lane is as many copies as there are
+    // turns, each a little out of place).
+    // A flat cloud's dust lies in the cloud's plane, in a layer a few scale
+    // heights thick. So the shares are dealt by HEIGHT in that layer and not
+    // at random: each kept picture is then of one thin sheet, and what a
+    // pixel of it shows is where the line of sight meets that sheet's plane.
+    // That is known exactly, for every pixel, from any camera, with nothing
+    // measured. What is left is a sheet's own thickness, a quarter or a
+    // sixth of the layer's.
+    // Stars outside the layer carry no dust in a flat cloud and are dealt at
+    // random, so every share still has its part of the glow and gas. A round
+    // cloud has no plane and keeps the distances below. TURN_SHEETS=0 = off.
+    static const bool sheetsEnv = []{ const char* e = std::getenv("TURN_SHEETS"); return !e || std::atoi(e) != 0; }();
+    static const bool sheetsIdx = []{ const char* e = std::getenv("TURN_INDEX"); return !e || std::atoi(e) != 0; }();
+    auto sheetSetup = [&](int parts) {
+      const size_t all = UVObjectMeshBuffer.size() / 3;
+      const size_t nd  = std::min(all, (size_t)std::max(nSoft, 1));
+      const bool flat = sheetsEnv && sheetsIdx && parts > 1 && parts <= kTurnMax && dustScaleH > 0.0f && dustAxisQ < 0.6f && nd >= 2000;
+      if (!flat) { th.shOn = false; th.plOn = false; th.shOwner = nullptr; return; }
+      if (th.shOn && th.shOwner == this && th.shParts == parts && th.shOf.size() == all && !th.shStale) return;
+      const float a[3] = {dustAxis[0], dustAxis[1], dustAxis[2]};
+      const float lim  = 1.9f * dustScaleH;                 // past this cloudVert gives a settled cloud no dust
+      auto height = [&](size_t i) { const float* pp = &UVObjectMeshBuffer[i * 3]; return a[0] * pp[0] + a[1] * pp[1] + a[2] * pp[2]; };
+      std::vector<float> hs; hs.reserve(nd);
+      for (size_t i = 0; i < nd; ++i) { const float h = height(i); if (std::fabs(h) <= lim) hs.push_back(h); }
+      if (hs.size() < (size_t)(64 * parts)) { th.shOn = false; th.plOn = false; th.shOwner = nullptr; return; }
+      std::sort(hs.begin(), hs.end());
+      th.shCut[0] = -lim; th.shCut[parts] = lim;
+      for (int t = 1; t < parts; ++t) th.shCut[t] = hs[hs.size() * (size_t)t / (size_t)parts];
+      th.shOf.assign(all, 0);
+      for (size_t i = 0; i < all; ++i) {
+        const float h = height(i);
+        if (std::fabs(h) <= lim) { int k = 0; while (k < parts - 1 && (double)h >= th.shCut[k + 1]) ++k; th.shOf[i] = (unsigned char)k; }
+        else { uint32_t x = (uint32_t)i * 2654435761u; x ^= x >> 15; x *= 2246822519u; x ^= x >> 13; th.shOf[i] = (unsigned char)(128u | (x % (uint32_t)parts)); }
+      }
+      th.shOn = true; th.shOwner = this; th.shParts = parts; th.shStale = false; th.shSpread0 = 0.0; ++th.shGen;
+      th.depthFrame = -10;
+    };
     // How far off this cloud's glow and its dust are, as one distance each
     // (what a kept share is shifted by, below), and how much of the cloud is
     // NOT at that distance: the part of a kept share that the shift gets
@@ -4704,9 +4778,41 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       const double dC   = std::sqrt(o[0]*o[0] + o[1]*o[1] + o[2]*o[2]);
       const double near = std::max(0.1 * (double)cloudRmsRadius, 1e-12);
       const size_t np   = std::min(UVObjectMeshBuffer.size() / 3, (size_t)std::max(nSoft, 1));
+      th.plOn = false;
+      if (th.shOn && th.shOwner == this && th.shOf.size() == UVObjectMeshBuffer.size() / 3) {
+        const double a[3] = {dustAxis[0], dustAxis[1], dustAxis[2]};
+        for (int i = 0; i < 3; ++i) th.plN[i] = A[i * 3] * a[0] + A[i * 3 + 1] * a[1] + A[i * 3 + 2] * a[2];
+        th.plO  = th.plN[0] * ov[0] + th.plN[1] * ov[1] + th.plN[2] * ov[2];
+        th.dFar = dC + 3.0 * (double)cloudRmsRadius;
+        // Each sheet's height is that of its puffs as they stand, so a
+        // cloud that is being stepped takes its sheets with it. Its stars
+        // also change height among themselves: once a sheet is over half as
+        // thick again as it was dealt, they are dealt again when the next
+        // run begins, and at three times it is no sheet and is not used.
+        double sm[kTurnMax + 1] = {}, sq[kTurnMax + 1] = {}; long cn[kTurnMax + 1] = {};
+        for (size_t i = 0; i < np; ++i) {
+          const unsigned char k = th.shOf[i];
+          if (k >= (unsigned char)th.shParts) continue;
+          const float* pp = &UVObjectMeshBuffer[i * 3];
+          const double h = a[0] * pp[0] + a[1] * pp[1] + a[2] * pp[2];
+          sm[k] += h; sq[k] += h * h; ++cn[k];
+        }
+        double all = 0.0, var = 0.0; long tot = 0;
+        for (int k = 0; k < th.shParts; ++k) {
+          th.shH[k] = cn[k] > 0 ? sm[k] / (double)cn[k] : 0.5 * (th.shCut[k] + th.shCut[k + 1]);
+          if (cn[k] > 0) { all += sm[k]; tot += cn[k]; var += sq[k] - sm[k] * sm[k] / (double)cn[k]; }
+        }
+        th.shH[kTurnFull] = tot > 0 ? all / (double)tot : 0.0;
+        const double spread = tot > 0 ? std::sqrt(std::max(var, 0.0) / (double)tot) : 0.0;
+        if (th.shSpread0 <= 0.0) th.shSpread0 = spread;
+        if (spread > 1.5 * th.shSpread0) th.shStale = true;
+        th.plOn = tot > 0 && spread <= 3.0 * th.shSpread0;
+      }
       constexpr int kMax = 16384, GW = (int)TurnHist::GW, GH = (int)TurnHist::GH;
       const size_t step = std::max<size_t>(1, (np + kMax - 1) / kMax);
-      static float inv[kMax + 4], wgt[kMax + 4];
+      static float inv[kMax + 4], wgt[kMax + 4], pu[kMax + 4], pv[kMax + 4];
+      double zLo = 1e300, zHi = 0.0;
+      double T[2][9] = {};                         // over all of them, glow then dust: sums of w, wU, wV, wUU, wUV, wVV, wz, wzU, wzV
       static unsigned short cell[kMax + 4];
       static double gL[GW * GH], gLi[GW * GH], gD[GW * GH], gDi[GW * GH], tmp[GW * GH];
       for (int i = 0; i < GW * GH; ++i) gL[i] = gLi[i] = gD[i] = gDi[i] = 0.0;
@@ -4725,6 +4831,13 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         const double dn = std::max(dd, 0.05 * near), da = std::max(dd, near);
         const double w  = near * near / (da * da);
         const int cx = std::clamp((int)(u * GW), 0, GW - 1), cy = std::clamp((int)(v * GH), 0, GH - 1), c = cy * GW + cx;
+        { const double U = u * GW, V = v * GH, zi = 1.0 / dn;
+          pu[m] = (float)U; pv[m] = (float)V; zLo = std::min(zLo, zi); zHi = std::max(zHi, zi);
+          for (int q = 0; q < 2; ++q) {
+            const double ww = q ? w : 1.0;
+            T[q][0] += ww; T[q][1] += ww * U; T[q][2] += ww * V; T[q][3] += ww * U * U; T[q][4] += ww * U * V; T[q][5] += ww * V * V;
+            T[q][6] += ww * zi; T[q][7] += ww * zi * U; T[q][8] += ww * zi * V;
+          } }
         inv[m] = (float)(1.0 / dn); wgt[m] = (float)w; cell[m] = (unsigned short)c; ++m;
         sInv += 1.0 / dn; sW += w; sWInv += w / dn;
         gL[c] += 1.0; gLi[c] += 1.0 / dn; gD[c] += w; gDi[c] += w / dn;
@@ -4749,12 +4862,86 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       blur(gL); blur(gLi); blur(gD); blur(gDi);
       static const bool mapOn = []{ const char* e = std::getenv("TURN_MAP"); return !e || std::atoi(e) != 0; }();
       const double floorL = 0.5 * (double)std::max(m, 1) / (double)(GW * GH), floorD = 0.5 * sW / (double)(GW * GH);
-      for (int i = 0; i < GW * GH; ++i) {
-        // (with few stars in a part, lean on the one distance by as much)
-        const double kL = (got && mapOn) ? gL[i] / (gL[i] + 0.05 * floorL + 1e-300) : 0.0, kD = (got && mapOn) ? gD[i] / (gD[i] + 0.05 * floorD + 1e-300) : 0.0;
-        const double iL = kL > 0.0 ? kL * (gLi[i] / gL[i]) + (1.0 - kL) / th.depthL : 1.0 / th.depthL;
-        const double iD = kD > 0.0 ? kD * (gDi[i] / gD[i]) + (1.0 - kD) / th.depthD : 1.0 / th.depthD;
-        th.map[i * 2] = (float)(iL * th.depthL); th.map[i * 2 + 1] = (float)(iD * th.depthD);
+      // One over the distance, as a PLANE across the view and what each part
+      // of the view is off it. Seen from anywhere, one over the distance to
+      // the points of a flat sheet is a straight slope across the picture,
+      // and a galaxy's disc is a flat sheet: so the slope is fitted to the
+      // stars in view (least squares), and only what is left over is taken
+      // by part of the view, again as a fit and not a mean.
+      // It was the mean of each part of the view, smoothed over the parts
+      // round it. Looking along a disc at its far arms, one over the distance
+      // doubles within two or three of those parts, and for dust the near
+      // parts counted for more (a puff counts by its size on screen): the far
+      // arms were given a distance a third too near, so their kept shares of
+      // dust were moved a third too far each frame and put back when drawn
+      // again. Flying down toward the disc while looking along it, that was
+      // dust jumping every few frames. TURN_FIT=0 = the means, as before.
+      static const bool fitOn = []{ const char* e = std::getenv("TURN_FIT"); return !e || std::atoi(e) != 0; }();
+      double Gp[2][3] = {{0, 0, 0}, {0, 0, 0}};     // glow, dust: the slope's value at U = V = 0, and its rise per cell each way
+      static double corr[2][GW * GH];
+      const bool fit = fitOn && got && mapOn;
+      if (fit) {
+        for (int q = 0; q < 2; ++q) {
+          const double* t = T[q];
+          const double mu = t[1] / t[0], mv = t[2] / t[0], mz = t[6] / t[0];
+          const double cuu = t[3] / t[0] - mu * mu, cuv = t[4] / t[0] - mu * mv, cvv = t[5] / t[0] - mv * mv;
+          const double czu = t[7] / t[0] - mz * mu, czv = t[8] / t[0] - mz * mv;
+          const double ruu = cuu + 1e-3, rvv = cvv + 1e-3, det = ruu * rvv - cuv * cuv;      // (stars all at one spot: no slope)
+          const double b = (czu * rvv - czv * cuv) / det, c = (czv * ruu - czu * cuv) / det;
+          Gp[q][0] = mz - b * mu - c * mv; Gp[q][1] = b; Gp[q][2] = c;
+        }
+        // what each star is off the slope, fitted round each part of the view
+        static double S[2][8][GW * GH];             // sums of wU, wV, wUU, wUV, wVV, wr, wrU, wrV (the sum of w is gL / gD)
+        for (int q = 0; q < 2; ++q) for (int k = 0; k < 8; ++k) for (int i = 0; i < GW * GH; ++i) S[q][k][i] = 0.0;
+        for (int i = 0; i < m; ++i) {
+          const double U = pu[i], V = pv[i];
+          const int c = cell[i];
+          for (int q = 0; q < 2; ++q) {
+            const double ww = q ? (double)wgt[i] : 1.0, r = (double)inv[i] - (Gp[q][0] + Gp[q][1] * U + Gp[q][2] * V);
+            S[q][0][c] += ww * U; S[q][1][c] += ww * V; S[q][2][c] += ww * U * U; S[q][3][c] += ww * U * V; S[q][4][c] += ww * V * V;
+            S[q][5][c] += ww * r; S[q][6][c] += ww * r * U; S[q][7][c] += ww * r * V;
+          }
+        }
+        for (int q = 0; q < 2; ++q) for (int k = 0; k < 8; ++k) blur(S[q][k]);
+        for (int q = 0; q < 2; ++q) {
+          const double* g0 = q ? gD : gL;
+          const double  fl = q ? floorD : floorL;
+          for (int y = 0; y < GH; ++y) for (int x = 0; x < GW; ++x) {
+            const int i = y * GW + x;
+            const double s0 = g0[i];
+            if (!(s0 > 1e-300)) { corr[q][i] = 0.0; continue; }
+            const double uc = x + 0.5, vc = y + 0.5;
+            // moments about this part's middle, so the fit's value there is its first term
+            const double su = S[q][0][i] - uc * s0, sv = S[q][1][i] - vc * s0;
+            const double suu = S[q][2][i] - 2.0 * uc * S[q][0][i] + uc * uc * s0 + 0.25 * s0;      // (+ a quarter cell: with the stars
+            const double svv = S[q][4][i] - 2.0 * vc * S[q][1][i] + vc * vc * s0 + 0.25 * s0;      //  in a line, no slope across it)
+            const double suv = S[q][3][i] - uc * S[q][1][i] - vc * S[q][0][i] + uc * vc * s0;
+            const double sr = S[q][5][i], sru = S[q][6][i] - uc * sr, srv = S[q][7][i] - vc * sr;
+            // [s0 su sv; su suu suv; sv suv svv] [a b c] = [sr sru srv]
+            const double c00 = suu * svv - suv * suv, c01 = sv * suv - su * svv, c02 = su * suv - sv * suu;
+            const double det = s0 * c00 + su * c01 + sv * c02;
+            const double a = (std::fabs(det) > 1e-12 * s0 * suu * svv) ? (sr * c00 + sru * c01 + srv * c02) / det : sr / s0;
+            corr[q][i] = a * s0 / (s0 + 0.05 * fl + 1e-300);          // (few stars in a part: the slope alone)
+          }
+        }
+      }
+      for (int y = -1; y <= GH; ++y) for (int x = -1; x <= GW; ++x) {
+        const int xi = std::clamp(x, 0, GW - 1), yi = std::clamp(y, 0, GH - 1), i = yi * GW + xi;
+        double iL, iD;
+        if (fit) {
+          // (the cell more all round: the slope carried on, so the picture's edge is read as its middle is)
+          const double uc = x + 0.5, vc = y + 0.5;
+          iL = std::clamp(Gp[0][0] + Gp[0][1] * uc + Gp[0][2] * vc + corr[0][i], 0.5 * zLo, 1.5 * zHi);
+          iD = std::clamp(Gp[1][0] + Gp[1][1] * uc + Gp[1][2] * vc + corr[1][i], 0.5 * zLo, 1.5 * zHi);
+        } else {
+          // (with few stars in a part, lean on the one distance by as much)
+          const double kL = (got && mapOn) ? gL[i] / (gL[i] + 0.05 * floorL + 1e-300) : 0.0, kD = (got && mapOn) ? gD[i] / (gD[i] + 0.05 * floorD + 1e-300) : 0.0;
+          iL = kL > 0.0 ? kL * (gLi[i] / gL[i]) + (1.0 - kL) / th.depthL : 1.0 / th.depthL;
+          iD = kD > 0.0 ? kD * (gDi[i] / gD[i]) + (1.0 - kD) / th.depthD : 1.0 / th.depthD;
+        }
+        const int j = (y + 1) * (GW + 2) + (x + 1);
+        th.mapB[j * 2] = (float)(iL * th.depthL); th.mapB[j * 2 + 1] = (float)(iD * th.depthD);
+        if (x == xi && y == yi) { th.map[i * 2] = th.mapB[j * 2]; th.map[i * 2 + 1] = th.mapB[j * 2 + 1]; }
       }
       th.mapDirty = true;
       double aL = 0.0, aD = 0.0;
@@ -4764,6 +4951,25 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       }
       th.slipL = got ? aL / (double)m / (2.0 * tanV) : 0.0;
       th.slipD = got ? aD / sW / (2.0 * tanV) : 0.0;
+      if (std::getenv("TURN_DBG") && (gSoftTurnFrame % 60) == 0 && th.plOn) {
+        // the sheets against the truth: for every dust-layer particle in view, one over its distance as its sheet's plane gives it
+        double eS = 0.0, eM = 0.0; long cnt = 0;
+        for (size_t i = 0; i < np; ++i) {
+          const unsigned char k = th.shOf[i];
+          if (k >= (unsigned char)th.shParts) continue;
+          const float* pp = &UVObjectMeshBuffer[i * 3];
+          const double x = A[0] * pp[0] + A[1] * pp[1] + A[2] * pp[2] + ov[0], y = A[3] * pp[0] + A[4] * pp[1] + A[5] * pp[2] + ov[1], z = A[6] * pp[0] + A[7] * pp[1] + A[8] * pp[2] + ov[2];
+          if (!(z < 0.0)) continue;
+          const double u = x / -z * kx + 0.5, v = y / -z * ky + 0.5;
+          if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) continue;
+          const double dd = std::sqrt(x * x + y * y + z * z);
+          const double gs = std::max((th.plN[0] * x + th.plN[1] * y + th.plN[2] * z) / dd / (th.plO + th.shH[k]), 1.0 / th.dFar);
+          const int c = std::clamp((int)(v * GH), 0, GH - 1) * GW + std::clamp((int)(u * GW), 0, GW - 1);
+          eS += std::fabs(gs * dd - 1.0); eM += std::fabs((double)th.map[c * 2 + 1] / th.depthD * dd - 1.0); ++cnt;
+        }
+        if (cnt > 0) std::fprintf(stderr, "[turn] frame %ld: %ld dust-layer particles in view, %d sheets at %.3g %.3g %.3g %.3g; distance off by (mean): sheets %.1f%%, by part of the view %.1f%%\n",
+                                  (long)gSoftTurnFrame, cnt, th.shParts, th.shH[0], th.shH[1], th.shH[2], th.shH[3], 100.0 * eS / (double)cnt, 100.0 * eM / (double)cnt);
+      }
       if (std::getenv("TURN_DBG") && (gSoftTurnFrame % 60) == 0) {
         float lo[2] = {1e30f, 1e30f}, hi[2] = {0.0f, 0.0f};
         for (int i = 0; i < GW * GH; ++i) for (int c = 0; c < 2; ++c) { lo[c] = std::min(lo[c], th.map[i * 2 + c]); hi[c] = std::max(hi[c], th.map[i * 2 + c]); }
@@ -4784,15 +4990,17 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       const double tanV = std::tan((double)fovDeg * 3.14159265358979 / 360.0), aspect = (double)prevVp[2] / (double)std::max(prevVp[3], 1);
       const int    nT = std::min(gSoftTurns, kTurnMax);
       const bool same = th.owner == this && th.frame == gSoftTurnFrame - 1 && !gSkySeed &&
-                        th.tanV == tanV && th.aspect == aspect && th.lensKey == gLfAllKey && th.count == nSoft + nHaze;
+                        th.tanV == tanV && th.aspect == aspect && th.lensKey == gLfAllKey && th.count == nSoft + nHaze && th.fresh == gSoftDustFresh;
       const bool cont = same && th.n == nT;
       if (regroupEnv && same && th.n != nT && th.n > 1 && th.step > 0) turnRegroup = nT;
       if (turnRegroup) { th.frame = gSoftTurnFrame; th.rest = false; }
       else {
       if (!cont) {
         th.start = gSoftTurnFrame; th.step = 0;
-        for (int k = 0; k <= kTurnMax; ++k) th.okL[k] = th.okO[k] = th.okD[k] = false;
+        sheetSetup(nT);
+        for (int k = 0; k < kTurnSlots; ++k) th.okL[k] = th.okO[k] = th.okD[k] = false;
       }
+      th.fresh = gSoftDustFresh;
       th.owner = this; th.n = nT; th.tanV = tanV; th.aspect = aspect; th.lensKey = gLfAllKey; th.count = nSoft + nHaze;
       th.frame = gSoftTurnFrame;
       // A frame of rest: no new share is drawn and the kept ones are laid
@@ -4804,9 +5012,28 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         th.full = (th.step == 0);
         th.slot = th.full ? kTurnFull : (int)((th.step - 1) % th.n);
         ++th.step;
+        if (gSoftFade && !th.full) {
+          // (the fade: see layTurn. The texture the new picture goes into is the one that held the picture before last.)
+          const int sN = th.slot, sO = kTurnMax + 1 + sN;
+          std::swap(th.light[sN], th.light[sO]); std::swap(th.over[sN], th.over[sO]); std::swap(th.dust[sN], th.dust[sO]);
+          for (int i = 0; i < 2; ++i) {
+            std::swap(th.aL[sN][i], th.aL[sO][i]); std::swap(th.aO[sN][i], th.aO[sO][i]); std::swap(th.aD[sN][i], th.aD[sO][i]);
+            std::swap(th.sL[sN][i], th.sL[sO][i]); std::swap(th.sO[sN][i], th.sO[sO][i]); std::swap(th.sD[sN][i], th.sD[sO][i]);
+          }
+          th.okL[sO] = th.okL[sN]; th.okO[sO] = th.okO[sN]; th.okD[sO] = th.okD[sN];
+          for (int i = 0; i < 9; ++i) th.rot[sO][i] = th.rot[sN][i];
+          for (int i = 0; i < 3; ++i) { th.posA[sO][i] = th.posA[sN][i]; th.posT[sO][i] = th.posT[sN][i]; }
+        }
+        th.born[th.slot] = gSoftTurnFrame;
         th.okL[th.slot] = th.okO[th.slot] = th.okD[th.slot] = false;
         for (int i = 0; i < 9; ++i) th.rot[th.slot][i] = gViewRotD[i];
         for (int i = 0; i < 3; ++i) { th.posA[th.slot][i] = gCamAnchor[i]; th.posT[th.slot][i] = cameraTranslate[i]; }
+        // A run begun from the sky picture's tiles: its first picture is the
+        // view from where the tiles were made, which the camera has left (by
+        // up to eight times the distance that drops the tiles). Marked as
+        // drawn from HERE it stayed that far out of place under the shares
+        // drawn after it, until the last of them replaced it.
+        if (th.full && gSkySeed) for (int i = 0; i < 3; ++i) { th.posA[th.slot][i] = gSkySeedCam[i]; th.posT[th.slot][i] = 0.0; }
       }
       }
     }
@@ -4825,7 +5052,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     bool   lowIsDust = false;
     static const float lowEnvL = []{ const char* e = std::getenv("CLOUD_LOWRES_L"); return e ? (float)std::atof(e) : -1.0f; }();
     // The glow and the gas are the softest of them and go a third smaller still.
-    const float lowKL = (lowEnvL >= 0.0f) ? lowEnvL : lowK * 0.67f;
+    const float lowKL = (lowEnvL >= 0.0f) ? lowEnvL : lowK / softM * softML * 0.67f;
     int lw = 1, lh = 1, lowDepthW = 0, lowDepthH = 0;
     float lowKNow = 1.0f;
     // ── The glow pyramid ──────────────────────────────────────────────────
@@ -4892,7 +5119,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         for (GLuint t : {lr.light, lr.dust}) {
           const bool atlas = (t == lr.light);
           glBindTexture(GL_TEXTURE_2D, t);
-          glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, atlas ? lr.AW : lr.W, atlas ? lr.AH : lr.H, 0, GL_RGBA, GL_FLOAT, nullptr);
+          glTexImage2D(GL_TEXTURE_2D, 0, atlas ? kLightFmt : GL_RGBA16F, atlas ? lr.AW : lr.W, atlas ? lr.AH : lr.H, 0, GL_RGBA, GL_FLOAT, nullptr);
           glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
           glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
           glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -4935,7 +5162,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
           al[0] = std::max({al[0], nw + nw / 4, 4}); al[1] = std::max({al[1], nh + nh / 4, 4});
           if (!tt) glGenTextures(1, &tt);
           glBindTexture(GL_TEXTURE_2D, tt);
-          glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, al[0], al[1], 0, GL_RGBA, GL_FLOAT, nullptr);
+          glTexImage2D(GL_TEXTURE_2D, 0, dustTarget ? GL_RGBA16F : kLightFmt, al[0], al[1], 0, GL_RGBA, GL_FLOAT, nullptr);
           glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
           glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
           glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -4961,7 +5188,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
           for (int j = 0; j < 3; ++j) {
             if (!sa.tex[j]) glGenTextures(1, &sa.tex[j]);
             glBindTexture(GL_TEXTURE_2D, sa.tex[j]);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, j == 1 ? sa.W : sa.AW, j == 1 ? sa.H : sa.AH, 0, GL_RGBA, GL_FLOAT, nullptr);
+            glTexImage2D(GL_TEXTURE_2D, 0, j == 1 ? GL_RGBA16F : kLightFmt, j == 1 ? sa.W : sa.AW, j == 1 ? sa.H : sa.AH, 0, GL_RGBA, GL_FLOAT, nullptr);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -5083,7 +5310,11 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       glClearColor(prevClear[0], prevClear[1], prevClear[2], prevClear[3]);
       glUniform1f(ulocCached(program, "uCinePixelScale"), 1.0f);
       glUniform1f(ulocCached(program, "uViewportH"), (float)lh);
-      glUniform1f(ulocCached(program, "uFwScale"), lowKNow / softM);   // keep the detail the full-size picture would have (but none finer than a pixel of a picture made smaller for a moving camera)
+      { // this picture's size against the size it has for a still camera
+        const float def0 = std::clamp(0.75f / std::max(cinePixelScale, 1e-3f), 0.5f, 1.0f);
+        glUniform1f(ulocCached(program, "uCoreFloor"), std::min(lowKNow / (dustTarget ? def0 : def0 * 0.67f), 1.0f)); }
+      glUniform2f(ulocCached(program, "uSoftAA"), (dustTarget && !skyBake) ? gSoftPuffMin : 0.0f, (dustTarget && !skyBake) ? gSoftEdgeMin : 0.0f);
+      glUniform1f(ulocCached(program, "uFwScale"), lowKNow / (dustTarget ? softM : softML));   // keep the detail the full-size picture would have (but none finer than a pixel of a picture made smaller for a moving camera)
     };
     // Soft layers in turns: lay this turn's picture and the kept ones over
     // the scene together, each looked up where this view's pixel lay in its
@@ -5095,12 +5326,14 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       if (!th.prog) {
         const char* vsrc = "#version 460 core\nout vec2 vUV;\nvoid main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); vUV = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }\n";
         const char* fsrc = "#version 460 core\nin vec2 vUV;\nlayout(location = 0, index = 0) out vec4 oLight;\nlayout(location = 0, index = 1) out vec4 oDust;\n"
-                           "uniform sampler2D uL[7];\nuniform sampler2D uD[7];\nuniform int uCount;\nuniform int uHasL;\nuniform int uHasD;\n"
-                           "uniform mat3 uM[7];\nuniform vec4 uLs[7];\nuniform vec4 uDs[7];\nuniform vec2 uW[7];\nuniform vec2 uTan;\nuniform int uDustOnly;\nuniform vec3 uTL[7];\nuniform vec3 uTD[7];\nuniform sampler2D uNear;\nuniform int uDustAll;\nuniform int uShift0;\n"
+                           "uniform sampler2D uL[14];\nuniform sampler2D uD[14];\nuniform int uCount;\nuniform int uHasL;\nuniform int uHasD;\n"
+                           "uniform mat3 uM[14];\nuniform vec4 uLs[14];\nuniform vec4 uDs[14];\nuniform vec2 uW[14];\nuniform vec2 uTan;\nuniform int uDustOnly;\nuniform vec3 uTL[14];\nuniform vec3 uTD[14];\nuniform sampler2D uNear;\nuniform int uDustAll;\nuniform int uShift0;\n"
+                           "uniform int uSolo;\nuniform vec4 uPl[14];\nuniform sampler2D uDF;\nuniform vec4 uDFs;\n"
                            "void main(){\n"
                            "  vec3 dir = normalize(vec3((vUV * 2.0 - 1.0) * uTan, -1.0));\n"
                            "  vec3 L = vec3(0.0), D = vec3(1.0); float sh = 0.0;\n"
-                           "  vec2 nr = texture(uNear, vUV).rg;\n"
+                           "  vec2 nr = texture(uNear, (vUV * vec2(32.0, 18.0) + 1.0) / vec2(34.0, 20.0)).rg;\n"
+                           "  if (uHasD != 0 && uDustAll != 0) D = texture(uDF, min(vUV * uDFs.xy, uDFs.zw)).rgb;\n"
                            "  for (int k = 0; k < uCount; ++k) {\n"
                            "    vec2 uv = vUV, ud = vUV;\n"
                            "    if (k > 0 || uShift0 != 0) {\n"
@@ -5110,12 +5343,14 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
                            "      uv = (q.xy / -q.z) / uTan * 0.5 + 0.5;\n"
                            "      if (uv.x < -0.06 || uv.y < -0.06 || uv.x > 1.06 || uv.y > 1.06) continue;\n"
                            "      uv = clamp(uv, 0.0, 1.0);\n"
-                           "      vec3 qd = m + uTD[k] * nr.g;\n"
+                           "      float gd = (uPl[k].w > 0.0) ? max(dot(uPl[k].xyz, dir), uPl[k].w) : nr.g;\n"
+                           "      vec3 qd = m + uTD[k] * gd;\n"
                            "      ud = (qd.z > -1e-4) ? uv : clamp((qd.xy / -qd.z) / uTan * 0.5 + 0.5, 0.0, 1.0);\n"
                            "    }\n"
                            "    sh += uW[k].y;\n"
                            "    if (uHasL != 0) L += uW[k].x * texture(uL[k], min(uv * uLs[k].xy, uLs[k].zw)).rgb;\n"
-                           "    if (uHasD != 0 && (uDustAll == 0 || k == 0)) { vec3 t = texture(uD[k], min(ud * uDs[k].xy, uDs[k].zw)).rgb; D *= (uDustAll != 0 || uW[k].x > 0.999) ? t : pow(max(t, vec3(1e-30)), vec3(uW[k].x)); }\n"
+                           "    if (uHasD != 0 && uDustAll == 0) { vec3 t = texture(uD[k], min(ud * uDs[k].xy, uDs[k].zw)).rgb; D *= (uDustAll != 0 || uW[k].x > 0.999) ? t : pow(max(t, vec3(1e-30)), vec3(uW[k].x)); }\n"
+                           "    if (k < uSolo) break;\n"
                            "  }\n"
                            "  float f = 1.0 / max(sh, 1e-3);\n"
                            "  if (abs(f - 1.0) > 1e-3) { L *= f; if (uDustAll == 0) D = pow(max(D, vec3(1e-30)), vec3(f)); }\n"
@@ -5145,23 +5380,76 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       glUseProgram(th.prog);
       glUniform1i(glGetUniformLocation(th.prog, "uDustOnly"), (toScene || (into && !withDust)) ? 0 : 1);
       auto usable = [&](int k) { return (kindL != 1 || th.okL[k]) && (kindL != 2 || th.okO[k]) && (!withDust || th.okD[k]); };
-      int   order[kTurnMax + 1], cnt = 0, have = 0;
-      float wgt[(kTurnMax + 1) * 2];
+      int   order[kLayMax], cnt = 0, have = 0;
+      float wgt[kLayMax * 2];
       const float part = 1.0f / (float)th.n;
+      // A run's first picture holds every sprite. Until each share of the
+      // run has been drawn it is shown ALONE, moved to this frame's view like
+      // any kept picture, and the shares only where it does not reach (a
+      // strip turned into view). It used to be mixed with the shares drawn so
+      // far (one share and three quarters of it, two and a half...), which
+      // counts those shares' sprites twice over: right in sum, but their glow
+      // lobes stood 2.3 times as bright as their neighbours and their dust
+      // puffs as deep, for as many frames as there are turns, and then every
+      // sprite was equal again. That was the flicker on moving off after a
+      // stop, and at each change in the number of turns.
+      // The fade. A share drawn again used to replace its last picture at
+      // once: where that picture, by then as many frames old as there are
+      // turns, had been laid a little out of place, the share jumped back to
+      // where it belongs, every share in its turn. That is glow and dust
+      // that tremble while the camera moves. Now a new picture comes in
+      // over as many frames as there are turns while the one before it goes
+      // out, so a share glides from where it was laid to where it belongs.
+      // For a run's first turns the picture going out is the run's first
+      // picture, which holds every share. Light is mixed as it is, dust by
+      // its depth. Each share's pictures count for one share between them,
+      // so no sprite is counted twice. TURN_FADE=0 / Fade Turns = off.
+      // (Until every share of a run has been drawn once its first picture
+      // is shown alone, as before. Then the shares come in TOGETHER, by one
+      // weight, while it goes out: it holds every share and cannot be
+      // divided among them, and mixed with some shares more than others it
+      // made their sprites stand out, which is the grain this was to end.)
+      const bool fade = gSoftFade && !th.full && gSoftTurnFrame >= th.start + (long)th.n;
+      bool solo = false;
+      if (fade) {
+        const float g = usable(kTurnFull) ? std::clamp((float)(gSoftTurnFrame - th.start - (long)th.n + 1) / (float)th.n, 0.0f, 1.0f) : 1.0f;
+        float left = 0.0f;
+        for (int j = 0; j < th.n; ++j) {
+          const int k = (th.slot + th.n - j) % th.n;           // this frame's share first: it is laid as it is
+          if (j > 0 && !usable(k)) { left += 1.0f; continue; }
+          const int   ko = kTurnMax + 1 + k;
+          const bool  two = usable(ko);
+          const float w = two ? std::clamp((float)(gSoftTurnFrame - th.born[k] + 1) / (float)th.n, 0.0f, 1.0f) : 1.0f;
+          order[cnt] = k; wgt[cnt * 2] = g * w; wgt[cnt * 2 + 1] = g * w * part; ++cnt;
+          if (two && w < 0.999f) { order[cnt] = ko; wgt[cnt * 2] = g * (1.0f - w); wgt[cnt * 2 + 1] = g * (1.0f - w) * part; ++cnt; }
+        }
+        const float wF = (1.0f - g) + g * left * part;
+        if (wF > 1e-3f && usable(kTurnFull)) { order[cnt] = kTurnFull; wgt[cnt * 2] = wF; wgt[cnt * 2 + 1] = wF; ++cnt; }
+      } else {
+      if (!th.full && usable(kTurnFull)) {
+        have = 1;
+        for (int k = 0; k < th.n; ++k) if (k != th.slot && usable(k)) ++have;
+        if (have < th.n) { order[cnt] = kTurnFull; wgt[cnt * 2] = 1.0f; wgt[cnt * 2 + 1] = 1.0f; ++cnt; solo = true; }
+      }
       order[cnt] = th.slot; wgt[cnt * 2] = 1.0f; wgt[cnt * 2 + 1] = th.full ? 1.0f : part; ++cnt;
       if (!th.full) {
-        ++have;
+        have = 1;
         for (int k = 0; k < th.n; ++k)
           if (k != th.slot && usable(k)) { order[cnt] = k; wgt[cnt * 2] = 1.0f; wgt[cnt * 2 + 1] = part; ++cnt; ++have; }
-        if (have < th.n && usable(kTurnFull)) {      // the run's first picture, for the shares not drawn yet
+        if (!solo && have < th.n && usable(kTurnFull)) {      // (dust drawn whole every frame: the old mix)
           const float rest = (float)(th.n - have) * part;
           order[cnt] = kTurnFull; wgt[cnt * 2] = rest; wgt[cnt * 2 + 1] = rest; ++cnt;
         }
       }
-      float M[(kTurnMax + 1) * 9], Ls[(kTurnMax + 1) * 4], Ds[(kTurnMax + 1) * 4];
-      float TL[(kTurnMax + 1) * 3] = {}, TD[(kTurnMax + 1) * 3] = {};
-      GLint uL[kTurnMax + 1], uD[kTurnMax + 1];
-      for (int c = 0; c <= kTurnMax; ++c) { uL[c] = 20; uD[c] = 27; }
+      }
+      // (a first picture taken from the sky picture's tiles was made where
+      // the camera stood still, not where it is now: it is moved as well)
+      const bool shiftFirst = into || solo || (th.full && gSkySeed);
+      float M[kLayMax * 9], Ls[kLayMax * 4], Ds[kLayMax * 4];
+      float TL[kLayMax * 3] = {}, TD[kLayMax * 3] = {};
+      float PL[kLayMax * 4] = {};            // dust: each share's sheet as a plane (0 = none: the distances by part of the view)
+      GLint uL[kLayMax], uD[kLayMax];
+      for (int c = 0; c < kLayMax; ++c) { uL[c] = 20; uD[c] = 36; }
       const double* Rn = gViewRotD;
       // A kept share was drawn from where the camera was then. Turning it to
       // this frame's view is exact; where the camera has since MOVED it is
@@ -5181,7 +5469,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         const double* Rk = th.rot[k];
         for (int i = 0; i < 3; ++i) for (int j = 0; j < 3; ++j)
           M[c * 9 + i * 3 + j] = (float)(Rk[i * 3] * Rn[j * 3] + Rk[i * 3 + 1] * Rn[j * 3 + 1] + Rk[i * 3 + 2] * Rn[j * 3 + 2]);
-        if (shiftOn && (c > 0 || into) && th.depthL > 0.0 && th.depthD > 0.0) {
+        if (shiftOn && (c > 0 || shiftFirst) && th.depthL > 0.0 && th.depthD > 0.0) {
           // camera now minus camera then (each part differenced first), in that share's view axes
           double dlt[3];
           for (int i = 0; i < 3; ++i) dlt[i] = (gCamAnchor[i] - th.posA[k][i]) - (cameraTranslate[i] - th.posT[k][i]);
@@ -5190,6 +5478,19 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
             TL[c * 3 + i] = (float)(v / (th.depthL * (double)depthKL));
             TD[c * 3 + i] = (float)(v / (th.depthD * (double)depthKD));
           }
+          // Dust: this share's sheet, as a plane in this frame's view. One
+          // over the distance along a line of sight is (normal . line) over
+          // the plane's offset; where the line misses the plane, or meets it
+          // past the cloud, the cloud's far side.
+          if (th.plOn && th.depthOwner == this) {
+            const int    ks = (k > kTurnMax) ? k - kTurnMax - 1 : k;                  // (the picture before a share's last is of the same sheet)
+            const double hk = (ks < th.shParts) ? th.shH[ks] : th.shH[kTurnFull];
+            const double ck = th.plO + hk, sc = th.depthD * (double)depthKD;
+            if (std::fabs(ck) > 0.1 * (double)dustScaleH && th.dFar > 0.0) {
+              for (int i = 0; i < 3; ++i) PL[c * 4 + i] = (float)(th.plN[i] * sc / ck);
+              PL[c * 4 + 3] = (float)(sc / th.dFar);
+            }
+          }
         }
         const float* sl = (kindL == 2) ? th.sO[k] : th.sL[k];
         const int* al = (kindL == 2) ? th.aO[k] : th.aL[k];
@@ -5197,13 +5498,13 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         const float dw = (float)std::max(th.aD[k][0], 1), dh = (float)std::max(th.aD[k][1], 1);
         Ls[c * 4] = sl[0] / aw; Ls[c * 4 + 1] = sl[1] / ah; Ls[c * 4 + 2] = (sl[0] - 0.5f) / aw; Ls[c * 4 + 3] = (sl[1] - 0.5f) / ah;
         Ds[c * 4] = th.sD[k][0] / dw; Ds[c * 4 + 1] = th.sD[k][1] / dh; Ds[c * 4 + 2] = (th.sD[k][0] - 0.5f) / dw; Ds[c * 4 + 3] = (th.sD[k][1] - 0.5f) / dh;
-        uL[c] = 20 + c; uD[c] = 27 + c;
+        uL[c] = 20 + c; uD[c] = 36 + c;
         if (kindL != 0) { glActiveTexture(GL_TEXTURE20 + c); glBindTexture(GL_TEXTURE_2D, kindL == 2 ? th.over[k] : th.light[k]); }
-        if (withDust)   { glActiveTexture(GL_TEXTURE0 + 27 + c); glBindTexture(GL_TEXTURE_2D, th.dust[k]); }
+        if (withDust)   { glActiveTexture(GL_TEXTURE0 + 36 + c); glBindTexture(GL_TEXTURE_2D, th.dust[k]); }
       }
       glActiveTexture(GL_TEXTURE0);
-      glUniform1iv(glGetUniformLocation(th.prog, "uL"), kTurnMax + 1, uL);
-      glUniform1iv(glGetUniformLocation(th.prog, "uD"), kTurnMax + 1, uD);
+      glUniform1iv(glGetUniformLocation(th.prog, "uL"), kLayMax, uL);
+      glUniform1iv(glGetUniformLocation(th.prog, "uD"), kLayMax, uD);
       glUniform1i(glGetUniformLocation(th.prog, "uCount"), cnt);
       glUniform1i(glGetUniformLocation(th.prog, "uHasL"), kindL != 0 ? 1 : 0);
       glUniform1i(glGetUniformLocation(th.prog, "uHasD"), withDust ? 1 : 0);
@@ -5212,14 +5513,14 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         if (!th.mapTex) {
           glGenTextures(1, &th.mapTex);
           glActiveTexture(GL_TEXTURE0 + 34); glBindTexture(GL_TEXTURE_2D, th.mapTex);
-          for (int i = 0; i < TurnHist::GW * TurnHist::GH * 2; ++i) if (th.map[i] == 0.0f) th.map[i] = 1.0f;
-          glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32F, TurnHist::GW, TurnHist::GH, 0, GL_RG, GL_FLOAT, th.map);
+          for (int i = 0; i < (TurnHist::GW + 2) * (TurnHist::GH + 2) * 2; ++i) if (th.mapB[i] == 0.0f) th.mapB[i] = 1.0f;
+          glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32F, TurnHist::GW + 2, TurnHist::GH + 2, 0, GL_RG, GL_FLOAT, th.mapB);
           glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
           glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
           th.mapDirty = false;
         }
         glActiveTexture(GL_TEXTURE0 + 34); glBindTexture(GL_TEXTURE_2D, th.mapTex);
-        if (th.mapDirty) { glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, TurnHist::GW, TurnHist::GH, GL_RG, GL_FLOAT, th.map); th.mapDirty = false; }
+        if (th.mapDirty) { glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, TurnHist::GW + 2, TurnHist::GH + 2, GL_RG, GL_FLOAT, th.mapB); th.mapDirty = false; }
         glUniform1i(glGetUniformLocation(th.prog, "uNear"), 34);
         glActiveTexture(GL_TEXTURE0);
       }
@@ -5227,9 +5528,17 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       // again, the newest picture is the last frame's, and is moved to this
       // frame's view as the older ones are.)
       glUniform1i(glGetUniformLocation(th.prog, "uDustAll"), gSoftDustFresh ? 1 : 0);
-      glUniform1i(glGetUniformLocation(th.prog, "uShift0"), into ? 1 : 0);
+      if (gSoftDustFresh && withDust) {            // dust drawn whole every frame: this frame's own picture, as it is
+        const float dw = (float)std::max(th.aD[th.slot][0], 1), dh = (float)std::max(th.aD[th.slot][1], 1);
+        glActiveTexture(GL_TEXTURE0 + 35); glBindTexture(GL_TEXTURE_2D, th.dust[th.slot]); glActiveTexture(GL_TEXTURE0);
+        glUniform1i(glGetUniformLocation(th.prog, "uDF"), 35);
+        glUniform4f(glGetUniformLocation(th.prog, "uDFs"), th.sD[th.slot][0] / dw, th.sD[th.slot][1] / dh, (th.sD[th.slot][0] - 0.5f) / dw, (th.sD[th.slot][1] - 0.5f) / dh);
+      }
+      glUniform1i(glGetUniformLocation(th.prog, "uShift0"), shiftFirst ? 1 : 0);
+      glUniform1i(glGetUniformLocation(th.prog, "uSolo"), solo ? 1 : 0);
       glUniform3fv(glGetUniformLocation(th.prog, "uTL"), cnt, TL);
       glUniform3fv(glGetUniformLocation(th.prog, "uTD"), cnt, TD);
+      glUniform4fv(glGetUniformLocation(th.prog, "uPl"), cnt, PL);
       glUniform4fv(glGetUniformLocation(th.prog, "uLs"), cnt, Ls);
       glUniform4fv(glGetUniformLocation(th.prog, "uDs"), cnt, Ds);
       glUniform2fv(glGetUniformLocation(th.prog, "uW"), cnt, wgt);
@@ -5243,7 +5552,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       if (!toScene) { glEnable(GL_BLEND); if (!into) turnJoined = true; return; }
       glUniform1f(ulocCached(program, "uCinePixelScale"), cinePixelScale);
       glUniform1f(ulocCached(program, "uViewportH"), (float)fbHeight);
-      glUniform1f(ulocCached(program, "uFwScale"), 1.0f);
+      glUniform1f(ulocCached(program, "uFwScale"), 1.0f); glUniform1f(ulocCached(program, "uCoreFloor"), 1.0f); glUniform2f(ulocCached(program, "uSoftAA"), 0.0f, 0.0f);
     };
     if (turnRegroup > 0) {
       static GLuint tmp[3] = {};
@@ -5263,7 +5572,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
           tmpA[kind][0] = std::max(tmpA[kind][0], w + w / 4); tmpA[kind][1] = std::max(tmpA[kind][1], h + h / 4);
           if (!tmp[kind]) glGenTextures(1, &tmp[kind]);
           glBindTexture(GL_TEXTURE_2D, tmp[kind]);
-          glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, tmpA[kind][0], tmpA[kind][1], 0, GL_RGBA, GL_FLOAT, nullptr);
+          glTexImage2D(GL_TEXTURE_2D, 0, kind == 2 ? GL_RGBA16F : kLightFmt, tmpA[kind][0], tmpA[kind][1], 0, GL_RGBA, GL_FLOAT, nullptr);
           glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
           glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
           glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -5275,7 +5584,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       }
       glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFbo);
       glViewport(prevVp[0], prevVp[1], prevVp[2], prevVp[3]);
-      for (int k = 0; k <= kTurnMax; ++k) th.okL[k] = th.okO[k] = th.okD[k] = false;
+      for (int k = 0; k < kTurnSlots; ++k) th.okL[k] = th.okO[k] = th.okD[k] = false;
       for (int kind = 0; kind < 3; ++kind) {
         if (!got[kind]) continue;
         GLuint& tt = (kind == 0) ? th.light[kTurnFull] : (kind == 1) ? th.over[kTurnFull] : th.dust[kTurnFull];
@@ -5289,6 +5598,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       // first comes next frame): putting it together and a larger share of
       // the sprites in one frame was a frame too long.
       th.n = turnRegroup; th.start = gSoftTurnFrame; th.full = true; th.slot = kTurnFull; th.step = 1;
+      sheetSetup(th.n);
       th.rest = true; turnRest = true;
       for (int i = 0; i < 9; ++i) th.rot[kTurnFull][i] = gViewRotD[i];
       for (int i = 0; i < 3; ++i) { th.posA[kTurnFull][i] = gCamAnchor[i]; th.posT[kTurnFull][i] = cameraTranslate[i]; }
@@ -5314,7 +5624,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         glViewport(prevVp[0], prevVp[1], prevVp[2], prevVp[3]);
         glUniform1f(ulocCached(program, "uCinePixelScale"), cinePixelScale);
         glUniform1f(ulocCached(program, "uViewportH"), (float)fbHeight);
-        glUniform1f(ulocCached(program, "uFwScale"), 1.0f);
+        glUniform1f(ulocCached(program, "uFwScale"), 1.0f); glUniform1f(ulocCached(program, "uCoreFloor"), 1.0f); glUniform2f(ulocCached(program, "uSoftAA"), 0.0f, 0.0f);
         return;
       }
       inLow = false;
@@ -5344,7 +5654,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       if (hadDepth) glEnable(GL_DEPTH_TEST);
       glUniform1f(ulocCached(program, "uCinePixelScale"), cinePixelScale);
       glUniform1f(ulocCached(program, "uViewportH"), (float)fbHeight);
-      glUniform1f(ulocCached(program, "uFwScale"), 1.0f);
+      glUniform1f(ulocCached(program, "uFwScale"), 1.0f); glUniform1f(ulocCached(program, "uCoreFloor"), 1.0f); glUniform2f(ulocCached(program, "uSoftAA"), 0.0f, 0.0f);
     };
 
     // The dust picture and the light drawn over it, laid on the scene in one
@@ -5391,7 +5701,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       if (hadDepth) glEnable(GL_DEPTH_TEST);
       glUniform1f(ulocCached(program, "uCinePixelScale"), cinePixelScale);
       glUniform1f(ulocCached(program, "uViewportH"), (float)fbHeight);
-      glUniform1f(ulocCached(program, "uFwScale"), 1.0f);
+      glUniform1f(ulocCached(program, "uFwScale"), 1.0f); glUniform1f(ulocCached(program, "uCoreFloor"), 1.0f); glUniform2f(ulocCached(program, "uSoftAA"), 0.0f, 0.0f);
     };
 
     // The points of a soft pass. With a lens up, long bent images are left
@@ -5412,18 +5722,46 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     // fifth in one share, one frame in five was 4 ms longer than the rest.
     // TURN_INDEX=0 = every vertex goes through the shader, every parts-th.
     static const bool turnIdxEnv = []{ const char* e = std::getenv("TURN_INDEX"); return !e || std::atoi(e) != 0; }();
-    struct ShareList { GLuint buf = 0; int parts = 0, n = 0; long used = 0; };
+    struct ShareList { GLuint buf = 0; int parts = 0, n = 0; long used = 0; const void* owner = nullptr; long gen = 0; int off[kTurnMax + 1] = {}, cnt[kTurnMax + 1] = {}; };
     static ShareList shareLists[16];
     static long shareClock = 0;
     int sharePartsNow = 1, sharePartNow = 0;
+    bool shareSheets = false;                   // this draw is a share of a cloud dealt in sheets
     auto drawSoftVerts = [&](GLsizei n) {
       if (sharePartsNow <= 1 || !turnIdxEnv || n <= 0) { glDrawArrays(GL_POINTS, 0, n); return; }
       ShareList* sl = nullptr;
-      for (ShareList& c : shareLists) if (c.buf && c.parts == sharePartsNow && c.n == (int)n) { sl = &c; break; }
+      const void* own = shareSheets ? (const void*)this : nullptr;
+      const long  gen = shareSheets ? th.shGen : 0;
+      for (ShareList& c : shareLists) if (c.buf && c.parts == sharePartsNow && c.n == (int)n && c.owner == own && c.gen == gen) { sl = &c; break; }
+      if (!sl && own) {
+        // a cloud dealt in sheets: each share is the particles of its sheet, in the order they are stored in
+        sl = &shareLists[0];
+        for (ShareList& c : shareLists) if (c.used < sl->used) sl = &c;
+        if (!sl->buf) glGenBuffers(1, &sl->buf);
+        std::vector<GLuint> idx; idx.reserve((size_t)n);
+        for (int t = 0; t < sharePartsNow; ++t) {
+          sl->off[t] = (int)idx.size();
+          for (int i = 0; i < (int)n; ++i) {
+            const int k = ((size_t)i < th.shOf.size()) ? (int)(th.shOf[(size_t)i] & 127u) : i % sharePartsNow;
+            if (k == t) idx.push_back((GLuint)i);
+          }
+          sl->cnt[t] = (int)idx.size() - sl->off[t];
+        }
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, sl->buf);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(idx.size() * sizeof(GLuint)), idx.data(), GL_STATIC_DRAW);
+        sl->parts = sharePartsNow; sl->n = (int)n; sl->owner = own; sl->gen = gen;
+      }
+      if (sl && own) {
+        sl->used = ++shareClock;
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, sl->buf);
+        if (sl->cnt[sharePartNow] > 0) glDrawElements(GL_POINTS, sl->cnt[sharePartNow], GL_UNSIGNED_INT, (const void*)((long)sl->off[sharePartNow] * (long)sizeof(GLuint)));
+        return;
+      }
       if (!sl) {
         sl = &shareLists[0];
         for (ShareList& c : shareLists) if (c.used < sl->used) sl = &c;
         if (!sl->buf) glGenBuffers(1, &sl->buf);
+        sl->owner = nullptr; sl->gen = 0;
         std::vector<GLuint> perm((size_t)n), idx; idx.reserve((size_t)n);
         for (int i = 0; i < (int)n; ++i) perm[(size_t)i] = (GLuint)i;
         uint32_t rs = 0x9E3779B9u;
@@ -5479,10 +5817,11 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       if (turnRest && inLow) return;
       const bool part = turnOn && inLow && !th.full && turnLoc >= 0 && !(gSoftDustFresh && lowIsDust);
       const bool tile = skyBake && inLow && gSkyParts > 1 && turnLoc >= 0;     // a sky tile made over several frames
-      if (part)      { if (!turnIdxEnv) glUniform2i(turnLoc, th.n, th.slot); sharePartsNow = th.n; sharePartNow = th.slot; }
+      if (part)      { if (!turnIdxEnv) glUniform2i(turnLoc, th.n, th.slot); sharePartsNow = th.n; sharePartNow = th.slot;
+                       shareSheets = turnIdxEnv && th.shOn && th.shOwner == this && th.shParts == th.n && th.slot < th.n; }
       else if (tile) { if (!turnIdxEnv) glUniform2i(turnLoc, gSkyParts, gSkyPart); sharePartsNow = gSkyParts; sharePartNow = gSkyPart; }
       softPointsAll(n);
-      sharePartsNow = 1; sharePartNow = 0;
+      sharePartsNow = 1; sharePartNow = 0; shareSheets = false;
       if (part || tile) glUniform2i(turnLoc, 1, 0);
     };
 
@@ -5510,7 +5849,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       // three in place of four): making the picture smaller does not by
       // itself make the glow cheaper, each lobe is a set number of pixels.
       static const float pyrMove = []{ const char* e = std::getenv("GLOW_PYR_MOVE"); return e ? (float)std::atof(e) : 0.72f; }();
-      glUniform2f(ulocCached(program, "uPyr"), pyrS * std::max(pyrMove, 0.5f + 0.5f * softM), (float)pyrLevels);
+      glUniform2f(ulocCached(program, "uPyr"), pyrS * std::max(pyrMove, 0.5f + 0.5f * softML), (float)pyrLevels);
       draws();
       glUniform2f(ulocCached(program, "uPyr"), 0.0f, 0.0f);
       // Add them up: each copy doubled onto the next larger, the last onto

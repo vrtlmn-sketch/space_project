@@ -2164,6 +2164,15 @@ int main(int argc, char** argv) {
     renderer.dustSkinContrast   = s.dustSkinContrast;
     renderer.cineSSAA           = s.cineSSAA;
     renderer.softMotionMin      = s.softMotionMin;
+    renderer.softManual = s.softManual;
+    renderer.softAlways = s.softAlways;
+    renderer.softFade = s.softFade;
+    renderer.softDustFresh = s.softDustFresh;
+    renderer.softDustSize = s.softDustSize;
+    renderer.softGlowSize = s.softGlowSize;
+    renderer.softGlowTurns = s.softGlowTurns;
+    renderer.softPuffMin = s.softPuffMin;
+    renderer.softEdgeMin = s.softEdgeMin;
     renderer.dustDetail         = s.dustDetail;
     renderer.simSpeed        = s.simSpeed;
     renderer.pendingSimSpeed = s.simSpeed;
@@ -2654,6 +2663,15 @@ int main(int argc, char** argv) {
     s.dustSkinContrast   = renderer.dustSkinContrast;
     s.cineSSAA           = renderer.cineSSAA;
     s.softMotionMin      = renderer.softMotionMin;
+    s.softManual = renderer.softManual;
+    s.softAlways = renderer.softAlways;
+    s.softFade = renderer.softFade;
+    s.softDustFresh = renderer.softDustFresh;
+    s.softDustSize = renderer.softDustSize;
+    s.softGlowSize = renderer.softGlowSize;
+    s.softGlowTurns = renderer.softGlowTurns;
+    s.softPuffMin = renderer.softPuffMin;
+    s.softEdgeMin = renderer.softEdgeMin;
     s.dustDetail         = renderer.dustDetail;
     s.rtMaxBounces    = renderer.GetRtMaxBounces();
     s.rtMaxSteps      = renderer.GetRtMaxSteps();
@@ -3782,7 +3800,9 @@ int main(int argc, char** argv) {
         std::sscanf(cf, "%lf,%lf,%lf,%lf", &v[0], &v[1], &v[2], &v[3]);
         // CAM_FLY_VIEW=1: x,y,z are the view's right, up and forward, not world axes (a sideways pan)
         static const bool inView = std::getenv("CAM_FLY_VIEW") != nullptr;
-        if (cmpFrame <= camStart + v[3]) {
+        // CAM_PAUSE=a,b: hold still from frame a to frame b, then go on (stop and move again)
+        static const std::pair<int, int> pause = []{ int a = 0, b = -1; if (const char* e = std::getenv("CAM_PAUSE")) std::sscanf(e, "%d,%d", &a, &b); return std::make_pair(a, b); }();
+        if (cmpFrame <= camStart + v[3] && !(cmpFrame >= pause.first && cmpFrame <= pause.second)) {
           if (inView) {
             const double* m = gViewRotD;
             for (int a = 0; a < 3; ++a) renderer.cameraTranslate[a] -= v[0] * m[a] + v[1] * m[3 + a] - v[2] * m[6 + a];

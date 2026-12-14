@@ -405,6 +405,18 @@ public:
   std::function<void(int, bool)> lensFrameFn;
   float  softPassScale{1.0f};       // what this pass's clouds were drawn with; read and reset by its post pass
   float  softMotionMin{0.45f};      // Motion Detail: the least that share may be while the camera moves (1 = always full size)
+  // The moving picture set by hand (Quality & Speed -> Moving Picture). On, the sizes and turns below are used as they
+  // are whenever the camera moves, and nothing changes them by itself.
+  bool   softManual{true};
+  bool   softAlways{true};          // the same sizes with the camera still, and no sky picture: one picture, moving or not
+  bool   softFade{true};            // a share of glow or dust drawn again comes in over the turns, not at once
+  bool   softDustFresh{false};       // dust: every puff drawn every frame, at its own place (off = kept over the turns)
+  float  softDustSize{0.85f};        // the dust picture's share of its still size
+  float  softGlowSize{0.7f};        // the glow and gas pictures' share of theirs
+  int    softGlowTurns{4};          // frames the glow and gas (and kept dust) are spread over
+  float  softPuffMin{3.0f};         // the least width of a dust puff in the moving picture, in its pixels (0 = any)
+  float  softEdgeMin{0.75f};        // the least width, each way, of the step across a lane's edge (0 = any)
+  float  softScaleLNow{1.0f};       // this frame's share for glow and gas
   void   NoteCameraMotion();                       // once a frame, before anything draws
   bool   OneOffTurn(int kind) const { return !camMoving || (int)(aeFrameCounter & 1u) == kind; }   // 0 surfaces, 1 pictures
   bool galaxyCardBaking{false};

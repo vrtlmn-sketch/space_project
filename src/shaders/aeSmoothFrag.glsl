@@ -22,6 +22,17 @@ void main() {
   if (isnan(target) || isinf(target)) target = isnan(prev) || isinf(prev) ? 1.0 : prev;
   if (isnan(prev) || isinf(prev)) prev = target;
   float d    = log2(target) - log2(prev);
-  float e    = (abs(d) <= uMaxStep) ? target : prev * pow(2.0, sign(d) * uMaxStep);
+  // A SMALL change is taken slowly. Anything under one step (a tenth of the
+  // picture's brightness at the default speed) used to land in a single
+  // frame, so every small change in what the meter read was a step of the
+  // whole screen: the soft layers going from their moving size to their
+  // still one reads 2% different, and that was a flicker a moment after
+  // each stop. Under a quarter of a stop the step shrinks as the square of
+  // what is left: 2% takes about half a second, and a large change is as
+  // fast as it was until its last quarter stop.
+  float a    = abs(d);
+  float k    = min(a / 0.25, 1.0);
+  float st   = uMaxStep * k * k;
+  float e    = (a <= max(st, 0.0015)) ? target : prev * pow(2.0, sign(d) * st);
   FragColor  = vec4(e, 0.0, 0.0, 1.0);
 }

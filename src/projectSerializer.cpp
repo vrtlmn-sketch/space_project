@@ -493,6 +493,15 @@ bool ProjectSerializer::Save(const std::string& path,
     s["dustSkinContrast"]  = settings.dustSkinContrast;
     s["cineSSAA"]          = settings.cineSSAA;
     s["softMotionMin"]     = settings.softMotionMin;
+    s["softManual"] = settings.softManual;
+    s["softAlways"] = settings.softAlways;
+    s["softFade"] = settings.softFade;
+    s["softDustFresh"] = settings.softDustFresh;
+    s["softDustSize"] = settings.softDustSize;
+    s["softGlowSize"] = settings.softGlowSize;
+    s["softGlowTurns"] = settings.softGlowTurns;
+    s["softPuffMin"] = settings.softPuffMin;
+    s["softEdgeMin"] = settings.softEdgeMin;
     s["dustDetail"]        = settings.dustDetail;
 
     // Simulation
@@ -950,6 +959,15 @@ ProjectData ProjectSerializer::Load(const std::string& path)
     st.dustSkinContrast   = s.value("dustSkinContrast",   SceneSettings{}.dustSkinContrast);
     st.cineSSAA           = s.value("cineSSAA",           SceneSettings{}.cineSSAA);
     st.softMotionMin      = s.value("softMotionMin",      SceneSettings{}.softMotionMin);
+    st.softManual = s.value("softManual", SceneSettings{}.softManual);
+    st.softAlways = s.value("softAlways", SceneSettings{}.softAlways);
+    st.softFade = s.value("softFade", SceneSettings{}.softFade);
+    st.softDustFresh = s.value("softDustFresh", SceneSettings{}.softDustFresh);
+    st.softDustSize = s.value("softDustSize", SceneSettings{}.softDustSize);
+    st.softGlowSize = s.value("softGlowSize", SceneSettings{}.softGlowSize);
+    st.softGlowTurns = s.value("softGlowTurns", SceneSettings{}.softGlowTurns);
+    st.softPuffMin = s.value("softPuffMin", SceneSettings{}.softPuffMin);
+    st.softEdgeMin = s.value("softEdgeMin", SceneSettings{}.softEdgeMin);
     st.dustDetail         = s.value("dustDetail",         SceneSettings{}.dustDetail);
 
     // Simulation

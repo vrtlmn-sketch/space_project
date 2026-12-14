@@ -74,6 +74,8 @@ uniform float uUnresolvedStrength; // star-haze brightness (RT parity)
 uniform float uUnresolvedSize;     // star-haze spread (RT parity)
 uniform float uHazeLocal;          // a glow lobe is at least this many star spacings across (0 = off)
 uniform vec2  uHazeFine;           // x: the widest a glow lobe may be, in world units (0 = no limit); y: the most it may shrink
+uniform vec2  uSoftAA;            // the dust picture of a moving camera: x = the least width of a puff, in its pixels (0 = any); y = the least width of a lane's edge
+uniform float uCoreFloor;          // the glow pass in a picture drawn smaller than usual: the star point's one-pixel floor, in this picture's pixels (0 = 1)
 uniform vec2  uSoftGain;           // for a cloud whose glow and gas are drawn from part of its particles: light per glow lobe, per gas sprite
 uniform float uViewportH;          // framebuffer height (px) → perspective dust sizing
 // Render height the sprite sizes below are calibrated at. Sizes and their
@@ -1207,6 +1209,25 @@ void main() {
           vDust   *= 3.14159 / (4.0 * (1.0 - 1.0 / kS) + 3.14159 / kS);   // a rod holds more than the ellipse of its length and width
         }
       }
+      // A dust picture drawn smaller for a moving camera: no puff is
+      // narrower than uSoftAA.x of its pixels. A puff one or two pixels wide
+      // is drawn darker or lighter by where it falls between pixel centres,
+      // so it flickers as it moves. Wider by g it holds the same dust,
+      // thinner by the area it gained. A rod is made thicker before longer.
+      if (uSoftAA.x > 0.0 && gl_PointSize > 0.0) {
+        float zz = max(vDustStr.z, 1.0);
+        float wp = gl_PointSize / zz;
+        if (wp < uSoftAA.x) {
+          float g = uSoftAA.x / max(wp, 1e-3);
+          if (zz > 1.0) {
+            float z2 = max(zz / g, 1.0);
+            vDust *= (z2 / zz) * (4.0 * (1.0 - 1.0 / zz) + 3.14159 / zz) / (4.0 * (1.0 - 1.0 / z2) + 3.14159 / z2);
+            g /= zz / z2;
+            vDustStr.z = z2;
+          }
+          if (g > 1.0) { gl_PointSize *= g; vDust /= g * g; }
+        }
+      }
       if (uDustWeave > 0.0) weaveBasis(idPos + grainD, idScale, frozen, ps);   // a copy reads the pattern where it sits
       if (uDustCopy > 0 && vDust <= 0.0) gl_PointSize = 0.0;
     } else {
@@ -1238,7 +1259,12 @@ void main() {
     // function of the star's own magnitude — identical at every distance. It
     // ranges about 1.1x to 2.8x and cannot run away.
     if (vMag < resCut) {
-      float szCore = max(clamp(2.0 + 5.0 * vMag, 2.0, 9.0) * ps * uStarSize * rs, 1.0);
+      // (The point's one-pixel floor is a pixel of the picture the glow is
+      // tuned in. In one drawn smaller, for a moving camera, it is that much
+      // less than a pixel: left at one, the bulge, whose stars all hand
+      // their light over, came out brighter the smaller the picture, and
+      // the exposure followed it.)
+      float szCore = max(clamp(2.0 + 5.0 * vMag, 2.0, 9.0) * ps * uStarSize * rs, (uCoreFloor > 0.0) ? uCoreFloor : 1.0);
       float szHaze = clamp(20.0 * (0.6 + 0.7 * vMag) * spread, 8.0, 160.0) * ps * rs;
       float coreI  = (uChunkExtent > 0.0) ? (0.015 + 4.0 * vMag * vMag)
                                           : (0.30  + 3.5 * vMag);

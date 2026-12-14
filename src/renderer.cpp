@@ -971,7 +971,7 @@ void Renderer::SkyBeforeLight(RenderedObject& ro) {
   static const int lensEnv = []{ const char* e = std::getenv("SKY_LENS"); return e ? std::atoi(e) : 1; }();
   const bool lensOn = lensEnv != 0;
   const bool lensUp = gLfNearestAll > 0.0;
-  if (!on || farCacheSlot != 0 || galaxyCardBaking || skyBaking || rayTracerView || !realisticRasterView ||
+  if (!on || (softManual && softAlways) || farCacheSlot != 0 || galaxyCardBaking || skyBaking || rayTracerView || !realisticRasterView ||
       (lensUp && (!lensOn || !lensFrameFn)) || ro.isStarfield || ro.meshType != MeshType::cloud || ro.cachedRenderMode != 0 ||
       fbWidth <= 0 || fbHeight <= 0) return;
   if (!gSkyStore) {
@@ -1221,7 +1221,7 @@ void Renderer::SkyBeforeLight(RenderedObject& ro) {
   }
   ro.skyShow = true;
   gSkyMode = 2;
-  if (seed) { ro.skySeed = true; gSkySeed = true; sky.dropNext = !seedKeep; }
+  if (seed) { ro.skySeed = true; gSkySeed = true; sky.dropNext = !seedKeep; for (int i = 0; i < 3; ++i) gSkySeedCam[i] = sky.cam[i]; }
   else sky.shownAt = aeFrameCounter;
 }
 
@@ -2162,10 +2162,10 @@ void Renderer::Draw(RenderedObject& ro) {
                                             BuildHostedStars(ro);
                                             if (realisticRasterView) { PerfScope ps("sky: decide + bake"); SkyBeforeLight(ro); }
                                             ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::Light;
-                                            gSoftScale = (farCacheSlot == 0 && !galaxyCardBaking && !skyBaking) ? softScaleNow : 1.0f; if (gSoftScale < softPassScale) softPassScale = gSoftScale; gSoftTurns = (farCacheSlot == 0 && !galaxyCardBaking && !skyBaking) ? softTurnsNow : 1; gSoftTimeOn = farCacheSlot == 0 && !galaxyCardBaking && !skyBaking;
+                                            gSoftScale = (farCacheSlot == 0 && !galaxyCardBaking && !skyBaking) ? softScaleNow : 1.0f; gSoftScaleL = (farCacheSlot == 0 && !galaxyCardBaking && !skyBaking) ? softScaleLNow : 1.0f; if (gSoftScale < softPassScale) softPassScale = gSoftScale; gSoftTurns = (farCacheSlot == 0 && !galaxyCardBaking && !skyBaking) ? softTurnsNow : 1; gSoftTimeOn = farCacheSlot == 0 && !galaxyCardBaking && !skyBaking;
                                             { PerfScope ps(ro.isStarfield ? "stand-in light" : ro.skyShow ? "real cloud light (sky shown)" : "real cloud light");
                                             ro.renderCloud(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight); }
-                                            gSoftScale = 1.0f; gSoftTurns = 1; gSoftTimeOn = false;
+                                            gSoftScale = 1.0f; gSoftScaleL = 1.0f; gSoftTurns = 1; gSoftTimeOn = false;
                                             gSkyMode = 0; gSkySeed = false; gSoftTurnRest = false;
                                             ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::All;
                                             ro.cloudLightDrawn = true;
@@ -3001,6 +3001,23 @@ void Renderer::NoteCameraMotion() {
     if (std::fabs(share / shown - 1.0f) > 0.05f || share == floorK || share == 1.0f) shown = share;   // not a new size every frame: the picture's grid would crawl
     softScaleNow = (softOn && (live || hold)) ? shown : 1.0f;
     softTurnsNow = (softOn && (live || hold)) ? (turnsForce > 0 ? turnsForce : turns) : 1;
+    // Set by hand: the sizes and turns asked for, whenever the camera
+    // moves, and nothing here changes them.
+    {
+      static const bool freshEnv = gSoftDustFresh, fadeEnv = gSoftFade;
+      gSoftFade = fadeEnv && softFade;
+      const bool manual = softManual && softOn;
+      softScaleLNow = softScaleNow;
+      gSoftDustFresh = manual ? softDustFresh : freshEnv;
+      gSoftPuffMin = 0.0f; gSoftEdgeMin = 0.0f;
+      if (manual && (live || hold || softAlways)) {
+        softScaleNow  = std::clamp(softDustSize, 0.3f, 1.0f);
+        softScaleLNow = std::clamp(softGlowSize, 0.3f, 1.0f);
+        softTurnsNow  = std::clamp(softGlowTurns, 1, 6);
+        gSoftPuffMin  = std::clamp(softPuffMin, 0.0f, 12.0f);
+        gSoftEdgeMin  = std::clamp(softEdgeMin, 0.0f, 3.0f);
+      }
+    }
     { static const bool dbg = std::getenv("SOFT_DBG") != nullptr; static float was = -1.0f; static long n = 0; ++n;
       static int wasT = 0; if (dbg && (softScaleNow != was || softTurnsNow != wasT)) { std::fprintf(stderr, "[soft] frame %ld share %.3f turns %d (clock %.2f gpu %.1f cpu %.1f soft %.1f, dust %.1f of it, target %.1f)\n", n, softScaleNow, softTurnsNow, gGpuClock.ratio.load(), gFrameGpuMs, gFrameCpuMs, gSoftMs, gSoftDustMs, target); was = softScaleNow; wasT = softTurnsNow; } }
   }
@@ -3232,12 +3249,12 @@ void Renderer::DrawCloudDust(RenderedObject& ro) {
   ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::Dust;
   gSkyMode = (ro.skyShow && farCacheSlot == 0 && !galaxyCardBaking) ? 2 : 0;
   gSkySeed = gSkyMode == 2 && ro.skySeed;
-  gSoftScale = (farCacheSlot == 0 && !galaxyCardBaking && !skyBaking) ? softScaleNow : 1.0f; if (gSoftScale < softPassScale) softPassScale = gSoftScale; gSoftTurns = (farCacheSlot == 0 && !galaxyCardBaking && !skyBaking) ? softTurnsNow : 1; gSoftTimeOn = farCacheSlot == 0 && !galaxyCardBaking && !skyBaking;
+  gSoftScale = (farCacheSlot == 0 && !galaxyCardBaking && !skyBaking) ? softScaleNow : 1.0f; gSoftScaleL = (farCacheSlot == 0 && !galaxyCardBaking && !skyBaking) ? softScaleLNow : 1.0f; if (gSoftScale < softPassScale) softPassScale = gSoftScale; gSoftTurns = (farCacheSlot == 0 && !galaxyCardBaking && !skyBaking) ? softTurnsNow : 1; gSoftTimeOn = farCacheSlot == 0 && !galaxyCardBaking && !skyBaking;
   gCloudPointsOnly = pointsOnly;
   { PerfScope ps(ro.isStarfield ? "stand-in dust" : ro.skyShow ? "real cloud dust (sky shown)" : "real cloud dust");
   ro.renderCloud(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight); }
   gCloudPointsOnly = false;
-  gSoftScale = 1.0f; gSoftTurns = 1; gSoftTimeOn = false;
+  gSoftScale = 1.0f; gSoftScaleL = 1.0f; gSoftTurns = 1; gSoftTimeOn = false;
   gSkyMode = 0; gSkySeed = false;
   ro.cloudDrawPhase = RenderedObject::CloudDrawPhase::All;
 }
@@ -7957,6 +7974,56 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
                         "refresh. This is the least they may be drawn at (1 = always\n"
                         "full size). Star points are not touched, and the moment the\n"
                         "camera is still everything is at full size again.");
+
+    ImGui::Spacing();
+    PropLabel("Moving Picture");
+    ImGui::Checkbox("Set by hand##softmanual", &softManual);
+    ImGui::TextDisabled("On: the values below are used whenever the camera moves and\n"
+                        "nothing changes them by itself (Motion Detail is not used).\n"
+                        "Off: sizes and turns are chosen to hold the frame rate.");
+    if (softManual) {
+      if (ImGui::Button("Suggested##softsuggest")) {
+        // (the defaults in renderer.h and SceneSettings: keep the three in step)
+        softAlways = true; softFade = true; softDustFresh = false; softDustSize = 0.85f;
+        softGlowSize = 0.7f; softGlowTurns = 4; softPuffMin = 3.0f; softEdgeMin = 0.75f;
+      }
+      ImGui::SameLine(); ImGui::TextDisabled("puts every value below back to the suggested one");
+      PropLabel("Fade Turns");
+      ImGui::Checkbox("##softfade", &softFade);
+      ImGui::TextDisabled("A share of glow or dust drawn again comes in over the\n"
+                          "turns while the one before it goes out, so it glides to\n"
+                          "its place. Off: it replaces the old one at once.");
+      PropLabel("Same When Still");
+      ImGui::Checkbox("##softalways", &softAlways);
+      ImGui::TextDisabled("The same sizes with the camera still, and nothing kept\n"
+                          "from earlier frames: one picture, moving or not. Off: at\n"
+                          "a stop the clouds go back to full size.");
+      PropLabel("Fresh Dust");
+      ImGui::Checkbox("##softfresh", &softDustFresh);
+      ImGui::TextDisabled("Every dust puff is drawn every frame, at its own place.\n"
+                          "Off: dust is spread over the turns like the glow (cheaper,\n"
+                          "and kept dust can sit a little out of place).");
+      PropLabel("Dust Size");
+      ImGui::SliderFloat("##softdust", &softDustSize, 0.3f, 1.0f, "%.2f");
+      ImGui::TextDisabled("The dust picture's size while moving (1 = as when still).\n"
+                          "The cost of dust goes as its square.");
+      PropLabel("Smallest Puff");
+      ImGui::SliderFloat("##softpuff", &softPuffMin, 0.0f, 8.0f, "%.1f px");
+      ImGui::TextDisabled("No puff is drawn narrower than this many pixels of the\n"
+                          "moving dust picture: narrower ones flicker as they move.\n"
+                          "Wider is calmer and softer. 0 = off.");
+      PropLabel("Lane Edge");
+      ImGui::SliderFloat("##softedge", &softEdgeMin, 0.0f, 2.0f, "%.2f px");
+      ImGui::TextDisabled("The least width of the step across a dust lane's edge.\n"
+                          "0 = as crisp as when still (it can crawl).");
+      PropLabel("Glow Size");
+      ImGui::SliderFloat("##softglow", &softGlowSize, 0.3f, 1.0f, "%.2f");
+      ImGui::TextDisabled("The glow and gas pictures' size while moving.");
+      PropLabel("Glow Turns");
+      ImGui::SliderInt("##softturns", &softGlowTurns, 1, 6);
+      ImGui::TextDisabled("Frames the glow and gas are spread over (1 = all of them\n"
+                          "every frame). With Fresh Dust off, the dust as well.");
+    }
 
     ImGui::Spacing();
     PropLabel("Max Bounces");

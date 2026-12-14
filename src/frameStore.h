@@ -56,7 +56,10 @@ public:
 
     // Bound the vector's growth: once the consumed head is at least as large
     // as the live data, slide the live data down and drop the wasted front.
-    if (ramStart_ >= ramValidBytes() && ramStart_ > 0) compactRam();
+    // Also before the buffer would have to grow: growing copies the whole of
+    // it, the head that is already on disk included, and for that moment the
+    // store held twice over what it had.
+    if (ramStart_ > 0 && (ramStart_ >= ramValidBytes() || ram_.size() + recordSize_ > ram_.capacity())) compactRam();
 
     size_t pos = ram_.size();
     ram_.resize(pos + recordSize_);
@@ -123,6 +126,22 @@ private:
 
   size_t ramValidBytes() const { return ram_.size() - ramStart_; }
 
+  // Frames written to disk stay in the buffer, as a dead head, until it is
+  // next compacted: up to as much again as the budget, so a store with a
+  // 1 GB budget held 2 GB (and 3 for a moment each time the buffer grew).
+  // Harmless at a step a second; at a step a frame it is half a minute to
+  // the machine running out of memory. The head's pages are handed back to
+  // the system as soon as they are on disk.
+  size_t         headGone_{0};       // how much of the head has been handed back
+  const uint8_t* headBase_{nullptr}; // ...of the buffer at this address
+  void releaseHead() {
+    if (ram_.data() != headBase_) { headBase_ = ram_.data(); headGone_ = 0; }
+    if (!headBase_ || ramStart_ <= headGone_) return;
+    const uintptr_t pg = (uintptr_t)sysconf(_SC_PAGESIZE), base = (uintptr_t)headBase_;
+    const uintptr_t lo = (base + headGone_ + pg - 1) / pg * pg, hi = (base + ramStart_) / pg * pg;
+    if (hi > lo && madvise((void*)lo, (size_t)(hi - lo), MADV_DONTNEED) == 0) headGone_ = (size_t)(hi - base);
+  }
+
   // Slide the live region to the front and drop the consumed head.
   void compactRam() {
     if (ramStart_ == 0) return;
@@ -130,6 +149,7 @@ private:
     if (valid > 0) std::memmove(ram_.data(), ram_.data() + ramStart_, valid);
     ram_.resize(valid);
     ramStart_ = 0;
+    headGone_ = 0;
   }
 
   // ── Disk-backed cold storage ───────────────────────────────────────────
@@ -161,6 +181,7 @@ private:
       // Can't create temp file — just drop the oldest frames.
       ramStart_ += evictBytes;
       diskFrames_ += evictCount;
+      releaseHead();
       return;
     }
 
@@ -170,6 +191,7 @@ private:
       std::cerr << "[FrameStore] ftruncate grow failed: " << strerror(errno) << "\n";
       ramStart_ += evictBytes;
       diskFrames_ += evictCount;
+      releaseHead();
       return;
     }
 
@@ -193,6 +215,7 @@ private:
     // The mapping is NOT rebuilt here — get() remaps lazily when a cold frame
     // is actually read, so forward recording never pays the remap cost.
     ramStart_ += evictBytes;
+    releaseHead();
   }
 
   // ── Temp file management ───────────────────────────────────────────────
