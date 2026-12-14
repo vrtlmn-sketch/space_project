@@ -3418,6 +3418,10 @@ and key paths the harness does not reach.
   last frame" was not enough and the user hit it at once: the Enter that
   picks a search result is still down when the search closes, so it
   travelled there and then landed.
+- **With nothing highlighted, Enter, `t` and `T` do nothing**
+  (`StepExploreTravel` drops a request that has no target before anything
+  acts on it). The request used to take off from a landing first and look for
+  a target after, so on the ground Enter left the world and went nowhere.
 - `t` / `T`, `l` / `L` still work. The hints on screen name the click, the
   right click and Enter.
 
@@ -3512,3 +3516,29 @@ edge light is taken off. The discs stay for the soft fade over an atmosphere.
 - A far dot's core writes depth too, so a few pixels at each planet or star
   dot lose the edge light. Clouds, rings, atmospheres, nebulae and the
   landing ground write none (the ground has its own cover, above).
+
+## Coordinates: latitude and longitude on a world, altitude and azimuth from it (2026-12-14)
+
+Asked for by the user. Built and read through, not run.
+
+- **Flying, with the middle of the view on a planet, moon or small body**
+  that is more than a dot (10 px of radius): its latitude and longitude are
+  written beside the cursor (`UpdateSurfaceCoords`, landingMode.cpp, drawn in
+  `DrawLandingHud`). Any such body, landable or not, at any distance.
+- North is the body's +Y. Longitude follows the MAP: `u = atan2(z, x) / 2pi`
+  is the texture column (the mesh, the landing code and the grass shader all
+  use it), the middle column is 0 and the right half is east. So the Earth's
+  numbers are the real ones.
+- **Standing on a world, the highlighted thing's line gains its place in
+  your sky**: `Alt` (degrees above the horizon, negative below) and `Az`
+  (from north round through east), the horizontal system an observer on a
+  surface uses (`subText` in explorationMap.cpp).
+- **East here is the way longitude grows, which is NOT the landing code's
+  `east`.** `PrepareLanding` takes east = Y x p0, and the map's columns grow
+  the other way (p0 x Y). They differ because **every textured sphere is
+  drawn mirrored east to west**: u grows from +x toward +z, which is
+  clockwise seen from above the north pole (the user's `earthBig.bmp` shows
+  Africa's bulge on the right). So with azimuth tied to longitude, facing
+  north, azimuth grows to the LEFT. Pre-existing and not touched: un-mirroring
+  the globe is a look change to every planet and must also flip the landing
+  frame. If it is ever fixed, these two readouts need no change.

@@ -436,6 +436,50 @@ void Renderer::RestoreLanding(std::vector<PhysicsObject>& physicsObjects, const 
 }
 
 // l pressed: land on what is ahead, or leave.
+// Where on a world the middle of the view rests, as latitude and longitude.
+// North is the body's own pole (+Y of its frame) and longitude follows its
+// map: the middle column is 0, the right half east. So on the Earth the
+// numbers are the real ones. Any planet, moon or small body, landable or
+// not, once it is more than a dot.
+void Renderer::UpdateSurfaceCoords(std::vector<PhysicsObject>& physicsObjects) {
+  surfCoordOn = false;
+  if (!exploreFlying() || landed || exploreTripActive()) return;
+  const dvec3 fwd{ -(double)camMatrix[6], -(double)camMatrix[7], -(double)camMatrix[8] };
+  const double tanV = std::tan((double)zoom * 3.14159265358979 / 360.0);
+  const double halfH = 0.5 * (double)ImGui::GetIO().DisplaySize.y;
+  int best = -1; double bestT = 1e300;
+  for (int i = 0; i < (int)physicsObjects.size(); ++i) {
+    const PhysicsObject& o = physicsObjects[(size_t)i];
+    if (o.renderedObject.inert) continue;
+    if (o.shaderType != ObjectType::Planet && o.shaderType != ObjectType::SmallBody) continue;
+    const dvec3 c = CameraRelative(o.renderedObject.coordinates, o.renderedObject.localOffset);
+    const double r = (double)o.renderRadius() * (double)activeSizeExag();
+    const double b = Dot(c, fwd), cc = Dot(c, c);
+    if (!(b > 0.0) || !(r > 0.0)) continue;
+    const double disc = b * b - (cc - r * r);
+    if (disc < 0.0) continue;
+    if (r / std::sqrt(cc) / tanV * halfH < 10.0) continue;          // a dot has no places on it to tell apart
+    const double t = b - std::sqrt(disc);
+    if (t > 0.0 && t < bestT) { bestT = t; best = i; }
+  }
+  if (best < 0) return;
+  const PhysicsObject& o = physicsObjects[(size_t)best];
+  const dvec3 c = CameraRelative(o.renderedObject.coordinates, o.renderedObject.localOffset);
+  const dvec3 hit{ fwd.x * bestT, fwd.y * bestT, fwd.z * bestT };
+  double Rm[9];
+  EulerDegToMat3d(o.renderedObject.rotationDeg, Rm);
+  const dvec3 p = Norm(MulT(Rm, dvec3{ hit.x - c.x, hit.y - c.y, hit.z - c.z }));
+  const double lat = std::asin(std::clamp(p.y, -1.0, 1.0)) * 180.0 / 3.14159265358979;
+  double u = std::atan2(p.z, p.x) / 6.283185307179586;
+  if (u < 0.0) u += 1.0;
+  const double lon = u * 360.0 - 180.0;
+  char buf[64];
+  std::snprintf(buf, sizeof(buf), "%.2f\xC2\xB0 %c   %.2f\xC2\xB0 %c", std::fabs(lat), lat >= 0.0 ? 'N' : 'S', std::fabs(lon), lon >= 0.0 ? 'E' : 'W');
+  surfCoordText = buf;
+  surfCoordRel = hit;
+  surfCoordOn = true;
+}
+
 void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
   if (landed && (landObj < 0 || landObj >= (int)physicsObjects.size() || !CanLandOn(physicsObjects[(size_t)landObj])))
     LeaveLanding(physicsObjects);
@@ -473,6 +517,7 @@ void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
   const int req = landRequest;
   landRequest = 0;
   landMarkCount = 0;
+  UpdateSurfaceCoords(physicsObjects);
   if (landWarm > 0 && !std::getenv("LAND_WARM_HOLD")) --landWarm;
   if (exploring() && !landPrewarmed) { landPrewarmed = true; gSite.Prewarm(); }
   // How long the view has been still: a build may take most of a frame then, since nothing shows the frame rate.
@@ -1076,6 +1121,16 @@ void Renderer::DrawLandingHud() {
       const bool ok = RelToScreen(landMark[i], sx, sy);
       if (ok && havePrev) dl->AddLine(prev, ImVec2(sx, sy), IM_COL32(255, 255, 255, (int)(210.0f * A)), 1.6f);
       prev = ImVec2(sx, sy); havePrev = ok;
+    }
+  }
+  // The place under the cursor, beside it.
+  if (surfCoordOn && !landed) {
+    float sx, sy;
+    if (RelToScreen(surfCoordRel, sx, sy)) {
+      const ImVec2 ts = ImGui::CalcTextSize(surfCoordText.c_str());
+      const ImVec2 tp(std::floor(sx + 22.0f), std::floor(sy - ts.y * 0.5f));
+      dl->AddText(ImVec2(tp.x + 1.0f, tp.y + 1.0f), IM_COL32(0, 0, 0, (int)(150.0f * A)), surfCoordText.c_str());
+      dl->AddText(tp, IM_COL32(235, 235, 235, (int)(225.0f * A)), surfCoordText.c_str());
     }
   }
   // Standing on a body: the way back stays on screen.

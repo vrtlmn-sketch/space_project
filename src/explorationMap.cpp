@@ -1262,10 +1262,31 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
     return fs * 0.80f * k;
   };
   const float subSize = fs * 0.80f;
+  // From the ground, what you point at has a place in YOUR sky: how high above
+  // the horizon it stands (altitude) and which way along it (azimuth, from
+  // north round through east). It is the system an observer on a surface uses.
+  // East is the way longitude grows on this world's map.
+  dvec3 skyUp, skyEast, skyNorth; bool skyOn = false;
+  if (landed && landObj >= 0 && landObj < (int)physicsObjects.size()) {
+    dvec3 s;
+    LandingAxes(physicsObjects[(size_t)landObj], skyUp, skyEast, s);
+    skyEast  = dvec3{ -skyEast.x, -skyEast.y, -skyEast.z };
+    skyNorth = dvec3{ -s.x, -s.y, -s.z };
+    skyOn = true;
+  }
   auto subText = [&](const Cand& c, bool withKind, char* buf, size_t n) {
     char d[32]; FormatDistance(c.dist, d, sizeof(d));
-    if (withKind) std::snprintf(buf, n, "%s \xC2\xB7 %s", KindName(c.kind), d);
-    else          std::snprintf(buf, n, "%s", d);
+    const double rl = Len(c.rel);
+    if (withKind && skyOn && rl > 0.0) {
+      const dvec3 v{ c.rel.x / rl, c.rel.y / rl, c.rel.z / rl };
+      const double alt = std::asin(std::clamp(v.x * skyUp.x + v.y * skyUp.y + v.z * skyUp.z, -1.0, 1.0)) * 180.0 / M_PI;
+      double az = std::atan2(v.x * skyEast.x + v.y * skyEast.y + v.z * skyEast.z,
+                             v.x * skyNorth.x + v.y * skyNorth.y + v.z * skyNorth.z) * 180.0 / M_PI;
+      if (az < 0.0) az += 360.0;
+      std::snprintf(buf, n, "%s \xC2\xB7 %s \xC2\xB7 Alt %+.1f\xC2\xB0  Az %.1f\xC2\xB0", KindName(c.kind), d, alt, az);
+    }
+    else if (withKind) std::snprintf(buf, n, "%s \xC2\xB7 %s", KindName(c.kind), d);
+    else               std::snprintf(buf, n, "%s", d);
   };
 
   // ── Placement: greedy, no overlaps ──
@@ -1275,7 +1296,7 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
   for (Cand& c : cands) {
     if (placedCount >= kLabelBudget) break;
     if (c.x < ox || c.x > ox + W || c.y < oy || c.y > oy + H) continue;
-    char sub[80]; subText(c, c.key == centreKey, sub, sizeof(sub));
+    char sub[128]; subText(c, c.key == centreKey, sub, sizeof(sub));
     const ImVec2 nsz = font->CalcTextSizeA(nameSize(c), FLT_MAX, 0.0f, c.name);
     const ImVec2 ssz = font->CalcTextSizeA(subSizeOf(c), FLT_MAX, 0.0f, sub);
     const float hw = std::max(nsz.x, ssz.x) * 0.5f + 4.0f, r = labelR(c);
@@ -1398,7 +1419,7 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
       // Out of scope there is no distance line at all until you look at it.
       const float a = 0.78f * e * (withKind ? st.focus : (1.0f - st.focus) * (1.0f - std::max(st.far, 0.0f)));
       if (a <= 0.01f) continue;
-      char sub[80]; subText(c, withKind != 0, sub, sizeof(sub));
+      char sub[128]; subText(c, withKind != 0, sub, sizeof(sub));
       const float  ss  = subSizeOf(c);
       const ImVec2 ssz = font->CalcTextSizeA(ss, FLT_MAX, 0.0f, sub);
       const ImVec2 sp = (c.mode != 0)

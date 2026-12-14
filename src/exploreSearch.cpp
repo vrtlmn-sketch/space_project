@@ -514,10 +514,15 @@ void Renderer::StepExploreTravel(std::vector<PhysicsObject>& physicsObjects,
     else if (++uniPinWait > 240 || !paused) uniPinTravel = false;
   }
   // No travelling while the simulation plays: pause first.
-  const int req = paused ? exploreTravelRequest : 0;
+  int req = paused ? exploreTravelRequest : 0;
   exploreTravelRequest = 0;
-  const int backReq = paused ? exploreBackRequest : 0;
+  int backReq = paused ? exploreBackRequest : 0;
   exploreBackRequest = 0;
+  // With nothing to go to, the key does nothing. It used to be taken as a
+  // trip all the same as far as the ground went: from a landing, Enter or t
+  // with nothing highlighted took off and went nowhere.
+  if (req != 0 && travelPendObj < 0 && travelPendCloud < 0 && !aimPinned && exploreFocusObj < 0 && exploreFocusCloud < 0) req = 0;
+  if (backReq != 0 && travelBackStack.empty()) backReq = 0;
   // Enter with a trip under way: it arrives now (the next step lands exactly).
   if (exploreSkipRequest != 0) {
     exploreSkipRequest = 0;

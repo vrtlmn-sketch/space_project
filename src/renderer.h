@@ -1330,6 +1330,12 @@ public:
   std::string landMessage, landName;
   double landMessageAt{-1.0};
   bool   Landed() const { return landed; }
+  // The spot on a world under the middle of the view: its latitude and
+  // longitude, drawn beside the cursor.
+  bool        surfCoordOn{false};
+  dvec3       surfCoordRel{};
+  std::string surfCoordText;
+  void   UpdateSurfaceCoords(std::vector<PhysicsObject>& physicsObjects);
   int    landHintObj{-1};          // the highlighted body, if you could land on it
   bool   CanLand(const PhysicsObject& o) const;
   void   HandleLandRequest(std::vector<PhysicsObject>& physicsObjects);
