@@ -1099,6 +1099,7 @@ public:
   float farGalaxyStops{5.8f};    // Distant Galaxies, stops
   float realStarStops{3.0f};     // Real Stars, stops
   float nearGalaxyStops{-2.0f};  // Nearby Galaxies, stops
+  float lightHold{1.0f};         // Hold Look With Distance: 0 = a cloud's light piles up as it gets small in the view, 1 = it looks as it does close
   float glareLimit{6.0f};
   // Post Processing (tonemapFrag): sensor grain, a sky-glow gradient, darker
   // corners and colour fringing toward the edges. All 0 = off. Saved.

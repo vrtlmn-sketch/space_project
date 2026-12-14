@@ -2731,13 +2731,50 @@ static float MidGalaxyDim(float screenPx) {
   const float out = smooth((std::log(screenPx) - std::log(0.25f * h)) / (std::log(1.0f * h) - std::log(0.25f * h)));
   return 1.0f + (k - 1.0f) * in * (1.0f - out);
 }
+// Hold Look With Distance. A cloud's light sprites are a set size on screen
+// with a set light, so its whole light stays the same while it takes up fewer
+// pixels as it recedes: nine times the light to the pixel at three times the
+// distance, and from a few diameters off a galaxy was a flat white sheet. From
+// its own edge outward, its light goes as the area it covers, so it is the
+// picture seen on leaving it, smaller. Returns the share of their size its
+// sprites are worth (light = that squared); holdT is how fully it holds.
+// - Starts AT the cloud's edge (edgeR: a galaxy's radius, else the furthest
+//   particle) and is 1 there, so nothing steps. The first version started
+//   from a share of the view reached well inside the cloud and was switched
+//   on at the edge: the glow dropped by half in one frame on the way out,
+//   and what it then held was a thinner look than the one just inside.
+// - A zoomed view is a telescope (as for star points, PrepCloudLook): what
+//   it magnifies counts as that much nearer. Wider than the ordinary view
+//   changes nothing.
+// - Lets go between a bounding radius of pxFar and 4 px: a galaxy that small
+//   is a dot of the deep field, whose brightness is the far field's own
+//   (Distant Galaxies, Distance) and stays as it was.
+// One rule for real particles (renderCloud, where the sprites shrink) and
+// for a galaxy's stand-in (its light is scaled), so the two meet.
+// HOLD_REACH=<k> starts it at k edges; LIGHT_HOLD=0 / the dial at 0 = off.
+float  gLightHold = 1.0f;
+static float LightHold(float edgeR, float boundPx, float tanV, float dist, float nLight, bool galaxy, float& holdT)
+{
+  holdT = 0.0f;
+  static const float reachK = []{ const char* e = std::getenv("HOLD_REACH"); return e ? std::max((float)std::atof(e), 1e-3f) : 1.0f; }();
+  if (!(gLightHold > 0.0f) || !(edgeR > 0.0f) || !(dist > 0.0f) || !(tanV > 1e-9f)) return 1.0f;
+  const float near = edgeR * reachK / (dist * std::min(tanV / 0.34922f, 1.0f));
+  if (near >= 1.0f) return 1.0f;
+  const float pxFar = galaxy ? 32.0f : std::max(std::sqrt(std::max(nLight, 1.0f) / 16.0f), 12.0f);
+  float t = std::clamp((std::log(std::max(boundPx, 1e-6f)) - std::log(4.0f)) / (std::log(pxFar) - std::log(4.0f)), 0.0f, 1.0f);
+  holdT = t * t * (3.0f - 2.0f * t) * std::min(gLightHold, 1.0f);
+  return std::pow(near, holdT);
+}
+
 static float NearGalaxyLift(float dim, double want, int drawn, double dist, double ref,
-                            float& screenPx)
+                            float& screenPx, float holdT = 0.0f)
 {
   if (!(ref > 0.0) || !(dist > 0.0) || drawn <= 0) return dim;
   // Distant Galaxies: full for a galaxy a few pixels across, gone by the size
   // it nears the real pipeline at, so there is no step at that handover.
-  float farGain = MidGalaxyDim(screenPx);
+  // (Nearby Galaxies was the dial against the pile-up the hold removes: where
+  // the look holds, it does nothing.)
+  float farGain = std::pow(MidGalaxyDim(screenPx), 1.0f - holdT);
   if (gFarGalaxyStops != 0.0f) {
     const float t = std::clamp((std::log(std::max(screenPx, 1e-6f)) - std::log(4.0f)) / (std::log(36.0f) - std::log(4.0f)), 0.0f, 1.0f);
     farGain *= std::pow(2.0f, gFarGalaxyStops * (1.0f - t * t * (3.0f - 2.0f * t)));
@@ -2932,9 +2969,12 @@ void RenderedObject::drawStarfieldChunks(const float viewRot[9], float fovDeg,
     uploadLensForwardUniforms(program, vis[k].cx, vis[k].cy, vis[k].cz);
     if (le >= 0) glUniform1f(le, sc.extent);
     float spx = vis[k].screenPx;
+    const float distK = (float)std::sqrt(vis[k].cx * vis[k].cx + vis[k].cy * vis[k].cy + vis[k].cz * vis[k].cz);
+    float holdT = 0.0f;
+    const float holdF = (isGalaxy && galaxyDesc.radius > 0.0f)
+                      ? LightHold(galaxyDesc.radius, spx, std::tan(fovDeg * 3.14159265358979f / 180.0f * 0.5f), distK, 0.0f, true, holdT) : 1.0f;
     const float dimK = NearGalaxyLift(FarFieldDim(vis[k].want, n, cineFarFalloff), vis[k].want, n,
-                                      std::sqrt(vis[k].cx * vis[k].cx + vis[k].cy * vis[k].cy + vis[k].cz * vis[k].cz),
-                                      farRefDist, spx);
+                                      distK, farRefDist, spx, holdT) * holdF * holdF;
     if (lp >= 0) glUniform1f(lp, spx);
     if (ld >= 0) glUniform1f(ld, dimK);
     glDrawArrays(GL_POINTS, sc.first, n);
@@ -4107,7 +4147,10 @@ RenderedObject::FarGalaxyResult RenderedObject::probeFarGalaxy(
   float rm[9] = {1,0,0, 0,1,0, 0,0,1};                 // row-major, as setCloudPlacementUniforms
   if (hasRot) for (int i = 0; i < 9; ++i) rm[i] = (float)rotD[i];
   float spx = cv.screenPx;
-  const float dimG = NearGalaxyLift(FarFieldDim(cv.want, n, farFalloff), cv.want, n, dist, farRefDist, spx);
+  float holdT = 0.0f;
+  const float holdF = (isGalaxy && galaxyDesc.radius > 0.0f)
+                    ? LightHold(galaxyDesc.radius, spx, std::tan(fovDeg * 3.14159265358979f / 180.0f * 0.5f), (float)dist, 0.0f, true, holdT) : 1.0f;
+  const float dimG = NearGalaxyLift(FarFieldDim(cv.want, n, farFalloff), cv.want, n, dist, farRefDist, spx, holdT) * holdF * holdF;
   g.r0[0] = rm[0]; g.r0[1] = rm[3]; g.r0[2] = rm[6]; g.r0[3] = spx;
   g.r1[0] = rm[1]; g.r1[1] = rm[4]; g.r1[2] = rm[7]; g.r1[3] = dimG;
   g.r2[0] = rm[2]; g.r2[1] = rm[5]; g.r2[2] = rm[8]; g.r2[3] = cachedTemperature;
@@ -4435,6 +4478,11 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
   // field's dim is worked out for the number drawn, so its light is the same.
   // All of them were going through every pass to make one dot. TINY_CLOUD=0 = all.
   float tinyK = 1.0f;
+  // A cloud keeps its close look as it gets small in the view (LightHold,
+  // above; cloudVert, uHold): holdF is the share of their size its light
+  // sprites are drawn at. Not a cluster inside a galaxy: its look is tuned
+  // at the size it is seen.
+  float holdF = 1.0f, holdT = 0.0f;
   if (!isStarfield) {
     GLint spLoc = ulocCached(program, "uChunkScreenPx");
     if (spLoc >= 0) {
@@ -4450,6 +4498,17 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
         }
         cloudViewShare = (px*px + py*py + pz*pz <= cloudBoundRadius * cloudBoundRadius) ? 1e9f
                        : (fbHeight > 0 ? screenPx / (float)fbHeight : 0.0f);
+      }
+      {
+        float cx = (float)((coordinates.x - gCamAnchor[0]) + cameraTranslate[0]);
+        float cy = (float)((coordinates.y - gCamAnchor[1]) + cameraTranslate[1]);
+        float cz = (float)((coordinates.z - gCamAnchor[2]) + cameraTranslate[2]);
+        const float dist = std::sqrt(cx*cx + cy*cy + cz*cz);
+        const float tanV = std::tan(fovDeg * 3.14159265358979f / 180.0f * 0.5f);
+        if (realisticShading && !cardSplit && cloudBoundRadius > 0.0f && bufferSize >= 2000 && tanV > 1e-9f && fbHeight > 0)
+          holdF = LightHold((isGalaxy && galaxyDesc.radius > 0.0f) ? galaxyDesc.radius : cloudBoundRadius,
+                            cloudBoundRadius / (tanV * dist) * 0.5f * (float)fbHeight, tanV, dist,
+                            (float)((lightCount > 0) ? lightCount : bufferSize), isGalaxy, holdT);
       }
       // 0 = inactive (camera inside/behind the cloud, or radius unknown).
       glUniform1f(spLoc, screenPx);
@@ -4467,7 +4526,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       if (pdLoc >= 0)
         glUniform1f(pdLoc, (screenPx > 0.0f)
                              ? FarFieldDim(16.0 * (double)screenPx * (double)screenPx, std::max(1, (int)std::lround((float)((lightCount > 0) ? lightCount : bufferSize) * tinyK)), cineFarFalloff)
-                                 * ((isGalaxy && farRefDist > 0.0) ? MidGalaxyDim(screenPx) : 1.0f)
+                                 * ((isGalaxy && farRefDist > 0.0) ? std::pow(MidGalaxyDim(screenPx), 1.0f - holdT) : 1.0f)
                              : 1.0f);
     }
   }
@@ -4522,7 +4581,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       const float fade = ft * ft * (3.0f - 2.0f * ft);
       const float refH = (gSpriteRefHeight > 0.0f) ? gSpriteRefHeight : (float)fbHeight / std::max(cinePixelScale, 1e-3f);
       const float lobe = 19.0f * (0.3f + cineHazeSpread * 0.03f) / std::max(refH, 1.0f);   // a middling lobe, share of the view's height
-      const float kC   = std::clamp(capK * share / std::max(lobe, 1e-9f), kMin, 1.0f);
+      const float kC   = std::clamp(capK * share / std::max(lobe * holdF, 1e-9f), kMin, 1.0f);   // (holdF: the lobes are already that much smaller)
       const float kEff = 1.0f + (kC - 1.0f) * fade;
       nHaze = std::clamp((int)std::lround((float)softRef / (kEff * kEff)), softRef, nStars);
       hazeFineCap = capK * cloudRmsRadius;
@@ -4570,6 +4629,7 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
     }
     l = ulocCached(program, "uHazeNear"); if (l >= 0) glUniform2f(l, nearD, nearS);
   }
+  { GLint l = ulocCached(program, "uHold"); if (l >= 0) glUniform1f(l, holdF); }
   { GLint l = ulocCached(program, "uHazeFine"); if (l >= 0) glUniform2f(l, hazeFineCap, hazeFineMin);
     const float gasGain = (!isStarfield && nSoft > 0 && nSoft != nStars)
                         ? (float)(lightN > 0 ? lightN : nStars) / (float)nSoft : 1.0f;

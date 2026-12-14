@@ -3323,3 +3323,71 @@ offset while moving, and nothing snaps.
   Edge 0.75 px, Same When Still on. The **Suggested** button puts them back
   (its values are written out in renderer.cpp: keep them in step with
   renderer.h and `SceneSettings`).
+
+## A galaxy keeps its close look as it gets small (LightHold, 2026-12-14)
+
+Asked for by the user: "preferably it would remain looking how it looks in
+the first image with distance, this would apply to LODs". Not yet confirmed
+by their eye when written.
+
+**What was wrong.** A glow lobe is a set size on screen with a set light, and
+every rule that resizes one gives the light back by the area it changed. So a
+galaxy's whole glow stayed the same while the galaxy covered fewer pixels:
+nine times the light to the pixel at three times the distance. Dust puffs
+shrink with the galaxy and star points fade, so only the glow piled up. Seen
+from 3 diameters off the Milky Way was a flat blue-white sheet, from 8 a
+white blob. The far-field dim only starts at about a hundred pixels across.
+Nearby Galaxies (-2 stops) was an earlier, fixed-size patch on the same thing.
+
+**What ships** (`LightHold` in renderedObject.cpp, `uHold` in cloudVert,
+`gLightHold`): past the size the look is tuned at, a cloud's light goes as
+the area it covers, so it is the same picture, smaller.
+
+- **Starts AT the cloud's edge and is 1 there** (a galaxy's radius, else the
+  furthest particle): `near = edge / (distance x zoom)`, the zoom counting
+  only when narrower than the ordinary view (a telescope, as for star
+  points). Inside the edge nothing changes. The first version started from a
+  share of the view reached well inside the cloud and was SWITCHED ON at the
+  edge: on the way out the glow halved in one frame (the user: "a big switch
+  at some point"), and what it then held was a thinner look than the one
+  just inside, which the user found less like the close view. Any rule like
+  this must be 1 exactly where it begins.
+- `cloudRmsRadius` is TWICE the rms radius. It is not used here any more.
+- A gas sprite at its smallest size kept its light and the pink piled up on
+  a held galaxy as the glow used to; it carries less there now (cloudVert).
+- Real particles: a glow lobe is drawn at that share of its size, with the
+  light to the pixel it had (so arms stay sharp and it costs less, not more);
+  under 1.5 px it carries less instead. Star points, the real stars among
+  them, carry the share squared. Gas and dust are sized by perspective and
+  were already right.
+- A galaxy's stand-in (chunk draw and far batch): its light is scaled by the
+  same share squared, from the same function, so stand-in and real meet.
+  Cards are baked from the real path and so follow it; a card that is out of
+  date is now right in brightness as well as size.
+- **It lets go again** between a bounding radius of 32 px (a generated
+  galaxy; sqrt(count / 16) for another cloud) and 4 px: smaller than that a
+  galaxy is a dot of the deep field, whose brightness is the far field's own
+  (Distant Galaxies, Distance) and is as it was. So through that range a
+  receding galaxy gets brighter to the pixel again. Not looked at.
+- Where it holds, **Nearby Galaxies does nothing** (its factor is raised to
+  1 - how fully it holds).
+- Not a cluster inside a galaxy (`cardSplit`), nor a cloud under 2000 stars.
+- Light & Exposure -> Advanced -> **Hold Look With Distance**, 0 to 1,
+  default 1, saved (`lightHold`); `LIGHT_HOLD=<k>`, `HOLD_REACH=<edges>`.
+
+**Seen** (stills of the Milky Way from 1 to 8 times the saved view's 42 kly,
+the edge being at 1.34): no step at the edge (mean 26.5, 26.0, 24.3 at 1.3,
+1.4, 1.6, where the first version went 26.5 to 21.9), and colour, lanes and
+arms are kept at every distance. Under auto exposure the far ones
+are still brighter than the close one, because a frame that is mostly sky is
+exposed up to the star ceiling; that is exposure, not this rule.
+
+- blackhole.json within 1 level and universe.json identical, rule on or off.
+- **The Milky Way's saved view changed, mean 23.80 to 26.16**: its three
+  neighbour galaxies went from bright blobs to faint ones, they no longer
+  hold the exposure down, and the whole frame rose about a tenth.
+- Those neighbours are close to invisible in that view now: they carry a
+  quarter of the Milky Way's light count, at its exposure.
+- Not seen: a generated galaxy across the stand-in to real switch (the
+  harness's parked camera does not aim at it on a project whose saved angles
+  are not zero), cards, the kept far field.

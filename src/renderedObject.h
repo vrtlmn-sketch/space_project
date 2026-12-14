@@ -130,6 +130,7 @@ extern unsigned gLfLutTex;       // RG32F deflection table, built by lensfwd::De
 void uploadLensForwardUniforms(unsigned program, double cx, double cy, double cz);
 
 extern float  gFarGalaxyStops; // Distant Galaxies (stops): extra light for a galaxy too small to resolve
+extern float  gLightHold;       // Hold Look With Distance: a cloud small in the view keeps the light to the pixel it has close (0 = off)
 extern float  gNearGalaxyStops; // Nearby Galaxies (stops): a universe galaxy that is a small disc, not a dot and not yet large
 extern float  gNearGalaxyViewH;
 extern float  gRealStarStops;  // Real Stars (stops): extra apparent brightness for hosted real stars

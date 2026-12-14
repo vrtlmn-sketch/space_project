@@ -74,6 +74,7 @@ uniform float uUnresolvedStrength; // star-haze brightness (RT parity)
 uniform float uUnresolvedSize;     // star-haze spread (RT parity)
 uniform float uHazeLocal;          // a glow lobe is at least this many star spacings across (0 = off)
 uniform vec2  uHazeFine;           // x: the widest a glow lobe may be, in world units (0 = no limit); y: the most it may shrink
+uniform float uHold;             // a cloud small in the view: its light sprites are this share of their size, so it looks as it does close (0 or 1 = as they are)
 uniform vec2  uSoftAA;            // the dust picture of a moving camera: x = the least width of a puff, in its pixels (0 = any); y = the least width of a lane's edge
 uniform float uCoreFloor;          // the glow pass in a picture drawn smaller than usual: the star point's one-pixel floor, in this picture's pixels (0 = 1)
 uniform vec2  uSoftGain;           // for a cloud whose glow and gas are drawn from part of its particles: light per glow lobe, per gas sprite
@@ -1085,6 +1086,13 @@ void main() {
       float px = worldR * uProj[1][1] / gl_Position.w * (uViewportH * 0.5);
       if (ruby) px *= mix(1.0, 0.4, 1.0 - uDustAxisQ);
       gl_PointSize = clamp(px, (ruby ? 3.0 : 6.0) * rs, 150.0 * rs) * ps;
+      // (A gas sprite that cannot get smaller kept its light, so on a cloud
+      // small in the view the pink piled up as the glow used to. Where the
+      // cloud's look is held, uHold, it carries less instead.)
+      if (frozen && uHold > 0.0 && uHold < 1.0) {
+        float lo = (ruby ? 3.0 : 6.0) * rs;
+        if (px < lo) vGasW *= mix(1.0, (px * px) / (lo * lo), clamp((1.0 - uHold) / 0.3, 0.0, 1.0));
+      }
       if (uDustWeave > 0.0) weaveBasis(idPos, idScale, frozen, ps);
     } else {
       gl_PointSize = 0.0;
@@ -1271,6 +1279,20 @@ void main() {
       float coreF  = coreI * 0.82746 * szCore * szCore;
       float hazeF  = max(uUnresolvedStrength * 0.008 * 1.69063 * szHaze * szHaze, 1e-9);
       vUnresGain   = 1.0 + coreF / hazeF;
+    }
+    // A cloud seen from further off is the same picture, smaller. A lobe was
+    // a set size on screen with a set light at any distance, so a galaxy's
+    // whole glow stayed the same while the galaxy took up fewer and fewer
+    // pixels: nine times the light to the pixel at three times the distance,
+    // and from a few diameters off a galaxy was a flat white sheet with its
+    // colour, lanes and stars buried. Past the distance its look is tuned at
+    // (renderCloud, uHold) a lobe shrinks as the cloud does, with the light
+    // to the pixel it had; one that cannot shrink further carries less.
+    if (frozen && uHold > 0.0 && uHold < 1.0 && uExplicit == 0) {
+      float want = sz * uHold;
+      float got  = max(want, min(sz, 1.5));
+      vUnresGain *= (want * want) / (got * got);
+      sz = got;
     }
     // The lobe is a fixed SCREEN size, so a galaxy only a few pixels across was
     // still drawn as a stack of 8px+ lobes — a saturated ball far bigger than the
@@ -1592,6 +1614,7 @@ void main() {
   // crowding to speak of measures 1 everywhere and is not touched.
   vDistGain *= frontW;
   if (knot > 0.0 && uCloudPass == 1) vDistGain *= knot * max(uKnots, 1.0);
+  if (uCloudPass == 1 && uHold > 0.0 && uHold < 1.0 && uChunkExtent <= 0.0) vDistGain *= uHold * uHold;   // (star points too, the real stars among them: see the glow)
   if (uGrainCopy > 0) vDistGain *= 0.6;
   // Sharp Points: star brightness is spread very unevenly, a few points
   // several times the rest and larger too. All are lifted a little, since

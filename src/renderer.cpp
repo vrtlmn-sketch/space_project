@@ -830,6 +830,7 @@ bool Renderer::TryFarGalaxy(RenderedObject& ro) {
   gFarGalaxyStops = farGalaxyStops;
   gRealStarStops  = realStarStops;
   gNearGalaxyStops = nearGalaxyStops;
+  { static const float e = []{ const char* v = std::getenv("LIGHT_HOLD"); return v ? (float)std::atof(v) : -1.0f; }(); gLightHold = (e >= 0.0f) ? e : lightHold; }
   gNearGalaxyViewH = (float)fbHeight;
   if (rayTracerView || ro.meshType != MeshType::cloud) return false;
   if (galaxyCardBaking) return false;
@@ -7576,6 +7577,14 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
       ImGui::SetTooltip("Extra light for a universe's galaxies while they are too small to\n"
                         "resolve. Fades out as a galaxy grows on screen, so one you fly up to\n"
                         "is unchanged. Each stop doubles. 0 = as before.");
+    PropLabel("Hold Look With Distance");
+    if (ImGui::SliderFloat("##lighthold", &lightHold, 0.0f, 1.0f, "%.2f")) ++galaxyCardEpoch;
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("A galaxy seen from further off keeps the look it has close, only\n"
+                        "smaller: its glow and star points shrink with it. At 0 their light\n"
+                        "stays the same while the galaxy shrinks, so it turns into a white\n"
+                        "sheet from a few diameters off. Galaxies only a few pixels across\n"
+                        "are not changed. Where it holds, Nearby Galaxies does nothing.");
     PropLabel("Nearby Galaxies");
     {
       char lbl[48];

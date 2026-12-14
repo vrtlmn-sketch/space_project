@@ -2127,6 +2127,7 @@ int main(int argc, char** argv) {
     renderer.farGalaxyStops     = s.farGalaxyStops;
     renderer.realStarStops      = s.realStarStops;
     renderer.nearGalaxyStops    = s.nearGalaxyStops;
+    renderer.lightHold          = s.lightHold;
     renderer.glareLimit         = s.glareLimit;
     renderer.ppGrain            = s.ppGrain;
     renderer.ppClip             = s.ppClip;
@@ -2627,6 +2628,7 @@ int main(int argc, char** argv) {
     s.farGalaxyStops     = renderer.farGalaxyStops;
     s.realStarStops      = renderer.realStarStops;
     s.nearGalaxyStops    = renderer.nearGalaxyStops;
+    s.lightHold          = renderer.lightHold;
     s.glareLimit         = renderer.glareLimit;
     s.ppGrain            = renderer.ppGrain;
     s.ppClip             = renderer.ppClip;

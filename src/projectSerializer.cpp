@@ -456,6 +456,7 @@ bool ProjectSerializer::Save(const std::string& path,
     s["farGalaxyStops"]    = settings.farGalaxyStops;
     s["realStarStops"]     = settings.realStarStops;
     s["nearGalaxyStops"]   = settings.nearGalaxyStops;
+    s["lightHold"]         = settings.lightHold;
     s["glareLimit"]        = settings.glareLimit;
     s["ppGrain"] = settings.ppGrain;
     s["ppClip"] = settings.ppClip;
@@ -922,6 +923,7 @@ ProjectData ProjectSerializer::Load(const std::string& path)
     st.farGalaxyStops     = s.value("farGalaxyStops",     SceneSettings{}.farGalaxyStops);
     st.realStarStops      = s.value("realStarStops",      SceneSettings{}.realStarStops);
     st.nearGalaxyStops    = s.value("nearGalaxyStops",    SceneSettings{}.nearGalaxyStops);
+    st.lightHold          = s.value("lightHold",          SceneSettings{}.lightHold);
     st.glareLimit         = s.value("glareLimit",         SceneSettings{}.glareLimit);
     st.ppGrain            = s.value("ppGrain",            SceneSettings{}.ppGrain);
     st.ppClip             = s.value("ppClip",             SceneSettings{}.ppClip);
