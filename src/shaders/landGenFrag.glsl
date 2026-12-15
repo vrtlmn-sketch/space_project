@@ -173,7 +173,12 @@ float band(vec2 xz, float lam, float ridgeShare, float perM) {
   } else {
     float a = 6.2831853 * h12(vec2(k, 1.3));
     mat2  r = mat2(cos(a), sin(a), -sin(a), cos(a));
-    g = gnoise(r * (xz / lam) + o);
+    // Pushed about by a wider, slower noise first. Gradient noise has its
+    // hollows and crests on its own grid, and as the widest size on a world
+    // with water that grid showed as lakes in even rows.
+    vec2 p = r * (xz / lam) + o;
+    p += 0.55 * vec2(gnoise(p * 0.37 + 3.1), gnoise(p * 0.37 + 11.7)) + 0.16 * vec2(gnoise(p * 1.9 + 5.0), gnoise(p * 1.9 + 9.0));
+    g = gnoise(p);
   }
   float rd = (1.0 - abs(2.6 * g)) * 0.55 - 0.18;      // sharp crests, wide floors
   return mix(g, rd, ridgeShare) * 1.6;

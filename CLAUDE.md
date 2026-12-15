@@ -4484,3 +4484,14 @@ because every level's window was under the camera and out there only the 1 and
 - Also in this commit's predecessor: the readout by the cursor shows height
   and "globe" / "ground coming in" / "ground"; far ground is read at no more
   than six times a pixel's short side from 20 km off.
+
+## Lakes in even rows on procedural worlds (2026-12-15)
+
+Reported by the user from 22 km over a generated planet. The widest level's
+made-up relief is `band()` (landGenFrag) from `uLambda0` down, and its largest
+size is one layer of gradient noise: its hollows sit on its own grid, so with
+water at that height the lakes stood in rows. The unwrapped branch of `band()`
+(the widest level only) now pushes its coordinates about with a wider noise
+first, as `ridgeNet` does. Compiled, not looked at. It changes the large shapes
+of every world without a height file. The wrapped branch (finer levels) is as
+it was: if rows show at a smaller scale, it wants the same.
