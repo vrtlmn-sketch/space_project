@@ -361,7 +361,7 @@ void main() {
   // them; past their reach the ground is the top of the sward itself.
   if (grass > 0.001) {
     vec3  gc  = mix(uGrassCol, uGrassDry, grassDry(xz)) * (0.9 + 0.2 * n2);
-    float far = smoothstep(uGrassFar * 0.45, uGrassFar * 0.95, dist);
+    float far = grassFarFade(dist, uGrassFar);
     albedo = mix(albedo, mix(albedo * 0.22 + gc * 0.34, gc * 0.72, far), grass);
   }
 

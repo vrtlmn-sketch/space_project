@@ -24,10 +24,11 @@ out vec3 vRel;
 out vec3 vNormal;
 out float vShade;             // how much sky the trees overhead leave
 out vec4 vInfo;               // height along the blade, its own shade, dryness, the ground's shadow
+out float vFar;               // how far into the fade at the end of the reach
 
 void main() {
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-  vRel = vec3(0.0); vNormal = vec3(0.0, 1.0, 0.0); vInfo = vec4(0.0);
+  vRel = vec3(0.0); vNormal = vec3(0.0, 1.0, 0.0); vInfo = vec4(0.0); vFar = 0.0;
   // drawn in blocks of 32 x 32 cells, and only the blocks in view
   int   gid  = gl_BaseInstance + gl_InstanceID;
   int   blk  = gid >> 10, wi = gid & 1023;
@@ -54,8 +55,13 @@ void main() {
   if (cover < 0.05 + 0.9 * r2) return;                                // thin cover is fewer blades
   float S  = textureLod(uLS, uv, 0.0).r;
 
+  // Toward the end of the reach blades drop out one by one and take on the
+  // colour the ground is painted with past it, over a wide band of distance:
+  // a short fade is a few pixels from eye height and reads as a line.
+  float farF = grassFarFade(d, uGrassFar);
+  if (ggHash(cell + 12.9) < farF * farF * (3.0 - 2.0 * farF)) return;
   float tall = uPlants.w * (0.45 + 0.9 * r1) * mix(0.55, 1.0, cover) * (0.65 + 0.7 * ggNoise(xz * 0.21 + 4.0));
-  tall *= 1.0 - smoothstep(0.78, 1.0, d / uGrassFar);
+  tall *= 1.0 - 0.5 * farF;
 
   int   vi   = gl_VertexID;
   float t    = (vi == 6) ? 1.0 : float(vi / 2) / 3.0;
@@ -85,5 +91,6 @@ void main() {
   vNormal = normalize(vec3(-wdir.y, 0.0, wdir.x) + vec3(lean.x, 0.0, lean.y) * (-0.6 * t));
   vShade = 1.0 - 0.6 * forestAt(xz);
   vInfo = vec4(t, r1, clamp(grassDry(xz) + 0.25 * (r2 - 0.5), 0.0, 1.0), S);
+  vFar = farF;
   gl_Position = uProj * vec4(uView * rel, 1.0);
 }

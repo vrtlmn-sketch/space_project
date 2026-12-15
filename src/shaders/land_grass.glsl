@@ -102,3 +102,6 @@ float grassDry(vec2 xz) {
   float n = 0.45 * ggNoise(g * 0.0023 + 31.0) + 0.30 * ggNoise(g * 0.0068 + 21.0) + 0.25 * ggNoise(g * 0.017 + 12.0);
   return clamp(1.0 - uPlants.z * 0.75 + 1.7 * (n - 0.5) + 0.5 * (ggNoise(xz * 0.23 + 2.0) - 0.5), 0.0, 1.0);
 }
+
+// Where blades give way to the ground painted as grass: one rule for both.
+float grassFarFade(float d, float far) { return smoothstep(0.40, 1.0, d / far); }
