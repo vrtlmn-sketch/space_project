@@ -4531,6 +4531,10 @@ heaps, towers and shading. Three check shots (300 km over the Coral Sea).
   noise's size (16 km): now 0.7 x the cloud's own depth (`gGrow`). And only
   the middle (value over 0.30) was dense, so the cloud read as its small
   white core in a faint haze: dense from 0.04 to 0.40 now, nearly to its edge.
+- **The high thin layer (`cirrusLayer`) is off with the globe's clouds**: a
+  flat shell of streaks at 1.09 x the layer's top. Over the sheet it showed
+  as dark flat stripes from above, and flying through its height (about
+  11.7 km) swapped the view from over it to under it in one frame.
 - The cells are 20 km down to 2 km on an Earth (`dk * 320`; they were 64 km
   down), so they are texture inside the globe's shapes.
 - **Billows must not cut the sheet** (`gSheet`): it is thin, and they cut it

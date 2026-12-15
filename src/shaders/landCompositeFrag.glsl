@@ -383,6 +383,9 @@ float cloudDensity(vec3 rel, float alt, int oct, float fine) {
 // how much of what is behind it it covers.
 void cirrusLayer(float a0, vec3 rd, float tMax, out vec3 add, out float cover, out float a) {
   add = vec3(0.0); cover = 0.0; a = 0.0;
+  // Not with the globe's clouds: their thin edge is the sheet now, and this
+  // flat streaked shell lay over it as stripes and flipped when flown through.
+  if (uWeatherMap.w > 1.5) return;
   float mu = rd.y;
   if (abs(mu) < 0.015) return;
   float hC = uCloudAlt.y * 1.09;
