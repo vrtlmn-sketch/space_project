@@ -4230,3 +4230,33 @@ by me.** A large change written from reading.
 - Known and left: forest share and the snow line are still the site's first
   values; a strip's shadow is not cast onto ground already there; `Height()`
   ignores the fade-in weight.
+
+## The worked ground is the quick ground plus detail (uLim, 2026-12-15)
+
+Reported by the user: on landing, the terrain changed dramatically from what it
+was from the air three metres higher. Their rule: terrain does not change, it
+only gains detail. Fixed from reading; built and the generator compiled on the
+real driver, **not run or looked at by me.**
+
+The change was the swap from quick to worked ground, which since Following
+Ground happens with the camera at the surface. The worked build cut valleys at
+every level from 4 m texels up to the widest, let rain and slumping move the
+ground, raised crags of up to tens of metres (16 texels x 0.30), and a level
+grown from a parent with sediment on it had its own detail calmed by up to
+65%. None of that is in the quick ground.
+
+- For every level a worked build now also makes the level **as the quick ground
+  has it** (`refH`, `refA`: mode 0 with `uQuick` 1, grown from the worked
+  parent's heights and the QUICK parent's materials, `parentRA`). The widest
+  level's is its own raw build.
+- After valleys, rain and slumping, **mode 10 (`modeLimit`) holds the result
+  near it**: `ref + d * lim / (|d| + lim)`, `lim` = 1.2 texels, at least
+  0.35 m and at most 1.5 m. The sea's side is still decided by the raw ground
+  (`keepSide`). Sediment, water traffic, rock and openness come from the full
+  erosion as before: stream beds are drawn where the valleys would be.
+- So the worked ground can differ from the quick by a few metres summed over
+  the levels at worst, and its deep valleys and tall crags are gone. That is
+  the price of the rule; the user has been told.
+- The crest give-back (`give`) no longer fades toward a level's edge on any
+  site: with the fade a fixed site and a following one disagreed there.
+- A worked build makes one more raw pass a level (in 8 strips, with pauses).

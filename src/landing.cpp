@@ -359,6 +359,7 @@ struct LandingSite::Impl {
   GLuint fbo{0}, vaoTri{0};
   GLuint texH[2]{0, 0}, texA[2]{0, 0}, parentH{0}, parentA{0}, texDelta{0}, texFlow{0};
   GLuint texS[2]{0, 0}, parentS{0}, mtnTex{0};
+  GLuint refH{0}, refA{0}, parentRA{0};      // a worked build: each level as the quick ground has it, which the worked one is held near
   GLuint hH[3]{0, 0, 0}, hA[3]{0, 0, 0}, hS[2]{0, 0};   // valleys are cut at half size
   GLuint arrH{0}, arrA{0}, arrN{0}, arrS{0};
   GLuint drops{0};
@@ -1126,6 +1127,7 @@ void LandingSite::CancelNext() {
   if (m.co) { m.co.destroy(); m.co = {}; }
   for (int i = 0; i < 2; ++i) { delTex(m.texH[i]); delTex(m.texA[i]); delTex(m.texS[i]); }
   delTex(m.parentS); delTex(m.mtnTex);
+  delTex(m.refH); delTex(m.refA); delTex(m.parentRA);
   for (int i = 0; i < 3; ++i) { delTex(m.hH[i]); delTex(m.hA[i]); }
   for (int i = 0; i < 2; ++i) delTex(m.hS[i]);
   delTex(m.parentH); delTex(m.parentA); delTex(m.texDelta); delTex(m.texFlow);
@@ -1226,6 +1228,9 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
   m.parentH  = MakeTex2D(GL_R32F, kTexN, GL_LINEAR);
   m.parentA  = MakeTex2D(GL_RGBA16F, kTexN, GL_LINEAR);
   if (!in.quick) {
+    m.refH = MakeTex2D(GL_R32F, kTexN, GL_NEAREST);
+    m.refA = MakeTex2D(GL_RGBA16F, kTexN, GL_LINEAR);
+    m.parentRA = MakeTex2D(GL_RGBA16F, kTexN, GL_LINEAR);
     m.texDelta = MakeTex2D(GL_R32I, kTexN, GL_NEAREST);
     m.texFlow  = MakeTex2D(GL_R32I, kTexN, GL_NEAREST);
   }
@@ -1314,6 +1319,7 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
       const float sp = m.levelSpacing(l);
       total += 9;
       if (in.quick) continue;
+      if (l < L - 1) total += 8;
       if (water > 0.01f && !in.ocean && sp >= 3.9f) total += (l == L - 1 ? 140 : (sp >= 60.0f ? 90 : (sp >= 15.0f ? 50 : 30))) / ((fast & 1) ? 8 : 1);
       if (erosion > 0.01f && !in.ocean) total += (fast & 2) ? 16 : 32;
       if (!in.ocean) total += (dry ? 14 : (sp >= 3.9f ? 30 : 10)) / 4;
@@ -1352,6 +1358,32 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
       co_yield 0; enter();
     }
     cur = 0;                               // the raw level is now in [0]
+    // A worked site: the same level as the quick ground has it (no crags, and
+    // grown from a parent with no sediment on it), to hold the worked one near.
+    if (!in.quick) {
+      if (l == L - 1) {
+        glCopyImageSubData(m.texH[0], GL_TEXTURE_2D, 0, 0, 0, 0, m.refH, GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
+        glCopyImageSubData(m.texA[0], GL_TEXTURE_2D, 0, 0, 0, 0, m.refA, GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
+      } else {
+        for (int strip = 0; strip < 8; ++strip) {
+          glBindFramebuffer(GL_FRAMEBUFFER, m.fbo);
+          glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m.refH, 0);
+          glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, m.refA, 0);
+          glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, 0, 0);
+          glDrawBuffers(2, two);
+          glUseProgram(m.progGen);
+          g.i("uMode", 0); g.i("uQuick", 1);
+          bind2D(0, m.parentH); bind2D(1, m.parentRA);
+          glEnable(GL_SCISSOR_TEST);
+          glScissor(0, strip * kTexN / 8, kTexN, kTexN / 8);
+          glDrawArrays(GL_TRIANGLES, 0, 3);
+          glDisable(GL_SCISSOR_TEST);
+          g.i("uQuick", 0);
+          co_yield 0; enter();
+        }
+      }
+      glCopyImageSubData(m.refA, GL_TEXTURE_2D, 0, 0, 0, 0, m.parentRA, GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
+    }
     tick(0);
 
     // Valleys: cut at every level wide enough to hold one, coarsest first.
@@ -1478,6 +1510,12 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
       for (int k = 0; k < 3; ++k) { pass(1, cur); cur = 1 - cur; }
     }
 
+    if (!in.quick) {
+      glUseProgram(m.progGen);
+      g.f("uLim", std::clamp(1.2f * sp, 0.35f, 1.5f));
+      bind2D(8, m.refH);
+      pass(10, cur); cur = 1 - cur;
+    }
     tick(3);
     // Finish: final heights to the other texture, materials and normals
     // straight into their array layers.
@@ -1533,6 +1571,7 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
     auto delTex = [](GLuint& t) { if (t) { glDeleteTextures(1, &t); t = 0; } };
     for (int i = 0; i < 2; ++i) { delTex(m.texH[i]); delTex(m.texA[i]); delTex(m.texS[i]); }
     delTex(m.parentS); delTex(m.mtnTex); delTex(m.parentH); delTex(m.parentA); delTex(m.texDelta); delTex(m.texFlow);
+    delTex(m.refH); delTex(m.refA); delTex(m.parentRA);
     for (int i = 0; i < 3; ++i) { delTex(m.hH[i]); delTex(m.hA[i]); }
     for (int i = 0; i < 2; ++i) delTex(m.hS[i]);
   }

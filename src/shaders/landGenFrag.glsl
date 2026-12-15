@@ -56,6 +56,7 @@ uniform vec2  uWinC;        // ground that follows the camera: this level's wind
 uniform float uWinHalf;     // half the width of what is finished in it, texels (0 = the whole level)
 uniform int   uTor;         // 1 = a strip of a window that has moved: the parent is found by place
 uniform int   uFollow;      // 1 = a site whose levels follow the camera
+uniform float uLim;         // mode 10: how far the worked ground may leave the quick ground's shape, metres
 uniform float uGPer;        // this level's period, metres (0 = the widest level: not wrapped)
 uniform sampler2D uPic;     // the planet's picture
 uniform int   uPicSea;      // 1 = the picture says where the water is
@@ -291,7 +292,7 @@ void modeBuild() {
       float r00 = rangeAt(uGO + gLocal(c0), Mi), r10 = rangeAt(uGO + gLocal(c0 + vec2(ps, 0.0)), Mi);
       float r01 = rangeAt(uGO + gLocal(c0 + vec2(0.0, ps)), Mi), r11 = rangeAt(uGO + gLocal(c0 + vec2(ps)), Mi);
       vec2  bq = abs(vUV - 0.5) * 2.0;
-      float give = uMtn.y * (rangeAt(G, Mi) - mix(mix(r00, r10, qf.x), mix(r01, r11, qf.x), qf.y)) * (uFollow == 1 ? 1.0 : smoothstep(1.0, 0.86, max(bq.x, bq.y)));
+      float give = uMtn.y * (rangeAt(G, Mi) - mix(mix(r00, r10, qf.x), mix(r01, r11, qf.x), qf.y));
       if (uPicSea == 1) give *= smoothstep(-5.0, 40.0, h);
       h += give;
     }
@@ -528,6 +529,17 @@ void modeApply() {
   o1 = vec4(max(a.r + dh, 0.0), a.g + fl * edge, a.b, a.a);
 }
 
+// The worked ground is the quick ground with detail: valleys, rain, slumping
+// and crags may shape it only so far from what the quick ground is at the same
+// place (uStream holds that here). Coming down onto it, nothing changes shape.
+void modeLimit() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  float h = texelFetch(uSrcH, p, 0).r, ref = texelFetch(uStream, p, 0).r;
+  float d = h - ref;
+  o0 = vec4(keepSide(ref, ref + d * uLim / (abs(d) + uLim)), 0.0, 0.0, 1.0);
+  o1 = texelFetch(uSrcA, p, 0);
+}
+
 float srcH(vec2 uv) { return textureLod(uSrcH, uv, 0.0).r; }
 
 void modeFinish() {
@@ -619,6 +631,7 @@ void main() {
   else if (uMode == 6) modeStreamInit();
   else if (uMode == 7) modeHalve();
   else if (uMode == 8) modeUnhalve();
+  else if (uMode == 10) modeLimit();
   else if (uMode == 9) o0 = vec4(texture(uSrcH, vUV).r, 0.0, 0.0, 1.0);
   else                 modeShadow();
 }
