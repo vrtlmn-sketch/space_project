@@ -376,6 +376,10 @@ struct LandingSite::Impl {
   GLuint landFbo{0}, landCol{0}, landDist{0}, landDepth{0};
   GLuint weatherFbo{0}, weatherTex{0};
   GLuint noise3{0};                 // the stored cloud noise, a block that repeats
+  GLuint sunVol{0};                 // cloud toward the sun by place on the weather map and height
+  int    sunVolNext{1 << 30};       // the next height to fill again; past the last = all filled
+  double sunVolDir[3]{0, 0, 0};     // the sun the round under way is filled for, in the map's frame
+  bool   sunVolOk{false};
   GLuint progNoise{0};
   bool   noiseTried{false};
   int    noiseSlice{0};             // how many of its slices are filled
@@ -2514,6 +2518,7 @@ void LandingSite::Render(const LandFrame& f) {
   c.i("uColor", 0); c.i("uDistTex", 1);
   // always given its own unit: left at 0 it would share one with a flat texture, and nothing at all would be drawn
   c.i("uNoise3", 13); c.f("uNoiseOn", 0.0f);
+  c.i("uCloudSun", 20); c.f("uCloudSunOn", 0.0f);
   const float* vw = f.hasSky ? f.skyView : f.view;
   const float vinv[9] = { vw[0], vw[3], vw[6], vw[1], vw[4], vw[7], vw[2], vw[5], vw[8] };
   c.m3("uViewInv", vinv);
@@ -2766,6 +2771,62 @@ void LandingSite::Render(const LandFrame& f) {
       }
       c.m3("uToMap", toMap); c.m3("uToDeck", toDeck);
       c.f4("uWeatherMap", 0.0f, 0.0f, (float)(0.5 / m.weatherHalf), 2.0f);
+      // Cloud toward the sun, stored by place and height: filled whole when the
+      // map is drawn again, a few heights a frame when only the sun has moved
+      // against the deck.
+      if (gLandFast.cloudLight) {
+        const int VN = 512, VH = 16;
+        const vec3  sv = f.hasSky ? f.skySun : f.sunDir;
+        const float sl[3] = { sv.x, sv.y, sv.z };
+        double sm[3], sdk[3];
+        for (int r = 0; r < 3; ++r) {
+          sm[r]  = (double)toMap[r * 3] * sl[0] + (double)toMap[r * 3 + 1] * sl[1] + (double)toMap[r * 3 + 2] * sl[2];
+          sdk[r] = (double)toDeck[r * 3] * sl[0] + (double)toDeck[r * 3 + 1] * sl[1] + (double)toDeck[r * 3 + 2] * sl[2];
+        }
+        if (!m.sunVol) {
+          glGenTextures(1, &m.sunVol);
+          glBindTexture(GL_TEXTURE_3D, m.sunVol);
+          glTexStorage3D(GL_TEXTURE_3D, 1, GL_R16F, VN, VN, VH);
+          glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+          glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+          glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+          glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+          glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+          m.sunVolOk = false;
+        }
+        const double moved = std::sqrt((sm[0] - m.sunVolDir[0]) * (sm[0] - m.sunVolDir[0]) + (sm[1] - m.sunVolDir[1]) * (sm[1] - m.sunVolDir[1])
+                                     + (sm[2] - m.sunVolDir[2]) * (sm[2] - m.sunVolDir[2]));
+        int n = 0;
+        if (stale || !m.sunVolOk) { m.sunVolNext = 0; n = VH; }
+        else if (m.sunVolNext < VH) n = 4;
+        else if (moved > 0.004) { m.sunVolNext = 0; n = 4; }
+        if (m.sunVolNext == 0 && n > 0) for (int r = 0; r < 3; ++r) m.sunVolDir[r] = sm[r];
+        if (n > 0) {
+          GLuint fb = 0;
+          glGenFramebuffers(1, &fb);
+          glBindFramebuffer(GL_FRAMEBUFFER, fb);
+          glViewport(0, 0, VN, VN);
+          glDisable(GL_BLEND);
+          glActiveTexture(GL_TEXTURE20); glBindTexture(GL_TEXTURE_3D, 0);
+          c.i("uPass", 6);
+          c.f3("uSunMap", (float)m.sunVolDir[0], (float)m.sunVolDir[1], (float)m.sunVolDir[2]);
+          for (int k = 0; k < n && m.sunVolNext < VH; ++k, ++m.sunVolNext) {
+            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, m.sunVol, 0, m.sunVolNext);
+            const GLenum one[1] = { GL_COLOR_ATTACHMENT0 };
+            glDrawBuffers(1, one);
+            c.f("uVolH", ((float)m.sunVolNext + 0.5f) / (float)VH);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+          }
+          glEnable(GL_BLEND);
+          glBindFramebuffer(GL_FRAMEBUFFER, f.targetFbo);
+          glViewport(0, 0, f.targetW, f.targetH);
+          glDeleteFramebuffers(1, &fb);
+          m.sunVolOk = true;
+        }
+        glActiveTexture(GL_TEXTURE20); glBindTexture(GL_TEXTURE_3D, m.sunVol);
+        c.f3("uSunDeck", (float)sdk[0], (float)sdk[1], (float)sdk[2]);
+        c.f("uCloudSunOn", 1.0f);
+      } else m.sunVolOk = false;
     } else {
       const double reach = (std::sqrt(2.0 * R * top) + 70000.0) * 1.05;
       const double gcx = m.gJ[0] * cx + m.gJ[1] * cz + m.gOf[0], gcz = m.gJ[2] * cx + m.gJ[3] * cz + m.gOf[1];

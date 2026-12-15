@@ -23,6 +23,11 @@ uniform sampler2D uFrontTex;    // and the cloud in front of the ground, from th
 uniform sampler2D uSunLut;
 uniform sampler2D uWeather;     // where clouds are and how tall, drawn once over the whole reach of the sky
 uniform sampler3D uNoise3;      // the stored cloud noise: a block that repeats in every direction (landNoiseFrag.glsl fills it)
+uniform sampler3D uCloudSun;    // how much cloud lies toward the sun from a place and height in the layer: the weather map by 16 heights
+uniform float uCloudSunOn;
+uniform vec3  uSunMap;          // the sun's direction in the weather map's frame
+uniform vec3  uSunDeck;         // and in the space the clouds' shapes are laid out in
+uniform float uVolH;            // pass 6: the height being filled, as a share of the layer
 uniform float uNoiseOn;         // 1 once it is filled
 uniform vec4  uNoiseMean;       // its mean, by channel
 uniform vec4  uWeatherMap;      // its centre, 1 / its width, 1 = use it (of the drifting pattern), 2 = use it (of the site's own ground: the globe's clouds)
@@ -231,12 +236,16 @@ vec2 weatherAt(vec2 w) { return vec2(cfbm(vec3(w / 34000.0, 3.7), 3), cn(vec3(w 
 // What the globe shows over a place, read from the map: x = how much cloud
 // (the globe's own value, nothing added), y = the cells weather breaks into,
 // z = 0 past what the map was drawn for.
+vec2  gMapUV = vec2(0.5);  // what the last point asked about left behind: its place on the map,
+float gRise = 0.0, gGrow = 0.0, gMapZ = 0.0;   // how the air rises there, how much billows count, the map's edge fade,
+vec3  gQ = vec3(0.0);                          // and its place in the stored noise
 vec3 globeWeather(vec3 dF) {
   vec3 vm = uToMap * dF;
   if (vm.y < 0.05) return vec3(0.0);
   vec2 uv = uRadiusM * vm.xz / vm.y * uWeatherMap.z;
   float e = max(abs(uv.x), abs(uv.y));
   if (e >= 0.49) return vec3(0.0);
+  gMapUV = uv + 0.5;
   return vec3(texture(uWeather, uv + 0.5).rg, 1.0 - smoothstep(0.42, 0.49, e));
 }
 // Clouds linked to the globe. One number says what stands over a place: how
@@ -285,6 +294,7 @@ float cloudGlobe(vec3 rel, float alt, float hgt, int oct, float fine) {
   vec3 wm = globeWeather(dF);
   if (wm.z <= 0.0) return 0.0;
   float rise = cloudRise(wm.xy);
+  gRise = rise; gGrow = smoothstep(0.0, 0.15, wm.x); gMapZ = wm.z;
   gColTop = rise > 0.96 ? 0.96 : clamp((rise - 0.08) / 1.12, 0.0, 1.0);
   float anvil;
   float need = cloudNeed(hgt, anvil);
@@ -297,6 +307,7 @@ float cloudGlobe(vec3 rel, float alt, float hgt, int oct, float fine) {
   if (uNoiseOn > 0.5) {
     // the stored block, 16 km to a side, and again 51 km to a side turned another way, so no repeat shows
     vec3 q  = pd * ((uRadiusM + alt) / 16000.0);
+    gQ = q;
     vec4 n1 = textureLod(uNoise3, q + vec3(0.0, uTime / 3600.0, 0.0), gCloudLod);        // they also slowly change shape
     float n2 = textureLod(uNoise3, q.zxy * 0.3137 + vec3(0.37, 0.11, 0.73), max(gCloudLod - 1.67, 0.0)).r;
     float B = 0.5 * n2 + 0.35 * n1.r + 0.15 * dot(n1.gba, vec3(0.625, 0.25, 0.125));
@@ -317,6 +328,22 @@ float cloudGlobe(vec3 rel, float alt, float hgt, int oct, float fine) {
     if (d <= 0.0) return 0.0;
   }
   return clamp(d / max(uCloud.w * 0.55, 0.03), 0.0, 1.0) * smoothstep(0.0, 0.025, hgt) * (1.0 - smoothstep(0.95, 1.0, hgt)) * wm.z;
+}
+// The cloud a short way from the last point asked about, at another height:
+// the same place on the map, so only the billows are read again.
+float cloudNear(float hgt, vec3 q) {
+  if (hgt <= 0.0 || hgt >= 1.0) return 0.0;
+  float anvil;
+  float d = gRise - cloudNeed(hgt, anvil);
+  if (uNoiseOn > 0.5) {
+    float grow = gGrow * (1.0 - 0.6 * anvil);
+    if (d + billowMax() * grow <= 0.0) return 0.0;
+    vec4 n1 = textureLod(uNoise3, q + vec3(0.0, uTime / 3600.0, 0.0), gCloudLod);
+    float n2 = textureLod(uNoise3, q.zxy * 0.3137 + vec3(0.37, 0.11, 0.73), max(gCloudLod - 1.67, 0.0)).r;
+    d += 0.8 * (0.5 * n2 + 0.35 * n1.r + 0.15 * dot(n1.gba, vec3(0.625, 0.25, 0.125)) - billowMean()) * grow;
+  }
+  if (d <= 0.0) return 0.0;
+  return clamp(d / max(uCloud.w * 0.55, 0.03), 0.0, 1.0) * smoothstep(0.0, 0.025, hgt) * (1.0 - smoothstep(0.95, 1.0, hgt)) * gMapZ;
 }
 float cloudDensity(vec3 rel, float alt, int oct, float fine) {
   float hgt = (alt - uCloudAlt.x) / (uCloudAlt.y - uCloudAlt.x);
@@ -478,6 +505,7 @@ void cloudLayer(float a0, vec3 rd, float dither, int NC, float tMax, out vec3 ad
       if (seg == 1) w *= smoothstep(40000.0, 70000.0, t - start);
       float dn = cloudDensity(rel, al, 5, fine) * w;
       float colTop = gColTop;
+      vec2  mapUV = gMapUV;
       if (edge) {
         vec2 e = abs((gw(uCamXZ + rel.xz) + drift - uWeatherMap.xy) * uWeatherMap.z);
         dn *= 1.0 - smoothstep(0.40, 0.49, max(e.x, e.y));
@@ -487,6 +515,14 @@ void cloudLayer(float a0, vec3 rd, float dither, int NC, float tMax, out vec3 ad
       // how high the sun stands over this cloud: from high up, not what it is at the eye
       float msL = mix(uSunDir.y, (uSunDir.y * (uRadiusM + a0) + t * sd) / (uRadiusM + al), gHi);
       gCloudLod = max(lod, 1.5);
+      if (globe && uCloudSunOn > 0.5) {
+        // The two far looks toward the sun are stored by place and height (they
+        // see whole clouds, not billows); the two near ones are one look at
+        // the billows, at the place on the map this step already read.
+        float tt = thick * 0.06;
+        ld = (cloudNear((al + msL * tt - uCloudAlt.x) / thick, gQ + uSunDeck * (tt / 16000.0)) * 0.14
+            + textureLod(uCloudSun, vec3(mapUV, (al - uCloudAlt.x) / thick), 0.0).r) * thick;
+      } else
       for (int k = 0; k < 4; ++k) {
         float tt = thick * kLo[k];
         ld += cloudDensity(rel + uSunDir * tt, al + msL * tt, 3, 0.0) * thick * kLw[k];
@@ -795,6 +831,29 @@ void main() {
       float cells = smoothstep(0.22, 0.72, cfbm(dk * 100.0 + vec3(3.7, 1.1, 8.3), 4));
       FragColor = vec4(cd, cells, 0.0, 1.0);
     } else FragColor = vec4(weatherAt(wp), 0.0, 1.0);
+    return;
+  }
+  if (uPass == 6) {
+    // Cloud toward the sun from a place on the map at one height: the march's
+    // two far looks (21% and 45% of the layer's depth away), without billows.
+    float thick = uCloudAlt.y - uCloudAlt.x;
+    vec2  p = (vUV - 0.5) / uWeatherMap.z;
+    vec3  P = normalize(vec3(p.x, uRadiusM, p.y)) * (uRadiusM + uCloudAlt.x + uVolH * thick);
+    float s = 0.0;
+    for (int k = 0; k < 2; ++k) {
+      vec3  Q = P + uSunMap * thick * (k == 0 ? 0.21 : 0.45);
+      float r = length(Q), h = (r - uRadiusM - uCloudAlt.x) / thick;
+      vec3  dq = Q / r;
+      if (h <= 0.0 || h >= 1.0 || dq.y < 0.05) continue;
+      vec2  uv = uRadiusM * dq.xz / dq.y * uWeatherMap.z;
+      float e = max(abs(uv.x), abs(uv.y));
+      if (e >= 0.49) continue;
+      float anvil;
+      float d = cloudRise(texture(uWeather, uv + 0.5).rg) - cloudNeed(h, anvil);
+      s += clamp(d / max(uCloud.w * 0.55, 0.03), 0.0, 1.0) * smoothstep(0.0, 0.025, h) * (1.0 - smoothstep(0.95, 1.0, h))
+         * (1.0 - smoothstep(0.42, 0.49, e)) * (k == 0 ? 0.18 : 0.30);
+    }
+    FragColor = vec4(s, 0.0, 0.0, 1.0);
     return;
   }
   if (uPass == 3) {

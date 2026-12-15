@@ -4144,3 +4144,31 @@ goes through the same call as the half-size pass).
 
 Not done: the ground's 20 steps of air for every ground pixel at full size, a
 depth pre-pass for mesh leaves, the ground view at a smaller size.
+
+## Cloud Light: the sun's way through cloud is stored, not marched (2026-12-15)
+
+Seventh Ground View tick box (`gLandFast.cloudLight`, on, not saved). Built and
+the composite shader compiled on the real driver; **not run or looked at by me.**
+
+Every lit step of the cloud march took four more whole density readings toward
+the sun (a map lookup and two noise lookups each). Now:
+
+- **The two far looks (21% and 45% of the layer's depth away, 0.48 of the 0.62
+  weight) are stored**: `uCloudSun`, a 512 x 512 x 16 R16F block (unit 20) on
+  the weather map by height in the layer, filled by pass 6 of
+  landCompositeFrag WITHOUT billows (at 2 to 4 km a texel they could not be
+  kept). Filled whole when the weather map is drawn again; four heights a
+  frame when only the sun has moved 0.004 rad against the deck (`uSunMap` =
+  toMap x sun). It uses the true geometry of the sphere, where the march
+  took the sun's height at the eye.
+- **The two near looks are one** (`cloudNear`, 6% away, weight 0.14): the
+  step's own map value (`gRise`, `gGrow`, `gMapZ`) at another height, and the
+  billows read again at `gQ + uSunDeck x distance`. No map lookup.
+- So a lit step is about 8 texture reads where it was about 16. Billows no
+  longer shade each other from further than half a kilometre; whole clouds
+  and massifs shade as before, a little softer at the block's texel.
+- `uCloudSun` is a `sampler3D`: it is given its unit on every use (see the
+  `uNoise3` trap), and unbound while it is being filled.
+- The scratch shader checker has to be written again after a reboot: forty
+  lines, `glad/gl.h` and `gladLoadGL(glfwGetProcAddress)`, linked against
+  `vendor/lib/libglfw3.a` and `libglad.a`.
