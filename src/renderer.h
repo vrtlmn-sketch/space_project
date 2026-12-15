@@ -1389,6 +1389,7 @@ public:
   // faded in over the globe by height.
   const RenderedObject* landApproachHide{nullptr};   // the globe is not drawn this frame: the ground view has replaced it
   float  landApproachFade{0.0f};
+  float  landApproachNear{0.0f};     // the same by the old, lower heights: what the ground view's exposure and dusk go by
   int    landApproachObj{-1};
   double landApproachCam[3]{0, 0, 0};
   float  landApproachView[9]{1,0,0, 0,1,0, 0,0,1};

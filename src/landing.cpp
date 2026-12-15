@@ -29,7 +29,7 @@ namespace {
 
 constexpr int   kTexN      = 1024;
 constexpr float kSpacing0  = 0.25f;
-constexpr int   kMaxLevels = 7;         // the widest, a kilometre a texel on a large world, is the ground as seen from space
+constexpr int   kMaxLevels = 8;         // the widest, a kilometre a texel on a large world, is the ground as seen from space
 constexpr int   kGridN     = 256;       // cells across one ring of the ground mesh
 constexpr float kRing0     = 0.125f;    // metres per cell in the innermost ring
 constexpr int   kHoleHalf  = 62;        // cells left out of a ring's middle (the finer ring covers 64)
@@ -1199,6 +1199,7 @@ void LandingSite::Impl::genUniforms(const U& g, const LandInputs& in, int L) {
   g.i("uHgt", 12); g.i("uHgtOn", hgtOn ? 1 : 0);
   g.f("uHgtCell", (float)std::max(in.hgtCell, 1.0)); g.f2("uHgtO", (float)in.hgtO[0], (float)in.hgtO[1]);
   g.f("uHgtLam", in.hgtLam);
+  g.f("uHgtCell2", (float)in.hgtCell2); g.f2("uHgtO2", (float)in.hgtO2[0], (float)in.hgtO2[1]);
   g.f("uPicRelief", in.readTex ? in.picRelief * reliefM * 0.10f * (float)std::sqrt(6.371e6 / std::max(R, 1.0e5)) * 1.6f : 0.0f);
   g.i("uFollow", in.follow ? 1 : 0); g.i("uTor", 0);
   g.f2("uWinC", 0.0f, 0.0f); g.f("uWinHalf", 0.0f); g.f("uReach", 0.0f);
@@ -1275,11 +1276,11 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
   const bool  dry   = !in.hasAir;
   glActiveTexture(GL_TEXTURE9); glBindTexture(GL_TEXTURE_2D, m.mtnTex);
 
-  if (in.hgt && in.hgtN > 0 && in.hgt->size() == (size_t)in.hgtN * in.hgtN) {
+  if (in.hgt && in.hgtN > 0 && in.hgt->size() == (size_t)in.hgtN * in.hgtN * 2) {
     if (m.hgtTex) glDeleteTextures(1, &m.hgtTex);
-    m.hgtTex = MakeTex2D(GL_R32F, in.hgtN, GL_NEAREST);
+    m.hgtTex = MakeTex2D(GL_RG32F, in.hgtN, GL_NEAREST);
     glBindTexture(GL_TEXTURE_2D, m.hgtTex);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, in.hgtN, in.hgtN, GL_RED, GL_FLOAT, in.hgt->data());
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, in.hgtN, in.hgtN, GL_RG, GL_FLOAT, in.hgt->data());
   }
   auto enter = [&]() {
     glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_SCISSOR_TEST);
@@ -1608,7 +1609,8 @@ static uint64_t SiteKey(const LandInputs& in) {
   add(f, sizeof f); add(&in.seed, sizeof in.seed);
   add(&in.anchor, sizeof in.anchor); add(&in.aEast, sizeof in.aEast); add(in.gO, sizeof in.gO);
   const float f2[] = { in.quick ? 1.f : 0.f, in.follow ? 2.f : 0.f, in.picSea ? 1.f : 0.f, in.glade ? 1.f : 0.f, (float)in.mtnCell, (float)in.mtnO[0], (float)in.mtnO[1],
-                       (float)in.readTex, in.picRelief, in.hgt ? 1.f : 0.f, (float)in.hgtCell, (float)in.hgtO[0], (float)in.hgtO[1] };
+                       (float)in.readTex, in.picRelief, in.hgt ? 1.f : 0.f, (float)in.hgtCell, (float)in.hgtO[0], (float)in.hgtO[1],
+                       (float)in.hgtCell2, (float)in.hgtO2[0], (float)in.hgtO2[1] };
   add(f2, sizeof f2);
   if (!in.mtnMap.empty()) add(in.mtnMap.data(), in.mtnMap.size() * sizeof(float));
   return h ? h : 1;
@@ -1916,10 +1918,10 @@ void LandingSite::Follow(double x, double z, double eyeM, double speedMS, double
       glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kLandMtnN, kLandMtnN, GL_RED, GL_FLOAT, mm.data());
     }
     if (!F.tmpS) F.tmpS = MakeTex2D(GL_R16F, N, GL_NEAREST);
-    if (!F.hgtTex && in.hgt && in.hgtN > 0 && in.hgt->size() == (size_t)in.hgtN * in.hgtN) {
-      F.hgtTex = MakeTex2D(GL_R32F, in.hgtN, GL_NEAREST);
+    if (!F.hgtTex && in.hgt && in.hgtN > 0 && in.hgt->size() == (size_t)in.hgtN * in.hgtN * 2) {
+      F.hgtTex = MakeTex2D(GL_RG32F, in.hgtN, GL_NEAREST);
       glBindTexture(GL_TEXTURE_2D, F.hgtTex);
-      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, in.hgtN, in.hgtN, GL_RED, GL_FLOAT, in.hgt->data());
+      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, in.hgtN, in.hgtN, GL_RG, GL_FLOAT, in.hgt->data());
     }
     auto bind2D  = [](int unit, GLuint t) { glActiveTexture(GL_TEXTURE0 + (GLenum)unit); glBindTexture(GL_TEXTURE_2D, t); };
     auto bindArr = [](int unit, GLuint t) { glActiveTexture(GL_TEXTURE0 + (GLenum)unit); glBindTexture(GL_TEXTURE_2D_ARRAY, t); };
@@ -2457,7 +2459,8 @@ void LandingSite::Render(const LandFrame& f) {
       // Trees move in the wind, so the near map follows them; a stone's shadow does not move.
       // (every other frame; at a high frame rate, twenty times a second: a crown leans over seconds)
       const double wallNow = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-      const bool sway = m.forestOn && c == 0 && (m.shadowFrame - K.frame) >= 2 && (!gLandFast.shadows || wallNow - K.wall >= 0.05);
+      // (not from kilometres up: no crown's shadow can be seen from there)
+      const bool sway = m.forestOn && c == 0 && cy - groundY < 3000.0 && (m.shadowFrame - K.frame) >= 2 && (!gLandFast.shadows || wallNow - K.wall >= 0.05);
       const bool fresh = !K.valid || sway || noKeep || m.shadowFrame <= 2 || K.sun[0] * Sx + K.sun[1] * Sy + K.sun[2] * Sz < 0.999998f
                       || kd[0] * kd[0] + kd[1] * kd[1] + kd[2] * kd[2] > 0.01f * radii[c] * radii[c];
       // a kept map is still looking down the sun it was drawn with
@@ -2562,7 +2565,10 @@ void LandingSite::Render(const LandFrame& f) {
   float proj[16];
   {
     // Reversed-Z, the same mapping as RenderedObject::perspective.
-    const float fl = 1.0f / std::tan(f.fovYRad * 0.5f), zn = 0.04f, zf = 6.0e5f;
+    // far enough for the horizon as the eye has it (reversed-Z in a float buffer: the far distance costs no precision)
+    const double upF = std::max(cy - (double)m.hMin, 2.0);
+    const float fl = 1.0f / std::tan(f.fovYRad * 0.5f), zn = 0.04f,
+                zf = std::max(6.0e5f, (float)(1.15 * std::sqrt(upF * (2.0 * in.radiusM + upF)) + 5.0e4));
     for (float& v : proj) v = 0.0f;
     proj[0] = fl / ((float)f.targetW / (float)std::max(f.targetH, 1));
     proj[5] = fl; proj[10] = zn / (zf - zn); proj[11] = -1.0f; proj[14] = (zf * zn) / (zf - zn);
@@ -2671,6 +2677,7 @@ void LandingSite::Render(const LandFrame& f) {
   t.f("uFast", gLandFast.ground ? 1.0f : 0.0f);
   t.f("uTorus", m.fol.on ? 1.0f : 0.0f);
   t.v3("uColIce", in.recipe.colIce); t.v3("uColLiquid", in.recipe.colLiquid);
+  t.f("uReliefFar", gLandFast.reliefFar);
   t.i("uFarSea", (in.picSea || (in.mtnFromMap && in.ocean)) ? 1 : (!in.mtnFromMap && in.planetTex && in.recipe.liquid) ? 2 : 0);
   t.f("uIce", in.ice);
   t.v3("uSkyHorizon", skyHor); t.v3("uSkyZenith", skyZen);
@@ -2707,18 +2714,29 @@ void LandingSite::Render(const LandFrame& f) {
       for (int B = 0; B < 64; ++B) {
         if (m.blkCount[w][B] <= 0) continue;
         const double bx = x0 + (B % 8) * bs - cx, bz = z0 + (B / 8) * bs - cz;
-        const double fx = std::max(std::fabs(bx), std::fabs(bx + bs)), fz = std::max(std::fabs(bz), std::fabs(bz + bs));
-        const double far = std::min(std::sqrt(fx * fx + fz * fz), in.radiusM * 0.98);
+        // where the vertex shader puts the block: drawn in toward the camera as the sphere curves away
+        double lx = 1e30, lz = 1e30, hx = -1e30, hz = -1e30, far = 0.0;
+        for (int q = 0; q < 4; ++q) {
+          const double px = bx + (q & 1) * bs, pz = bz + (q >> 1) * bs;
+          const double s = 1.0 / std::sqrt(1.0 + (px * px + pz * pz) / (in.radiusM * in.radiusM));
+          lx = std::min(lx, px * s); hx = std::max(hx, px * s); lz = std::min(lz, pz * s); hz = std::max(hz, pz * s);
+          far = std::max(far, std::sqrt(px * px + pz * pz) * s);
+        }
+        const double pad = 0.04 * (std::max(hx - lx, hz - lz));
+        far = std::min(far, in.radiusM * 0.999);
         const double drop = in.radiusM - std::sqrt(in.radiusM * in.radiusM - far * far);
-        const float lo[3] = { (float)bx, (float)(m.hMin - cy - drop - 0.4 * step - 2.0), (float)bz };
-        const float hi[3] = { (float)(bx + bs), (float)(m.hMax - cy + 20.0), (float)(bz + bs) };
+        const float lo[3] = { (float)(lx - pad), (float)(m.hMin - cy - drop - 0.4 * step - 2.0), (float)(lz - pad) };
+        const float hi[3] = { (float)(hx + pad), (float)(m.hMax - cy + 20.0), (float)(hz + pad) };
         if (!boxInView(lo, hi)) continue;
         cnt[nb] = m.blkCount[w][B]; off[nb] = (const void*)((size_t)m.blkFirst[w][B] * sizeof(unsigned)); ++nb;
       }
       if (nb > 0) glMultiDrawElements(GL_TRIANGLES, cnt, GL_UNSIGNED_INT, off, nb);
     }
     prevC[0] = c[0]; prevC[1] = c[1];
-    if (0.5 * kGridN * step > topHalf * 1.05) break;
+    // out to the horizon as the eye has it, and past it for what stands up over it
+    const double upM = std::max(cy - (double)m.hMin, 2.0);
+    const double horizon = 1.3 * std::sqrt(upM * (2.0 * in.radiusM + upM)) + 30000.0;
+    if (0.5 * kGridN * step > std::max(topHalf * 1.05, horizon)) break;
   }
   };
   if (!gLandFast.ground) drawGround();

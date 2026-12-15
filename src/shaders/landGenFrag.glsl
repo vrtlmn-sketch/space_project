@@ -64,6 +64,8 @@ uniform sampler2D uHgt;     // measured heights round the site, metres above the
 uniform int   uHgtOn;
 uniform float uHgtCell;     // metres a cell
 uniform vec2  uHgtO;        // the first cell's index
+uniform float uHgtCell2;    // the finer square's cell (the uHgt texture's second float), 0 = none
+uniform vec2  uHgtO2;
 uniform float uHgtLam;      // nothing wider than this is made up: the heights have it
 uniform float uPicRelief;   // metres the picture's own light and dark stand for as relief (airless pictured worlds), 0 = none
 uniform int   uPicSea;      // 1 = the picture says where the water is
@@ -310,6 +312,13 @@ void modeBuild() {
       h = bicubicP(uParentH, pp).r;
       puv = (pp + 0.5) / uN;
     } else h = bicubic(uParentH, puv).r;
+    // The level under the widest takes the finer measurement where the file has it.
+    if (uHgtOn == 1 && uHgtCell2 > 0.0 && abs(uSpacing - uHgtCell2) < 0.01 * uSpacing) {
+      vec2  hp = G / uHgtCell2 - uHgtO2 - 0.5;
+      vec2  he = min(hp, vec2(textureSize(uHgt, 0)) - 1.0 - hp);
+      float hk = smoothstep(2.0, 18.0, min(he.x, he.y));
+      if (hk > 0.0) h = mix(h, bicubicP(uHgt, hp).g, hk);
+    }
     hPar = h;
     // The parent's grid was too coarse to hold a crest: give back what it rounded off.
     if (uMtn.x > 0.5 && uSpacing > 3.9 && uHgtOn == 0) {       // (measured heights have no made-up ranges to give back)

@@ -4042,6 +4042,12 @@ bool Renderer::UpdateInputs() {
 
   // The menu (opening screen or pause) owns the keyboard: its arrow keys pick a
   // row, and must not also turn or move the camera behind it.
+  // With a menu, the search or a text field up, the keys below are not read
+  // at all: a key or button still down when it closes must not act here.
+  if (!exploreFlying() || io.WantTextInput || textEditorCaptured) {
+    goKeyArmed = goKeyPressed = goKeyShift = false;
+    travelClickArmed = backClickArmed = travelClickPressed = backClickPressed = false;
+  }
   if (!io.WantTextInput && !textEditorCaptured && !LaunchBusy() && !(exploring() && exploreMenuOpen)) {
     // ── Distance-adaptive move speed ──
     // step = factor · d^exponent (normalised so that factor 1.0 at d = 3
@@ -8119,6 +8125,8 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
     ImGui::SameLine(); ImGui::Checkbox("Water##lfwater", &gLandFast.water);
     ImGui::Checkbox("Cloud Light##lfcloudlight", &gLandFast.cloudLight);
     ImGui::SameLine(); ImGui::Checkbox("Following Ground##lffollow", &gLandFast.follow);
+    ImGui::SliderFloat("Relief From Orbit##lfrelief", &gLandFast.reliefFar, 1.0f, 12.0f, "%.1f x");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("How much steeper than true the ground's relief is lit when seen from far off. 1 = true slopes, which read as flat from orbit.");
     ImGui::TextDisabled("Quicker ways of drawing a world you are on or low over,\n"
                         "one tick box each. Untick one to see the picture and the\n"
                         "speed without it. Not saved.");
@@ -13290,7 +13298,7 @@ GLuint Renderer::RunAeMeter(GLuint srcHDR, int role) {
     // On the ground the bright thing fills the frame: it is the scene, not a highlight to hold down.
     // Under air more so: the pale band of haze along the horizon is always the brightest region.
     // It comes in with the ground view, in stops: switched on half way, the sky went from dark to bright in a moment.
-    float gv = landed ? 1.0f : std::clamp(landApproachFade, 0.0f, 1.0f);
+    float gv = landed ? 1.0f : std::clamp(landApproachFade > 0.0f ? landApproachNear : 0.0f, 0.0f, 1.0f);
     gv = gv * gv * (3.0f - 2.0f * gv);
     const float hiSpace = std::max(aeHiLimit, 1e-6f);
     const float hiLim   = hiSpace * std::pow(std::max(hiSpace, landHasAir ? 0.21f : 0.14f) / hiSpace, gv);

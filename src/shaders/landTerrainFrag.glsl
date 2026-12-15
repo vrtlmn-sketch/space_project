@@ -134,11 +134,20 @@ vec2 screenSlope(float h, vec2 xz) {
   return vec2(hx * ay.y - hy * ax.y, hy * ax.x - hx * ay.x) / det;
 }
 
+uniform float uReliefFar;
+
 void main() {
   initSeed();
   float dist = length(vRel);
   vec2  xz   = vSite;
   float fw   = max(length(dFdx(xz)), length(dFdy(xz)));
+  // Far off and seen at a low angle a pixel is long and thin on the ground.
+  // Read at its long side, everything out there is smeared across its short
+  // one; from 20 km off it is read at no more than six times its short side.
+  {
+    float fn = min(length(dFdx(xz)), length(dFdy(xz)));
+    fw = mix(fw, min(fw, 6.0 * fn), smoothstep(20000.0, 60000.0, dist));
+  }
   fw = clamp(fw, 1e-4, 1e5);
 
   int l; float fade, lod;
@@ -258,8 +267,13 @@ void main() {
     if (uFast > 0.5) dRelief = sr;
   }
   ds += reliefK * dRelief;
-  vec3  Nn = normalize(vec3(-(slope.x + ds.x), 1.0, -(slope.y + ds.y)));
-  vec3  Ng = normalize(vec3(-slope.x, 1.0, -slope.y));
+  // From far off relief is lit steeper than it is, as the globe's relief map
+  // is: true slopes at a kilometre a texel are a few percent and read as flat.
+  vec2  sl = slope * mix(1.0, uReliefFar, smoothstep(20000.0, 150000.0, dist));
+  sl *= inversesqrt(1.0 + dot(sl, sl) / 2.25);
+  sl = mix(slope, sl, smoothstep(20000.0, 30000.0, dist));
+  vec3  Nn = normalize(vec3(-(sl.x + ds.x), 1.0, -(sl.y + ds.y)));
+  vec3  Ng = normalize(vec3(-sl.x, 1.0, -sl.y));
 
   // ── Colour ──
   // hollows are read at the width of a gully, whatever level the rest comes from

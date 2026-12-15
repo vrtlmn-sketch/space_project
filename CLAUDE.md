@@ -4401,3 +4401,55 @@ looked at in the program.
 - `--normals` writes the relief maps 4096 wide (they were 2048).
 - Harness: `LAND_HOVER_FOV=<deg>` widens the hover view (the project's saved
   zoom is 8.4 degrees, 17 km across from 120 km up).
+
+## Ground from space-station height: an eighth level, and what it took to see it (2026-12-15)
+
+Asked for by the user: the ground should be built and shown from 100 to 400 km
+up, not from low down, with a wider and cheaper level, and nothing may change
+shape on the way down. Checked by three pictures of Kamchatka from 400 to
+430 km (straight down and tilted to the horizon). Not flown; Mars, the Moon
+and the rest not looked at.
+
+- **An eighth level** (`kMaxLevels` 8): 4 km a texel, 4194 km across, on a
+  world with 0.45 R at least 2097 km (the Earth, Venus). `uLC[8]`.
+- **Two height patches in one RG32F texture** (`HeightPatch`): R at the widest
+  level's cell, G four times finer (`hgtCell2`, `hgtO2`) where the file is that
+  fine. The level under the widest takes G in place of its parent's height
+  (landGenFrag, blended over 2 to 18 cells from the patch's edge), so the 1 km
+  level is the measurement and not the 4 km one drawn out.
+- **The fades** (landingMode.cpp): the ground starts to show at 11% of the
+  radius (`FadeHi`, 700 km on an Earth) and is all there by 7% (`FadeFull`,
+  446 km). `landApproachNear` is the OLD curve (8% to 0.3%) and still drives
+  what belongs to being low: the exposure's highlight limit, the dusk dimming,
+  `landAeDim`. `CoShare` keeps its old heights.
+- **The mesh runs to the horizon** (`1.3 sqrt(up (2R + up)) + 30 km`), and the
+  vertex shader puts site metres on the sphere (`dxz *= inversesqrt(1 +
+  |dxz|^2 / R^2)`: a site's plane is gnomonic).
+- **The ground pass's far distance was a fixed 600 km.** Looking straight down
+  from 430 km nothing is further than that; tilted, everything past 600 km of
+  view DEPTH was clipped, which showed as land ending in a straight line across
+  the screen with sea colour past it. It read as a wrong level or a culled
+  block and was neither: the heights printed from the CPU copy were right the
+  whole time. The far distance now follows the horizon (reversed-Z float: free).
+- **True relief reads as flat from orbit.** Slopes at a kilometre a texel are a
+  few percent; the globe's relief map is lit about 38 times steeper than the
+  Earth's true slopes at its own texel (8 times on Mars), so the true ground
+  looked flatter than the globe it replaced. Far ground is lit steeper than it
+  is: by `gLandFast.reliefFar` (4, Quality & Speed -> Ground View -> **Relief
+  From Orbit**, not saved) from 150 km off, true inside 20 km, soft-capped.
+  Shading only: heights, shadows and snow are the true ones.
+- From over 3 km up the near shadow map is not redrawn for swaying crowns
+  (6 ms a frame for something that cannot be seen).
+- **Measured** (`LAND_TIME=1`, 1280x720, 400 km over Kamchatka, tilted): 36 ms
+  a frame for the ground view before that last point: terrain 12, composite 9,
+  sky 6, rock shadow 6. Not cheap yet.
+- Harness: `LAND_HOVER_TILT=<deg>` lifts the hover view from straight down;
+  `LAND_DEBUG=<n>` reaches the terrain shader's debug views in a live run;
+  `LAND_FADE_DBG=1` prints the fade. **A hover run's log is only complete with
+  `stdbuf -oL`**: cut off by the timeout, it showed the fade stuck at 0.02 when
+  it had long reached 1, and an hour went on that.
+- Known: the far ground toward the horizon is the picture's colour under thick
+  haze and reads pale; a region's G frame is treated as flat, which is 0.2% off
+  at 400 km from the site and about 5% at 2000 km (the 4 km level's rim is that
+  far out of place against the picture); clouds from this height are the
+  volume clouds already (from 1590 km down) and were not changed.

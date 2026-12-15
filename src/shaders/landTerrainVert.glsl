@@ -53,7 +53,11 @@ void main() {
     vec2 q = abs(xz - uInner.xy);
     if (max(q.x, q.y) < uInner.z - uRingStep * 0.5) h -= uRingStep * 0.35 + 0.02;
   }
+  // The site's map is flat: a point that far along it is that far round the
+  // sphere, so it is drawn in toward the eye as the ground curves away. Next to
+  // the eye this is nothing (2 m at 50 km); at 2000 km it is a hundred.
   vec2 dxz = xz - uCamSite.xz;
+  dxz *= inversesqrt(1.0 + dot(dxz, dxz) / (uRadiusM * uRadiusM));
   vec3 rel = vec3(dxz.x, h - uCamSite.y - curveDrop(length(dxz)), dxz.y);
   vSite = xz; vRel = rel; vHeight = h;
   gl_Position = uProj * vec4(uView * rel, 1.0);

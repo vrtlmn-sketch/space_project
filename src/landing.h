@@ -7,7 +7,7 @@
 
 // Ways the ground view is drawn faster, each of which can be switched while
 // running (Quality & Speed -> Ground View) to see what it does.
-struct LandFast { bool ground{true}, trees{true}, shadows{true}, sky{true}, hidden{true}, water{true}, cloudLight{true}, follow{true}; };
+struct LandFast { bool ground{true}, trees{true}, shadows{true}, sky{true}, hidden{true}, water{true}, cloudLight{true}, follow{true}; float reliefFar{4.0f}; };
 extern LandFast gLandFast;
 
 // A landing site: the ground around one point on a planet, generated from the
@@ -39,15 +39,19 @@ struct LandInputs {
   // show it (an airless one). Ground, far ground and the CPU all go by it.
   unsigned readTex{0};
   float    picRelief{0.0f};       // how strongly that relief is raised, 0 = none
-  // Measured heights (a <picture>_height.r16 beside the planet's picture): a
-  // square of them round the site, hgtN cells a side on the region's lattice,
-  // metres above the planet's datum. With them the widest level IS these
+  // Measured heights (a <picture>_height.r16 beside the planet's picture): two
+  // squares of them round the site, hgtN cells a side on the region's lattice,
+  // metres above the planet's datum, two floats a cell: the first at the widest
+  // level's texel, the second four times finer for the level under it (where
+  // the file is that fine; hgtCell2 = 0 where it is not). With them the widest level IS these
   // heights: sea where they are under 0 (a world with air), craters and
   // ranges where the planet has them.
   std::shared_ptr<const std::vector<float>> hgt;
   int      hgtN{0};
   double   hgtCell{1.0};
   double   hgtO[2]{0, 0};         // the first cell's index on the lattice
+  double   hgtCell2{0.0};
+  double   hgtO2[2]{0, 0};
   float    hgtLam{0.0f};          // nothing wider than this (metres) is made up: the heights have it
   vec3     planetColor{0.5f, 0.45f, 0.4f};
   uint32_t seed{1};
