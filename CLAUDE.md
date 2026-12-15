@@ -4495,3 +4495,56 @@ water at that height the lakes stood in rows. The unwrapped branch of `band()`
 first, as `ridgeNet` does. Compiled, not looked at. It changes the large shapes
 of every world without a height file. The wrapped branch (finer levels) is as
 it was: if rows show at a smaller scale, it wants the same.
+
+## Clouds from high up: the globe's cloud is COVER, and the cells are which part of it (2026-12-15)
+
+The user: clouds look fine from space, turn into hard blobby cells with dark
+holes as the ground comes in (592 km), stay bad until close to the ground; and
+from 150 km they are flat white sheets where a photograph from orbit shows
+heaps, towers and shading. Three check shots (300 km over the Coral Sea).
+
+- **Cause of the sheets.** `cloudRise` was `0.45 x cloud + 0.80 x tower -
+  0.5 x gap`: wherever the globe had cloud, all of it was cloud, a slab with
+  the globe's outline, and the cells only added towers in its thickest part.
+  A debug view by height showed it: one low sheet, a few high patches.
+- **Now** (landCompositeFrag `cloudForm(wm, near)`; the user's second look:
+  the globe at 1410 km is a soft translucent white and the first version at
+  351 km was hard opaque cells 64 km wide that replaced its shapes). The
+  globe draws its cloud with opacity = `cloudField`. So here it is first a
+  thin SHEET whose column is exactly that opaque seen from above (`thin`),
+  with the globe's shape and soft edge. Out of the sheet stand heaps where
+  the cells are under the globe's value (`p = cover - cells`, height as p
+  squared), dense and with billows only by as much as they stand above the
+  sheet (`heap`). From over 15% of the radius up there is only the sheet; by
+  8% the heaps are all there. By the EYE'S height.
+- **Third look, the user: "if it's big in space why can't it be big on the
+  ground? Why can't the shape stay?"** The cells are out of the shape
+  altogether (`cloudForm` no longer reads them; the map's G is unused). A
+  cloud's outline, and where it is thin and deep, is the globe's value alone:
+  the sheet, and in its middle (`body`, value 0.30 to 0.75) a deep dense
+  cloud whose top is the value squared. Billows add heads to the deep part's
+  top only. The points below about heaps and cells describe the build
+  before this one.
+- **Fourth look: still "so much smaller" low down.** Two causes left after
+  the cells went. Billows were +-0.43 of the layer whatever the cloud's
+  depth, as tall as the cloud, so they cut it into lumps of the stored
+  noise's size (16 km): now 0.7 x the cloud's own depth (`gGrow`). And only
+  the middle (value over 0.30) was dense, so the cloud read as its small
+  white core in a faint haze: dense from 0.04 to 0.40 now, nearly to its edge.
+- The cells are 20 km down to 2 km on an Earth (`dk * 320`; they were 64 km
+  down), so they are texture inside the globe's shapes.
+- **Billows must not cut the sheet** (`gSheet`): it is thin, and they cut it
+  into dark rings round every heap and into squares the size of the stored
+  noise block (16 km). Seen in a check shot.
+- **Shading from above** (`occ` in `cloudLayer`): from over the layer, sky
+  light on a cloud face goes down with the cloud between it and the sun, to
+  0.3. Without it shaded sides were filled back to white. From under the
+  layer nothing changes.
+- **Clouds shade far ground and sea** (`cloudShadow`, in `main`): one look at
+  the map where the sun's line crosses the low part of the layer, from 3 km
+  off, all of it by 30 km, down to 0.36. Near ground is as it was.
+- The stored sun block (pass 6) is made with the heaps in (`near` = 1).
+- Known: from the ground, where the globe shows thin cloud there is now a
+  thin white sheet overhead with heaps in it, where there were separate
+  massifs. Not looked at from there. Heaps cast shadows on the sheet, which
+  is translucent, so the sea shows darker beside them. Not timed.

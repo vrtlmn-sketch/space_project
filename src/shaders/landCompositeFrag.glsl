@@ -263,10 +263,31 @@ float gCloudLod = 0.0;    // which size of the stored noise the step of the marc
 // of separate clouds; out of it stand the massifs where the air really goes
 // up, tens of kilometres across with steep sides, and only toward the thin
 // edge does sinking air open gaps.
-float cloudRise(vec2 wm) {
-  float tower = smoothstep(0.66, 0.84, wm.y) * smoothstep(0.35, 0.80, wm.x);
-  float gap   = smoothstep(0.30, 0.10, wm.y) * (1.0 - wm.x);
-  return 0.45 * wm.x + 0.80 * tower - 0.5 * gap;
+// What the globe shows as cloud over a place is a soft white of some opacity.
+// Here that is, first, a thin sheet of cloud exactly that opaque seen from
+// above: the same shape and softness as the globe's. Out of the sheet, heaps
+// stand where the cells (spread evenly over 0..1, and much smaller than the
+// globe's shapes) are under the globe's value, taller the further under: few
+// and low in thin cloud, crowded and tall in thick. From high up (near = 0)
+// there is only the sheet; the heaps come up out of it on the way down. So
+// the globe's cloud and the clouds flown through are one thing, with detail
+// added.
+// x = how the air rises, y = how thin the cloud is drawn, z = how much of it is heap.
+float gSigma = 1.0, gSheet = 0.0;    // how thin the last cloud asked about is drawn, and how high its sheet rises
+float cloudNearK(float dist) { return 1.0 - smoothstep(0.08 * uRadiusM, 0.15 * uRadiusM, gEye); }
+vec3 cloudForm(vec2 wm, float near) {
+  // The globe's cloud alone gives the shape: a cloud that is one cloud from
+  // space is one cloud from the ground. Thin at its edge, where the globe
+  // shows it thin, and deep in its middle. No cells break it up.
+  float x  = clamp(wm.x, 0.0, 1.0);
+  float rv = 0.08 + 0.07 * smoothstep(0.0, 0.12, x) + 0.22 * x * x;      // the sheet: all there is from high up
+  float body = near * smoothstep(0.04, 0.40, x);                           // how far the middle has grown into a deep, dense cloud
+  float rise = x <= 0.001 ? 0.0 : rv + body * 0.60 * x * x;
+  gSheet = rv;
+  float D  = clamp((rise - 0.08) / 1.12, 0.02, 0.96) * (uCloudAlt.y - uCloudAlt.x);
+  float thin = clamp(-log(1.0 - 0.97 * x) / (0.010 * D), 0.0, 1.0);
+  // billows only on the deep part: they add heads to its top, they do not cut the cloud up
+  return vec3(rise, mix(thin, 1.0, body), body);
 }
 // How hard it must rise to reach a height: more the higher, but what gets to
 // the top of the weather spreads out there (a storm's anvil).
@@ -284,7 +305,7 @@ float cloudReach(vec3 rel, float alt) {
   vec3 wm = globeWeather(normalize(vec3(rel.x, uRadiusM + gEye + rel.y, rel.z)));
   if (wm.z <= 0.0) return -1.0;
   float anvil;
-  return cloudRise(wm.xy) - cloudNeed(hgt, anvil) + billowMax() * smoothstep(0.0, 0.15, wm.x);
+  return cloudForm(wm.xy, cloudNearK(0.0)).x - cloudNeed(hgt, anvil) + billowMax() * smoothstep(0.0, 0.15, wm.x);
 }
 // Clouds linked to the globe. Rising air turns to cloud at one height: the
 // flat base. The harder it rises the higher the cloud grows. What reaches the
@@ -293,13 +314,18 @@ float cloudGlobe(vec3 rel, float alt, float hgt, int oct, float fine) {
   vec3 dF = normalize(vec3(rel.x, uRadiusM + gEye + rel.y, rel.z));
   vec3 wm = globeWeather(dF);
   if (wm.z <= 0.0) return 0.0;
-  float rise = cloudRise(wm.xy);
-  gRise = rise; gGrow = smoothstep(0.0, 0.15, wm.x); gMapZ = wm.z;
+  vec3  cf = cloudForm(wm.xy, cloudNearK(0.0));
+  float rise = cf.x;
+  gSigma = cf.y;
+  gRise = rise; // Billows roughen the top by a share of the cloud's own depth. At their full
+  // size they were as tall as the cloud and cut one big cloud into many of
+  // their own size (16 km).
+  gGrow = clamp(0.7 * (rise - 0.08), 0.0, 1.0); gMapZ = wm.z;
   gColTop = rise > 0.96 ? 0.96 : clamp((rise - 0.08) / 1.12, 0.0, 1.0);
   float anvil;
   float need = cloudNeed(hgt, anvil);
   // billows shape a cloud that is there; they make none where the globe is clear
-  float grow = smoothstep(0.0, 0.15, wm.x) * (1.0 - 0.6 * anvil);
+  float grow = gGrow * (1.0 - 0.6 * anvil);
   float m = rise - need;
   if (m + billowMax() * grow <= 0.0) return 0.0;
   vec3  pd = uToDeck * dF;
@@ -311,7 +337,8 @@ float cloudGlobe(vec3 rel, float alt, float hgt, int oct, float fine) {
     vec4 n1 = textureLod(uNoise3, q + vec3(0.0, uTime / 3600.0, 0.0), gCloudLod);        // they also slowly change shape
     float n2 = textureLod(uNoise3, q.zxy * 0.3137 + vec3(0.37, 0.11, 0.73), max(gCloudLod - 1.67, 0.0)).r;
     float B = 0.5 * n2 + 0.35 * n1.r + 0.15 * dot(n1.gba, vec3(0.625, 0.25, 0.125));
-    d = m + 0.8 * (B - billowMean()) * grow;
+    // (billows shape the heaps; the sheet they stand in is never cut by them)
+    d = max(m + 0.8 * (B - billowMean()) * grow, min(m, gSheet - need));
     if (d <= 0.0) return 0.0;
     if (oct > 3 && fine > 0.01 && d < 0.32) {
       // The thin outer part of a cloud is eaten at, its body left alone: into
@@ -327,7 +354,7 @@ float cloudGlobe(vec3 rel, float alt, float hgt, int oct, float fine) {
     d = m;
     if (d <= 0.0) return 0.0;
   }
-  return clamp(d / max(uCloud.w * 0.55, 0.03), 0.0, 1.0) * smoothstep(0.0, 0.025, hgt) * (1.0 - smoothstep(0.95, 1.0, hgt)) * wm.z;
+  return clamp(d / max(uCloud.w * 0.55, 0.03), 0.0, 1.0) * smoothstep(0.0, 0.025, hgt) * (1.0 - smoothstep(0.95, 1.0, hgt)) * wm.z * gSigma;
 }
 // The cloud a short way from the last point asked about, at another height:
 // the same place on the map, so only the billows are read again.
@@ -340,10 +367,10 @@ float cloudNear(float hgt, vec3 q) {
     if (d + billowMax() * grow <= 0.0) return 0.0;
     vec4 n1 = textureLod(uNoise3, q + vec3(0.0, uTime / 3600.0, 0.0), gCloudLod);
     float n2 = textureLod(uNoise3, q.zxy * 0.3137 + vec3(0.37, 0.11, 0.73), max(gCloudLod - 1.67, 0.0)).r;
-    d += 0.8 * (0.5 * n2 + 0.35 * n1.r + 0.15 * dot(n1.gba, vec3(0.625, 0.25, 0.125)) - billowMean()) * grow;
+    d = max(d + 0.8 * (0.5 * n2 + 0.35 * n1.r + 0.15 * dot(n1.gba, vec3(0.625, 0.25, 0.125)) - billowMean()) * grow, min(d, gSheet - cloudNeed(hgt, anvil)));
   }
   if (d <= 0.0) return 0.0;
-  return clamp(d / max(uCloud.w * 0.55, 0.03), 0.0, 1.0) * smoothstep(0.0, 0.025, hgt) * (1.0 - smoothstep(0.95, 1.0, hgt)) * gMapZ;
+  return clamp(d / max(uCloud.w * 0.55, 0.03), 0.0, 1.0) * smoothstep(0.0, 0.025, hgt) * (1.0 - smoothstep(0.95, 1.0, hgt)) * gMapZ * gSigma;
 }
 float cloudDensity(vec3 rel, float alt, int oct, float fine) {
   float hgt = (alt - uCloudAlt.x) / (uCloudAlt.y - uCloudAlt.x);
@@ -510,7 +537,8 @@ void cloudLayer(float a0, vec3 rd, float dither, int NC, float tMax, out vec3 ad
         vec2 e = abs((gw(uCamXZ + rel.xz) + drift - uWeatherMap.xy) * uWeatherMap.z);
         dn *= 1.0 - smoothstep(0.40, 0.49, max(e.x, e.y));
       }
-      if (dn <= 0.001) continue;
+      if (dn <= 0.00002) continue;
+      float sig = gSigma;
       float ld = 0.0;
       // how high the sun stands over this cloud: from high up, not what it is at the eye
       float msL = mix(uSunDir.y, (uSunDir.y * (uRadiusM + a0) + t * sd) / (uRadiusM + al), gHi);
@@ -521,7 +549,7 @@ void cloudLayer(float a0, vec3 rd, float dither, int NC, float tMax, out vec3 ad
         // the billows, at the place on the map this step already read.
         float tt = thick * 0.06;
         ld = (cloudNear((al + msL * tt - uCloudAlt.x) / thick, gQ + uSunDeck * (tt / 16000.0)) * 0.14
-            + textureLod(uCloudSun, vec3(mapUV, (al - uCloudAlt.x) / thick), 0.0).r) * thick;
+            + textureLod(uCloudSun, vec3(mapUV, (al - uCloudAlt.x) / thick), 0.0).r * sig) * thick;
       } else
       for (int k = 0; k < 4; ++k) {
         float tt = thick * kLo[k];
@@ -542,7 +570,12 @@ void cloudLayer(float a0, vec3 rd, float dither, int NC, float tMax, out vec3 ad
       // lets it; the lit ground from below, as far up as the cloud under it does.
       float skyOpen = globe ? exp(-max(colTop - hgt, 0.0) * thick / 900.0) : 0.5 + 0.5 * hgt;
       float gndOpen = globe ? exp(-hgt * thick / 900.0) : 1.0 - hgt;
-      vec3  L = sunHere * e + mix(uSkyAmb, uSkyAmbDay * smoothstep(-0.12, 0.6, msL), gHi) * (globe ? 0.22 + 0.78 * skyOpen : skyOpen)
+      // Seen from over the clouds: a face the sun does not reach is down among
+      // other cloud, and the sky's light does not reach all of it either. That
+      // is what shows towers and heaps as solid from above. (From under the
+      // layer the bases are lit as they were.)
+      float occ = mix(1.0, 0.30 + 0.70 * exp(-0.35 * tau), smoothstep(uCloudAlt.x, uCloudAlt.x + 0.5 * thick, a0));
+      vec3  L = sunHere * e + occ * mix(uSkyAmb, uSkyAmbDay * smoothstep(-0.12, 0.6, msL), gHi) * (globe ? 0.22 + 0.78 * skyOpen : skyOpen)
               + sunHere * max(msL, 0.0) * 0.06 * gndOpen;
       float a = 1.0 - exp(-dn * kExt * dt);
       C += Tc * a * L * white;
@@ -569,6 +602,21 @@ void cloudLayer(float a0, vec3 rd, float dither, int NC, float tMax, out vec3 ad
     add = C * trf + (1.0 - Tc) * ins;
     cover = 1.0 - Tc;
   } else Tc = 1.0;
+}
+// How much of the sun reaches ground a way off, under the clouds between it
+// and the sun: the cloud's column where the sun's line crosses the low part of
+// the layer, without billows.
+float cloudShadow(vec3 rel) {
+  if (uWeatherMap.w < 1.5 || uSunDir.y < 0.03) return 1.0;
+  float thick = uCloudAlt.y - uCloudAlt.x;
+  float galt  = length(vec3(rel.x, uRadiusM + gEye + rel.y, rel.z)) - uRadiusM;
+  vec3  Q  = rel + uSunDir * ((uCloudAlt.x + 0.10 * thick - galt) / max(uSunDir.y, 0.12));
+  vec3  wm = globeWeather(normalize(vec3(Q.x, uRadiusM + gEye + Q.y, Q.z)));
+  if (wm.z <= 0.0) return 1.0;
+  vec3  cf = cloudForm(wm.xy, cloudNearK(0.0));
+  if (cf.x <= 0.08) return 1.0;
+  float tau = clamp((cf.x - 0.08) / 1.12, 0.0, 0.96) * thick * 0.0035 * cf.y * wm.z;
+  return exp(-tau);
 }
 void addClouds(float a0, vec3 rd, float dither, int NC, inout vec3 rgb, inout float alpha) {
   vec3 add; float cover, Tc;
@@ -826,9 +874,9 @@ void main() {
       // The cells ride with the deck: laid out where the deck was when it had not drifted.
       float ca = cos(uGlobeCloud1.w), sa = sin(uGlobeCloud1.w);
       vec3  dk = vec3(d.x * ca - d.z * sa, d.y, d.x * sa + d.z * ca);
-      // four sizes, from a hundredth of the radius down: evened out so that a
+      // four sizes, from 20 km down on an Earth: evened out so that a
       // place the globe shows half covered is half covered here
-      float cells = smoothstep(0.22, 0.72, cfbm(dk * 100.0 + vec3(3.7, 1.1, 8.3), 4));
+      float cells = smoothstep(0.22, 0.72, cfbm(dk * 320.0 + vec3(3.7, 1.1, 8.3), 4));
       FragColor = vec4(cd, cells, 0.0, 1.0);
     } else FragColor = vec4(weatherAt(wp), 0.0, 1.0);
     return;
@@ -849,8 +897,9 @@ void main() {
       float e = max(abs(uv.x), abs(uv.y));
       if (e >= 0.49) continue;
       float anvil;
-      float d = cloudRise(texture(uWeather, uv + 0.5).rg) - cloudNeed(h, anvil);
-      s += clamp(d / max(uCloud.w * 0.55, 0.03), 0.0, 1.0) * smoothstep(0.0, 0.025, h) * (1.0 - smoothstep(0.95, 1.0, h))
+      vec3  cf = cloudForm(texture(uWeather, uv + 0.5).rg, 1.0);
+      float d = cf.x - cloudNeed(h, anvil);
+      s += cf.y * clamp(d / max(uCloud.w * 0.55, 0.03), 0.0, 1.0) * smoothstep(0.0, 0.025, h) * (1.0 - smoothstep(0.95, 1.0, h))
          * (1.0 - smoothstep(0.42, 0.49, e)) * (k == 0 ? 0.18 : 0.30);
     }
     FragColor = vec4(s, 0.0, 0.0, 1.0);
@@ -940,6 +989,9 @@ void main() {
   }
   vec3 col = g.rgb;
   if (water) col = shadeWater(a0, rd, gd, g.rgb, dither);
+  // Clouds shade ground and sea seen from a way off (near ground is lit by the site's own light).
+  if (air && uCloud.x > 0.001 && gd > 3000.0)
+    col *= mix(1.0, mix(0.36, 1.0, cloudShadow(rd * gd)), smoothstep(3000.0, 30000.0, gd));
   if (air && !(water && uDebug > 3.5)) {
     vec3 tr;
     gAirHit = true;
