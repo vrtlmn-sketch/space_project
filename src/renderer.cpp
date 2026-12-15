@@ -8126,6 +8126,7 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
     ImGui::Checkbox("Cloud Light##lfcloudlight", &gLandFast.cloudLight);
     ImGui::SameLine(); ImGui::Checkbox("Following Ground##lffollow", &gLandFast.follow);
     ImGui::SliderFloat("Relief From Orbit##lfrelief", &gLandFast.reliefFar, 1.0f, 12.0f, "%.1f x");
+    ImGui::SliderFloat("Ground Size##lfgsize", &gLandFast.groundSize, 0.5f, 1.0f, "%.2f");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("How much steeper than true the ground's relief is lit when seen from far off. 1 = true slopes, which read as flat from orbit.");
     ImGui::TextDisabled("Quicker ways of drawing a world you are on or low over,\n"
                         "one tick box each. Untick one to see the picture and the\n"

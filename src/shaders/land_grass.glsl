@@ -95,5 +95,10 @@ float grassCover(vec2 xz, vec3 pc, float steep, float wet, float fw) {
 }
 // 0 = lush, 1 = dry and yellow.
 float grassDry(vec2 xz) {
-  return clamp(1.0 - uPlants.z * 0.75 + 1.1 * (ggNoise(gxz(xz) * 0.017 + 12.0) - 0.5) + 0.5 * (ggNoise(xz * 0.23 + 2.0) - 0.5), 0.0, 1.0);
+  // Several sizes, pushed about by a wider noise: one size alone gave dry
+  // patches all as large as each other and evenly spaced.
+  vec2  g = gxz(xz);
+  g += 70.0 * (vec2(ggNoise(g * 0.0052 + 4.0), ggNoise(g * 0.0052 + 17.0)) - 0.5);
+  float n = 0.45 * ggNoise(g * 0.0023 + 31.0) + 0.30 * ggNoise(g * 0.0068 + 21.0) + 0.25 * ggNoise(g * 0.017 + 12.0);
+  return clamp(1.0 - uPlants.z * 0.75 + 1.7 * (n - 0.5) + 0.5 * (ggNoise(xz * 0.23 + 2.0) - 0.5), 0.0, 1.0);
 }

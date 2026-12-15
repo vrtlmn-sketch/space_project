@@ -28,6 +28,7 @@ uniform float uCloudSunOn;
 uniform vec3  uSunMap;          // the sun's direction in the weather map's frame
 uniform vec3  uSunDeck;         // and in the space the clouds' shapes are laid out in
 uniform sampler3D uAirIns, uAirTr;   // the air between the eye and ground, by place in the view and distance: its light, and what it lets through
+uniform float uGScale;          // 1 = the ground's buffer is smaller than the view: it is enlarged here
 uniform float uAirLut, uAirMax, uAirMin, uAirW;   // looked up there (1) or marched for each pixel; the furthest distance kept; pass 7: the distance being filled, as its cube root's share
 uniform float uVolH;            // pass 6: the height being filled, as a share of the layer
 uniform float uNoiseOn;         // 1 once it is filled
@@ -882,8 +883,7 @@ void main() {
       vec3  dk = vec3(d.x * ca - d.z * sa, d.y, d.x * sa + d.z * ca);
       // four sizes, from 20 km down on an Earth: evened out so that a
       // place the globe shows half covered is half covered here
-      float cells = smoothstep(0.22, 0.72, cfbm(dk * 320.0 + vec3(3.7, 1.1, 8.3), 4));
-      FragColor = vec4(cd, cells, 0.0, 1.0);
+      FragColor = vec4(cd, 0.0, 0.0, 1.0);     // (the cells that used to go in g are not read any more)
     } else FragColor = vec4(weatherAt(wp), 0.0, 1.0);
     return;
   }
@@ -925,6 +925,29 @@ void main() {
   vec2  uv    = part ? fc / uKeepSize : vUV;
   vec4  g     = texture(uColor, uv);
   float gd    = texture(uDistTex, uv).r;
+  // The ground's buffer enlarged: each pixel is blended from the four texels
+  // round it, but only from those of one kind (ground, or water), never with
+  // the sky's empty texels; how much of it is ground at all softens the outline.
+  float edge = 1.0;
+  if (uGScale > 0.5 && (uPass == 0 || uPass == 2)) {
+    vec2 sz = vec2(textureSize(uColor, 0));
+    vec2 st = uv * sz - 0.5, fl = floor(st), fr = st - fl, gc = (fl + 1.0) / sz;
+    vec4 A  = textureGather(uColor, gc, 3);
+    vec4 w  = vec4((1.0 - fr.x) * fr.y, fr.x * fr.y, fr.x * (1.0 - fr.y), (1.0 - fr.x) * (1.0 - fr.y));
+    vec4 isL = step(0.5, A), wl = w * isL;
+    float cov = dot(wl, vec4(1.0));
+    if (cov < 0.25) { g.a = 0.0; gd = 1e9; }
+    else {
+      float best = max(max(wl.x, wl.y), max(wl.z, wl.w));
+      float cls  = wl.x == best ? A.x : wl.y == best ? A.y : wl.z == best ? A.z : A.w;
+      vec4  isW  = step(1.5, A);
+      vec4  ws   = wl * (cls > 1.5 ? isW : 1.0 - isW);
+      ws /= max(dot(ws, vec4(1.0)), 1e-6);
+      g = vec4(dot(textureGather(uColor, gc, 0), ws), dot(textureGather(uColor, gc, 1), ws), dot(textureGather(uColor, gc, 2), ws), cls);
+      gd = dot(textureGather(uDistTex, gc, 0), ws);
+      edge = clamp((cov - 0.25) * 2.0, 0.0, 1.0);
+    }
+  }
   bool  land  = g.a > 0.5;
   bool  water = g.a > 1.5;
   bool  air   = uHasAir > 0.5;
@@ -1012,9 +1035,19 @@ void main() {
   if (air && !(water && uDebug > 3.5)) {
     vec3 tr, ins;
     if (uAirLut > 0.5) {
-      vec3 q = vec3(uv, (pow(clamp((gd - uAirMin) / (uAirMax - uAirMin), 0.0, 1.0), 1.0 / 3.0) * 63.0 + 0.5) / 64.0);
-      ins = texture(uAirIns, q).rgb;
-      tr  = texture(uAirTr, q).rgb;
+      // A smooth curve through the four kept distances round this one. Straight
+      // lines between two left a kink at each, seen as rings round the point
+      // under the camera.
+      float zf = pow(clamp((gd - uAirMin) / (uAirMax - uAirMin), 0.0, 1.0), 1.0 / 3.0) * 63.0;
+      float k = floor(zf), x = zf - k, x2 = x * x, x3 = x2 * x;
+      vec4  cw = 0.5 * vec4(-x3 + 2.0 * x2 - x, 3.0 * x3 - 5.0 * x2 + 2.0, -3.0 * x3 + 4.0 * x2 + x, x3 - x2);
+      ins = vec3(0.0); tr = vec3(0.0);
+      for (int i = 0; i < 4; ++i) {
+        vec3 q = vec3(uv, (clamp(k + float(i) - 1.0, 0.0, 63.0) + 0.5) / 64.0);
+        ins += cw[i] * texture(uAirIns, q).rgb;
+        tr  += cw[i] * texture(uAirTr, q).rgb;
+      }
+      ins = max(ins, vec3(0.0)); tr = clamp(tr, 0.0, 1.0);
     } else {
       gAirHit = true;
       ins = airMarch(a0, rd, gd, dither, 20, tr);
@@ -1028,4 +1061,8 @@ void main() {
   }
   FragColor = vec4(col * uDim, 1.0) * uGFade;
   if (uPass == 2 && uGFade < 1.0) FragColor += (1.0 - uGFade) * uFade * texture(uSkyTex, vUV);
+  if (edge < 1.0) {
+    if (uPass == 2) FragColor = mix(texture(uSkyTex, vUV) * uFade, FragColor, edge);
+    else if (!air) FragColor *= edge;
+  }
 }

@@ -4584,3 +4584,67 @@ frame for the ground view; standing in the Alps at night, 38 ms (terrain
 - **What is left, by size**: the terrain shader near the ground (20 ms at
   720p), grass, trees, the half-size sky. Not looked at: the air lookup by
   day from the ground (the ground check shot was at night).
+
+## The ground's buffer is smaller than the view (Ground Size, 2026-12-15)
+
+Ground, stones, trees and grass are drawn into their own buffer at
+`gLandFast.groundSize` of the view (0.75; Quality & Speed -> Ground View ->
+**Ground Size**, not saved) in the main view's own frames (`f.live`); a
+capture draws them at full size. Sky, clouds, air and the final pass are as
+they were. `Impl::target(w, h, gw, gh)`: only the three ground textures take
+the smaller size.
+
+- The composite enlarges it by hand (`uGScale`): the four texels round a
+  pixel, blended only among those of one kind (ground or water, the kind of
+  the heaviest), never with the sky's empty texels, whose colour is black and
+  whose distance is 1e9. Five `textureGather`s.
+- How much of the four is ground (`edge`) blends the result with the sky
+  picture, so the outline is soft and not stepped at the buffer's texel.
+- One check shot from 9.4 km by day (the air lookup with it): no rings, the
+  outline clean. 21 ms a frame there. On foot it was not timed again.
+- **The air lookup reads four distances on a smooth curve** (Catmull-Rom
+  along the distance, eight texture reads): with straight lines between two,
+  the user still saw rings at 64 distances. The eye sees the kink, not the
+  error, so more distances could not remove them.
+- **Dry grass patches were one layer of noise** (`grassDry`, 60 m cells): all
+  one size and evenly spaced, seen by the user from 13 km. Three sizes pushed
+  about by a wider noise now. This moves where grass is dry on every world.
+
+## Entering the atmosphere: what the first ground waited for (2026-12-15)
+
+The user: the worst lag is the first entry, when terrain starts generating.
+`PERF=1 PERF_HITCH=20` on a hover at 500 km (which begins a site as a descent
+does) with `PerfCpu` rows on every one-off step of the ground view
+(`job: land: ...`, kept). Found, on the frame the first site is prepared:
+**planet reading 1190 ms and height patch 360 ms, both on the main thread**,
+then five frames of 150 to 355 ms in the ground view's first draws.
+
+- **The planet's reading and the height patch are worked out on another
+  thread** (`PlanetRead::job`, `Kept::job`, `std::async`; landingMode.cpp).
+  `gPrepNoWait` (set round the two `PrepareLanding` calls of free flight:
+  the first site and `LandFollow`) makes them begin the work, set
+  `gPrepPending` and have `PrepareLanding` return false: the caller asks
+  again in a moment and nothing counts as failed. Every other caller waits as
+  before. Reading back the picture and uploading the result stay on the main
+  thread (35 to 50 ms). The patch is also read again every 64 cells of travel
+  (64 km on an Earth), which was a 360 ms stop each time.
+- **The stored cloud noise is filled when the ground view is warmed up**
+  (`Impl::noiseFill`, all 96 slices in `Prewarm`, on entering exploration),
+  not eight slices a frame under the first clouds.
+- **The weather map is 768 wide (was 2048) and the sun block 256 (was 512)**:
+  the size was for the cells, which are no longer read (the map's G is 0 and
+  the cells' noise is not worked out). The globe's cloud has nothing finer
+  than tens of kilometres. These are redrawn while flying, so it is a
+  repeated cost and not only the first one.
+- With the view still, a build takes 24 ms of a frame (was 100: ten frames a
+  second while hovering over ground being made).
+- After: the prepare frame 45 ms; the first frames with the site 240, 105,
+  79, 137 ms (were 355, 205, 150, 242). **Still there**: build steps of 25 to
+  70 ms (one unit of a build can be longer than its budget), a 57 ms rock
+  scatter and a 30 ms ground shadow on a site's first frame, and whatever
+  the rest of those first frames is (not split up yet).
+- A change to landCompositeFrag costs one 8 s compile on the next approach
+  (Mesa's cache), which shows in a hitch log as a single huge frame.
+- Also here: the wide tree shadow map's shadows fade out in a round edge
+  (`rockShadow`), where its square edge showed from above as a dark square
+  of forest.

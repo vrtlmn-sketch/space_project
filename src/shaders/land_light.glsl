@@ -30,7 +30,10 @@ float rockShadow(vec3 rel, vec3 n) {
   float a = cascade(uShadowNear, uShadowMatNear, rel, n, 0.03);
   if (a >= 0.0) return a;
   float b = cascade(uShadowFar, uShadowMatFar, rel, n, 0.3);
-  return (b >= 0.0) ? b : 1.0;
+  if (b < 0.0) return 1.0;
+  // The wide map is a square laid along the sun: its shadows go out in a
+  // round fade well inside it, or its edge shows from above as a dark square.
+  return mix(b, 1.0, smoothstep(0.55, 0.95, length((uShadowMatFar * vec4(rel, 1.0)).xy)));
 }
 
 // How much of the sky the rocks around a point of ground hide: 1 = open.

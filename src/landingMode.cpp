@@ -10,6 +10,8 @@
 #include <iostream>
 #include <cstdio>
 #include <map>
+#include <future>
+#include <memory>
 #include <string>
 #ifndef _WIN32
 #include <fcntl.h>
@@ -53,6 +55,7 @@ struct TexRead {
   float seaShare{-1.0f};
 };
 TexRead& ReadTex(GLuint tex, int maxW, uint64_t stamp) {
+  PerfCpu perfJob("job: land: read picture");
   static TexRead slots[4];
   static int next = 0;
   glBindTexture(GL_TEXTURE_2D, tex);
@@ -121,6 +124,7 @@ struct HeightFile {
   }
 };
 const HeightFile* HeightsBeside(const std::string& picture) {
+  PerfCpu perfJob("job: land: open heights");
   static std::map<std::string, HeightFile> files;
   if (picture.empty()) return nullptr;
   auto it = files.find(picture);
@@ -174,7 +178,36 @@ struct PlanetRead {
   int w{0}, h{0};
   std::vector<unsigned char> px;
   float seaShare{0.0f};
+  std::shared_ptr<std::future<void>> job;      // the reading is worked out off the main thread
+  bool ready{false};
 };
+// A landing can be prepared without waiting: work that is not done yet is
+// begun on another thread, and the caller is told to ask again.
+static bool gPrepNoWait = false, gPrepPending = false;
+static bool JobDone(const std::shared_ptr<std::future<void>>& j) {
+  return !j || j->wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+}
+static bool ReadingFinish(PlanetRead& t) {
+  if (t.ready) return true;
+  if (!t.job) return true;
+  if (gPrepNoWait && !JobDone(t.job)) { gPrepPending = true; return false; }
+  t.job->get();
+  GLint was = 0;
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &was);
+  glGenTextures(1, &t.tex);
+  glBindTexture(GL_TEXTURE_2D, t.tex);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, t.w, t.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, t.px.data());
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+  glGenerateMipmap(GL_TEXTURE_2D);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glBindTexture(GL_TEXTURE_2D, (GLuint)was);
+  t.ready = true;
+  return true;
+}
 static void BoxBlur(std::vector<float>& a, int w, int h, int r) {
   std::vector<float> t(a.size());
   for (int y = 0; y < h; ++y) {                       // along a parallel: it wraps
@@ -196,6 +229,7 @@ static void BoxBlur(std::vector<float>& a, int w, int h, int r) {
   }
 }
 PlanetRead* PlanetReading(GLuint tex, uint64_t stamp, bool air, const HeightFile* hf) {
+  PerfCpu perfJob("job: land: planet reading");
   if (!tex) return nullptr;
   static PlanetRead slots[6];
   static int next = 0;
@@ -206,9 +240,10 @@ PlanetRead* PlanetReading(GLuint tex, uint64_t stamp, bool air, const HeightFile
   glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
   glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
   for (PlanetRead& t : slots)
-    if (t.src == tex && t.stamp == stamp && t.w0 == w && t.h0 == h && t.air == air && t.hf == hf) { glBindTexture(GL_TEXTURE_2D, (GLuint)was); return t.tex ? &t : nullptr; }
+    if (t.src == tex && t.stamp == stamp && t.w0 == w && t.h0 == h && t.air == air && t.hf == hf) { glBindTexture(GL_TEXTURE_2D, (GLuint)was); if (!ReadingFinish(t)) return nullptr; return t.tex ? &t : nullptr; }
   PlanetRead& t = slots[next];
   next = (next + 1) % 6;
+  if (t.job && !t.ready) t.job->get();
   if (t.tex) glDeleteTextures(1, &t.tex);
   t = PlanetRead{};
   t.src = tex; t.stamp = stamp; t.w0 = w; t.h0 = h; t.air = air; t.hf = hf;
@@ -216,12 +251,16 @@ PlanetRead* PlanetReading(GLuint tex, uint64_t stamp, bool air, const HeightFile
   GLint lw = 0, lh = 0;
   glGetTexLevelParameteriv(GL_TEXTURE_2D, level, GL_TEXTURE_WIDTH, &lw);
   glGetTexLevelParameteriv(GL_TEXTURE_2D, level, GL_TEXTURE_HEIGHT, &lh);
-  if (lw < 16 || lh < 8) { glBindTexture(GL_TEXTURE_2D, (GLuint)was); return nullptr; }
+  if (lw < 16 || lh < 8) { glBindTexture(GL_TEXTURE_2D, (GLuint)was); t.ready = true; return nullptr; }
   t.w = lw; t.h = lh;
   t.px.resize((size_t)lw * lh * 4);
   glPixelStorei(GL_PACK_ALIGNMENT, 1);
   glGetTexImage(GL_TEXTURE_2D, level, GL_RGBA, GL_UNSIGNED_BYTE, t.px.data());
   glPixelStorei(GL_PACK_ALIGNMENT, 4);
+  glBindTexture(GL_TEXTURE_2D, (GLuint)was);
+  PlanetRead* tp = &t;
+  t.job = std::make_shared<std::future<void>>(std::async(std::launch::async, [tp, lw, lh, air, hf]() {
+  PlanetRead& t = *tp;
   const size_t n = (size_t)lw * lh;
   std::vector<float> A(n);
   if (air) {
@@ -266,17 +305,8 @@ PlanetRead* PlanetReading(GLuint tex, uint64_t stamp, bool air, const HeightFile
     BoxBlur(A, lw, lh, 1);
     for (size_t i = 0; i < n; ++i) t.px[i * 4 + 3] = (unsigned char)std::lround(std::clamp(0.5f + 0.5f * A[i] / 0.6f, 0.0f, 1.0f) * 255.0f);
   }
-  glGenTextures(1, &t.tex);
-  glBindTexture(GL_TEXTURE_2D, t.tex);
-  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, lw, lh, 0, GL_RGBA, GL_UNSIGNED_BYTE, t.px.data());
-  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-  glGenerateMipmap(GL_TEXTURE_2D);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  glBindTexture(GL_TEXTURE_2D, (GLuint)was);
+  }));
+  if (!ReadingFinish(t)) return nullptr;
   return &t;
 }
 static void ReadingAt(const PlanetRead& t, double u, double v, float out[4]) {
@@ -421,6 +451,7 @@ double CoShare(double altM, double radiusM) {
 // middle is a whole number of 64 cells, so going on a little reads nothing
 // again, and two squares hold the same numbers where they overlap.
 void HeightPatch(const HeightFile& hf, LandInputs& in) {
+  PerfCpu perfJob("job: land: height patch");
   const int N = 1280, Q = 64;
   const double fileM = 6.283185307179586 * in.radiusM / hf.w;
   const double cell = LandingSite::TopHalfExtentM(in.radiusM) / 512.0;
@@ -429,7 +460,7 @@ void HeightPatch(const HeightFile& hf, LandInputs& in) {
   double o[2][2];
   for (int k = 0; k < 2; ++k)
     for (int a = 0; a < 2; ++a) o[k][a] = std::round(in.gO[a] / cs[k] / Q) * Q - N / 2;
-  struct Kept { const HeightFile* hf{nullptr}; dvec3 a{0, 0, 0}; double cell{0}, cell2{0}, o[2][2]{}; std::shared_ptr<const std::vector<float>> v; };
+  struct Kept { const HeightFile* hf{nullptr}; dvec3 a{0, 0, 0}; double cell{0}, cell2{0}, o[2][2]{}; std::shared_ptr<const std::vector<float>> v; std::shared_ptr<std::future<void>> job; };
   static Kept kept[3];
   static int next = 0;
   in.hgtN = N; in.hgtCell = cell; in.hgtO[0] = o[0][0]; in.hgtO[1] = o[0][1];
@@ -437,8 +468,20 @@ void HeightPatch(const HeightFile& hf, LandInputs& in) {
   in.hgtLam = (float)(2.0 * std::max(fileM, cell2 > 0.0 ? cell2 : cell));
   for (const Kept& k : kept)
     if (k.hf == &hf && k.cell == cell && k.cell2 == cell2 && k.o[0][0] == o[0][0] && k.o[0][1] == o[0][1] && k.o[1][0] == o[1][0] && k.o[1][1] == o[1][1] &&
-        k.a.x == in.anchor.x && k.a.y == in.anchor.y && k.a.z == in.anchor.z) { in.hgt = k.v; return; }
+        k.a.x == in.anchor.x && k.a.y == in.anchor.y && k.a.z == in.anchor.z) {
+      if (gPrepNoWait && !JobDone(k.job)) { gPrepPending = true; in.hgt = nullptr; return; }
+      if (k.job) k.job->wait();
+      in.hgt = k.v; return;
+    }
   auto v = std::make_shared<std::vector<float>>((size_t)N * N * 2, 0.0f);
+  const HeightFile* hp = &hf;
+  const dvec3 anchor = in.anchor, aEast = in.aEast, aSouth = in.aSouth;
+  const double radiusM = in.radiusM, c0 = cs[0], c1 = cs[1], o00 = o[0][0], o01 = o[0][1], o10 = o[1][0], o11 = o[1][1];
+  auto job = std::make_shared<std::future<void>>(std::async(std::launch::async, [v, hp, anchor, aEast, aSouth, radiusM, c0, c1, o00, o01, o10, o11, cell2]() {
+  const HeightFile& hf = *hp;
+  const int N = 1280;
+  const double cs[2] = { c0, c1 }, o[2][2] = { { o00, o01 }, { o10, o11 } };
+  struct { dvec3 anchor, aEast, aSouth; double radiusM; } in{ anchor, aEast, aSouth, radiusM };
   for (int c = 0; c < (cell2 > 0.0 ? 2 : 1); ++c)
     for (int j = 0; j < N; ++j) {
       const double tz = (o[c][1] + j + 0.5) * cs[c] / in.radiusM;
@@ -454,10 +497,13 @@ void HeightPatch(const HeightFile& hf, LandInputs& in) {
         (*v)[((size_t)j * N + i) * 2 + c] = hf.At(u, std::acos(std::clamp(dy / l, -1.0, 1.0)) / 3.141592653589793);
       }
     }
+  }));
   Kept& k = kept[next];
   next = (next + 1) % 3;
-  k.hf = &hf; k.a = in.anchor; k.cell = cell; k.cell2 = cell2; k.v = v;
+  k.hf = &hf; k.a = in.anchor; k.cell = cell; k.cell2 = cell2; k.v = v; k.job = job;
   for (int c = 0; c < 2; ++c) for (int a = 0; a < 2; ++a) k.o[c][a] = o[c][a];
+  if (gPrepNoWait && !JobDone(job)) { gPrepPending = true; in.hgt = nullptr; return; }
+  job->wait();
   in.hgt = v;
 }
 bool CanLandOn(const PhysicsObject& o) {
@@ -502,6 +548,8 @@ int Renderer::LandingPick(std::vector<PhysicsObject>& physicsObjects, dvec3& dir
 
 // Everything the site is made from: the place, its climate, what grows there.
 bool Renderer::PrepareLanding(std::vector<PhysicsObject>& physicsObjects, int idx, const dvec3& dirWorld, LandInputs& in) {
+  PerfCpu perfJob("job: land: prepare (whole)");
+  gPrepPending = false;
   if (idx < 0 || idx >= (int)physicsObjects.size()) return false;
   PhysicsObject& o = physicsObjects[(size_t)idx];
   const double radiusM = (double)o.renderRadius() * units::kKmPerAU * 1000.0;
@@ -572,6 +620,7 @@ bool Renderer::PrepareLanding(std::vector<PhysicsObject>& physicsObjects, int id
     const HeightFile* hf = pictured ? HeightsBeside(o.texturePath) : nullptr;
     const PlanetRead* rd = pictured ? PlanetReading(in.planetTex, stamp, o.atmosphereEnabled, hf) : nullptr;
     if (hf) HeightPatch(*hf, in);
+    if (gPrepPending) return false;             // being worked out on another thread: ask again
     if (rd) {
       float q[4];
       ReadingAt(*rd, u, v, q);
@@ -896,7 +945,9 @@ bool Renderer::LandFollow(std::vector<PhysicsObject>& physicsObjects, int idx, c
         double R9[9];
         EulerDegToMat3d(o.renderedObject.rotationDeg, R9);
         const dvec3 c = Norm(dvec3{ subP.x + lead.x / Rm, subP.y + lead.y / Rm, subP.z + lead.z / Rm });
+        gPrepNoWait = true;
         ok = PrepareLanding(physicsObjects, idx, Mul(R9, c), ni);
+        gPrepNoWait = false;
         ni.glade = false;
         // Worked ground coming in under ground already flown over: how wooded
         // the country is and where snow and trees stop are one reading a site,
@@ -1244,7 +1295,7 @@ void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
     if (landPreValid && !gSite.Ready() && (exploreFlying() || (!exploring() && FreeOn()))) {
       const double frameMs = std::max((double)std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f) * 1000.0 - landBuildMs, 4.0);
       const double t0 = glfwGetTime();
-      gSite.Step(now - landStillSince > 0.3 ? 100.0 : std::clamp(frameMs * 0.35, 4.0, 16.0));
+      gSite.Step(now - landStillSince > 0.3 ? 24.0 : std::clamp(frameMs * 0.35, 4.0, 16.0));
       landBuildMs = (glfwGetTime() - t0) * 1000.0;
       if (gSite.Ready()) {         // draw it unseen for a few frames: shadows, rocks and trees are then in place
         landP0 = landPreIn.p0; landE = landPreIn.east; landN = landPreIn.north;
@@ -1426,7 +1477,12 @@ void Renderer::StepLandFree(std::vector<PhysicsObject>& physicsObjects) {
     if (landFreeCandObj != best || Dot(subP, landFreeCand) < 0.0 || std::sqrt(Dot(x, x)) * Rm > 0.1 * T) {
       landFreeCandObj = best; landFreeCand = subP; landFreeCandAt = now;
     } else if (now - landFreeCandAt > 0.15) {
+      gPrepNoWait = true;
       landPreValid = PrepareLanding(physicsObjects, best, Pn, landPreIn);
+      gPrepNoWait = false;
+      // the planet's reading or its heights are still being worked out: nothing has failed, ask again shortly
+      if (!landPreValid && gPrepPending) landFreeCandAt = now - 0.10;
+      else {
       landPreIn.quick = true;                          // the kind that is there in a second: its detail comes when you are low
       landPreIn.follow = gLandFast.follow;
       landPreIn.glade = false;
@@ -1439,6 +1495,7 @@ void Renderer::StepLandFree(std::vector<PhysicsObject>& physicsObjects) {
       landFreeOwns = landPreValid;
       landFreeFailed = !landPreValid;
       landFreeCandAt = now + 3.0;                      // one that could not be made is not tried again at once
+      }
     }
   }
   // Coming down with no ground to show yet, you are slowed and then held
