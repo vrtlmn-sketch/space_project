@@ -4552,3 +4552,35 @@ heaps, towers and shading. Three check shots (300 km over the Coral Sea).
   thin white sheet overhead with heaps in it, where there were separate
   massifs. Not looked at from there. Heaps cast shadows on the sheet, which
   is translucent, so the sea shows darker beside them. Not timed.
+
+## Ground view speed, second round: air looked up, nothing small from high up, far ground cheap (2026-12-15)
+
+Asked for by the user ("smooth as butter", ground to sky at the speed of
+flying the universe; no tick boxes this time, they test). Two timed check
+runs (`LAND_TIME=1`, 1280x720): 400 km over Kamchatka tilted, 36 -> 18 ms a
+frame for the ground view; standing in the Alps at night, 38 ms (terrain
+19.8, grass 5.4, trees 4.4, sky 4.3, composite 2.4).
+
+- **The air over the ground is looked up** (`uAirIns`, `uAirTr`, units 22 and
+  23; pass 7 of landCompositeFrag; `gLandFast.air`, no UI). Every ground pixel
+  marched 20 steps of air at full size. It is smooth across the view and in
+  distance, so it is worked out each frame for 64 x 36 directions at 64
+  distances (cube-root spaced from `uAirMin`, 0.8 of the height over the ground, out to the horizon: with 32 from zero the user saw rings round the point under the camera from 300 km), 64 small draws,
+  and a ground pixel reads it twice. Composite 6 -> 2.4 ms on the ground.
+  Both are `sampler3D`: given their units on every use.
+- **From high up nothing small is placed or drawn** (`hiA` 3 km: stones, grass,
+  the two near shadow maps; `hiB` 12 km: tree scatter, the wide shadow map;
+  `hiC` 60 km: trees). A shadow map is emptied once (`ShadowKeep::empty`) and
+  its matrix sends every lookup outside it. The near maps were redrawn
+  whenever the camera had moved 4 m, which in flight is every frame: 6 ms at
+  400 km for shadows of things under a pixel.
+- **Ground that is all the planet's picture takes a short way through the
+  terrain shader** (`picK >= 1`: 120 km off, or past the built ground): none
+  of the materials, small shapes, snow or plants show in it. So that it meets
+  the rest without a line, forest's darkening of the sky light and the lunar
+  term fade out with `picK` on the ordinary path. Terrain 12 -> 6 ms at 400 km.
+- Billows are only on a cloud's deep part: on the thin sheet they stood as
+  rows of dots (the stored noise's 16 km repeat), seen in the check shot.
+- **What is left, by size**: the terrain shader near the ground (20 ms at
+  720p), grass, trees, the half-size sky. Not looked at: the air lookup by
+  day from the ground (the ground check shot was at night).

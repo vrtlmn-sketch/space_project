@@ -385,7 +385,7 @@ struct LandingSite::Impl {
   std::vector<RockInst> inst;
   int      first[kRockLods][kRockVars]{};
   int      count[kRockLods][kRockVars]{};
-  struct ShadowKeep { double c[3]{}; float ox{0}, oy{0}; float sun[3]{}; int frame{0}; bool valid{false}; double wall{0}; } keep[3];   // a shadow map stays until the eye or the sun has moved
+  struct ShadowKeep { double c[3]{}; float ox{0}, oy{0}; float sun[3]{}; int frame{0}; bool valid{false}; bool empty{false}; double wall{0}; } keep[3];   // a shadow map stays until the eye or the sun has moved
   int      shadowFrame{0};
   double   rockX{1e30}, rockZ{1e30};
   bool     hidesSpace{false};      // the frame just drawn left nothing of space to see
@@ -432,6 +432,7 @@ struct LandingSite::Impl {
   double lutKey[3]{-1, -1, -1};
   GLuint spaceFbo{0}, spaceTex{0};  // what is behind the ground view, at half size, for the water to mirror
   GLuint frontTex{0};               // cloud in front of the ground, from the same half-size pass
+  GLuint airFbo{0}, airIns{0}, airTr{0};   // the air over the ground, by place in the view and distance (64 x 36 x 32)
   GLuint skyFbo{0}, skyTex{0};      // the sky and clouds at half size: they are soft, and cost per pixel
   // The sky a part at a time (gLandFast.sky): one texel in four is worked out
   // each frame, into a picture a quarter the size, and the other three are the
@@ -2283,9 +2284,13 @@ void LandingSite::Render(const LandFrame& f) {
   auto mark = [&](int i) { if (!timeIt) return; glFinish(); auto n = std::chrono::steady_clock::now();
                            tSec[i] += std::chrono::duration<double, std::milli>(n - tm0).count(); tm0 = n; };
   const double cx = f.camSite[0], cy = f.camSite[1], cz = f.camSite[2];
+  // From high up nothing a few metres across is a pixel: stones, grass and
+  // their shadows from 3 km, trees from 60 km. They are neither placed nor drawn.
+  const double upHi = (so || !gLandFast.high) ? 0.0 : cy - (double)Height(cx, cz);
+  const bool   hiA = upHi > 3000.0, hiB = upHi > 12000.0, hiC = upHi > 60000.0;
   if (!so) {
-    if (std::fabs(cx - m.rockX) > 1.5 || std::fabs(cz - m.rockZ) > 1.5) m.scatterRocks(in, cx, cz, *this);
-    if (m.forestOn && (std::fabs(cx - m.treeX) > kScatterStep || std::fabs(cz - m.treeZ) > kScatterStep)) m.scatterTrees(in, cx, cz, *this);
+    if (!hiA && (std::fabs(cx - m.rockX) > 1.5 || std::fabs(cz - m.rockZ) > 1.5)) m.scatterRocks(in, cx, cz, *this);
+    if (m.forestOn && !hiB && (std::fabs(cx - m.treeX) > kScatterStep || std::fabs(cz - m.treeZ) > kScatterStep)) m.scatterTrees(in, cx, cz, *this);
   }
 
   mark(0);
@@ -2473,7 +2478,10 @@ void LandingSite::Render(const LandFrame& f) {
       const double wallNow = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
       // (not from kilometres up: no crown's shadow can be seen from there)
       const bool sway = m.forestOn && c == 0 && cy - groundY < 3000.0 && (m.shadowFrame - K.frame) >= 2 && (!gLandFast.shadows || wallNow - K.wall >= 0.05);
-      const bool fresh = !K.valid || sway || noKeep || m.shadowFrame <= 2 || K.sun[0] * Sx + K.sun[1] * Sy + K.sun[2] * Sz < 0.999998f
+      // (from high up the map is emptied once and left: nothing it holds could be seen)
+      const bool skipHi = c == 1 ? hiB : hiA;
+      if (skipHi && K.valid && K.empty) { std::memset(shadowMat[c], 0, sizeof(shadowMat[c])); shadowMat[c][15] = 1.0f; shadowMat[c][12] = shadowMat[c][13] = 9.0f; continue; }
+      const bool fresh = !K.valid || K.empty != skipHi || sway || noKeep || m.shadowFrame <= 2 || K.sun[0] * Sx + K.sun[1] * Sy + K.sun[2] * Sz < 0.999998f
                       || kd[0] * kd[0] + kd[1] * kd[1] + kd[2] * kd[2] > 0.01f * radii[c] * radii[c];
       // a kept map is still looking down the sun it was drawn with
       const float Lx = fresh ? Sx : K.sun[0], Ly = fresh ? Sy : K.sun[1], Lz = fresh ? Sz : K.sun[2];
@@ -2487,7 +2495,7 @@ void LandingSite::Render(const LandFrame& f) {
         const double px = cx * X[0] + cyS * X[1] + cz * X[2], py = cx * Y[0] + cyS * Y[1] + cz * Y[2];
         K.ox = -(float)std::fmod(px, (double)texel) / Rr; K.oy = -(float)std::fmod(py, (double)texel) / Rr;
         K.c[0] = cx; K.c[1] = cyS; K.c[2] = cz; K.sun[0] = Sx; K.sun[1] = Sy; K.sun[2] = Sz;
-        K.frame = m.shadowFrame; K.valid = true; K.wall = wallNow;
+        K.frame = m.shadowFrame; K.valid = true; K.wall = wallNow; K.empty = skipHi;
       }
       const float d[3] = { (float)(cx - K.c[0]), (float)(cy - K.c[1]), (float)(cz - K.c[2]) };
       float* M = shadowMat[c];
@@ -2500,6 +2508,7 @@ void LandingSite::Render(const LandFrame& f) {
       glClearDepth(1.0);
       glClear(GL_DEPTH_BUFFER_BIT);
       if (!sunVisible && c < 2) continue;
+      if (skipHi) continue;
       glUseProgram(m.progRock);
       rk.m4("uShadowMat", M);
       // stones are too small to matter in the wide map
@@ -2778,6 +2787,8 @@ void LandingSite::Render(const LandFrame& f) {
     const float pxPerRad = 0.5f * (float)f.targetH / std::tan(f.fovYRad * 0.5f);
     m.vis.clear();
     static std::vector<unsigned char> pick;
+    for (int l = 0; l < kRockLods; ++l) for (int v = 0; v < kRockVars; ++v) for (int d = 0; d < kRockLods; ++d) vCount[l][v][d] = 0;
+    if (!hiA)
     for (int l = 0; l < kRockLods; ++l)
       for (int v = 0; v < kRockVars; ++v) {
         const int n = m.count[l][v], i0 = m.first[l][v];
@@ -2815,7 +2826,7 @@ void LandingSite::Render(const LandFrame& f) {
   }
 
   mark(4);
-  if (m.forestOn) {
+  if (m.forestOn && !hiC) {
     const U tr{m.progTree};
     glUseProgram(m.progTree);
     bindCommon(tr);
@@ -2931,7 +2942,7 @@ void LandingSite::Render(const LandFrame& f) {
   }
 
   mark(5);
-  if (grassOn) {
+  if (grassOn && !hiA) {
     const U g{m.progGrass};
     glUseProgram(m.progGrass);
     bindCommon(g);
@@ -3454,6 +3465,57 @@ void LandingSite::Render(const LandFrame& f) {
     c.i("uFrontTex", 12);
   }
   mark(7);
+  // The air over the ground: worked out for a small block of the view and
+  // looked up by each ground pixel, where each used to march it.
+  const bool airLut = gLandFast.air && hasAir && !so;
+  glActiveTexture(GL_TEXTURE22); glBindTexture(GL_TEXTURE_3D, 0);
+  glActiveTexture(GL_TEXTURE23); glBindTexture(GL_TEXTURE_3D, 0);
+  c.i("uAirIns", 22); c.i("uAirTr", 23);
+  c.f("uAirLut", airLut ? 1.0f : 0.0f);
+  if (airLut) {
+    const int AW = 64, AH = 36, AD = 64;
+    if (!m.airFbo) {
+      glGenFramebuffers(1, &m.airFbo);
+      GLuint* tx[2] = { &m.airIns, &m.airTr };
+      for (int i = 0; i < 2; ++i) {
+        glGenTextures(1, tx[i]);
+        glBindTexture(GL_TEXTURE_3D, *tx[i]);
+        glTexImage3D(GL_TEXTURE_3D, 0, GL_RGBA16F, AW, AH, AD, 0, GL_RGBA, GL_FLOAT, nullptr);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+      }
+      glBindTexture(GL_TEXTURE_3D, 0);
+    }
+    const double upA = std::max((double)f.camAltM, 0.0);
+    const float  airMax = (float)std::max(6.0e5, 1.15 * std::sqrt(upA * (2.0 * radiusM + upA)) + 5.0e4);
+    c.f("uAirMax", airMax);
+    // From high up no ground is nearer than the ground below: the distances
+    // kept start there, or they are too far apart where the ground is and
+    // show as rings round the point under the camera.
+    const double upG = cy - (double)Height(cx, cz);
+    c.f("uAirMin", upG > 2000.0 ? (float)(0.8 * upG) : 0.0f);
+    const bool blendWas = glIsEnabled(GL_BLEND);
+    glDisable(GL_BLEND);
+    glBindFramebuffer(GL_FRAMEBUFFER, m.airFbo);
+    const GLenum two[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
+    glViewport(0, 0, AW, AH);
+    c.i("uPass", 7);
+    for (int k = 0; k < AD; ++k) {
+      glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, m.airIns, 0, k);
+      glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, m.airTr, 0, k);
+      if (k == 0) glDrawBuffers(2, two);
+      c.f("uAirW", (float)k / (float)(AD - 1));
+      glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+    if (blendWas) glEnable(GL_BLEND);
+    glBindFramebuffer(GL_FRAMEBUFFER, f.targetFbo);
+    glViewport(0, 0, f.targetW, f.targetH);
+    glActiveTexture(GL_TEXTURE22); glBindTexture(GL_TEXTURE_3D, m.airIns);
+    glActiveTexture(GL_TEXTURE23); glBindTexture(GL_TEXTURE_3D, m.airTr);
+  }
   c.i("uPass", skyHalf ? 2 : 0);
   glDrawArrays(GL_TRIANGLES, 0, 3);
 

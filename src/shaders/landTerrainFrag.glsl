@@ -200,6 +200,21 @@ void main() {
   float steep = length(slope);
   vec3  V = normalize(-vRel);
 
+  // Ground that is all the planet's picture (far off, or past what was
+  // built): none of what is worked out below for near ground shows in it.
+  if (picK >= 1.0 && uDebug < 0.5) {
+    vec2 sf = slope * mix(1.0, uReliefFar, smoothstep(20000.0, 150000.0, dist * uZoomK));
+    sf *= inversesqrt(1.0 + dot(sf, sf) / 2.25);
+    sf = mix(slope, sf, smoothstep(20000.0, 30000.0, dist * uZoomK));
+    vec3  Nf = normalize(vec3(-sf.x, 1.0, -sf.y));
+    float sunF = S * rockShadow(vRel, Nf) * smoothstep(-0.05, 0.05, dot(Nf, uSunDir));
+    vec3  cf = (wet > 0.5)
+      ? mix(uColLiquid, vec3(dot(uColLiquid, vec3(0.3, 0.5, 0.2))) * vec3(0.85, 1.10, 1.05), 0.45) * (uSkyAmb * 0.62 + uSunRad * max(uSunDir.y, 0.0) * 0.16 * S)
+      : shadeSurface(pic.rgb, Nf, V, sunF, ao * rockSky(vRel), uLunar, 0.0, 24.0);
+    oColor = vec4(cf, wet > 0.5 ? 2.0 : 1.0);
+    oDist  = vec4(dist, 0.0, 0.0, 1.0);
+    return;
+  }
   // ── What is here ──
   float n1 = gfbm(xz * 0.07 + SO.xy, 3);                 // 14 m patches
   float n2 = gfbm(xz * 0.9 + SO.yz, 3);                  // 1 m patches
@@ -375,7 +390,7 @@ void main() {
   }
 
   // ice and frost
-  float lunar = uLunar * (1.0 - max(grass, forest));
+  float lunar = uLunar * (1.0 - max(grass, forest) * (1.0 - picK));
   if (uIce > 0.001) {
     float ic = smoothstep(0.45, 0.75, uIce + 0.35 * n1 + 0.25 * n3 - 0.4 * rock);
     albedo = mix(albedo, uColIce * (0.92 + 0.08 * n2), ic);
@@ -391,7 +406,7 @@ void main() {
   ao *= mix(cav, 1.0, snow);
 
   ao *= rockSky(vRel);
-  ao *= 1.0 - 0.6 * forest;          // the canopy hides most of the sky
+  ao *= 1.0 - 0.6 * forest * (1.0 - picK);          // the canopy hides most of the sky
   float sunLit = S * rockShadow(vRel, Ng);
   // the sun cannot light a face turned away from it, however the detail tilts
   sunLit *= smoothstep(-0.05, 0.05, dot(Ng, uSunDir));

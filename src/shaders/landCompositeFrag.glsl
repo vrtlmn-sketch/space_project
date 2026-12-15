@@ -27,6 +27,8 @@ uniform sampler3D uCloudSun;    // how much cloud lies toward the sun from a pla
 uniform float uCloudSunOn;
 uniform vec3  uSunMap;          // the sun's direction in the weather map's frame
 uniform vec3  uSunDeck;         // and in the space the clouds' shapes are laid out in
+uniform sampler3D uAirIns, uAirTr;   // the air between the eye and ground, by place in the view and distance: its light, and what it lets through
+uniform float uAirLut, uAirMax, uAirMin, uAirW;   // looked up there (1) or marched for each pixel; the furthest distance kept; pass 7: the distance being filled, as its cube root's share
 uniform float uVolH;            // pass 6: the height being filled, as a share of the layer
 uniform float uNoiseOn;         // 1 once it is filled
 uniform vec4  uNoiseMean;       // its mean, by channel
@@ -320,7 +322,8 @@ float cloudGlobe(vec3 rel, float alt, float hgt, int oct, float fine) {
   gRise = rise; // Billows roughen the top by a share of the cloud's own depth. At their full
   // size they were as tall as the cloud and cut one big cloud into many of
   // their own size (16 km).
-  gGrow = clamp(0.7 * (rise - 0.08), 0.0, 1.0); gMapZ = wm.z;
+  // (and only on the deep part: on the thin sheet they stood as rows of dots, the stored noise repeating)
+  gGrow = clamp(0.7 * (rise - 0.08), 0.0, 1.0) * cf.z; gMapZ = wm.z;
   gColTop = rise > 0.96 ? 0.96 : clamp((rise - 0.08) / 1.12, 0.0, 1.0);
   float anvil;
   float need = cloudNeed(hgt, anvil);
@@ -943,6 +946,17 @@ void main() {
   // From the base of the cloud layer up, cloud can lie between the eye and the ground.
   bool  front = air && uCloud.x > 0.001 && a0 >= uCloudAlt.x;
 
+  if (uPass == 7) {
+    // The air out to one distance, for every direction of the view: ground
+    // pixels look it up. It is smooth across the view and in distance, so a
+    // small block holds it.
+    float t = uAirMin + (uAirMax - uAirMin) * uAirW * uAirW * uAirW;
+    vec3  tr = vec3(1.0), ins = vec3(0.0);
+    if (t > 0.0) { gAirHit = true; ins = airMarch(a0, rd, t, 0.5, 20, tr); }
+    FragColor = vec4(ins, 1.0);
+    FragFront = vec4(tr, 1.0);
+    return;
+  }
   if (uPass == 5) {
     // the sky by direction, for the sea to mirror (skyDome)
     vec2 e = vUV * 2.0 - 1.0;
@@ -996,10 +1010,16 @@ void main() {
   if (air && uCloud.x > 0.001 && gd > 3000.0)
     col *= mix(1.0, mix(0.36, 1.0, cloudShadow(rd * gd)), smoothstep(3000.0, 30000.0, gd));
   if (air && !(water && uDebug > 3.5)) {
-    vec3 tr;
-    gAirHit = true;
-    vec3 ins = airMarch(a0, rd, gd, dither, 20, tr);
-    gAirHit = false;
+    vec3 tr, ins;
+    if (uAirLut > 0.5) {
+      vec3 q = vec3(uv, (pow(clamp((gd - uAirMin) / (uAirMax - uAirMin), 0.0, 1.0), 1.0 / 3.0) * 63.0 + 0.5) / 64.0);
+      ins = texture(uAirIns, q).rgb;
+      tr  = texture(uAirTr, q).rgb;
+    } else {
+      gAirHit = true;
+      ins = airMarch(a0, rd, gd, dither, 20, tr);
+      gAirHit = false;
+    }
     col = col * tr + ins;
   }
   if (front) {

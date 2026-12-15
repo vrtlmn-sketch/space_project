@@ -7,7 +7,7 @@
 
 // Ways the ground view is drawn faster, each of which can be switched while
 // running (Quality & Speed -> Ground View) to see what it does.
-struct LandFast { bool ground{true}, trees{true}, shadows{true}, sky{true}, hidden{true}, water{true}, cloudLight{true}, follow{true}; float reliefFar{4.0f}; };
+struct LandFast { bool ground{true}, trees{true}, shadows{true}, sky{true}, hidden{true}, water{true}, cloudLight{true}, follow{true}, air{true}, high{true}; float reliefFar{4.0f}; };
 extern LandFast gLandFast;
 
 // A landing site: the ground around one point on a planet, generated from the
