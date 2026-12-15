@@ -808,7 +808,28 @@ bool Renderer::LandFollow(std::vector<PhysicsObject>& physicsObjects, int idx, c
           F.mtnAt[0] = fx; F.mtnAt[1] = fz;
         }
       }
-      gSite.Follow(fx, fz, eyeM, spd, dtS, folMode);
+      // the place the view is aimed at, in the site's map, and how far off it is through the zoom
+      double lx = fx, lz = fz, lookM = 1e30;
+      {
+        const dvec3 cb = CameraRelative(o.renderedObject.coordinates, o.renderedObject.localOffset);
+        double R9[9];
+        EulerDegToMat3d(o.renderedObject.rotationDeg, R9);
+        const double au = (double)o.renderRadius() * (double)activeSizeExag();          // the radius, in scene units
+        const dvec3 P = MulT(R9, dvec3{ -cb.x / au, -cb.y / au, -cb.z / au });           // the camera, in radii, in the world's own frame
+        const dvec3 fw = Norm(MulT(R9, dvec3{ -(double)camMatrix[6], -(double)camMatrix[7], -(double)camMatrix[8] }));
+        const double b = Dot(P, fw), cc = Dot(P, P) - 1.0, disc = b * b - cc;
+        // past the edge of the world: the place on the limb nearest the line of sight
+        const double tHit = disc > 0.0 ? -b - std::sqrt(disc) : -b;
+        if (tHit > 0.0) {
+          const dvec3 q = Norm(dvec3{ P.x + fw.x * tHit, P.y + fw.y * tHit, P.z + fw.z * tHit });
+          const double cq = Dot(q, s.p0);
+          if (cq > 0.3) {
+            lx = Dot(q, s.east) * Rm / cq; lz = -Dot(q, s.north) * Rm / cq;
+            lookM = tHit * Rm * std::min(1.0, std::tan((double)zoom * 3.14159265358979 / 360.0) / 0.3492);
+          }
+        }
+      }
+      gSite.Follow(fx, fz, eyeM, spd, dtS, folMode, lx, lz, lookM);
     }
   }
 

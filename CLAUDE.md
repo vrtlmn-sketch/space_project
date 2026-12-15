@@ -4453,3 +4453,34 @@ and the rest not looked at.
   at 400 km from the site and about 5% at 2000 km (the 4 km level's rim is that
   far out of place against the picture); clouds from this height are the
   volume clouds already (from 1590 km down) and were not changed.
+
+## The ground's levels go to what you look at (2026-12-15)
+
+Asked for by the user ("it's about what you look at not where you are"), from
+a shot at 108 km zoomed to 6.6 degrees onto land 400 km off: flat and blurred,
+because every level's window was under the camera and out there only the 1 and
+4 km levels exist. Built; one check shot, which could not show it (below).
+
+- `LandingSite::Follow` takes the place the view is aimed at (`lookX`, `lookZ`,
+  site metres; `LandFollow` works it out from the centre ray, or the limb's
+  nearest place when the ray misses) and `lookM`, its distance times
+  min(1, tan(fov / 2) / tan(19.25 deg)). A level's window goes there
+  (`fol.atLook`) when that place is over 250 of its texels from the camera
+  (180 to come back), `lookM` is under 0.8 of the height (1.0 to stay) and
+  under 6 x the level's half width. The widest level stays under the camera.
+  Standing or low, `lookM` is never under the height, so nothing moves.
+- 250 is under the 280 parent texels a level may be from the one it grows from,
+  so a level at the look point always has its parent there or covering it.
+- In the terrain shader the picture's takeover of the colour and the relief's
+  exaggeration go by distance x `uZoomK`, so zoomed-in far ground is the built
+  ground with true slopes.
+- **The check shot was all haze**: from 102 km, tilted to ground 400 km off,
+  land and sea are nearly the same blue. The air is deep (382 km) and a low
+  view from 100 km looks through hundreds of kilometres of it. That, more than
+  the levels, is what reads as flat from there. Not touched: it is the tuned
+  look; thinning it from above the dense air was offered to the user.
+- Not done: ground for a world you are not near (zooming in from far off or
+  from another planet needs the site centred on the look point).
+- Also in this commit's predecessor: the readout by the cursor shows height
+  and "globe" / "ground coming in" / "ground"; far ground is read at no more
+  than six times a pixel's short side from 20 km off.

@@ -135,6 +135,7 @@ vec2 screenSlope(float h, vec2 xz) {
 }
 
 uniform float uReliefFar;
+uniform float uZoomK;      // under 1 = zoomed in: far ground counts as that much nearer
 
 void main() {
   initSeed();
@@ -178,7 +179,7 @@ void main() {
   float edgeT = uLC[uLevels - 1].z;
   vec2  eq    = abs(xz - uLC[uLevels - 1].xy);
   float outK  = smoothstep(0.78 * edgeT, 0.97 * edgeT, max(eq.x, eq.y));
-  float picK  = max(outK, smoothstep(25000.0, 120000.0, dist));
+  float picK  = max(outK, smoothstep(25000.0, 120000.0, dist * uZoomK));
   vec4  pic   = vec4(0.0);
   if (picK > 0.0) {
     pic = planetTexel(xz, fw);
@@ -269,9 +270,9 @@ void main() {
   ds += reliefK * dRelief;
   // From far off relief is lit steeper than it is, as the globe's relief map
   // is: true slopes at a kilometre a texel are a few percent and read as flat.
-  vec2  sl = slope * mix(1.0, uReliefFar, smoothstep(20000.0, 150000.0, dist));
+  vec2  sl = slope * mix(1.0, uReliefFar, smoothstep(20000.0, 150000.0, dist * uZoomK));
   sl *= inversesqrt(1.0 + dot(sl, sl) / 2.25);
-  sl = mix(slope, sl, smoothstep(20000.0, 30000.0, dist));
+  sl = mix(slope, sl, smoothstep(20000.0, 30000.0, dist * uZoomK));
   vec3  Nn = normalize(vec3(-(sl.x + ds.x), 1.0, -(sl.y + ds.y)));
   vec3  Ng = normalize(vec3(-sl.x, 1.0, -sl.y));
 

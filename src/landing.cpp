@@ -333,6 +333,7 @@ struct LandingSite::Impl {
     GLuint tmpS{0}, mtnTex{0}, hgtTex{0};
     int    c[kMaxLevels][2]{}, cpuC[kMaxLevels][2]{}, mipC[kMaxLevels][2]{};   // window centres, texels: drawn with, known to the CPU copy, mips made at
     bool   valid[kMaxLevels]{};
+    bool   atLook[kMaxLevels]{};                // its window is round the place looked at, not under the camera
     float  w[kMaxLevels]{};                     // how far a level made again has faded in
     int    job{-1}, jobPhase{0}, jobRow{0}, jobC[2]{0, 0};   // the level being made whole again, a few rows a frame
     std::deque<FolPend> pend;                   // strips on their way to the CPU copy
@@ -1843,7 +1844,9 @@ bool LandingSite::Build(const LandInputs& inp) {
 // raw ground from the level above, then the finish, its shadow, and a copy for
 // the CPU a few frames later. A level too fine for this height or speed is let
 // go, and made whole again a few rows a frame when it is wanted.
-void LandingSite::Follow(double x, double z, double eyeM, double speedMS, double dtS, bool advance) {
+// (lookX, lookZ: the place on the ground the view is aimed at; lookM: how far
+// off it is, made shorter by the zoom.)
+void LandingSite::Follow(double x, double z, double eyeM, double speedMS, double dtS, bool advance, double lookX, double lookZ, double lookM) {
   if (!impl || !ready || !impl->fol.on) return;
   Impl& m = *impl;
   Impl::Fol& F = m.fol;
@@ -1856,9 +1859,18 @@ void LandingSite::Follow(double x, double z, double eyeM, double speedMS, double
   for (int l = 0; l < L; ++l) {
     const double sp = (double)m.levelSpacing(l), half = 0.5 * N * sp;
     const bool   has = F.valid[l] || F.job == l;
-    wanted[l] = l == L - 1 || (eyeM < (has ? 8.0 : 6.0) * half && speedMS * 0.5 < (has ? 1.4 : 1.0) * half);
-    want[l][0] = (int)std::lround(x / (sp * kFolStride)) * kFolStride;
-    want[l][1] = (int)std::lround(z / (sp * kFolStride)) * kFolStride;
+    const bool   slow = speedMS * 0.5 < (has ? 1.4 : 1.0) * half;
+    // What you look at counts, not only where you are: zoomed onto ground far
+    // off, the levels go there. Only when that ground is nearer through the
+    // zoom than the ground below, and too far off for the window under the
+    // camera to hold it (and near enough to the level above for it to grow from).
+    const double off = std::max(std::fabs(lookX - x), std::fabs(lookZ - z)) / sp;
+    const bool   look = l < L - 1 && slow && off > (F.atLook[l] ? 180.0 : 250.0) && lookM < (F.atLook[l] ? 1.0 : 0.8) * eyeM
+                        && lookM < (has ? 8.0 : 6.0) * half;
+    F.atLook[l] = look;
+    wanted[l] = l == L - 1 || look || (eyeM < (has ? 8.0 : 6.0) * half && slow);
+    want[l][0] = (int)std::lround((look ? lookX : x) / (sp * kFolStride)) * kFolStride;
+    want[l][1] = (int)std::lround((look ? lookZ : z) / (sp * kFolStride)) * kFolStride;
     if (advance && (wanted[l] != F.valid[l] || (wanted[l] && (want[l][0] != F.c[l][0] || want[l][1] != F.c[l][1])))) work = true;
   }
   if (!work) return;
@@ -2678,6 +2690,7 @@ void LandingSite::Render(const LandFrame& f) {
   t.f("uTorus", m.fol.on ? 1.0f : 0.0f);
   t.v3("uColIce", in.recipe.colIce); t.v3("uColLiquid", in.recipe.colLiquid);
   t.f("uReliefFar", gLandFast.reliefFar);
+  t.f("uZoomK", std::min(1.0f, std::tan(f.fovYRad * 0.5f) / 0.3492f));    // a narrow view brings far ground near (0.3492 = tan of half the ordinary 38.5 degrees)
   t.i("uFarSea", (in.picSea || (in.mtnFromMap && in.ocean)) ? 1 : (!in.mtnFromMap && in.planetTex && in.recipe.liquid) ? 2 : 0);
   t.f("uIce", in.ice);
   t.v3("uSkyHorizon", skyHor); t.v3("uSkyZenith", skyZen);

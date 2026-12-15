@@ -141,7 +141,7 @@ class LandingSite {
   // Ground that follows the camera (LandInputs::follow): the camera's place in
   // the site, its height over the ground and its speed, once a frame.
   bool   Following() const;
-  void   Follow(double x, double z, double eyeM, double speedMS, double dtS, bool advance);
+  void   Follow(double x, double z, double eyeM, double speedMS, double dtS, bool advance, double lookX, double lookZ, double lookM);
   double FollowReach() const;                    // how far from its middle a following site is good for
   void   RegionOf(double x, double z, double g[2]) const;    // a site point in the region's frame
   void   SetMountains(const std::vector<float>& map, double cellM, const double o[2]);
