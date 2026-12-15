@@ -39,6 +39,8 @@ constexpr int   kDroplets  = 200000;
 constexpr int   kShadowRes = 4096;
 constexpr int   kKeptSites = 2;
 constexpr int   kFolMargin = 34;        // following ground: texels at a window's rim that are made but not yet finished
+constexpr int   kFolShade  = 96;        // and further in, texels whose shadow is not made yet: a shadow needs ground toward the sun
+constexpr int   kFolReach  = 72;        // texels toward the sun a following level looks itself, the same for every texel
 constexpr int   kFolStride = 8;         // a window moves in steps of this many texels
 
 std::string ReadWithIncludes(const std::string& path, int depth = 0) {
@@ -359,7 +361,7 @@ struct LandingSite::Impl {
   GLuint fbo{0}, vaoTri{0};
   GLuint texH[2]{0, 0}, texA[2]{0, 0}, parentH{0}, parentA{0}, texDelta{0}, texFlow{0};
   GLuint texS[2]{0, 0}, parentS{0}, mtnTex{0};
-  GLuint refH{0}, refA{0}, parentRA{0};      // a worked build: each level as the quick ground has it, which the worked one is held near
+  GLuint refH{0}, refA{0}, parentRA{0}, parentRH{0};      // a worked build: each level as the quick ground has it, which the worked one is held near
   GLuint hH[3]{0, 0, 0}, hA[3]{0, 0, 0}, hS[2]{0, 0};   // valleys are cut at half size
   GLuint arrH{0}, arrA{0}, arrN{0}, arrS{0};
   GLuint drops{0};
@@ -1127,7 +1129,7 @@ void LandingSite::CancelNext() {
   if (m.co) { m.co.destroy(); m.co = {}; }
   for (int i = 0; i < 2; ++i) { delTex(m.texH[i]); delTex(m.texA[i]); delTex(m.texS[i]); }
   delTex(m.parentS); delTex(m.mtnTex);
-  delTex(m.refH); delTex(m.refA); delTex(m.parentRA);
+  delTex(m.refH); delTex(m.refA); delTex(m.parentRA); delTex(m.parentRH);
   for (int i = 0; i < 3; ++i) { delTex(m.hH[i]); delTex(m.hA[i]); }
   for (int i = 0; i < 2; ++i) delTex(m.hS[i]);
   delTex(m.parentH); delTex(m.parentA); delTex(m.texDelta); delTex(m.texFlow);
@@ -1193,7 +1195,7 @@ void LandingSite::Impl::genUniforms(const U& g, const LandInputs& in, int L) {
   g.f("uMtnSpan", (float)(kTexN * (double)m.levelSpacing(L - 1)));
   g.f4("uMtn", in.mtnFromMap ? 1.0f : 0.0f, reliefM * 0.10f * (float)std::sqrt(6.371e6 / std::max(R, 1.0e5)) * (dry ? 1.6f : 1.0f), water, dry ? 1.0f : 0.0f);
   g.i("uFollow", in.follow ? 1 : 0); g.i("uTor", 0);
-  g.f2("uWinC", 0.0f, 0.0f); g.f("uWinHalf", 0.0f);
+  g.f2("uWinC", 0.0f, 0.0f); g.f("uWinHalf", 0.0f); g.f("uReach", 0.0f);
 }
 LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
   Impl& m = *this;
@@ -1231,6 +1233,7 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
     m.refH = MakeTex2D(GL_R32F, kTexN, GL_NEAREST);
     m.refA = MakeTex2D(GL_RGBA16F, kTexN, GL_LINEAR);
     m.parentRA = MakeTex2D(GL_RGBA16F, kTexN, GL_LINEAR);
+    m.parentRH = MakeTex2D(GL_R32F, kTexN, GL_LINEAR);
     m.texDelta = MakeTex2D(GL_R32I, kTexN, GL_NEAREST);
     m.texFlow  = MakeTex2D(GL_R32I, kTexN, GL_NEAREST);
   }
@@ -1373,7 +1376,7 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
           glDrawBuffers(2, two);
           glUseProgram(m.progGen);
           g.i("uMode", 0); g.i("uQuick", 1);
-          bind2D(0, m.parentH); bind2D(1, m.parentRA);
+          bind2D(0, m.parentRH); bind2D(1, m.parentRA);       // from the quick ground's own level above, not the worked one
           glEnable(GL_SCISSOR_TEST);
           glScissor(0, strip * kTexN / 8, kTexN, kTexN / 8);
           glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -1383,6 +1386,7 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
         }
       }
       glCopyImageSubData(m.refA, GL_TEXTURE_2D, 0, 0, 0, 0, m.parentRA, GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
+      glCopyImageSubData(m.refH, GL_TEXTURE_2D, 0, 0, 0, 0, m.parentRH, GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
     }
     tick(0);
 
@@ -1571,7 +1575,7 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
     auto delTex = [](GLuint& t) { if (t) { glDeleteTextures(1, &t); t = 0; } };
     for (int i = 0; i < 2; ++i) { delTex(m.texH[i]); delTex(m.texA[i]); delTex(m.texS[i]); }
     delTex(m.parentS); delTex(m.mtnTex); delTex(m.parentH); delTex(m.parentA); delTex(m.texDelta); delTex(m.texFlow);
-    delTex(m.refH); delTex(m.refA); delTex(m.parentRA);
+    delTex(m.refH); delTex(m.refA); delTex(m.parentRA); delTex(m.parentRH);
     for (int i = 0; i < 3; ++i) { delTex(m.hH[i]); delTex(m.hA[i]); }
     for (int i = 0; i < 2; ++i) delTex(m.hS[i]);
   }
@@ -1752,6 +1756,7 @@ bool LandingSite::Swap() {
   if (in.follow) {
     Impl::Fol& F = m.fol;
     F.on = true;
+    m.sunBaked = false;                 // its shadows are made again the way the strips make them
     for (int l = 0; l < kMaxLevels; ++l) {
       F.rawH[l] = b.rawH[l]; F.rawA[l] = b.rawA[l];
       F.valid[l] = l < m.levels; F.w[l] = 1.0f;
@@ -1931,7 +1936,8 @@ void LandingSite::Follow(double x, double z, double eyeM, double speedMS, double
       double wx = in.gO[0], wz = in.gO[1];
       if (per > 0.0) { wx = std::fmod(wx, per); if (wx < 0.0) wx += per; wz = std::fmod(wz, per); if (wz < 0.0) wz += per; }
       g.f("uGPer", (float)per); g.f2("uGOw", (float)wx, (float)wz);
-      g.f2("uWinC", (float)c[0], (float)c[1]); g.f("uWinHalf", (float)(N / 2 - kFolMargin));
+      g.f2("uWinC", (float)c[0], (float)c[1]); g.f("uWinHalf", (float)(N / 2 - kFolMargin - 24));
+      g.f("uReach", (float)kFolReach);
       g.i("uTor", 1); g.i("uFollow", 1); g.i("uLayer", l);
     };
     auto rawPass = [&](int l, const Rects& rs) {
@@ -2016,7 +2022,7 @@ void LandingSite::Follow(double x, double z, double eyeM, double speedMS, double
       const bool run = F.job == l;
       const int* tc = run ? F.jobC : want[l];
       // its ground grows from the level above: that has to be there, and round the same place
-      if (l < L - 1 && (!F.valid[l + 1] || std::abs(tc[0] / 4 - F.c[l + 1][0]) > 300 || std::abs(tc[1] / 4 - F.c[l + 1][1]) > 300)) break;
+      if (l < L - 1 && (!F.valid[l + 1] || std::abs(tc[0] / 4 - F.c[l + 1][0]) > 280 || std::abs(tc[1] / 4 - F.c[l + 1][1]) > 280)) break;
       if (F.valid[l]) {
         const int dx = want[l][0] - F.c[l][0], dz = want[l][1] - F.c[l][1];
         if (dx == 0 && dz == 0) continue;
@@ -2027,7 +2033,7 @@ void LandingSite::Follow(double x, double z, double eyeM, double speedMS, double
           rawPass(l, slabs(F.c[l], want[l], N / 2));
           const Rects fin = slabs(F.c[l], want[l], N / 2 - kFolMargin);
           finishPass(l, fin);
-          shadowPass(l, fin);
+          shadowPass(l, slabs(F.c[l], want[l], N / 2 - kFolMargin - kFolShade));
           F.c[l][0] = want[l][0]; F.c[l][1] = want[l][1];
           if (std::abs(F.c[l][0] - F.mipC[l][0]) >= 16 || std::abs(F.c[l][1] - F.mipC[l][1]) >= 16) mips(l);
           readback(l, F.c[l], fin);
@@ -2108,7 +2114,8 @@ void LandingSite::Impl::bakeShadow(const LandInputs& in, const vec3& sun, float 
     g.f("uSpacing", levelSpacing(l));
     g.i("uFollow", fol.on ? 1 : 0);
     g.f2("uWinC", (float)fol.c[l][0], (float)fol.c[l][1]);
-    g.f("uWinHalf", fol.on ? (float)(kTexN / 2 - kFolMargin) : 0.0f);
+    g.f("uWinHalf", fol.on ? (float)(kTexN / 2 - kFolMargin - 24) : 0.0f);
+    g.f("uReach", fol.on ? (float)kFolReach : 0.0f);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glCopyImageSubData(tmp, GL_TEXTURE_2D, 0, 0, 0, 0, arrS, GL_TEXTURE_2D_ARRAY, 0, 0, 0, l, kTexN, kTexN, 1);
   }
@@ -2116,7 +2123,7 @@ void LandingSite::Impl::bakeShadow(const LandInputs& in, const vec3& sun, float 
   glBindTexture(GL_TEXTURE_2D_ARRAY, arrS);
   glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
   glActiveTexture(GL_TEXTURE0);
-  g.i("uFollow", 0); g.f2("uWinC", 0.0f, 0.0f); g.f("uWinHalf", 0.0f);
+  g.i("uFollow", 0); g.f2("uWinC", 0.0f, 0.0f); g.f("uWinHalf", 0.0f); g.f("uReach", 0.0f);
   bakedSun = sun; bakedSunSize = sunSize; sunBaked = true;
 }
 
@@ -2564,7 +2571,7 @@ void LandingSite::Render(const LandFrame& f) {
     const bool   there = l < m.levels && (!m.fol.on || m.fol.valid[l]);
     lvWin[l * 4]     = (float)(m.fol.c[ll][0] * sp);
     lvWin[l * 4 + 1] = (float)(m.fol.c[ll][1] * sp);
-    lvWin[l * 4 + 2] = there ? (float)((m.fol.on ? 0.5 * kTexN - kFolMargin : 0.5 * kTexN) * sp) : -1.0f;
+    lvWin[l * 4 + 2] = there ? (float)((m.fol.on ? 0.5 * kTexN - kFolMargin - kFolShade : 0.5 * kTexN) * sp) : -1.0f;
     lvWin[l * 4 + 3] = m.fol.on ? m.fol.w[ll] : 1.0f;
   }
   auto bindCommon = [&](const U& u) {

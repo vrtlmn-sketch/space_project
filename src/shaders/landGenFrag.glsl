@@ -56,6 +56,7 @@ uniform vec2  uWinC;        // ground that follows the camera: this level's wind
 uniform float uWinHalf;     // half the width of what is finished in it, texels (0 = the whole level)
 uniform int   uTor;         // 1 = a strip of a window that has moved: the parent is found by place
 uniform int   uFollow;      // 1 = a site whose levels follow the camera
+uniform float uReach;       // shadows: how many texels toward the sun a level looks itself (0 = to its edge); past that the level above says
 uniform float uLim;         // mode 10: how far the worked ground may leave the quick ground's shape, metres
 uniform float uGPer;        // this level's period, metres (0 = the widest level: not wrapped)
 uniform sampler2D uPic;     // the planet's picture
@@ -608,6 +609,7 @@ void modeShadow() {
       vec2 kk = kf + hdir * t;
       vec2 ko = abs(kk - uWinC);
       if (max(ko.x, ko.y) > (uWinHalf > 0.0 ? uWinHalf : 0.5 * uN)) break;
+      if (uReach > 0.0 && t > uReach) break;
       vec2 uv = kk / uN + 0.5;
       float dist = t * uSpacing;
       float gap  = (h0 + rise * dist) - textureLod(uArrH, vec3(uv, float(uLayer)), log2(max(t * 0.05, 1.0))).r;

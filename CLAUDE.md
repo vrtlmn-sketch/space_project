@@ -4260,3 +4260,27 @@ grown from a parent with sediment on it had its own detail calmed by up to
 - The crest give-back (`give`) no longer fades toward a level's edge on any
   site: with the fade a fixed site and a following one disagreed there.
 - A worked build makes one more raw pass a level (in 8 strips, with pauses).
+
+## Following Ground's shadows made a lattice; the worked ground's reference is exact (2026-12-15)
+
+Both fixed from reading, built, generator compiled on the real driver, **not
+run or looked at by me.**
+
+- **A grid of dark lines on the hills** (the user's screenshot): a strip's sun
+  shadow was made as the strip came in, at the window's rim, where the march
+  toward the sun leaves the window after at most the strip's own 8 texels. So
+  how far a texel could see toward the sun repeated with the stride, in both
+  directions. Now a level's shadow is made `kFolShade` (96) texels further in
+  than its finish, and every texel of a following level looks exactly
+  `kFolReach` (72) texels toward the sun itself (`uReach`); past that the level
+  above says. The same in `bakeShadow` for a following site, so a whole bake
+  and a strip agree. The price: a following level is good to 382 texels from
+  its centre where a fixed one is good to 512 (`uLC.z`).
+- **The worked build's reference is the quick ground itself** (`parentRH`): each
+  level's reference is grown from the reference of the level above, not from
+  the worked level above. Before, the allowed differences added up over the
+  levels; now a worked level is within its own `uLim` of the quick ground.
+- **A worked site begun under ground already flown over keeps the standing
+  site's forest share, snow line, tree line and climate** (LandFollow, same
+  region anchor only): they are one reading a site, and read again at the new
+  middle they moved woods and snow at the moment of landing.

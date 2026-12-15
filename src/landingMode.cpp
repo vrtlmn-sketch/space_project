@@ -598,6 +598,14 @@ bool Renderer::LandFollow(std::vector<PhysicsObject>& physicsObjects, int idx, c
         const dvec3 c = Norm(dvec3{ subP.x + lead.x / Rm, subP.y + lead.y / Rm, subP.z + lead.z / Rm });
         ok = PrepareLanding(physicsObjects, idx, Mul(R9, c), ni);
         ni.glade = false;
+        // Worked ground coming in under ground already flown over: how wooded
+        // the country is and where snow and trees stop are one reading a site,
+        // so it keeps the standing one's. Woods and snow do not move as you land.
+        const LandInputs& s = gSite.Inputs();
+        if (ok && !quick && s.anchor.x == ni.anchor.x && s.anchor.y == ni.anchor.y && s.anchor.z == ni.anchor.z) {
+          ni.forest = s.forest; ni.warmth = s.warmth; ni.climate = s.climate; ni.plants = s.plants;
+          ni.snowOn = s.snowOn; ni.snowLine = s.snowLine; ni.treeLine = s.treeLine; ni.lapse = s.lapse;
+        }
       }
       ni.quick = quick;
       ni.follow = quick && folMode;
