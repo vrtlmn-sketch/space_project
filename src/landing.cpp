@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -37,6 +38,8 @@ constexpr int   kRockVars  = 6;
 constexpr int   kDroplets  = 200000;
 constexpr int   kShadowRes = 4096;
 constexpr int   kKeptSites = 2;
+constexpr int   kFolMargin = 34;        // following ground: texels at a window's rim that are made but not yet finished
+constexpr int   kFolStride = 8;         // a window moves in steps of this many texels
 
 std::string ReadWithIncludes(const std::string& path, int depth = 0) {
   std::string out;
@@ -315,7 +318,34 @@ struct LandingSite::Impl {
   std::coroutine_handle<BuildTask::promise_type> co{};
   BuildTask buildCo(LandInputs in);
   uint64_t key{0};
-  struct Kept { uint64_t key{0}; GLuint arrH{0}, arrA{0}, arrN{0}, arrS{0}; std::vector<float> cpuH; std::vector<unsigned char> cpuA; int levels{0}; float hMin{0}, hMax{0}; };
+  struct Kept { uint64_t key{0}; GLuint arrH{0}, arrA{0}, arrN{0}, arrS{0}; std::vector<float> cpuH; std::vector<unsigned char> cpuA; int levels{0}; float hMin{0}, hMax{0};
+                GLuint rawH[kMaxLevels]{}, rawA[kMaxLevels]{}; };   // a following site keeps each level as it was before the finish: the next strip grows from it
+  // Ground that follows the camera. Each level's texture holds the window
+  // round its own centre, wrapped: when the centre moves only the strip that
+  // came in is made, and nothing already there is touched.
+  struct FolPend { int l{0}; int c[2]{0, 0}; std::vector<std::array<int, 4>> r; std::vector<GLuint> pboH, pboA; GLsync fence{nullptr}; };
+  struct Fol {
+    bool   on{false};
+    GLuint rawH[kMaxLevels]{}, rawA[kMaxLevels]{};
+    GLuint view[4][kMaxLevels]{};               // each layer of the four arrays as a texture of its own, for its mips
+    GLuint tmpS{0}, mtnTex{0};
+    int    c[kMaxLevels][2]{}, cpuC[kMaxLevels][2]{}, mipC[kMaxLevels][2]{};   // window centres, texels: drawn with, known to the CPU copy, mips made at
+    bool   valid[kMaxLevels]{};
+    float  w[kMaxLevels]{};                     // how far a level made again has faded in
+    int    job{-1}, jobPhase{0}, jobRow{0}, jobC[2]{0, 0};   // the level being made whole again, a few rows a frame
+    std::deque<FolPend> pend;                   // strips on their way to the CPU copy
+  } fol;
+  GLuint progAux{0}, fboAux{0};                 // the generator a second time: the build keeps its own between frames
+  bool   auxTried{false};
+  float  bakedSunSize{0.01f};
+  bool   aux();
+  void   folClear();
+  void   genUniforms(const U& g, const LandInputs& in, int L);
+  double lvHalf(int l) const { return (fol.on ? 0.5 * kTexN - kFolMargin : 0.5 * kTexN) * (double)levelSpacing(l); }
+  double lvDist(int l, double x, double z) const {
+    const double s = (double)levelSpacing(l);
+    return std::max(std::fabs(x - fol.cpuC[l][0] * s), std::fabs(z - fol.cpuC[l][1] * s));
+  }
   std::vector<Kept> kept;           // the last few sites left, still in memory
   // The site being built. The one that stands (the members below) is drawn
   // until this one is whole and Swap puts it in its place.
@@ -957,28 +987,40 @@ void LandingSite::Impl::target(int w, int h) {
 }
 
 int LandingSite::Impl::levelAt(double x, double z) const {
-  const double d = std::max(std::fabs(x), std::fabs(z));
   int l = 0;
-  double ext = 0.5 * kTexN * kSpacing0;
-  while (l < levels - 1 && d > ext * 0.90) { ++l; ext *= 4.0; }
+  while (l < levels - 1 && lvDist(l, x, z) > lvHalf(l) * 0.90) ++l;
   return l;
 }
 float LandingSite::Impl::sampleH(int l, double x, double z) const {
   if (cpuH.empty()) return 0.0f;
   const double s = (double)levelSpacing(l);
   double px = x / s + kTexN * 0.5 - 0.5, pz = z / s + kTexN * 0.5 - 0.5;
-  px = std::clamp(px, 0.0, (double)kTexN - 1.001); pz = std::clamp(pz, 0.0, (double)kTexN - 1.001);
-  const int ix = (int)px, iz = (int)pz;
+  int ix, iz, ix1, iz1;
+  if (fol.on) {                         // the window is wrapped in the texture
+    const double fxl = std::floor(px), fzl = std::floor(pz);
+    ix = (int)(((long long)fxl % kTexN + kTexN) % kTexN); iz = (int)(((long long)fzl % kTexN + kTexN) % kTexN);
+    ix1 = (ix + 1) % kTexN; iz1 = (iz + 1) % kTexN;
+    px = px - fxl + ix; pz = pz - fzl + iz;
+  } else {
+    px = std::clamp(px, 0.0, (double)kTexN - 1.001); pz = std::clamp(pz, 0.0, (double)kTexN - 1.001);
+    ix = (int)px; iz = (int)pz; ix1 = ix + 1; iz1 = iz + 1;
+  }
   const float fx = (float)(px - ix), fz = (float)(pz - iz);
   const float* b = &cpuH[(size_t)l * kTexN * kTexN];
-  const float a = b[(size_t)iz * kTexN + ix], c = b[(size_t)iz * kTexN + ix + 1];
-  const float d = b[(size_t)(iz + 1) * kTexN + ix], e = b[(size_t)(iz + 1) * kTexN + ix + 1];
+  const float a = b[(size_t)iz * kTexN + ix], c = b[(size_t)iz * kTexN + ix1];
+  const float d = b[(size_t)iz1 * kTexN + ix], e = b[(size_t)iz1 * kTexN + ix1];
   return (a + (c - a) * fx) + ((d + (e - d) * fx) - (a + (c - a) * fx)) * fz;
 }
 void LandingSite::Impl::sampleA(int l, double x, double z, float out[4]) const {
   const double s = (double)levelSpacing(l);
-  const int ix = std::clamp((int)(x / s + kTexN * 0.5), 0, kTexN - 1);
-  const int iz = std::clamp((int)(z / s + kTexN * 0.5), 0, kTexN - 1);
+  int ix, iz;
+  if (fol.on) {
+    ix = (int)(((long long)std::floor(x / s + kTexN * 0.5) % kTexN + kTexN) % kTexN);
+    iz = (int)(((long long)std::floor(z / s + kTexN * 0.5) % kTexN + kTexN) % kTexN);
+  } else {
+    ix = std::clamp((int)(x / s + kTexN * 0.5), 0, kTexN - 1);
+    iz = std::clamp((int)(z / s + kTexN * 0.5), 0, kTexN - 1);
+  }
   const unsigned char* p = &cpuA[((size_t)l * kTexN * kTexN + (size_t)iz * kTexN + ix) * 4];
   for (int k = 0; k < 4; ++k) out[k] = (float)p[k] / 255.0f;
 }
@@ -987,13 +1029,11 @@ float LandingSite::Height(double x, double z) const {
   if (!impl || !ready) return 0.0f;
   // Cross-fade between levels the way the shaders do, so the walker's feet
   // meet the ground that is drawn.
-  const double d = std::max(std::fabs(x), std::fabs(z));
   int l = 0;
-  double ext = 0.5 * kTexN * kSpacing0;
-  while (l < impl->levels - 1 && d > ext * 0.94) { ++l; ext *= 4.0; }
+  while (l < impl->levels - 1 && impl->lvDist(l, x, z) > impl->lvHalf(l) * 0.94) ++l;
   float h = impl->sampleH(l, x, z);
   if (l < impl->levels - 1) {
-    const double t = std::clamp((d / ext - 0.80) / 0.14, 0.0, 1.0);
+    const double t = std::clamp((impl->lvDist(l, x, z) / impl->lvHalf(l) - 0.80) / 0.14, 0.0, 1.0);
     const float fade = (float)(t * t * (3.0 - 2.0 * t));
     if (fade > 0.0f) h += (impl->sampleH(l + 1, x, z) - h) * fade;
   }
@@ -1002,7 +1042,50 @@ float LandingSite::Height(double x, double z) const {
 
 double LandingSite::WalkLimit() const {
   if (!impl) return 100.0;
+  if (impl->fol.on) return 1.5 * FollowReach();
   return 0.5 * kTexN * (double)impl->levelSpacing(impl->levels - 1) * 0.5;
+}
+bool   LandingSite::Following() const { return impl && ready && impl->fol.on; }
+double LandingSite::FollowReach() const { return std::min(40000.0, 0.12 * in.radiusM); }
+void   LandingSite::RegionOf(double x, double z, double g[2]) const {
+  g[0] = g[1] = 0.0;
+  if (!impl) return;
+  g[0] = impl->gJ[0] * x + impl->gJ[1] * z + impl->gOf[0];
+  g[1] = impl->gJ[2] * x + impl->gJ[3] * z + impl->gOf[1];
+}
+bool LandingSite::Impl::aux() {
+  if (!auxTried) {
+    auxTried = true;
+    progAux = LinkProgram({ CompileStage(GL_VERTEX_SHADER, kTriVS, "tri"),
+                            CompileStage(GL_FRAGMENT_SHADER, ReadWithIncludes("src/shaders/landGenFrag.glsl"), "landGenFrag") }, "gen (strips)");
+    glGenFramebuffers(1, &fboAux);
+  }
+  return progAux != 0;
+}
+void LandingSite::Impl::folClear() {
+  auto delTex = [](GLuint& t) { if (t) { glDeleteTextures(1, &t); t = 0; } };
+  for (int l = 0; l < kMaxLevels; ++l) {
+    delTex(fol.rawH[l]); delTex(fol.rawA[l]);
+    for (int k = 0; k < 4; ++k) delTex(fol.view[k][l]);
+  }
+  delTex(fol.tmpS); delTex(fol.mtnTex);
+  for (FolPend& p : fol.pend) {
+    if (p.fence) glDeleteSync(p.fence);
+    if (!p.pboH.empty()) glDeleteBuffers((GLsizei)p.pboH.size(), p.pboH.data());
+    if (!p.pboA.empty()) glDeleteBuffers((GLsizei)p.pboA.size(), p.pboA.data());
+  }
+  fol = Fol{};
+}
+void LandingSite::SetMountains(const std::vector<float>& map, double cellM, const double o[2]) {
+  if (!impl || map.size() != 400) return;
+  in.mtnMap = map; in.mtnCell = cellM; in.mtnO[0] = o[0]; in.mtnO[1] = o[1];
+  if (impl->fol.mtnTex) {
+    GLint was = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &was);
+    glBindTexture(GL_TEXTURE_2D, impl->fol.mtnTex);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 20, 20, GL_RED, GL_FLOAT, map.data());
+    glBindTexture(GL_TEXTURE_2D, (GLuint)was);
+  }
 }
 
 // The site that stands goes: kept in memory if it was landed on, else freed.
@@ -1010,7 +1093,7 @@ void LandingSite::dropStanding() {
   if (!impl) return;
   Impl& m = *impl;
   auto delTex = [](GLuint& t) { if (t) { glDeleteTextures(1, &t); t = 0; } };
-  if (ready && m.key != 0 && m.used) {
+  if (ready && m.key != 0 && m.used && !m.fol.on) {
     // A site you stood on is kept for a while: coming back to it costs nothing.
     // One that was only built ahead and never landed on is not: each is about 150 MB.
     Impl::Kept k;
@@ -1026,6 +1109,7 @@ void LandingSite::dropStanding() {
     }
   }
   delTex(m.arrH); delTex(m.arrA); delTex(m.arrN); delTex(m.arrS);
+  m.folClear();
   m.cpuH.clear(); m.cpuH.shrink_to_fit(); m.cpuA.clear(); m.cpuA.shrink_to_fit();
   m.inst.clear();
   m.sunBaked = false; m.rockX = 1e30; m.treeX = m.treeZ = 1e30; for (auto& k : m.keep) k = {}; m.shadowFrame = 0;
@@ -1049,6 +1133,7 @@ void LandingSite::CancelNext() {
     m.kept.push_back(std::move(m.bld));
   } else {
     delTex(m.bld.arrH); delTex(m.bld.arrA); delTex(m.bld.arrN); delTex(m.bld.arrS);
+    for (int l = 0; l < kMaxLevels; ++l) { delTex(m.bld.rawH[l]); delTex(m.bld.rawA[l]); }
   }
   m.bld = {};
   m.bldDone = m.bldAuto = m.bldKept = false;
@@ -1064,6 +1149,49 @@ double LandingSite::TopHalfExtentM(double R) {
   int L = 2;
   while (L < kMaxLevels && 0.5 * kTexN * kSpacing0 * std::pow(4.0, L) <= 0.45 * R) ++L;
   return 0.5 * kTexN * kSpacing0 * std::pow(4.0, L - 1);
+}
+void LandingSite::Impl::genUniforms(const U& g, const LandInputs& in, int L) {
+  Impl& m = *this;
+  const double R = in.radiusM;
+  const SurfaceRecipe& r = in.recipe;
+  const float reliefM = (float)(R * 0.004 * std::clamp((double)r.relief, 0.3, 2.0));
+  // The globe's finest features are about an eightieth of the radius across;
+  // everything smaller is the site's to add.
+  const float lambda0 = (float)std::min(R / 80.0, 0.5 * kTexN * (double)m.levelSpacing(L - 1));
+
+  g.f("uSeed", (float)(r.seed % 100003U) + 1.0f);
+  g.f3("uSiteSeed", in.siteSeed[0], in.siteSeed[1], in.siteSeed[2]);
+  g.f4("uTerrain", r.continents, r.continentScale, r.mountains, r.mountainScale);
+  g.f4("uDetail",  r.roughness, r.relief, r.bands, r.bandCount);
+  g.f4("uCrater",  r.craters, r.craterSize, r.craterDepth, r.storms);
+  g.f4("uLiquid",  r.liquid ? 1.0f : 0.0f, r.seaLevel, r.liquidDepth, r.ice);
+  g.f4("uGround",  r.erosion, r.sediment, r.rocks, in.hasAir ? 1.0f : 0.0f);
+  g.f3("uP0", (float)in.p0.x, (float)in.p0.y, (float)in.p0.z);
+  g.f3("uE",  (float)in.east.x, (float)in.east.y, (float)in.east.z);
+  g.f3("uNn", (float)in.north.x, (float)in.north.y, (float)in.north.z);
+  g.f("uRadiusM", (float)R);
+  g.f("uReliefM", reliefM);
+  g.f("uLambda0", lambda0);
+  g.f("uOcean", (in.ocean && !in.picSea) ? 1.0f : 0.0f);
+  g.f3("uAE", (float)in.aEast.x, (float)in.aEast.y, (float)in.aEast.z);
+  g.f3("uAS", (float)in.aSouth.x, (float)in.aSouth.y, (float)in.aSouth.z);
+  g.f2("uGO", (float)in.gO[0], (float)in.gO[1]);
+  g.i("uPic", 11); g.i("uPicSea", in.picSea ? 1 : 0);
+  g.i("uQuick", in.quick ? 1 : 0);
+  g.f("uLift", (float)(120.0 * R / 6.371e6 * std::clamp((double)r.relief, 0.3, 2.0)));
+  g.f("uMtnCell", (float)std::max(in.mtnCell, 1.0)); g.f2("uMtnO", (float)in.mtnO[0], (float)in.mtnO[1]);
+  g.f("uN", (float)kTexN);
+  g.f("uAreaK", 1.0f);
+  g.i("uParentH", 0); g.i("uParentA", 1); g.i("uSrcH", 2); g.i("uSrcA", 3);
+  g.i("uDelta", 4); g.i("uFlowI", 5); g.i("uArrH", 6); g.i("uArrS", 7);
+  g.i("uStream", 8); g.i("uMtnMap", 9); g.i("uParentS", 10);
+  // Running water needs air; without it mountains are worn by impacts and by their own weight.
+  const float water = in.hasAir ? std::clamp(r.erosion * 1.6f, 0.0f, 1.0f) : 0.0f;
+  const bool  dry   = !in.hasAir;
+  g.f("uMtnSpan", (float)(kTexN * (double)m.levelSpacing(L - 1)));
+  g.f4("uMtn", in.mtnFromMap ? 1.0f : 0.0f, reliefM * 0.10f * (float)std::sqrt(6.371e6 / std::max(R, 1.0e5)) * (dry ? 1.6f : 1.0f), water, dry ? 1.0f : 0.0f);
+  g.i("uFollow", in.follow ? 1 : 0); g.i("uTor", 0);
+  g.f2("uWinC", 0.0f, 0.0f); g.f("uWinHalf", 0.0f);
 }
 LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
   Impl& m = *this;
@@ -1107,8 +1235,17 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
   b.arrS = MakeArray(GL_R16F, kTexN, L);
   for (GLuint t : { b.arrH, b.arrA, b.arrN, b.arrS }) {
     glBindTexture(GL_TEXTURE_2D_ARRAY, t);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_MIRRORED_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, in.follow ? GL_REPEAT : GL_MIRRORED_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, in.follow ? GL_REPEAT : GL_MIRRORED_REPEAT);
+  }
+  if (in.follow) for (int l = 0; l < L; ++l) {
+    b.rawH[l] = MakeTex2D(GL_R32F, kTexN, GL_LINEAR);
+    b.rawA[l] = MakeTex2D(GL_RGBA16F, kTexN, GL_LINEAR);
+    for (GLuint t : { b.rawH[l], b.rawA[l] }) {
+      glBindTexture(GL_TEXTURE_2D, t);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    }
   }
   if (!m.drops) {
     glGenBuffers(1, &m.drops);
@@ -1117,44 +1254,11 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
   }
 
   const SurfaceRecipe& r = in.recipe;
-  const float reliefM = (float)(R * 0.004 * std::clamp((double)r.relief, 0.3, 2.0));
-  // The globe's finest features are about an eightieth of the radius across;
-  // everything smaller is the site's to add.
-  const float lambda0 = (float)std::min(R / 80.0, 0.5 * kTexN * (double)m.levelSpacing(L - 1));
-
   const U g{m.progGen};
   glUseProgram(m.progGen);
-  g.f("uSeed", (float)(r.seed % 100003U) + 1.0f);
-  g.f3("uSiteSeed", in.siteSeed[0], in.siteSeed[1], in.siteSeed[2]);
-  g.f4("uTerrain", r.continents, r.continentScale, r.mountains, r.mountainScale);
-  g.f4("uDetail",  r.roughness, r.relief, r.bands, r.bandCount);
-  g.f4("uCrater",  r.craters, r.craterSize, r.craterDepth, r.storms);
-  g.f4("uLiquid",  r.liquid ? 1.0f : 0.0f, r.seaLevel, r.liquidDepth, r.ice);
-  g.f4("uGround",  r.erosion, r.sediment, r.rocks, in.hasAir ? 1.0f : 0.0f);
-  g.f3("uP0", (float)in.p0.x, (float)in.p0.y, (float)in.p0.z);
-  g.f3("uE",  (float)in.east.x, (float)in.east.y, (float)in.east.z);
-  g.f3("uNn", (float)in.north.x, (float)in.north.y, (float)in.north.z);
-  g.f("uRadiusM", (float)R);
-  g.f("uReliefM", reliefM);
-  g.f("uLambda0", lambda0);
-  g.f("uOcean", (in.ocean && !in.picSea) ? 1.0f : 0.0f);
-  g.f3("uAE", (float)in.aEast.x, (float)in.aEast.y, (float)in.aEast.z);
-  g.f3("uAS", (float)in.aSouth.x, (float)in.aSouth.y, (float)in.aSouth.z);
-  g.f2("uGO", (float)in.gO[0], (float)in.gO[1]);
-  g.i("uPic", 11); g.i("uPicSea", in.picSea ? 1 : 0);
-  g.i("uQuick", in.quick ? 1 : 0);
-  g.f("uLift", (float)(120.0 * R / 6.371e6 * std::clamp((double)r.relief, 0.3, 2.0)));
-  g.f("uMtnCell", (float)std::max(in.mtnCell, 1.0)); g.f2("uMtnO", (float)in.mtnO[0], (float)in.mtnO[1]);
-  g.f("uN", (float)kTexN);
-  g.f("uAreaK", 1.0f);
-  g.i("uParentH", 0); g.i("uParentA", 1); g.i("uSrcH", 2); g.i("uSrcA", 3);
-  g.i("uDelta", 4); g.i("uFlowI", 5); g.i("uArrH", 6); g.i("uArrS", 7);
-  g.i("uStream", 8); g.i("uMtnMap", 9); g.i("uParentS", 10);
-  // Running water needs air; without it mountains are worn by impacts and by their own weight.
+  m.genUniforms(g, in, L);
   const float water = in.hasAir ? std::clamp(r.erosion * 1.6f, 0.0f, 1.0f) : 0.0f;
   const bool  dry   = !in.hasAir;
-  g.f("uMtnSpan", (float)(kTexN * (double)m.levelSpacing(L - 1)));
-  g.f4("uMtn", in.mtnFromMap ? 1.0f : 0.0f, reliefM * 0.10f * (float)std::sqrt(6.371e6 / std::max(R, 1.0e5)) * (dry ? 1.6f : 1.0f), water, dry ? 1.0f : 0.0f);
   glActiveTexture(GL_TEXTURE9); glBindTexture(GL_TEXTURE_2D, m.mtnTex);
 
   auto enter = [&]() {
@@ -1394,6 +1498,10 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
     // shore, and its own detail raised islands out of it.
     glCopyImageSubData(m.texH[cur], GL_TEXTURE_2D, 0, 0, 0, 0, m.parentH, GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
     glCopyImageSubData(m.texA[cur],     GL_TEXTURE_2D, 0, 0, 0, 0, m.parentA, GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
+    if (in.follow) {
+      glCopyImageSubData(m.texH[cur], GL_TEXTURE_2D, 0, 0, 0, 0, b.rawH[l], GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
+      glCopyImageSubData(m.texA[cur], GL_TEXTURE_2D, 0, 0, 0, 0, b.rawA[l], GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
+    }
     tick(4);
     co_yield 0; enter();
     if (bt) std::cerr << "[build] level " << l << " spacing " << sp << " m\n";
@@ -1443,7 +1551,7 @@ static uint64_t SiteKey(const LandInputs& in) {
                       in.snowOn ? 1.f : 0.f, in.snowLine, in.treeLine, in.lapse };
   add(f, sizeof f); add(&in.seed, sizeof in.seed);
   add(&in.anchor, sizeof in.anchor); add(&in.aEast, sizeof in.aEast); add(in.gO, sizeof in.gO);
-  const float f2[] = { in.quick ? 1.f : 0.f, in.picSea ? 1.f : 0.f, in.glade ? 1.f : 0.f, (float)in.mtnCell, (float)in.mtnO[0], (float)in.mtnO[1] };
+  const float f2[] = { in.quick ? 1.f : 0.f, in.follow ? 2.f : 0.f, in.picSea ? 1.f : 0.f, in.glade ? 1.f : 0.f, (float)in.mtnCell, (float)in.mtnO[0], (float)in.mtnO[1] };
   add(f2, sizeof f2);
   if (!in.mtnMap.empty()) add(in.mtnMap.data(), in.mtnMap.size() * sizeof(float));
   return h ? h : 1;
@@ -1602,6 +1710,14 @@ bool LandingSite::Swap() {
   m.key = b.key;
   m.used = m.bldKept;
   in = m.bldIn;
+  if (in.follow) {
+    Impl::Fol& F = m.fol;
+    F.on = true;
+    for (int l = 0; l < kMaxLevels; ++l) {
+      F.rawH[l] = b.rawH[l]; F.rawA[l] = b.rawA[l];
+      F.valid[l] = l < m.levels; F.w[l] = 1.0f;
+    }
+  }
   m.bld = {};
   m.bldDone = m.bldAuto = m.bldKept = false;
   m.buildForest(in);
@@ -1662,10 +1778,273 @@ bool LandingSite::Build(const LandInputs& inp) {
   return Step(1e30);
 }
 
+// Ground that follows the camera. Each level's window is moved to the camera
+// in steps of a few texels, and only the strip that came into it is made: its
+// raw ground from the level above, then the finish, its shadow, and a copy for
+// the CPU a few frames later. A level too fine for this height or speed is let
+// go, and made whole again a few rows a frame when it is wanted.
+void LandingSite::Follow(double x, double z, double eyeM, double speedMS, double dtS, bool advance) {
+  if (!impl || !ready || !impl->fol.on) return;
+  Impl& m = *impl;
+  Impl::Fol& F = m.fol;
+  const int L = m.levels, N = kTexN;
+  for (int l = 0; l < L - 1; ++l) if (F.valid[l]) F.w[l] = std::min(1.0f, F.w[l] + (float)(dtS / 0.6));
+  F.w[L - 1] = 1.0f;
+  int  want[kMaxLevels][2];
+  bool wanted[kMaxLevels];
+  bool work = !F.pend.empty();
+  for (int l = 0; l < L; ++l) {
+    const double sp = (double)m.levelSpacing(l), half = 0.5 * N * sp;
+    const bool   has = F.valid[l] || F.job == l;
+    wanted[l] = l == L - 1 || (eyeM < (has ? 8.0 : 6.0) * half && speedMS * 0.5 < (has ? 1.4 : 1.0) * half);
+    want[l][0] = (int)std::lround(x / (sp * kFolStride)) * kFolStride;
+    want[l][1] = (int)std::lround(z / (sp * kFolStride)) * kFolStride;
+    if (advance && (wanted[l] != F.valid[l] || (wanted[l] && (want[l][0] != F.c[l][0] || want[l][1] != F.c[l][1])))) work = true;
+  }
+  if (!work) return;
+
+  GlBindGuard guard;
+  GLint prevFbo = 0, prevProg = 0, prevVao = 0, prevPack = 0, vp[4];
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+  glGetIntegerv(GL_CURRENT_PROGRAM, &prevProg);
+  glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prevVao);
+  glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &prevPack);
+  glGetIntegerv(GL_VIEWPORT, vp);
+  const GLboolean wasBlend = glIsEnabled(GL_BLEND), wasDepth = glIsEnabled(GL_DEPTH_TEST),
+                  wasCull = glIsEnabled(GL_CULL_FACE), wasScissor = glIsEnabled(GL_SCISSOR_TEST);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+
+  // strips that have reached the CPU
+  while (!F.pend.empty()) {
+    Impl::FolPend& p = F.pend.front();
+    const GLenum st = glClientWaitSync(p.fence, 0, 0);
+    if (st != GL_ALREADY_SIGNALED && st != GL_CONDITION_SATISFIED) break;
+    std::vector<float> th; std::vector<unsigned char> ta;
+    for (size_t k = 0; k < p.r.size(); ++k) {
+      const int rx = p.r[k][0], ry = p.r[k][1], rw = p.r[k][2], rh = p.r[k][3];
+      th.resize((size_t)rw * rh); ta.resize((size_t)rw * rh * 4);
+      glBindBuffer(GL_PIXEL_PACK_BUFFER, p.pboH[k]);
+      glGetBufferSubData(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)(th.size() * sizeof(float)), th.data());
+      glBindBuffer(GL_PIXEL_PACK_BUFFER, p.pboA[k]);
+      glGetBufferSubData(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)ta.size(), ta.data());
+      if (m.cpuH.size() >= (size_t)L * N * N && m.cpuA.size() >= (size_t)L * N * N * 4)
+        for (int j = 0; j < rh; ++j) {
+          std::memcpy(&m.cpuH[((size_t)p.l * N + (size_t)(ry + j)) * N + (size_t)rx], &th[(size_t)j * rw], (size_t)rw * sizeof(float));
+          std::memcpy(&m.cpuA[(((size_t)p.l * N + (size_t)(ry + j)) * N + (size_t)rx) * 4], &ta[(size_t)j * rw * 4], (size_t)rw * 4);
+        }
+      for (float v : th) { m.hMin = std::min(m.hMin, v); m.hMax = std::max(m.hMax, v); }
+    }
+    F.cpuC[p.l][0] = p.c[0]; F.cpuC[p.l][1] = p.c[1];
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glDeleteSync(p.fence);
+    glDeleteBuffers((GLsizei)p.pboH.size(), p.pboH.data());
+    glDeleteBuffers((GLsizei)p.pboA.size(), p.pboA.data());
+    F.pend.pop_front();
+  }
+
+  if (advance && m.aux()) {
+    const U g{m.progAux};
+    glUseProgram(m.progAux);
+    m.genUniforms(g, in, L);
+    glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE);
+    glBindVertexArray(m.vaoTri);
+    glViewport(0, 0, N, N);
+    glBindFramebuffer(GL_FRAMEBUFFER, m.fboAux);
+    if (!F.mtnTex) {
+      F.mtnTex = MakeTex2D(GL_R32F, 20, GL_LINEAR);
+      std::vector<float> mm(400, 0.0f);
+      if (in.mtnFromMap && in.mtnMap.size() == 400) mm = in.mtnMap;
+      glBindTexture(GL_TEXTURE_2D, F.mtnTex);
+      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 20, 20, GL_RED, GL_FLOAT, mm.data());
+    }
+    if (!F.tmpS) F.tmpS = MakeTex2D(GL_R16F, N, GL_NEAREST);
+    auto bind2D  = [](int unit, GLuint t) { glActiveTexture(GL_TEXTURE0 + (GLenum)unit); glBindTexture(GL_TEXTURE_2D, t); };
+    auto bindArr = [](int unit, GLuint t) { glActiveTexture(GL_TEXTURE0 + (GLenum)unit); glBindTexture(GL_TEXTURE_2D_ARRAY, t); };
+    bind2D(9, F.mtnTex); bind2D(11, (GLuint)in.planetTex);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, m.drops);
+    const GLenum bufs[3] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2 };
+    typedef std::vector<std::array<int, 4>> Rects;
+    const Rects whole{ std::array<int, 4>{ 0, 0, N, N } };
+    auto drawRects = [&](const Rects& rs) {
+      glEnable(GL_SCISSOR_TEST);
+      for (const auto& r : rs) { glScissor(r[0], r[1], r[2], r[3]); glDrawArrays(GL_TRIANGLES, 0, 3); }
+      glDisable(GL_SCISSOR_TEST);
+    };
+    // the strips a window gains going from c0 to c1, as places in the wrapped texture
+    auto slabs = [&](const int c0[2], const int c1[2], int hh) {
+      Rects out;
+      for (int ax = 0; ax < 2; ++ax) {
+        const int d = c1[ax] - c0[ax];
+        if (d == 0) continue;
+        const int k0 = d > 0 ? c0[ax] + hh : c1[ax] - hh, n = std::abs(d);
+        const int i0 = ((k0 + N / 2) % N + N) % N;
+        const int n0 = std::min(n, N - i0);
+        if (ax == 0) { out.push_back({ i0, 0, n0, N }); if (n > n0) out.push_back({ 0, 0, n - n0, N }); }
+        else         { out.push_back({ 0, i0, N, n0 }); if (n > n0) out.push_back({ 0, 0, N, n - n0 }); }
+      }
+      return out;
+    };
+    auto setLevel = [&](int l, const int c[2]) {
+      const float sp = m.levelSpacing(l);
+      g.i("uTop", l == L - 1 ? 1 : 0); g.i("uFinest", l == 0 ? 1 : 0);
+      g.f("uSpacing", sp); g.f("uN", (float)N); g.f("uAreaK", 1.0f);
+      const double per = l == L - 1 ? 0.0 : 256.0 * 16.0 * (double)sp;
+      double wx = in.gO[0], wz = in.gO[1];
+      if (per > 0.0) { wx = std::fmod(wx, per); if (wx < 0.0) wx += per; wz = std::fmod(wz, per); if (wz < 0.0) wz += per; }
+      g.f("uGPer", (float)per); g.f2("uGOw", (float)wx, (float)wz);
+      g.f2("uWinC", (float)c[0], (float)c[1]); g.f("uWinHalf", (float)(N / 2 - kFolMargin));
+      g.i("uTor", 1); g.i("uFollow", 1); g.i("uLayer", l);
+    };
+    auto rawPass = [&](int l, const Rects& rs) {
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, F.rawH[l], 0);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, F.rawA[l], 0);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, 0, 0);
+      glDrawBuffers(2, bufs);
+      g.i("uMode", 0);
+      bind2D(0, l < L - 1 ? F.rawH[l + 1] : 0); bind2D(1, l < L - 1 ? F.rawA[l + 1] : 0);
+      bind2D(2, 0); bind2D(3, 0); bindArr(6, 0); bindArr(7, 0);
+      drawRects(rs);
+    };
+    auto finishPass = [&](int l, const Rects& rs) {
+      glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, m.arrH, 0, l);
+      glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, m.arrA, 0, l);
+      glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, m.arrN, 0, l);
+      glDrawBuffers(3, bufs);
+      g.i("uMode", 3);
+      bind2D(0, 0); bind2D(1, 0); bind2D(2, F.rawH[l]); bind2D(3, F.rawA[l]); bindArr(6, 0); bindArr(7, 0);
+      drawRects(rs);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, 0, 0);
+    };
+    auto shadowPass = [&](int l, const Rects& rs) {
+      if (!m.sunBaked) return;
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, F.tmpS, 0);
+      glDrawBuffers(1, bufs);
+      g.i("uMode", 4);
+      g.v3("uSunDir", m.bakedSun); g.f("uSunSize", std::max(m.bakedSunSize, 0.002f));
+      bind2D(2, 0); bind2D(3, 0); bindArr(6, m.arrH); bindArr(7, m.arrS);
+      drawRects(rs);
+      bindArr(6, 0); bindArr(7, 0);
+      for (const auto& r : rs)
+        glCopyImageSubData(F.tmpS, GL_TEXTURE_2D, 0, r[0], r[1], 0, m.arrS, GL_TEXTURE_2D_ARRAY, 0, r[0], r[1], l, r[2], r[3], 1);
+    };
+    auto mips = [&](int l) {
+      const GLuint arr[4] = { m.arrH, m.arrA, m.arrN, m.arrS };
+      const GLenum fmt[4] = { GL_R32F, GL_RGBA8, GL_RGBA16F, GL_R16F };
+      int nm = 1; for (int s = N; s > 1; s /= 2) ++nm;
+      glActiveTexture(GL_TEXTURE2);
+      for (int k = 0; k < 4; ++k) {
+        if (!F.view[k][l]) {
+          glGenTextures(1, &F.view[k][l]);
+          glTextureView(F.view[k][l], GL_TEXTURE_2D, arr[k], fmt[k], 0, (GLuint)nm, (GLuint)l, 1);
+        }
+        glBindTexture(GL_TEXTURE_2D, F.view[k][l]);
+        glGenerateMipmap(GL_TEXTURE_2D);
+      }
+      glBindTexture(GL_TEXTURE_2D, 0);
+      F.mipC[l][0] = F.c[l][0]; F.mipC[l][1] = F.c[l][1];
+    };
+    auto readback = [&](int l, const int c[2], const Rects& rs) {
+      Impl::FolPend p;
+      p.l = l; p.c[0] = c[0]; p.c[1] = c[1]; p.r = rs;
+      glReadBuffer(GL_COLOR_ATTACHMENT0);
+      for (const auto& r : rs) {
+        GLuint b[2];
+        glGenBuffers(2, b);
+        glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, m.arrH, 0, l);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, b[0]);
+        glBufferData(GL_PIXEL_PACK_BUFFER, (GLsizeiptr)((size_t)r[2] * r[3] * sizeof(float)), nullptr, GL_STREAM_READ);
+        glReadPixels(r[0], r[1], r[2], r[3], GL_RED, GL_FLOAT, nullptr);
+        glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, m.arrA, 0, l);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, b[1]);
+        glBufferData(GL_PIXEL_PACK_BUFFER, (GLsizeiptr)((size_t)r[2] * r[3] * 4), nullptr, GL_STREAM_READ);
+        glReadPixels(r[0], r[1], r[2], r[3], GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        p.pboH.push_back(b[0]); p.pboA.push_back(b[1]);
+      }
+      glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+      p.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+      F.pend.push_back(std::move(p));
+    };
+
+    int  budget = 170000;                    // texels of raw ground a frame
+    bool first = true;
+    for (int l = L - 1; l >= 0; --l) {
+      if (!wanted[l]) {
+        F.valid[l] = false;
+        if (F.job == l) F.job = -1;
+        continue;
+      }
+      const bool run = F.job == l;
+      const int* tc = run ? F.jobC : want[l];
+      // its ground grows from the level above: that has to be there, and round the same place
+      if (l < L - 1 && (!F.valid[l + 1] || std::abs(tc[0] / 4 - F.c[l + 1][0]) > 300 || std::abs(tc[1] / 4 - F.c[l + 1][1]) > 300)) break;
+      if (F.valid[l]) {
+        const int dx = want[l][0] - F.c[l][0], dz = want[l][1] - F.c[l][1];
+        if (dx == 0 && dz == 0) continue;
+        if (std::abs(dx) < N && std::abs(dz) < N) {
+          const int cost = (std::abs(dx) + std::abs(dz)) * N;
+          if (!first && cost > budget) continue;
+          setLevel(l, want[l]);
+          rawPass(l, slabs(F.c[l], want[l], N / 2));
+          const Rects fin = slabs(F.c[l], want[l], N / 2 - kFolMargin);
+          finishPass(l, fin);
+          shadowPass(l, fin);
+          F.c[l][0] = want[l][0]; F.c[l][1] = want[l][1];
+          if (std::abs(F.c[l][0] - F.mipC[l][0]) >= 16 || std::abs(F.c[l][1] - F.mipC[l][1]) >= 16) mips(l);
+          readback(l, F.c[l], fin);
+          budget -= cost; first = false;
+          continue;
+        }
+        for (int k = 0; k <= l; ++k) F.valid[k] = false;      // too far for strips: made whole again
+        F.job = -1;
+      }
+      if (F.job != l) {
+        F.job = l; F.jobPhase = 0; F.jobRow = 0; F.jobC[0] = want[l][0]; F.jobC[1] = want[l][1];
+        for (int k = 0; k < l; ++k) F.valid[k] = false;
+      }
+      setLevel(l, F.jobC);
+      if (F.jobPhase == 0) {
+        rawPass(l, Rects{ std::array<int, 4>{ 0, F.jobRow, N, N / 8 } });
+        F.jobRow += N / 8;
+        if (F.jobRow >= N) { F.jobPhase = 1; F.jobRow = 0; }
+      } else if (F.jobPhase == 1) {
+        finishPass(l, Rects{ std::array<int, 4>{ 0, F.jobRow, N, N / 4 } });
+        F.jobRow += N / 4;
+        if (F.jobRow >= N) F.jobPhase = 2;
+      } else {
+        shadowPass(l, whole);
+        F.c[l][0] = F.jobC[0]; F.c[l][1] = F.jobC[1];
+        mips(l);
+        readback(l, F.c[l], whole);
+        F.valid[l] = true; F.w[l] = 0.0f; F.job = -1;
+      }
+      break;                                 // one level is made whole at a time, and the finer ones wait for it
+    }
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, 0, 0);
+    glDrawBuffers(1, bufs);
+  }
+
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, (GLuint)prevPack);
+  glActiveTexture(GL_TEXTURE0);
+  glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFbo);
+  glViewport(vp[0], vp[1], vp[2], vp[3]);
+  glUseProgram((GLuint)prevProg);
+  glBindVertexArray((GLuint)prevVao);
+  if (wasBlend) glEnable(GL_BLEND);
+  if (wasDepth) glEnable(GL_DEPTH_TEST);
+  if (wasCull) glEnable(GL_CULL_FACE);
+  if (wasScissor) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+}
+
 void LandingSite::Impl::bakeShadow(const LandInputs& in, const vec3& sun, float sunSize) {
   (void)in;
-  const U g{progGen};
-  glUseProgram(progGen);
+  // Not the build's program: a build in the middle of a level keeps that
+  // level's numbers in it from one frame to the next.
+  const GLuint prog = aux() ? progAux : progGen;
+  const U g{prog};
+  glUseProgram(prog);
   glBindVertexArray(vaoTri);
   glViewport(0, 0, kTexN, kTexN);
   glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST);
@@ -1688,6 +2067,9 @@ void LandingSite::Impl::bakeShadow(const LandInputs& in, const vec3& sun, float 
     g.i("uTop", l == levels - 1 ? 1 : 0);
     g.i("uLayer", l);
     g.f("uSpacing", levelSpacing(l));
+    g.i("uFollow", fol.on ? 1 : 0);
+    g.f2("uWinC", (float)fol.c[l][0], (float)fol.c[l][1]);
+    g.f("uWinHalf", fol.on ? (float)(kTexN / 2 - kFolMargin) : 0.0f);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glCopyImageSubData(tmp, GL_TEXTURE_2D, 0, 0, 0, 0, arrS, GL_TEXTURE_2D_ARRAY, 0, 0, 0, l, kTexN, kTexN, 1);
   }
@@ -1695,7 +2077,8 @@ void LandingSite::Impl::bakeShadow(const LandInputs& in, const vec3& sun, float 
   glBindTexture(GL_TEXTURE_2D_ARRAY, arrS);
   glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
   glActiveTexture(GL_TEXTURE0);
-  bakedSun = sun; sunBaked = true;
+  g.i("uFollow", 0); g.f2("uWinC", 0.0f, 0.0f); g.f("uWinHalf", 0.0f);
+  bakedSun = sun; bakedSunSize = sunSize; sunBaked = true;
 }
 
 // Rocks are not stored: each cell of three grids (stones, rocks, boulders)
@@ -2135,9 +2518,20 @@ void LandingSite::Render(const LandFrame& f) {
     }
     return true;
   };
+  float lvWin[kMaxLevels * 4];
+  for (int l = 0; l < kMaxLevels; ++l) {
+    const int    ll = std::min(l, std::max(m.levels - 1, 0));
+    const double sp = (double)m.levelSpacing(ll);
+    const bool   there = l < m.levels && (!m.fol.on || m.fol.valid[l]);
+    lvWin[l * 4]     = (float)(m.fol.c[ll][0] * sp);
+    lvWin[l * 4 + 1] = (float)(m.fol.c[ll][1] * sp);
+    lvWin[l * 4 + 2] = there ? (float)((m.fol.on ? 0.5 * kTexN - kFolMargin : 0.5 * kTexN) * sp) : -1.0f;
+    lvWin[l * 4 + 3] = m.fol.on ? m.fol.w[ll] : 1.0f;
+  }
   auto bindCommon = [&](const U& u) {
     u.i("uLH", 0); u.i("uLA", 1); u.i("uLN", 2); u.i("uLS", 3);
     u.i("uLevels", m.levels); u.f("uSpacing0", kSpacing0); u.f("uTexN", (float)kTexN);
+    glUniform4fv(u.loc("uLC"), kMaxLevels, lvWin);
     u.f("uRadiusM", (float)in.radiusM);
     u.f4("uGJ", (float)m.gJ[0], (float)m.gJ[1], (float)m.gJ[2], (float)m.gJ[3]);
     u.f2("uGOf", (float)m.gOf[0], (float)m.gOf[1]);
@@ -2208,6 +2602,7 @@ void LandingSite::Render(const LandFrame& f) {
   bindCommon(t);
   bindGrass(t);
   t.f("uFast", gLandFast.ground ? 1.0f : 0.0f);
+  t.f("uTorus", m.fol.on ? 1.0f : 0.0f);
   t.v3("uColIce", in.recipe.colIce); t.v3("uColLiquid", in.recipe.colLiquid);
   t.i("uFarSea", (in.picSea || (in.mtnFromMap && in.ocean)) ? 1 : (!in.mtnFromMap && in.planetTex && in.recipe.liquid) ? 2 : 0);
   t.f("uIce", in.ice);

@@ -8118,6 +8118,7 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
     ImGui::SameLine(); ImGui::Checkbox("Hidden Space##lfhidden", &gLandFast.hidden);
     ImGui::SameLine(); ImGui::Checkbox("Water##lfwater", &gLandFast.water);
     ImGui::Checkbox("Cloud Light##lfcloudlight", &gLandFast.cloudLight);
+    ImGui::SameLine(); ImGui::Checkbox("Following Ground##lffollow", &gLandFast.follow);
     ImGui::TextDisabled("Quicker ways of drawing a world you are on or low over,\n"
                         "one tick box each. Untick one to see the picture and the\n"
                         "speed without it. Not saved.");

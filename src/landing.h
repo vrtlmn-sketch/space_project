@@ -6,7 +6,7 @@
 
 // Ways the ground view is drawn faster, each of which can be switched while
 // running (Quality & Speed -> Ground View) to see what it does.
-struct LandFast { bool ground{true}, trees{true}, shadows{true}, sky{true}, hidden{true}, water{true}, cloudLight{true}; };
+struct LandFast { bool ground{true}, trees{true}, shadows{true}, sky{true}, hidden{true}, water{true}, cloudLight{true}, follow{true}; };
 extern LandFast gLandFast;
 
 // A landing site: the ground around one point on a planet, generated from the
@@ -23,6 +23,7 @@ struct LandInputs {
   dvec3    anchor{0, 1, 0}, aEast{1, 0, 0}, aSouth{0, 0, 1};
   double   gO[2]{0, 0};
   bool     quick{false};          // no erosion: built in about a second, for the ground that follows a flying camera
+  bool     follow{false};         // a quick site whose levels each slide with the camera: only the strip that comes into view is made
   bool     glade{true};           // a clearing in the forest round the middle: for a place landed on, not for ground flown over
   bool     picSea{false};         // the planet's picture says where the water is, point by point
   bool     hasAir{false};
@@ -114,6 +115,13 @@ class LandingSite {
   bool   Ready() const { return ready; }
   float  Height(double x, double z) const;       // metres, from the planet's own level
   double WalkLimit() const;                      // how far from the centre the ground is worth walking
+  // Ground that follows the camera (LandInputs::follow): the camera's place in
+  // the site, its height over the ground and its speed, once a frame.
+  bool   Following() const;
+  void   Follow(double x, double z, double eyeM, double speedMS, double dtS, bool advance);
+  double FollowReach() const;                    // how far from its middle a following site is good for
+  void   RegionOf(double x, double z, double g[2]) const;    // a site point in the region's frame
+  void   SetMountains(const std::vector<float>& map, double cellM, const double o[2]);
   void   Render(const LandFrame& f);             // over whatever is bound in f.targetFbo
   unsigned CoverTex() const;                     // the ground as last drawn: alpha over 0.5 where there is ground or water
   bool     HidesSpace() const;                   // the frame just drawn covered all of space: a full daylight sky and the ground

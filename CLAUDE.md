@@ -4172,3 +4172,61 @@ the sun (a map lookup and two noise lookups each). Now:
 - The scratch shader checker has to be written again after a reboot: forty
   lines, `glad/gl.h` and `gladLoadGL(glfwGetProcAddress)`, linked against
   `vendor/lib/libglfw3.a` and `libglad.a`.
+
+## Following Ground: the quick ground's levels slide with the camera (2026-12-15)
+
+Asked for by the user after reading GPU Gems 2 ch. 2 (geometry clipmaps). The
+drawing half of that chapter was already here (nested rings, one grid, heights
+in the vertex shader); what was missing is its update: a level's texture holds a
+WINDOW round the camera, wrapped, and moving only makes the strip that came in.
+Eighth Ground View tick box (`gLandFast.follow`, on, not saved). Built, and all
+ground shaders compiled and linked on the real driver. **Not run or looked at
+by me.** A large change written from reading.
+
+- **Only quick sites follow** (`LandInputs::follow`): raw ground is a function
+  of the place and the level above, so a strip can be made alone. Erosion works
+  on a whole level, so worked sites are fixed pieces as before.
+- **Storage is toroidal.** A texel's place in the texture is its place on the
+  ground modulo 1024, exactly the old layout when the window is at the site's
+  middle, so the first build is the ordinary one. The arrays wrap `GL_REPEAT`
+  (`uTorus` tells the terrain shader not to flip slopes as for the mirrored
+  kind). `uLC[6]` (land_sample.glsl) gives every shader each level's window:
+  centre, half width of what is good (under 0 = not there), fade-in weight. A
+  fixed site uploads centres of 0 and the old half widths: the same numbers.
+- **`LandingSite::Follow`** (landing.cpp), once a frame from `LandFollow`:
+  windows move in steps of `kFolStride` (8) texels, widest level first, at most
+  about 170 000 raw texels a frame. For a move: raw strip (mode 0, parent found
+  by place, `uTor`, `bicubicP`), finish strip (mode 3) for what is now at least
+  `kFolMargin` (34) texels inside the raw window (the finish reads 32 texels
+  round a point), the strip's sun shadow, mips of that one layer through a
+  texture view once the window has gone 16 texels, and a read back through a
+  pixel buffer and a fence: the CPU copy has its OWN window (`cpuC`), moved
+  when the data has arrived.
+- So a following site keeps each level's raw ground (`rawH`, `rawA`): 72 MB on
+  top of a site's 150.
+- **A level no use at this height or speed is let go** (wanted under 6 x its
+  half width up, and slower than a half width in half a second), and made
+  whole again a few rows a frame when wanted (`fol.job`: 8 frames raw, 4
+  finish, 1 shadow and mips), then fades in over 0.6 s (`uLC.w`). Finer levels
+  wait for the one above.
+- **The strips use a second copy of the generator program** (`progAux`), and so
+  does `bakeShadow` now. A build is a coroutine that leaves a level's uniforms
+  in `progGen` between frames; `bakeShadow` used to overwrite `uTop` and
+  `uSpacing` there, so a shadow bake during a build (sun moving, or the frame
+  after a swap) would have spoiled the level being built.
+- The crest give-back's fade toward a level's edge (`give`, pictured worlds) is
+  off on following sites (`uFollow`): it made a texel's height depend on where
+  the window was when it was made.
+- **The mountain map** (20 x 20 round one place) is read again every 5 km of
+  travel (`SetMountains`); its cells are the region's, so nothing changes shape.
+- **Policy** (`LandFollow`): on following ground the camera is never "off the
+  middle" (`boxF`), so no next site, no slowing and no hold. Worked ground is
+  begun only when the camera is low AND slow enough to still be over it in 12 s
+  (`spd * 12 < thr`), and swaps in as before (still a cut). Leaving a worked
+  site at speed builds a following one ahead, the old way. A following site is
+  built anew 40 km from its middle (`FollowReach`: float precision of site
+  metres).
+- Not kept in memory after leaving (`dropStanding`).
+- Known and left: forest share and the snow line are still the site's first
+  values; a strip's shadow is not cast onto ground already there; `Height()`
+  ignores the fade-in weight.

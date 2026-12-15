@@ -52,6 +52,10 @@ uniform float uAreaK;     // cells of the level in one cell of this pass (valley
 uniform vec3  uAE, uAS;     // the region's east and south, in the planet's own space
 uniform vec2  uGO;          // the site's centre in the region's frame, metres
 uniform vec2  uGOw;         // the same, wrapped to this level's period
+uniform vec2  uWinC;        // ground that follows the camera: this level's window centre, texels from the site's middle
+uniform float uWinHalf;     // half the width of what is finished in it, texels (0 = the whole level)
+uniform int   uTor;         // 1 = a strip of a window that has moved: the parent is found by place
+uniform int   uFollow;      // 1 = a site whose levels follow the camera
 uniform float uGPer;        // this level's period, metres (0 = the widest level: not wrapped)
 uniform sampler2D uPic;     // the planet's picture
 uniform int   uPicSea;      // 1 = the picture says where the water is
@@ -60,7 +64,15 @@ uniform float uMtnCell;     // metres a cell of the mountain map
 uniform vec2  uMtnO;        // the map's first cell, in cells of the region's frame
 
 float href() { return (uLiquid.x > 0.5) ? seaHeight() : 0.5; }   // the level heights are measured from
-vec2 siteXZ() { return (vUV - 0.5) * uN * uSpacing; }
+// Which texel of the ground this is, counted from the site's middle. The
+// texture holds the window round uWinC wrapped: a texel keeps its place in the
+// texture for as long as it is in the window.
+vec2 texK() {
+  vec2 q  = vUV * uN - 0.5 * uN;
+  vec2 lo = uWinC - 0.5 * uN;
+  return lo + mod(q - lo, uN);
+}
+vec2 siteXZ() { return texK() * uSpacing; }
 // Where there is a sea, heights are measured from it, and which side of it a
 // point is on is decided ONCE, by the raw build of the widest level. No finer
 // level and no later pass may take a point across: land stays land, water
@@ -94,6 +106,18 @@ vec4 bicubic(sampler2D s, vec2 uv) {
   for (int y = 0; y < 4; ++y)
     for (int x = 0; x < 4; ++x)
       acc += wx[x] * wy[y] * texelFetch(s, clamp(ivec2(i) + ivec2(x - 1, y - 1), ivec2(0), ivec2(sz) - 1), 0);
+  return acc;
+}
+
+// the same, at a place given in texels, on a texture that wraps
+vec4 bicubicP(sampler2D s, vec2 p) {
+  vec2 sz = vec2(textureSize(s, 0));
+  vec2 i  = floor(p), f = p - i;
+  vec4 wx = cubicW(f.x), wy = cubicW(f.y);
+  vec4 acc = vec4(0.0);
+  for (int y = 0; y < 4; ++y)
+    for (int x = 0; x < 4; ++x)
+      acc += wx[x] * wy[y] * texelFetch(s, ivec2(mod(i + vec2(float(x - 1), float(y - 1)), sz)), 0);
   return acc;
 }
 
@@ -253,7 +277,11 @@ void modeBuild() {
   } else {
     // The parent covers four times the ground, so this level is its middle quarter.
     vec2 puv = 0.5 + (vUV - 0.5) * 0.25;
-    h = bicubic(uParentH, puv).r;
+    if (uTor == 1) {
+      vec2 pp = texK() * 0.25 + 0.5 * uN - 0.5;
+      h = bicubicP(uParentH, pp).r;
+      puv = (pp + 0.5) / uN;
+    } else h = bicubic(uParentH, puv).r;
     hPar = h;
     // The parent's grid was too coarse to hold a crest: give back what it rounded off.
     if (uMtn.x > 0.5 && uSpacing > 3.9) {
@@ -263,7 +291,7 @@ void modeBuild() {
       float r00 = rangeAt(uGO + gLocal(c0), Mi), r10 = rangeAt(uGO + gLocal(c0 + vec2(ps, 0.0)), Mi);
       float r01 = rangeAt(uGO + gLocal(c0 + vec2(0.0, ps)), Mi), r11 = rangeAt(uGO + gLocal(c0 + vec2(ps)), Mi);
       vec2  bq = abs(vUV - 0.5) * 2.0;
-      float give = uMtn.y * (rangeAt(G, Mi) - mix(mix(r00, r10, qf.x), mix(r01, r11, qf.x), qf.y)) * smoothstep(1.0, 0.86, max(bq.x, bq.y));
+      float give = uMtn.y * (rangeAt(G, Mi) - mix(mix(r00, r10, qf.x), mix(r01, r11, qf.x), qf.y)) * (uFollow == 1 ? 1.0 : smoothstep(1.0, 0.86, max(bq.x, bq.y)));
       if (uPicSea == 1) give *= smoothstep(-5.0, 40.0, h);
       h += give;
     }
@@ -553,7 +581,8 @@ void modeFinish() {
 // the ground, against the sun's width, gives a soft edge.
 void modeShadow() {
   float lit = 1.0;
-  if (uTop == 0) lit = texture(uArrS, vec3(0.5 + (vUV - 0.5) * 0.25, float(uLayer + 1))).r;
+  vec2  kf = texK();
+  if (uTop == 0) lit = texture(uArrS, vec3(uFollow == 1 ? kf * 0.25 / uN + 0.5 : 0.5 + (vUV - 0.5) * 0.25, float(uLayer + 1))).r;
   vec2  hdir = vec2(uSunDir.x, uSunDir.z);
   float hl   = length(hdir);
   if (uSunDir.y <= -0.02) { o0 = vec4(0.0); return; }
@@ -564,8 +593,10 @@ void modeShadow() {
     float t  = 1.5;                                 // texels
     float pen = 1.0;
     for (int i = 0; i < 72; ++i) {
-      vec2 uv = vUV + hdir * t / uN;
-      if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) break;
+      vec2 kk = kf + hdir * t;
+      vec2 ko = abs(kk - uWinC);
+      if (max(ko.x, ko.y) > (uWinHalf > 0.0 ? uWinHalf : 0.5 * uN)) break;
+      vec2 uv = kk / uN + 0.5;
       float dist = t * uSpacing;
       float gap  = (h0 + rise * dist) - textureLod(uArrH, vec3(uv, float(uLayer)), log2(max(t * 0.05, 1.0))).r;
       pen = min(pen, 0.5 + gap / (uSunSize * dist));

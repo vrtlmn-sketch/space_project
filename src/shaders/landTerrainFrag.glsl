@@ -12,6 +12,7 @@ layout (location = 0) out vec4 oColor;
 layout (location = 1) out vec4 oDist;
 
 #include "land_common.glsl"
+uniform float uTorus;      // 1 = ground that follows the camera: its levels repeat plainly, not mirrored
 #include "land_sample.glsl"
 #include "land_light.glsl"
 #include "land_grass.glsl"
@@ -155,7 +156,7 @@ void main() {
   }
   float sed = A.r, flow = smoothstep(0.30, 0.95, A.g), blocky = A.b, wet = A.a;
   vec2  slope = N.xy;
-  {
+  if (uTorus < 0.5) {
     // Past the widest level the ground is that level mirrored (the textures
     // repeat so): a mirrored slope leans the other way.
     vec2 tile = floor(xz / (uTexN * levelSpacing(uLevels - 1)) + 0.5);
@@ -165,8 +166,9 @@ void main() {
   // ground is the planet's own picture: its colours and its seas, the same
   // ones the globe shows from space. Out there it is flat too: the levels
   // only repeat, and what they hold belongs somewhere else.
-  float edgeT = 0.5 * uTexN * levelSpacing(uLevels - 1);
-  float outK  = smoothstep(0.78 * edgeT, 0.97 * edgeT, max(abs(xz.x), abs(xz.y)));
+  float edgeT = uLC[uLevels - 1].z;
+  vec2  eq    = abs(xz - uLC[uLevels - 1].xy);
+  float outK  = smoothstep(0.78 * edgeT, 0.97 * edgeT, max(eq.x, eq.y));
   float picK  = max(outK, smoothstep(25000.0, 120000.0, dist));
   vec4  pic   = vec4(0.0);
   if (picK > 0.0) {

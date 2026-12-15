@@ -43,8 +43,9 @@ void main() {
   // level: the levels only repeat out there (the fragment shader gives it the
   // planet's picture).
   {
-    float edgeT = 0.5 * uTexN * levelSpacing(uLevels - 1);
-    h *= 1.0 - smoothstep(0.78 * edgeT, 0.97 * edgeT, max(abs(xz.x), abs(xz.y)));
+    float edgeT = uLC[uLevels - 1].z;
+    vec2  eq = abs(xz - uLC[uLevels - 1].xy);
+    h *= 1.0 - smoothstep(0.78 * edgeT, 0.97 * edgeT, max(eq.x, eq.y));
   }
   // Under the finer ring this one only has to fill what the finer ring's
   // coarser edge might leave open, so it sits a touch lower there.

@@ -11,17 +11,26 @@ uniform float uSpacing0;
 uniform float uTexN;
 uniform float uRadiusM;
 
+// Each level's window: its centre (site metres, x and z), half the width of
+// what is good in it (under 0: not there), and how far it has faded in. A site
+// built in one piece has every window at its middle; on ground that follows the
+// camera each level's window slides on its own.
+uniform vec4  uLC[6];
+
 float levelSpacing(int l) { return uSpacing0 * exp2(2.0 * float(l)); }
 
 // Which level, how far into the fade to the next, and both sets of coords.
 void levelFor(vec2 xz, float footprint, out int l, out float fade, out float lod) {
-  float d = max(abs(xz.x), abs(xz.y));
   l = 0;
-  float ext = 0.5 * uTexN * uSpacing0;
+  vec2  q = abs(xz - uLC[0].xy);
+  float d = max(q.x, q.y);
   // Nothing finer than the footprint is worth reading: jump levels rather than
   // lean on deep mips, which would blur the fade band.
-  while (l < uLevels - 1 && (d > ext * 0.94 || footprint > levelSpacing(l) * 6.0)) { ++l; ext *= 4.0; }
-  fade = (l < uLevels - 1) ? smoothstep(0.80, 0.94, d / ext) : 0.0;
+  while (l < uLevels - 1 && (d > uLC[l].z * 0.94 || footprint > levelSpacing(l) * 6.0)) {
+    ++l;
+    q = abs(xz - uLC[l].xy); d = max(q.x, q.y);
+  }
+  fade = (l < uLevels - 1) ? max(smoothstep(0.80, 0.94, d / uLC[l].z), 1.0 - uLC[l].w) : 0.0;
   lod  = max(log2(max(footprint, 1e-6) / levelSpacing(l)), 0.0);
 }
 vec3 levelUV(vec2 xz, int l) {

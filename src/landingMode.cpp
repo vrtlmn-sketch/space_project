@@ -30,6 +30,8 @@ struct LandFollowState {
   double slow{1.0};               // flight is slowed by this where it would outrun the ground
   double floorM{-1.0};            // held this far above ground that is still waiting for its detail (-1 not decided, 0 none)
   double retryAt{0.0};
+  dvec3  mtnP0{0, 0, 0};          // following ground: the site and the place its mountain map was last read for
+  double mtnAt[2]{0, 0};
 };
 static LandFollowState gFollow;
 
@@ -491,8 +493,15 @@ bool Renderer::LandFollow(std::vector<PhysicsObject>& physicsObjects, int idx, c
   const double thr  = std::min(std::max(eyeM, 400.0), 0.45 * wl);          // further off the middle than this, a new site is wanted
   const double edge = std::min(std::max(3.4 * eyeM, 1200.0), 0.9 * wl);    // and past this the standing one is too coarse for this height
   const double hDet = DetailTopM(Rm);
-  const bool   wantDetail = landedMode && (!mayMove || eyeM < (curQuick ? 1.0 : 1.5) * hDet);
+  // With ground that follows the camera, flight never waits for the worked
+  // kind: it is only begun once the camera is slow enough to still be over it
+  // when it is done.
+  const bool   folMode = gLandFast.follow;
+  const double spd = std::sqrt(Dot(F.vel, F.vel));
+  const bool   wantDetail = landedMode && (!mayMove || eyeM < (curQuick ? 1.0 : 1.5) * hDet) && (!folMode || !mayMove || spd * 12.0 < thr);
   double box = boxOf(gSite.Inputs());
+  // following ground is under the camera wherever it goes, as far as its own map is good for
+  auto boxF = [&]() { return (gSite.Following() && box < gSite.FollowReach()) ? 0.0 : box; };
 
   // some of the build, out of what the frame can spare
   if (gSite.Building()) {
@@ -501,6 +510,28 @@ bool Renderer::LandFollow(std::vector<PhysicsObject>& physicsObjects, int idx, c
     gSite.Step(now - landStillSince > 0.3 ? 33.0 : std::clamp(frameMs * 0.35, 4.0, 16.0));
     landBuildMs = (glfwGetTime() - t0) * 1000.0;
   } else landBuildMs = 0.0;
+  if (gSite.Following()) {
+    const LandInputs& s = gSite.Inputs();
+    const double c = Dot(subP, s.p0);
+    if (c > 0.05) {
+      const double fx = Dot(subP, s.east) * Rm / c, fz = -Dot(subP, s.north) * Rm / c;
+      // the mountain map is of the ground round one place: read again as the camera leaves it
+      if (s.mtnFromMap && folMode) {
+        if (F.mtnP0.x != s.p0.x || F.mtnP0.y != s.p0.y || F.mtnP0.z != s.p0.z) { F.mtnP0 = s.p0; F.mtnAt[0] = F.mtnAt[1] = 0.0; }
+        else if (std::max(std::fabs(fx - F.mtnAt[0]), std::fabs(fz - F.mtnAt[1])) > 5000.0) {
+          LandInputs t = s;
+          double g2[2];
+          gSite.RegionOf(fx, fz, g2);
+          t.gO[0] = g2[0]; t.gO[1] = g2[1];
+          const RenderedObject& ro = o.renderedObject;
+          const std::vector<float> map = MountainMap(ro.normalMapLoaded() ? ro.normalMapHandle() : 0, t, LandingSite::TopHalfExtentM(Rm), (uint64_t)o.surfaceBakedHash);
+          gSite.SetMountains(map, t.mtnCell, t.mtnO);
+          F.mtnAt[0] = fx; F.mtnAt[1] = fz;
+        }
+      }
+      gSite.Follow(fx, fz, eyeM, spd, dtS, folMode);
+    }
+  }
 
   bool swapped = false;
   if (F.nextValid && !gSite.NextIs(F.nextIn)) F.nextValid = false;           // given up somewhere else
@@ -508,7 +539,7 @@ bool Renderer::LandFollow(std::vector<PhysicsObject>& physicsObjects, int idx, c
   if (F.nextValid) {
     const double nb = boxOf(F.nextIn);
     if (gSite.NextReady()) {
-      if (!mayMove || nb < box || nb < thr) {
+      if (!mayMove || nb < boxF() || nb < thr) {
         const dvec3 p0 = gSite.Inputs().p0, e0 = gSite.Inputs().east, n0 = gSite.Inputs().north;
         if (gSite.Swap()) {
           const LandInputs& nw = gSite.Inputs();
@@ -539,7 +570,7 @@ bool Renderer::LandFollow(std::vector<PhysicsObject>& physicsObjects, int idx, c
         }
       } else gSite.CancelNext();                    // the camera turned away from it: the standing one is the better
       F.nextValid = false;
-    } else if (mayMove && nb > 1.3 * edge && nb > box) {
+    } else if (mayMove && nb > 1.3 * edge && nb > boxF()) {
       gSite.CancelNext(); F.nextValid = false;      // being built for where the camera is no longer going
     } else if (mayMove && F.nextIn.quick && wantDetail && box < 0.6 * edge) {
       gSite.CancelNext(); F.nextValid = false;      // low enough for the worked kind now
@@ -548,14 +579,14 @@ bool Renderer::LandFollow(std::vector<PhysicsObject>& physicsObjects, int idx, c
   const bool quickNow = gSite.Inputs().quick;
   if (!gSite.Building() && !gSite.NextReady() && now >= F.retryAt) {
     const bool upgrade = wantDetail && quickNow;
-    const bool moved   = mayMove && box > thr;
+    const bool moved   = mayMove && boxF() > thr;
     const bool   quick = !wantDetail;
     // where the camera will be about when it is built, but never so far ahead that stopping would leave it behind
     const double T = quick ? 1.5 : 12.0;
     dvec3 lead{ F.vel.x * T, F.vel.y * T, F.vel.z * T };
     const double ll = std::sqrt(Dot(lead, lead)), cap = 0.9 * thr;
     // racing over at a speed no site would be built in time for: none is started
-    if ((upgrade || moved) && !(quick && ll > 2.0 * edge)) {
+    if ((upgrade || moved) && !(quick && ll > 2.0 * edge && !gSite.Following())) {
       if (ll > cap) { lead.x *= cap / ll; lead.y *= cap / ll; lead.z *= cap / ll; }
       LandInputs ni;
       bool ok = true;
@@ -569,6 +600,7 @@ bool Renderer::LandFollow(std::vector<PhysicsObject>& physicsObjects, int idx, c
         ni.glade = false;
       }
       ni.quick = quick;
+      ni.follow = quick && folMode;
       if (ok && !gSite.Is(ni) && gSite.BeginNext(ni)) { F.nextIn = ni; F.nextValid = true; F.retryAt = now + 0.2; }
       else F.retryAt = now + 3.0;
     }
@@ -580,11 +612,11 @@ bool Renderer::LandFollow(std::vector<PhysicsObject>& physicsObjects, int idx, c
     const double lo = FreeLoM(Rm);
     double w = landedMode ? 1.0 : 1.0 - std::clamp((eyeM - 2.0 * lo) / (2.0 * lo), 0.0, 1.0);
     if (now < F.retryAt - 1.0) w = 0.0;              // a site that cannot be made holds nobody back
-    want = 1.0 - w * (1.0 - std::clamp((edge - box) / (0.5 * edge), 0.1, 1.0));
+    want = 1.0 - w * (1.0 - std::clamp((edge - boxF()) / (0.5 * edge), 0.1, 1.0));
   }
   // Coming down onto quick ground: slowed through the height its detail is
   // built at, and held above it by a little until the worked ground stands.
-  if (landedMode && mayMove && quickNow && wantDetail) {
+  if (landedMode && mayMove && quickNow && wantDetail && !folMode) {
     const double fl = std::max(0.08 * hDet, 25.0);
     if (F.floorM < 0.0) F.floorM = eyeM >= fl ? fl : 0.0;
     want = std::min(want, 0.25 + 0.75 * std::clamp((eyeM - 0.5 * hDet) / (0.5 * hDet), 0.0, 1.0));
@@ -1078,6 +1110,7 @@ void Renderer::StepLandFree(std::vector<PhysicsObject>& physicsObjects) {
     } else if (now - landFreeCandAt > 0.15) {
       landPreValid = PrepareLanding(physicsObjects, best, Pn, landPreIn);
       landPreIn.quick = true;                          // the kind that is there in a second: its detail comes when you are low
+      landPreIn.follow = gLandFast.follow;
       landPreIn.glade = false;
       landPreObj = best; landPreName = o.name; landPreSeenAt = now;
       landFreeIn = 0.0; landDatumReady = false; landApproachFade = 0.0f; landApproachHide = nullptr;
