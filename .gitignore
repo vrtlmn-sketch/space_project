@@ -37,3 +37,8 @@ __pycache__/
 # local particle sidecars and backups (never committed)
 *.data/
 *.bak
+
+# Source maps planets are made from (hundreds of MB, downloaded)
+assets/source/
+assets/*_height.r16
+assets/*_hi.tex

@@ -60,6 +60,11 @@ uniform float uReach;       // shadows: how many texels toward the sun a level l
 uniform float uLim;         // mode 10: how far the worked ground may leave the quick ground's shape, metres
 uniform float uGPer;        // this level's period, metres (0 = the widest level: not wrapped)
 uniform sampler2D uPic;     // the planet's picture
+uniform sampler2D uHgt;     // measured heights round the site, metres above the planet's datum, on the region's lattice
+uniform int   uHgtOn;
+uniform float uHgtCell;     // metres a cell
+uniform vec2  uHgtO;        // the first cell's index
+uniform float uHgtLam;      // nothing wider than this is made up: the heights have it
 uniform float uPicRelief;   // metres the picture's own light and dark stand for as relief (airless pictured worlds), 0 = none
 uniform int   uPicSea;      // 1 = the picture says where the water is
 uniform float uLift;        // pictured worlds with seas: how far the land stands out of them, metres
@@ -255,6 +260,8 @@ float crags(vec2 p, out float face, float per) {
   return (0.35 + 0.65 * hid) * smoothstep(0.0, 0.30, gap);
 }
 
+float hgtAt(vec2 G) { return bicubicP(uHgt, G / uHgtCell - uHgtO - 0.5).r; }
+
 void modeBuild() {
   vec2  xz = siteXZ();
   vec2  gl = gLocal(xz);
@@ -266,7 +273,16 @@ void modeBuild() {
   float hPar = 0.0;
   if (uTop == 1) {
     vec3 d = normalize(uP0 + (uE * xz.x - uNn * xz.y) / uRadiusM);   // map v runs south
-    if (uMtn.x > 0.5) {
+    if (uMtn.x > 0.5 && uHgtOn == 1) {
+      // A world whose heights were measured: the widest level is those heights.
+      // Sea is where they are under its level; ranges, basins and craters are
+      // where the planet has them. Only what is finer than the measurement is
+      // made here, by the levels under this one, and more of it where the
+      // measured ground is rough (M, from the same heights).
+      h = hgtAt(G);
+      rangeAt(G, M);
+      if (uPicSea == 1) { sea = smoothstep(6.0, -6.0, h); inland = smoothstep(0.0, 200.0, h); }
+    } else if (uMtn.x > 0.5) {
       // A pictured world: its picture says where the ranges and the seas are.
       // The picture's own relief says where the ranges are; noise breaks the
       // map's coarse cells into foothills and spurs, and the range is raised here.
@@ -296,7 +312,7 @@ void modeBuild() {
     } else h = bicubic(uParentH, puv).r;
     hPar = h;
     // The parent's grid was too coarse to hold a crest: give back what it rounded off.
-    if (uMtn.x > 0.5 && uSpacing > 3.9) {
+    if (uMtn.x > 0.5 && uSpacing > 3.9 && uHgtOn == 0) {       // (measured heights have no made-up ranges to give back)
       float ps = uSpacing * 4.0, Mi;
       vec2  q  = xz / ps - 0.5, qi = floor(q), qf = q - qi;
       vec2  c0 = (qi + 0.5) * ps;
@@ -325,11 +341,12 @@ void modeBuild() {
   if (uTop == 0) calm *= mix(0.55, 1.5, smoothstep(0.03, 0.45, slopeP)) * (1.0 - 0.65 * clamp(sed / 0.6, 0.0, 1.0));
   // a pictured sea: the shore is low and even, and the sea bed is left alone
   if (uPicSea == 1) calm *= (uTop == 1) ? mix(0.05, 1.0, inland) : smoothstep(-30.0, 25.0, h);
-  float lamMax = (uTop == 1) ? uLambda0 : uSpacing * 16.0;
+  float lamMax = (uTop == 1) ? ((uHgtOn == 1) ? min(uLambda0, uHgtLam) : uLambda0) : uSpacing * 16.0;
   float lamMin = uSpacing * ((uFinest == 1) ? 4.0 : 8.0);
   // Water leaves sharp crests; a dry world's mountains are worn round by impacts.
   float ridgeShare = clamp(uTerrain.z * 1.1 + 0.7 * M, 0.0, 0.97) * mix(0.35, 1.0, max(uMtn.z, step(0.5, uGround.w)));
   for (float lam = lamMax; lam >= lamMin * 0.999; lam *= 0.5) {
+    if (uHgtOn == 1 && lam > uHgtLam * 1.01) continue;      // the measurement has this size
     float a = amp0 * pow(lam / uLambda0, 0.86);
     h += a * calm * band(Gf, lam, ridgeShare, uGPer);
   }
@@ -356,19 +373,24 @@ void modeBuild() {
   if (uCrater.x > 0.001) {
     float fresh = 0.0;
     float dens = clamp(uCrater.x * 0.55, 0.0, 0.8);
+    // (With measured heights the planet's own craters are in them: only the
+    // sizes too small for the measurement are made here.)
+    float cMax = (uHgtOn == 1) ? uHgtLam * 2.0 : 1e30;
     if (uTop == 1) {
-      h += craterField(G, uSpacing * 110.0, dens,       2.0, fresh, 0.0);
-      h += craterField(G, uSpacing * 42.0,  dens * 0.9, 3.0, fresh, 0.0);
-      h += craterField(G, uSpacing * 300.0, dens * 0.7, 5.0, fresh, 0.0);
+      if (uHgtOn == 0) {
+        h += craterField(G, uSpacing * 110.0, dens,       2.0, fresh, 0.0);
+        h += craterField(G, uSpacing * 42.0,  dens * 0.9, 3.0, fresh, 0.0);
+        h += craterField(G, uSpacing * 300.0, dens * 0.7, 5.0, fresh, 0.0);
+      }
     } else {
-      h += craterField(Gf, uSpacing * 128.0, dens,       1.0, fresh, uGPer);
-      h += craterField(Gf, uSpacing * 32.0,  dens * 0.9, 2.0, fresh, uGPer);
+      if (uSpacing * 128.0 < cMax) h += craterField(Gf, uSpacing * 128.0, dens,       1.0, fresh, uGPer);
+      if (uSpacing * 32.0  < cMax) h += craterField(Gf, uSpacing * 32.0,  dens * 0.9, 2.0, fresh, uGPer);
     }
     rocky = max(rocky * 0.8, fresh);
   }
   // A pictured sea. Land stands out of it whatever the swell and the detail
   // made of it, and rises from its shore; the sea goes down through the shore to a shelf.
-  if (uTop == 1 && uPicSea == 1) {
+  if (uTop == 1 && uPicSea == 1 && uHgtOn == 0) {
     float s = 2.5 * uLift;
     h = (uLift + 0.5 * (h + sqrt(h * h + s * s))) * mix(0.02, 1.0, inland);
     h = mix(h, -(30.0 + 300.0 * sea), sea);

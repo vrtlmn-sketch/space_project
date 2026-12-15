@@ -4338,3 +4338,66 @@ same place. Mars and the Moon were not looked at.
 place looking straight down. It needs `EXPLORE_MODE=1 GALAXY_PREP=1
 WIN_FIXED=1` or the scene is not drawn at all (a dark grey frame with only
 the interface); `LIVE_SHOT=<frame>` saves the window.
+
+## Measured heights: a pictured planet's ground is its real elevation (2026-12-15)
+
+Asked for by the user: generate planets from a height map, so a crater in
+Mars's picture is a crater. Checked by one picture each of Earth (the Alaska
+coast is where it was) and Mars (the hollow at 51.0 N 139.1 W is a bowl with a
+shaded wall). The Moon's shot was on its night side; Mercury and Venus were not
+looked at in the program.
+
+- **`tools/planet_heights.py earth mars moon mercury venus [--normals]`**
+  downloads each body's elevation model into `assets/source/<body>/` (ETOPO
+  2022, MOLA, LOLA, MESSENGER, Magellan; 1.2 GB) and writes
+  `assets/<body>_height.r16`: 16 bytes (`PH16`, width, height, flags; flag 1 =
+  heights under 0 are sea), then uint16 metres + 32768, laid out as the
+  body's picture. Both directories' outputs are git-ignored: **another machine
+  must run the script**, and without the file a planet is made as before.
+  `--normals` writes `<body>_normal.png` from the same heights, as steep on
+  average as the map it replaces (those five tracked files were replaced).
+- **Each picture's layout was found by matching it against the heights**
+  (edges and brightness, every shift and both mirrors): Mercury's picture
+  starts at 0 and not 180 W (`pic_lon0`), Venus's is the map turned half way
+  round (`turned`); the rest start at 180 W. All agree to within a picture
+  texel. An automatic two-way test on edges alone picked the wrong roll for the
+  Earth once: use the full match. Venus's 8% never measured is filled from
+  what is round it. Pillow would hold a float TIFF twice (2 GB): `read_tif`
+  reads tiles itself.
+- **The program** (`HeightsBeside`, `HeightPatch`, landingMode.cpp): the file
+  is found beside the object's `texturePath` and memory-mapped. A site gets a
+  1280 x 1280 patch of heights on its region's lattice, one cell = the widest
+  level's texel (1 km), its middle snapped to 64 cells and three patches kept
+  (`LandInputs::hgt`, `hgtCell`, `hgtO`, `hgtLam`; `uHgt` on unit 12).
+- **The widest level IS those heights** (landGenFrag, the `uHgtOn` branch):
+  no height function, no made-up ranges, no picture relief, no crest
+  give-back, no lift out of the sea. Made-up detail and craters are only the
+  sizes finer than twice the patch's cell or the file's texel (`uHgtLam`).
+  The mountain map is how rough the measured ground is in each cell.
+- **Sea is height under 0** where the file says the body has one (Earth): the
+  reading's alpha comes from the heights, so the far ground and the landing
+  code agree with the ground.
+- Known: a lake above sea level (the Great Lakes) is dry ground painted as
+  water; ground uses the data at 1 km even where the file is finer (Mars
+  463 m, Mercury 665 m); Mars has air, so its picture's painted shadows are
+  not taken out.
+- **A planet's picture is loaded MIRRORED east to west** (`loadTexture`'s
+  `mirrorU`, since November), so the planet's texture column u is the FILE's
+  column 1 - u. `HeightFile::At` takes the planet's u and flips it. The first
+  build did not, and put every height on the wrong side of the meridian; the
+  Mars crater shot above was taken in that state and only proved that relief
+  is drawn. The same wrong assumption was in the latitude and longitude readout
+  (east and west swapped since it was added), in `LAND_HOVER_AT` and in the
+  sky azimuth's east: all three fixed. The section "Coordinates" above still
+  describes the globe as drawn mirrored; it is not. Checked by one shot: the
+  cursor at 25 S 133 E is over red land with sea round it.
+- **`--picture`** (Earth only so far) writes `assets/earth_hi.tex`: the Blue
+  Marble August picture at 16384 x 8192 as DXT1 with its smaller copies,
+  85 MB. `LoadPackedPicture` (renderedObject.cpp) loads `<picture>_hi.tex` in
+  place of the picture when it is there, mirrors it block by block, and falls
+  back to the .jpg without S3TC or past the largest texture size. Git-ignored;
+  delete it to have `earth.jpg` back. The encoder is a plain range fit in
+  numpy.
+- `--normals` writes the relief maps 4096 wide (they were 2048).
+- Harness: `LAND_HOVER_FOV=<deg>` widens the hover view (the project's saved
+  zoom is 8.4 degrees, 17 km across from 120 km up).

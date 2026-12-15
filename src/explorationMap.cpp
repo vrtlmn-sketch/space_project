@@ -1265,12 +1265,12 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
   // From the ground, what you point at has a place in YOUR sky: how high above
   // the horizon it stands (altitude) and which way along it (azimuth, from
   // north round through east). It is the system an observer on a surface uses.
-  // East is the way longitude grows on this world's map.
+  // East is the way longitude grows on this world's map (its picture is loaded
+  // mirrored, so that is the landing frame's own east).
   dvec3 skyUp, skyEast, skyNorth; bool skyOn = false;
   if (landed && landObj >= 0 && landObj < (int)physicsObjects.size()) {
     dvec3 s;
     LandingAxes(physicsObjects[(size_t)landObj], skyUp, skyEast, s);
-    skyEast  = dvec3{ -skyEast.x, -skyEast.y, -skyEast.z };
     skyNorth = dvec3{ -s.x, -s.y, -s.z };
     skyOn = true;
   }

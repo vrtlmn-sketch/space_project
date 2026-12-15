@@ -330,7 +330,7 @@ struct LandingSite::Impl {
     bool   on{false};
     GLuint rawH[kMaxLevels]{}, rawA[kMaxLevels]{};
     GLuint view[4][kMaxLevels]{};               // each layer of the four arrays as a texture of its own, for its mips
-    GLuint tmpS{0}, mtnTex{0};
+    GLuint tmpS{0}, mtnTex{0}, hgtTex{0};
     int    c[kMaxLevels][2]{}, cpuC[kMaxLevels][2]{}, mipC[kMaxLevels][2]{};   // window centres, texels: drawn with, known to the CPU copy, mips made at
     bool   valid[kMaxLevels]{};
     float  w[kMaxLevels]{};                     // how far a level made again has faded in
@@ -361,6 +361,7 @@ struct LandingSite::Impl {
   GLuint fbo{0}, vaoTri{0};
   GLuint texH[2]{0, 0}, texA[2]{0, 0}, parentH{0}, parentA{0}, texDelta{0}, texFlow{0};
   GLuint texS[2]{0, 0}, parentS{0}, mtnTex{0};
+  GLuint hgtTex{0};                          // a build's measured heights
   GLuint refH{0}, refA{0}, parentRA{0}, parentRH{0};      // a worked build: each level as the quick ground has it, which the worked one is held near
   GLuint hH[3]{0, 0, 0}, hA[3]{0, 0, 0}, hS[2]{0, 0};   // valleys are cut at half size
   GLuint arrH{0}, arrA{0}, arrN{0}, arrS{0};
@@ -1071,7 +1072,7 @@ void LandingSite::Impl::folClear() {
     delTex(fol.rawH[l]); delTex(fol.rawA[l]);
     for (int k = 0; k < 4; ++k) delTex(fol.view[k][l]);
   }
-  delTex(fol.tmpS); delTex(fol.mtnTex);
+  delTex(fol.tmpS); delTex(fol.mtnTex); delTex(fol.hgtTex);
   for (FolPend& p : fol.pend) {
     if (p.fence) glDeleteSync(p.fence);
     if (!p.pboH.empty()) glDeleteBuffers((GLsizei)p.pboH.size(), p.pboH.data());
@@ -1128,7 +1129,7 @@ void LandingSite::CancelNext() {
   auto delTex = [](GLuint& t) { if (t) { glDeleteTextures(1, &t); t = 0; } };
   if (m.co) { m.co.destroy(); m.co = {}; }
   for (int i = 0; i < 2; ++i) { delTex(m.texH[i]); delTex(m.texA[i]); delTex(m.texS[i]); }
-  delTex(m.parentS); delTex(m.mtnTex);
+  delTex(m.parentS); delTex(m.mtnTex); delTex(m.hgtTex);
   delTex(m.refH); delTex(m.refA); delTex(m.parentRA); delTex(m.parentRH);
   for (int i = 0; i < 3; ++i) { delTex(m.hH[i]); delTex(m.hA[i]); }
   for (int i = 0; i < 2; ++i) delTex(m.hS[i]);
@@ -1194,6 +1195,10 @@ void LandingSite::Impl::genUniforms(const U& g, const LandInputs& in, int L) {
   const bool  dry   = !in.hasAir;
   g.f("uMtnSpan", (float)(kTexN * (double)m.levelSpacing(L - 1)));
   g.f4("uMtn", in.mtnFromMap ? 1.0f : 0.0f, reliefM * 0.10f * (float)std::sqrt(6.371e6 / std::max(R, 1.0e5)) * (dry ? 1.6f : 1.0f), water, dry ? 1.0f : 0.0f);
+  const bool hgtOn = in.hgt && in.hgtN > 0;
+  g.i("uHgt", 12); g.i("uHgtOn", hgtOn ? 1 : 0);
+  g.f("uHgtCell", (float)std::max(in.hgtCell, 1.0)); g.f2("uHgtO", (float)in.hgtO[0], (float)in.hgtO[1]);
+  g.f("uHgtLam", in.hgtLam);
   g.f("uPicRelief", in.readTex ? in.picRelief * reliefM * 0.10f * (float)std::sqrt(6.371e6 / std::max(R, 1.0e5)) * 1.6f : 0.0f);
   g.i("uFollow", in.follow ? 1 : 0); g.i("uTor", 0);
   g.f2("uWinC", 0.0f, 0.0f); g.f("uWinHalf", 0.0f); g.f("uReach", 0.0f);
@@ -1270,12 +1275,19 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
   const bool  dry   = !in.hasAir;
   glActiveTexture(GL_TEXTURE9); glBindTexture(GL_TEXTURE_2D, m.mtnTex);
 
+  if (in.hgt && in.hgtN > 0 && in.hgt->size() == (size_t)in.hgtN * in.hgtN) {
+    if (m.hgtTex) glDeleteTextures(1, &m.hgtTex);
+    m.hgtTex = MakeTex2D(GL_R32F, in.hgtN, GL_NEAREST);
+    glBindTexture(GL_TEXTURE_2D, m.hgtTex);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, in.hgtN, in.hgtN, GL_RED, GL_FLOAT, in.hgt->data());
+  }
   auto enter = [&]() {
     glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_SCISSOR_TEST);
     glBindVertexArray(m.vaoTri);
     glViewport(0, 0, kTexN, kTexN);
     glActiveTexture(GL_TEXTURE9); glBindTexture(GL_TEXTURE_2D, m.mtnTex);
     glActiveTexture(GL_TEXTURE11); glBindTexture(GL_TEXTURE_2D, (GLuint)(in.readTex ? in.readTex : in.planetTex));
+    glActiveTexture(GL_TEXTURE12); glBindTexture(GL_TEXTURE_2D, m.hgtTex);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, m.drops);
   };
   enter();
@@ -1575,7 +1587,7 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
   {
     auto delTex = [](GLuint& t) { if (t) { glDeleteTextures(1, &t); t = 0; } };
     for (int i = 0; i < 2; ++i) { delTex(m.texH[i]); delTex(m.texA[i]); delTex(m.texS[i]); }
-    delTex(m.parentS); delTex(m.mtnTex); delTex(m.parentH); delTex(m.parentA); delTex(m.texDelta); delTex(m.texFlow);
+    delTex(m.parentS); delTex(m.mtnTex); delTex(m.hgtTex); delTex(m.parentH); delTex(m.parentA); delTex(m.texDelta); delTex(m.texFlow);
     delTex(m.refH); delTex(m.refA); delTex(m.parentRA); delTex(m.parentRH);
     for (int i = 0; i < 3; ++i) { delTex(m.hH[i]); delTex(m.hA[i]); }
     for (int i = 0; i < 2; ++i) delTex(m.hS[i]);
@@ -1596,7 +1608,7 @@ static uint64_t SiteKey(const LandInputs& in) {
   add(f, sizeof f); add(&in.seed, sizeof in.seed);
   add(&in.anchor, sizeof in.anchor); add(&in.aEast, sizeof in.aEast); add(in.gO, sizeof in.gO);
   const float f2[] = { in.quick ? 1.f : 0.f, in.follow ? 2.f : 0.f, in.picSea ? 1.f : 0.f, in.glade ? 1.f : 0.f, (float)in.mtnCell, (float)in.mtnO[0], (float)in.mtnO[1],
-                       (float)in.readTex, in.picRelief };
+                       (float)in.readTex, in.picRelief, in.hgt ? 1.f : 0.f, (float)in.hgtCell, (float)in.hgtO[0], (float)in.hgtO[1] };
   add(f2, sizeof f2);
   if (!in.mtnMap.empty()) add(in.mtnMap.data(), in.mtnMap.size() * sizeof(float));
   return h ? h : 1;
@@ -1904,9 +1916,14 @@ void LandingSite::Follow(double x, double z, double eyeM, double speedMS, double
       glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kLandMtnN, kLandMtnN, GL_RED, GL_FLOAT, mm.data());
     }
     if (!F.tmpS) F.tmpS = MakeTex2D(GL_R16F, N, GL_NEAREST);
+    if (!F.hgtTex && in.hgt && in.hgtN > 0 && in.hgt->size() == (size_t)in.hgtN * in.hgtN) {
+      F.hgtTex = MakeTex2D(GL_R32F, in.hgtN, GL_NEAREST);
+      glBindTexture(GL_TEXTURE_2D, F.hgtTex);
+      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, in.hgtN, in.hgtN, GL_RED, GL_FLOAT, in.hgt->data());
+    }
     auto bind2D  = [](int unit, GLuint t) { glActiveTexture(GL_TEXTURE0 + (GLenum)unit); glBindTexture(GL_TEXTURE_2D, t); };
     auto bindArr = [](int unit, GLuint t) { glActiveTexture(GL_TEXTURE0 + (GLenum)unit); glBindTexture(GL_TEXTURE_2D_ARRAY, t); };
-    bind2D(9, F.mtnTex); bind2D(11, (GLuint)(in.readTex ? in.readTex : in.planetTex));
+    bind2D(9, F.mtnTex); bind2D(11, (GLuint)(in.readTex ? in.readTex : in.planetTex)); bind2D(12, F.hgtTex);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, m.drops);
     const GLenum bufs[3] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2 };
     typedef std::vector<std::array<int, 4>> Rects;

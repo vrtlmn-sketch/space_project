@@ -3365,11 +3365,67 @@ static void MirrorRowsRGBA(unsigned char* data, int w, int h, bool flipNormalX)
   }
 }
 
+// A finer picture beside the ordinary one: <picture>_hi.tex, made by
+// tools/planet_heights.py --picture. DXT1 blocks with their smaller copies,
+// so a 16384-wide map is 90 MB on the GPU and is not decoded at load.
+static bool LoadPackedPicture(const std::string& path, bool mirrorU, GLuint& texOut, vec3& meanOut)
+{
+  const size_t dot = path.find_last_of('.');
+  const std::string packed = (dot == std::string::npos ? path : path.substr(0, dot)) + "_hi.tex";
+  FILE* fp = std::fopen(packed.c_str(), "rb");
+  if (!fp) return false;
+  unsigned char hd[28];
+  uint32_t w = 0, h = 0, levels = 0;
+  float mean[3] = {0.5f, 0.5f, 0.5f};
+  bool ok = std::fread(hd, 1, 28, fp) == 28 && hd[0] == 'P' && hd[1] == 'T' && hd[2] == 'X' && hd[3] == '1';
+  if (ok) { std::memcpy(&w, hd + 4, 4); std::memcpy(&h, hd + 8, 4); std::memcpy(&levels, hd + 12, 4); std::memcpy(mean, hd + 16, 12); }
+  GLint maxSize = 0, nExt = 0;
+  glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxSize);
+  glGetIntegerv(GL_NUM_EXTENSIONS, &nExt);
+  bool s3tc = false;
+  for (GLint i = 0; i < nExt && !s3tc; ++i) {
+    const char* e = (const char*)glGetStringi(GL_EXTENSIONS, (GLuint)i);
+    s3tc = e && std::strcmp(e, "GL_EXT_texture_compression_s3tc") == 0;
+  }
+  if (!ok || !s3tc || w < 8 || h < 4 || (w & 3) || (h & 3) || (GLint)w > maxSize || levels < 1 || levels > 16) { std::fclose(fp); return false; }
+  unsigned char rev[256];                      // a row of a block's four 2-bit picks, turned round
+  for (int i = 0; i < 256; ++i) rev[i] = (unsigned char)(((i & 3) << 6) | ((i & 12) << 2) | ((i & 48) >> 2) | ((i & 192) >> 6));
+  GLuint tex = 0;
+  glGenTextures(1, &tex);
+  glBindTexture(GL_TEXTURE_2D, tex);
+  std::vector<unsigned char> buf;
+  uint32_t lw = w, lh = h, done = 0;
+  for (; done < levels && lw >= 4 && lh >= 4; ++done, lw /= 2, lh /= 2) {
+    const size_t bw = lw / 4, bh = lh / 4, n = bw * bh * 8;
+    buf.resize(n);
+    if (std::fread(buf.data(), 1, n, fp) != n) break;
+    if (mirrorU)
+      for (size_t y = 0; y < bh; ++y) {
+        unsigned char* row = buf.data() + y * bw * 8;
+        for (size_t x = 0; x < bw / 2; ++x) std::swap_ranges(row + x * 8, row + x * 8 + 8, row + (bw - 1 - x) * 8);
+        for (size_t x = 0; x < bw; ++x) for (int k = 4; k < 8; ++k) row[x * 8 + k] = rev[row[x * 8 + k]];
+      }
+    glCompressedTexImage2D(GL_TEXTURE_2D, (GLint)done, 0x83F0 /* COMPRESSED_RGB_S3TC_DXT1 */, (GLsizei)lw, (GLsizei)lh, 0, (GLsizei)n, buf.data());
+  }
+  std::fclose(fp);
+  if (done == 0) { glDeleteTextures(1, &tex); return false; }
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, (GLint)done - 1);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  texOut = tex;
+  meanOut = vec3{ mean[0], mean[1], mean[2] };
+  std::cout << "[texture] " << packed << " (" << w << " x " << h << ")\n";
+  return true;
+}
+
 bool RenderedObject::loadTexture(const std::string& path, bool mirrorU)
 {
   PerfCpu perfScope("job: texture load");
   // Release any previously loaded texture
   clearTexture();
+  if (LoadPackedPicture(path, mirrorU, textureID, meanColor)) { hasTexture = true; return true; }
 
   int w, h, channels;
   // Do not flip: v=0 in our UV is the north pole (top row of an equirectangular map)

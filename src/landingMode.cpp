@@ -8,6 +8,15 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <cstdio>
+#include <map>
+#include <string>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 // ─── Landing: standing on a planet ───────────────────────────────────────────
 // Look at a body in exploration and press l. The camera is put on its surface
@@ -90,6 +99,65 @@ float SeaShare(GLuint tex, uint64_t stamp) {
   t.seaShare = n ? (float)sea / (float)n : 0.0f;
   return t.seaShare;
 }
+// A planet's measured heights: <picture>_height.r16 beside its picture (made
+// by tools/planet_heights.py). 16 bytes of header, then uint16 metres + 32768,
+// laid out as the picture is. The file is mapped, not read: a whole Earth at
+// a minute of arc is 466 MB and only the part round the camera is touched.
+struct HeightFile {
+  int w{0}, h{0};
+  bool sea{false};              // heights under 0 are under water
+  const uint16_t* px{nullptr};
+  std::vector<uint16_t> own;
+  // u is the planet's own texture column. A planet's picture is loaded
+  // mirrored east to west (loadTexture's mirrorU), the file is not: 1 - u.
+  float At(double u, double v) const {
+    const double x = (1.0 - u) * w - 0.5, y = std::clamp(v * h - 0.5, 0.0, (double)h - 1.0);
+    const double fx = std::floor(x), fy = std::floor(y);
+    const int x0 = (int)(((long long)fx % w + w) % w), x1 = (x0 + 1) % w;
+    const int y0 = (int)fy, y1 = std::min(y0 + 1, h - 1);
+    const double ax = x - fx, ay = y - fy;
+    const double a = px[(size_t)y0 * w + x0], b = px[(size_t)y0 * w + x1], c = px[(size_t)y1 * w + x0], d = px[(size_t)y1 * w + x1];
+    return (float)((a + (b - a) * ax) * (1.0 - ay) + (c + (d - c) * ax) * ay - 32768.0);
+  }
+};
+const HeightFile* HeightsBeside(const std::string& picture) {
+  static std::map<std::string, HeightFile> files;
+  if (picture.empty()) return nullptr;
+  auto it = files.find(picture);
+  if (it != files.end()) return it->second.px ? &it->second : nullptr;
+  HeightFile& f = files[picture];
+  const size_t dot = picture.find_last_of('.');
+  const std::string path = (dot == std::string::npos ? picture : picture.substr(0, dot)) + "_height.r16";
+  FILE* fp = std::fopen(path.c_str(), "rb");
+  if (!fp) return nullptr;
+  unsigned char hd[16];
+  uint32_t w = 0, h = 0;
+  const bool ok = std::fread(hd, 1, 16, fp) == 16 && hd[0] == 'P' && hd[1] == 'H' && hd[2] == '1' && hd[3] == '6';
+  if (ok) { w = hd[4] | (hd[5] << 8) | (hd[6] << 16) | ((uint32_t)hd[7] << 24); h = hd[8] | (hd[9] << 8) | (hd[10] << 16) | ((uint32_t)hd[11] << 24); }
+  if (!ok || w < 16 || h < 8 || w > 200000 || h > 100000) { std::fclose(fp); return nullptr; }
+  const size_t n = (size_t)w * h;
+#ifndef _WIN32
+  std::fclose(fp);
+  const int fd = open(path.c_str(), O_RDONLY);
+  struct stat st;
+  if (fd < 0) return nullptr;
+  if (fstat(fd, &st) != 0 || (size_t)st.st_size < 16 + n * 2) { close(fd); return nullptr; }
+  void* p = mmap(nullptr, 16 + n * 2, PROT_READ, MAP_PRIVATE, fd, 0);
+  close(fd);
+  if (p == MAP_FAILED) return nullptr;
+  f.px = (const uint16_t*)((const unsigned char*)p + 16);
+#else
+  f.own.resize(n);
+  const bool got = std::fread(f.own.data(), 2, n, fp) == n;
+  std::fclose(fp);
+  if (!got) { f.own.clear(); return nullptr; }
+  f.px = f.own.data();
+#endif
+  f.w = (int)w; f.h = (int)h; f.sea = (hd[12] & 1) != 0;
+  std::cout << "[land] measured heights: " << path << " (" << w << " x " << h << ")\n";
+  return &f;
+}
+
 // A pictured planet, read once. The picture is all there is to say what the
 // planet is like at a place, and three things in it mislead the ground when it
 // is taken as it comes: deep water that is nearly black and not blue, a
@@ -102,7 +170,7 @@ float SeaShare(GLuint tex, uint64_t stamp) {
 //       shadow), over it where it is brighter (a lit rim). It is what the
 //       globe's own relief map is made from, so the two agree.
 struct PlanetRead {
-  GLuint src{0}, tex{0}; uint64_t stamp{0}; GLint w0{0}, h0{0}; bool air{false};
+  GLuint src{0}, tex{0}; uint64_t stamp{0}; GLint w0{0}, h0{0}; bool air{false}; const HeightFile* hf{nullptr};
   int w{0}, h{0};
   std::vector<unsigned char> px;
   float seaShare{0.0f};
@@ -127,7 +195,7 @@ static void BoxBlur(std::vector<float>& a, int w, int h, int r) {
     }
   }
 }
-PlanetRead* PlanetReading(GLuint tex, uint64_t stamp, bool air) {
+PlanetRead* PlanetReading(GLuint tex, uint64_t stamp, bool air, const HeightFile* hf) {
   if (!tex) return nullptr;
   static PlanetRead slots[6];
   static int next = 0;
@@ -138,12 +206,12 @@ PlanetRead* PlanetReading(GLuint tex, uint64_t stamp, bool air) {
   glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
   glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
   for (PlanetRead& t : slots)
-    if (t.src == tex && t.stamp == stamp && t.w0 == w && t.h0 == h && t.air == air) { glBindTexture(GL_TEXTURE_2D, (GLuint)was); return t.tex ? &t : nullptr; }
+    if (t.src == tex && t.stamp == stamp && t.w0 == w && t.h0 == h && t.air == air && t.hf == hf) { glBindTexture(GL_TEXTURE_2D, (GLuint)was); return t.tex ? &t : nullptr; }
   PlanetRead& t = slots[next];
   next = (next + 1) % 6;
   if (t.tex) glDeleteTextures(1, &t.tex);
   t = PlanetRead{};
-  t.src = tex; t.stamp = stamp; t.w0 = w; t.h0 = h; t.air = air;
+  t.src = tex; t.stamp = stamp; t.w0 = w; t.h0 = h; t.air = air; t.hf = hf;
   while (w > 4096 && h > 1) { w /= 2; h /= 2; ++level; }
   GLint lw = 0, lh = 0;
   glGetTexLevelParameteriv(GL_TEXTURE_2D, level, GL_TEXTURE_WIDTH, &lw);
@@ -164,7 +232,9 @@ PlanetRead* PlanetReading(GLuint tex, uint64_t stamp, bool air) {
     for (size_t i = 0; i < n; ++i) {
       const float r = t.px[i * 4] / 255.0f, g = t.px[i * 4 + 1] / 255.0f, b = t.px[i * 4 + 2] / 255.0f;
       const float lum = r * 0.299f + g * 0.587f + b * 0.114f;
-      const bool s = ((b - std::max(r, g)) / std::max(b, 0.02f) > 0.25f && lum < 0.5f) || (lum < 0.075f && r <= std::max(g, b) + 0.02f);
+      bool s = ((b - std::max(r, g)) / std::max(b, 0.02f) > 0.25f && lum < 0.5f) || (lum < 0.075f && r <= std::max(g, b) + 0.02f);
+      // measured heights say it outright
+      if (hf && hf->sea) s = hf->At(((double)(i % (size_t)lw) + 0.5) / lw, ((double)(i / (size_t)lw) + 0.5) / lh) < 0.0f;
       A[i] = s ? 1.0f : 0.0f;
       sea += s;
     }
@@ -227,7 +297,7 @@ dvec3 MulT(const double R[9], const dvec3& v) {
 // little past it, on a lattice that belongs to the region and not to the site:
 // two sites next to each other read the same cells. A normal map is rough where
 // the planet has relief; with none, ranges are placed by the planet's seed.
-std::vector<float> MountainMap(GLuint normalTex, LandInputs& in, double half, uint64_t stamp) {
+std::vector<float> MountainMap(GLuint normalTex, LandInputs& in, double half, uint64_t stamp, const HeightFile* hf = nullptr) {
   const int N = kLandMtnN;
   std::vector<float> out((size_t)N * N, 0.0f);
   const TexRead* tr = normalTex ? &ReadTex(normalTex, 2048, stamp) : nullptr;
@@ -260,6 +330,26 @@ std::vector<float> MountainMap(GLuint normalTex, LandInputs& in, double half, ui
                                   in.anchor.y * up + in.aEast.y * tx + in.aSouth.y * tz,
                                   in.anchor.z * up + in.aEast.z * tx + in.aSouth.z * tz });
       double rough;
+      if (hf) {
+        // measured: how much the ground in the cell stands above and below its own mean
+        double s1 = 0.0, s2 = 0.0;
+        for (int b = 0; b < 5; ++b)
+          for (int a = 0; a < 5; ++a) {
+            const double sx = tx + (a - 2) * 0.2 * cellM / in.radiusM, sz = tz + (b - 2) * 0.2 * cellM / in.radiusM;
+            const double su = std::sqrt(std::max(1.0 - sx * sx - sz * sz, 0.0));
+            const dvec3 e = Norm(dvec3{ in.anchor.x * su + in.aEast.x * sx + in.aSouth.x * sz,
+                                        in.anchor.y * su + in.aEast.y * sx + in.aSouth.y * sz,
+                                        in.anchor.z * su + in.aEast.z * sx + in.aSouth.z * sz });
+            double eu = std::atan2(e.z, e.x) / 6.283185307179586;
+            if (eu < 0.0) eu += 1.0;
+            double hh = hf->At(eu, std::acos(std::clamp(e.y, -1.0, 1.0)) / 3.141592653589793);
+            if (hf->sea) hh = std::max(hh, 0.0);
+            s1 += hh; s2 += hh * hh;
+          }
+        rough = std::sqrt(std::max(s2 / 25.0 - (s1 / 25.0) * (s1 / 25.0), 0.0));
+        out[(size_t)j * N + i] = (float)std::clamp((rough - 30.0) / 350.0, 0.0, 1.0);
+        continue;
+      }
       if (tr && !tr->px.empty()) {
         const std::vector<unsigned char>& px = tr->px;
         double u = std::atan2(d.z, d.x) / 6.283185307179586;
@@ -321,6 +411,41 @@ double CoShare(double altM, double radiusM) {
   double t = std::clamp(std::log(std::max(altM, 1e-3) / h1) / std::log(h2 / h1), 0.0, 1.0);
   t = t * t * (3.0 - 2.0 * t);
   return 1.0 - t;
+}
+// The measured heights round a site, on the region's lattice: a square wide
+// enough for the widest level wherever a following site may slide it. Its
+// middle is a whole number of 64 cells, so going on a little reads nothing
+// again, and two squares hold the same numbers where they overlap.
+void HeightPatch(const HeightFile& hf, LandInputs& in) {
+  const int N = 1280, Q = 64;
+  const double cell = LandingSite::TopHalfExtentM(in.radiusM) / 512.0;
+  const double i0x = std::round(in.gO[0] / cell / Q) * Q - N / 2, i0z = std::round(in.gO[1] / cell / Q) * Q - N / 2;
+  struct Kept { const HeightFile* hf{nullptr}; dvec3 a{0, 0, 0}; double cell{0}, ox{0}, oz{0}; std::shared_ptr<const std::vector<float>> v; };
+  static Kept kept[3];
+  static int next = 0;
+  in.hgtN = N; in.hgtCell = cell; in.hgtO[0] = i0x; in.hgtO[1] = i0z;
+  in.hgtLam = (float)(2.0 * std::max(6.283185307179586 * in.radiusM / hf.w, cell));
+  for (const Kept& k : kept)
+    if (k.hf == &hf && k.cell == cell && k.ox == i0x && k.oz == i0z && k.a.x == in.anchor.x && k.a.y == in.anchor.y && k.a.z == in.anchor.z) { in.hgt = k.v; return; }
+  auto v = std::make_shared<std::vector<float>>((size_t)N * N);
+  for (int j = 0; j < N; ++j) {
+    const double tz = (i0z + j + 0.5) * cell / in.radiusM;
+    for (int i = 0; i < N; ++i) {
+      const double tx = (i0x + i + 0.5) * cell / in.radiusM;
+      const double up = std::sqrt(std::max(1.0 - tx * tx - tz * tz, 0.0));
+      const double dx = in.anchor.x * up + in.aEast.x * tx + in.aSouth.x * tz;
+      const double dy = in.anchor.y * up + in.aEast.y * tx + in.aSouth.y * tz;
+      const double dz = in.anchor.z * up + in.aEast.z * tx + in.aSouth.z * tz;
+      const double l = std::sqrt(dx * dx + dy * dy + dz * dz);
+      double u = std::atan2(dz, dx) / 6.283185307179586;
+      if (u < 0.0) u += 1.0;
+      (*v)[(size_t)j * N + i] = hf.At(u, std::acos(std::clamp(dy / l, -1.0, 1.0)) / 3.141592653589793);
+    }
+  }
+  Kept& k = kept[next];
+  next = (next + 1) % 3;
+  k.hf = &hf; k.a = in.anchor; k.cell = cell; k.ox = i0x; k.oz = i0z; k.v = v;
+  in.hgt = v;
 }
 bool CanLandOn(const PhysicsObject& o) {
   if (o.inertSlot()) return false;
@@ -431,7 +556,9 @@ bool Renderer::PrepareLanding(std::vector<PhysicsObject>& physicsObjects, int id
     in.planetColor = here;
     // A picture of a planet says where its seas are; the recipe does not know.
     const bool pictured = o.surfaceBakedHash == 0;
-    const PlanetRead* rd = pictured ? PlanetReading(in.planetTex, stamp, o.atmosphereEnabled) : nullptr;
+    const HeightFile* hf = pictured ? HeightsBeside(o.texturePath) : nullptr;
+    const PlanetRead* rd = pictured ? PlanetReading(in.planetTex, stamp, o.atmosphereEnabled, hf) : nullptr;
+    if (hf) HeightPatch(*hf, in);
     if (rd) {
       float q[4];
       ReadingAt(*rd, u, v, q);
@@ -443,7 +570,7 @@ bool Renderer::PrepareLanding(std::vector<PhysicsObject>& physicsObjects, int id
         in.picSea = rd->seaShare > 0.02f;
       } else {
         in.planetColor = vec3{ q[0], q[1], q[2] };       // without the shadow painted on it
-        in.picRelief = 0.6f;
+        in.picRelief = hf ? 0.0f : 0.6f;                  // measured heights have the relief
       }
     }
   }
@@ -486,7 +613,8 @@ bool Renderer::PrepareLanding(std::vector<PhysicsObject>& physicsObjects, int id
   float mtnHere = o.surface.mountains * 0.5f;
   if (picturedGlobe) {
     in.mtnFromMap = true;
-    in.mtnMap = MountainMap(ro.normalMapLoaded() ? ro.normalMapHandle() : 0, in, LandingSite::TopHalfExtentM(radiusM), stamp);
+    in.mtnMap = MountainMap(ro.normalMapLoaded() ? ro.normalMapHandle() : 0, in, LandingSite::TopHalfExtentM(radiusM), stamp,
+                            in.hgt ? HeightsBeside(o.texturePath) : nullptr);
     if (const char* e = std::getenv("LAND_MOUNTAINS")) in.mtnMap.assign((size_t)kLandMtnN * kLandMtnN, (float)std::atof(e));
     const int kx = std::clamp((int)(in.gO[0] / in.mtnCell - in.mtnO[0]), 0, 19), kz = std::clamp((int)(in.gO[1] / in.mtnCell - in.mtnO[1]), 0, 19);
     mtnHere = in.mtnMap[(size_t)kz * 20 + (size_t)kx];
@@ -661,7 +789,8 @@ bool Renderer::LandFollow(std::vector<PhysicsObject>& physicsObjects, int idx, c
           gSite.RegionOf(fx, fz, g2);
           t.gO[0] = g2[0]; t.gO[1] = g2[1];
           const RenderedObject& ro = o.renderedObject;
-          const std::vector<float> map = MountainMap(ro.normalMapLoaded() ? ro.normalMapHandle() : 0, t, LandingSite::TopHalfExtentM(Rm), (uint64_t)o.surfaceBakedHash);
+          const std::vector<float> map = MountainMap(ro.normalMapLoaded() ? ro.normalMapHandle() : 0, t, LandingSite::TopHalfExtentM(Rm), (uint64_t)o.surfaceBakedHash,
+                                                                 t.hgt ? HeightsBeside(o.texturePath) : nullptr);
           gSite.SetMountains(map, t.mtnCell, t.mtnO);
           F.mtnAt[0] = fx; F.mtnAt[1] = fz;
         }
@@ -918,7 +1047,7 @@ void Renderer::UpdateSurfaceCoords(std::vector<PhysicsObject>& physicsObjects) {
   const double lat = std::asin(std::clamp(p.y, -1.0, 1.0)) * 180.0 / 3.14159265358979;
   double u = std::atan2(p.z, p.x) / 6.283185307179586;
   if (u < 0.0) u += 1.0;
-  const double lon = u * 360.0 - 180.0;
+  const double lon = 180.0 - u * 360.0;      // the picture is loaded mirrored: its columns run east to west
   char buf[64];
   std::snprintf(buf, sizeof(buf), "%.2f\xC2\xB0 %c   %.2f\xC2\xB0 %c", std::fabs(lat), lat >= 0.0 ? 'N' : 'S', std::fabs(lon), lon >= 0.0 ? 'E' : 'W');
   surfCoordText = buf;
@@ -1464,7 +1593,7 @@ void Renderer::HarnessParkAt(std::vector<PhysicsObject>& physicsObjects, const s
     if (const char* e = std::getenv("LAND_HOVER_AT")) {
       double lat = 0, lon = 0, km = 100;
       if (std::sscanf(e, "%lf,%lf,%lf", &lat, &lon, &km) == 3) {
-        const double la = lat * M_PI / 180.0, a = (lon + 180.0) * M_PI / 180.0;
+        const double la = lat * M_PI / 180.0, a = (180.0 - lon) * M_PI / 180.0;
         double R9[9];
         EulerDegToMat3d(o.renderedObject.rotationDeg, R9);
         n = Norm(Mul(R9, dvec3{ std::cos(la) * std::cos(a), std::sin(la), std::cos(la) * std::sin(a) }));
@@ -1480,6 +1609,7 @@ void Renderer::HarnessParkAt(std::vector<PhysicsObject>& physicsObjects, const s
     const dvec3 up = Cross(n, right);
     const double m[9] = { right.x, right.y, right.z, up.x, up.y, up.z, n.x, n.y, n.z };
     SetCameraMatrixD(m);
+    if (const char* z = std::getenv("LAND_HOVER_FOV")) zoom = std::clamp((float)std::atof(z), 1.0f, 120.0f);
     invalidateZoomAnchor();
     return;
   }

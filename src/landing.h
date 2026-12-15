@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <vector>
 #include "mathStructs.h"
 #include "surfaceGen.h"
@@ -38,6 +39,16 @@ struct LandInputs {
   // show it (an airless one). Ground, far ground and the CPU all go by it.
   unsigned readTex{0};
   float    picRelief{0.0f};       // how strongly that relief is raised, 0 = none
+  // Measured heights (a <picture>_height.r16 beside the planet's picture): a
+  // square of them round the site, hgtN cells a side on the region's lattice,
+  // metres above the planet's datum. With them the widest level IS these
+  // heights: sea where they are under 0 (a world with air), craters and
+  // ranges where the planet has them.
+  std::shared_ptr<const std::vector<float>> hgt;
+  int      hgtN{0};
+  double   hgtCell{1.0};
+  double   hgtO[2]{0, 0};         // the first cell's index on the lattice
+  float    hgtLam{0.0f};          // nothing wider than this (metres) is made up: the heights have it
   vec3     planetColor{0.5f, 0.45f, 0.4f};
   uint32_t seed{1};
   float    plants{0.0f};          // 0 = nothing grows here
