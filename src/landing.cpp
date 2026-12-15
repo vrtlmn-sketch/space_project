@@ -102,6 +102,32 @@ const char* kTriVS =
   "  vUV = p;\n"
   "  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
   "}\n";
+// The same, able to draw into every layer of a 3D texture at once (one
+// instance a layer), where the driver lets a vertex shader choose the layer.
+bool LayerVsOk() {
+  static int ok = -1;
+  if (ok < 0) {
+    ok = 0;
+    GLint n = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &n);
+    for (GLint i = 0; i < n; ++i) {
+      const char* e = (const char*)glGetStringi(GL_EXTENSIONS, (GLuint)i);
+      if (e && std::strcmp(e, "GL_ARB_shader_viewport_layer_array") == 0) { ok = 1; break; }
+    }
+  }
+  return ok == 1;
+}
+const char* kTriLayerVS =
+  "#version 460 core\n"
+  "#extension GL_ARB_shader_viewport_layer_array : require\n"
+  "out vec2 vUV;\n"
+  "uniform int uLayered;\n"
+  "void main() {\n"
+  "  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);\n"
+  "  vUV = p;\n"
+  "  gl_Layer = uLayered != 0 ? gl_InstanceID : 0;\n"
+  "  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
+  "}\n";
 
 struct U {
   GLuint p;
@@ -116,11 +142,81 @@ struct U {
   void m4(const char* n, const float* m) const { glUniformMatrix4fv(loc(n), 1, GL_FALSE, m); }
 };
 
+// A vector that leaves new elements as they are, where resize() would zero
+// them: the CPU copy of a site is 64 MB, zeroed in one step it was a 40 ms
+// stop, and most of it (levels not built from high up) is never written.
+template <class T> struct NoInitAlloc : std::allocator<T> {
+  NoInitAlloc() = default;
+  template <class U> NoInitAlloc(const NoInitAlloc<U>&) noexcept {}
+  template <class U> struct rebind { using other = NoInitAlloc<U>; };
+  template <class U> void construct(U* p) noexcept { ::new (static_cast<void*>(p)) U; }
+  template <class U, class... A> void construct(U* p, A&&... a) { ::new (static_cast<void*>(p)) U(std::forward<A>(a)...); }
+  friend bool operator==(const NoInitAlloc&, const NoInitAlloc&) { return true; }
+};
+using CpuH = std::vector<float, NoInitAlloc<float>>;
+using CpuA = std::vector<unsigned char, NoInitAlloc<unsigned char>>;
+
+// Textures the ground makes are kept for the next site when it lets them go,
+// up to kPoolBytes: on this driver a new texture is cleared by the GPU as it is
+// made, and a site's worth (several hundred MB) was 200 ms of that every build.
+struct PoolKey { bool arr; GLenum internal; int n, layers; bool operator==(const PoolKey&) const = default; };
+std::map<GLuint, PoolKey> gTexKey;                    // every texture made here, by what it is
+std::vector<std::pair<PoolKey, GLuint>> gTexPool;     // let go, waiting to be taken again
+size_t gPoolBytes = 0;
+constexpr size_t kPoolBytes = 450u << 20;
+size_t PoolSize(const PoolKey& k) {
+  size_t b = 4;
+  switch (k.internal) {
+    case GL_RGBA16F: case GL_RG32F: b = 8; break;
+    case GL_R16F: case GL_RG8: b = 2; break;
+    default: b = 4; break;
+  }
+  const size_t one = (size_t)k.n * k.n * b * (size_t)k.layers;
+  return k.arr ? one * 4 / 3 : one;
+}
+GLuint PoolTake(const PoolKey& k) {
+  for (size_t i = 0; i < gTexPool.size(); ++i)
+    if (gTexPool[i].first == k) {
+      const GLuint t = gTexPool[i].second;
+      gTexPool.erase(gTexPool.begin() + (long)i);
+      gPoolBytes -= PoolSize(k);
+      return t;
+    }
+  return 0;
+}
+// Let a texture go: into the pool if it was made here and there is room, else freed.
+void PoolGive(GLuint& t) {
+  if (!t) return;
+  auto it = gTexKey.find(t);
+  if (it != gTexKey.end()) {
+    const size_t sz = PoolSize(it->second);
+    while (!gTexPool.empty() && gPoolBytes + sz > kPoolBytes) {     // the oldest go first
+      GLuint o = gTexPool.front().second;
+      gPoolBytes -= PoolSize(gTexPool.front().first);
+      gTexKey.erase(o);
+      glDeleteTextures(1, &o);
+      gTexPool.erase(gTexPool.begin());
+    }
+    if (sz <= kPoolBytes) { gTexPool.push_back({ it->second, t }); gPoolBytes += sz; t = 0; return; }
+    gTexKey.erase(it);
+  }
+  glDeleteTextures(1, &t);
+  t = 0;
+}
+void PoolFree() {
+  for (auto& e : gTexPool) { gTexKey.erase(e.second); glDeleteTextures(1, &e.second); }
+  gTexPool.clear(); gPoolBytes = 0;
+}
 GLuint MakeTex2D(GLenum internal, int n, GLenum filter) {
-  GLuint t = 0;
-  glGenTextures(1, &t);
-  glBindTexture(GL_TEXTURE_2D, t);
-  glTexStorage2D(GL_TEXTURE_2D, 1, internal, n, n);
+  const PoolKey k{ false, internal, n, 1 };
+  GLuint t = PoolTake(k);
+  if (t) glBindTexture(GL_TEXTURE_2D, t);
+  else {
+    glGenTextures(1, &t);
+    glBindTexture(GL_TEXTURE_2D, t);
+    glTexStorage2D(GL_TEXTURE_2D, 1, internal, n, n);
+    gTexKey[t] = k;
+  }
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (GLint)filter);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLint)filter);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -128,11 +224,16 @@ GLuint MakeTex2D(GLenum internal, int n, GLenum filter) {
   return t;
 }
 GLuint MakeArray(GLenum internal, int n, int layers) {
-  GLuint t = 0;
-  int mips = 1; for (int s = n; s > 1; s /= 2) ++mips;
-  glGenTextures(1, &t);
-  glBindTexture(GL_TEXTURE_2D_ARRAY, t);
-  glTexStorage3D(GL_TEXTURE_2D_ARRAY, mips, internal, n, n, layers);
+  const PoolKey k{ true, internal, n, layers };
+  GLuint t = PoolTake(k);
+  if (t) glBindTexture(GL_TEXTURE_2D_ARRAY, t);
+  else {
+    int mips = 1; for (int s = n; s > 1; s /= 2) ++mips;
+    glGenTextures(1, &t);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, t);
+    glTexStorage3D(GL_TEXTURE_2D_ARRAY, mips, internal, n, n, layers);
+    gTexKey[t] = k;
+  }
   glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
   glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -320,7 +421,7 @@ struct LandingSite::Impl {
   std::coroutine_handle<BuildTask::promise_type> co{};
   BuildTask buildCo(LandInputs in);
   uint64_t key{0};
-  struct Kept { uint64_t key{0}; GLuint arrH{0}, arrA{0}, arrN{0}, arrS{0}; std::vector<float> cpuH; std::vector<unsigned char> cpuA; int levels{0}; float hMin{0}, hMax{0};
+  struct Kept { uint64_t key{0}; GLuint arrH{0}, arrA{0}, arrN{0}, arrS{0}; CpuH cpuH; CpuA cpuA; int levels{0}; int lMin{0}; float hMin{0}, hMax{0};
                 GLuint rawH[kMaxLevels]{}, rawA[kMaxLevels]{}; };   // a following site keeps each level as it was before the finish: the next strip grows from it
   // Ground that follows the camera. Each level's texture holds the window
   // round its own centre, wrapped: when the centre moves only the strip that
@@ -355,6 +456,15 @@ struct LandingSite::Impl {
   Kept       bld;
   LandInputs bldIn;
   bool       bldDone{false}, bldAuto{false}, bldKept{false};
+  // the build's read-backs, a level's heights and materials each, filled by the GPU while it goes on
+  GLuint     rbBuf[kMaxLevels][2]{};
+  GLsync     rbFence[kMaxLevels]{};
+  void       rbClear() {
+    for (int l = 0; l < kMaxLevels; ++l) {
+      if (rbFence[l]) { glDeleteSync(rbFence[l]); rbFence[l] = nullptr; }
+      for (GLuint& q : rbBuf[l]) if (q) { glDeleteBuffers(1, &q); q = 0; }
+    }
+  }
   double     gJ[4]{1, 0, 0, 1}, gOf[2]{0, 0};   // the standing site's metres -> its region's frame
   int unitsDone{0}, unitsTotal{1};
   bool used{false};            // landed on, not only built ahead
@@ -366,10 +476,11 @@ struct LandingSite::Impl {
   GLuint refH{0}, refA{0}, parentRA{0}, parentRH{0};      // a worked build: each level as the quick ground has it, which the worked one is held near
   GLuint hH[3]{0, 0, 0}, hA[3]{0, 0, 0}, hS[2]{0, 0};   // valleys are cut at half size
   GLuint arrH{0}, arrA{0}, arrN{0}, arrS{0};
+  bool    sClear{false};             // arrS holds no shadow yet (the build cleared it)
   GLuint drops{0};
   int    levels{0};
-  std::vector<float>         cpuH;     // levels * N * N
-  std::vector<unsigned char> cpuA;     // levels * N * N * 4
+  CpuH                       cpuH;     // levels * N * N
+  CpuA                       cpuA;     // levels * N * N * 4
 
   GLuint gridVao{0}, gridVbo{0}, iboFull{0}, iboRing{0};
   GLsizei nFull{0}, nRing{0};
@@ -411,10 +522,6 @@ struct LandingSite::Impl {
   GLuint landFbo{0}, landCol{0}, landDist{0}, landDepth{0};
   GLuint weatherFbo{0}, weatherTex{0};
   GLuint noise3{0};                 // the stored cloud noise, a block that repeats
-  GLuint sunVol{0};                 // cloud toward the sun by place on the weather map and height
-  int    sunVolNext{1 << 30};       // the next height to fill again; past the last = all filled
-  double sunVolDir[3]{0, 0, 0};     // the sun the round under way is filled for, in the map's frame
-  bool   sunVolOk{false};
   GLuint progNoise{0};
   bool   noiseTried{false};
   int    noiseSlice{0};             // how many of its slices are filled
@@ -427,7 +534,7 @@ struct LandingSite::Impl {
   double weatherShear{0};
   double deckAngle{0}, deckTrue{0}, deckVel{0};   // how far the clouds' own shapes have turned with the deck
   bool   deckInit{false};
-  float  weatherLook[5]{0, 0, 0, 0, 0};
+  float  weatherLook[6]{0, 0, 0, 0, 0, 0};
   GLuint lutFbo{0}, lutTex{0};      // air between a point and the sun, by height and sun height
   double lutKey[3]{-1, -1, -1};
   GLuint spaceFbo{0}, spaceTex{0};  // what is behind the ground view, at half size, for the water to mirror
@@ -463,7 +570,9 @@ struct LandingSite::Impl {
   void  sampleA(int l, double x, double z, float out[4]) const;
   int   levelAt(double x, double z) const;
   void  scatterRocks(const LandInputs& in, double cx, double cz, const LandingSite& site);
-  void  bakeShadow(const LandInputs& in, const vec3& sun, float sunSize);
+  void  bakeShadow(const LandInputs& in, const vec3& sun, float sunSize, int lFrom = -1, int lTo = 0, bool mips = true, int y0 = 0, int y1 = 1 << 30);
+  int   sunStep{-1};                // a bake a quarter of a level a frame: the next level to do, widest first; under 0 = none under way
+  int   sunRow{0};                  // the first row of that level not done yet
   void  treeMeshes();
   void  bakeImpostors();
   void  buildForest(const LandInputs& in);
@@ -485,7 +594,7 @@ bool LandingSite::Impl::programs() {
                               CompileStage(GL_FRAGMENT_SHADER, ReadWithIncludes(d + "landTerrainFrag.glsl"), "landTerrainFrag") }, "terrain");
   progRock = LinkProgram({ CompileStage(GL_VERTEX_SHADER, ReadWithIncludes(d + "landRockVert.glsl"), "landRockVert"),
                            CompileStage(GL_FRAGMENT_SHADER, ReadWithIncludes(d + "landRockFrag.glsl"), "landRockFrag") }, "rock");
-  progComp = LinkProgram({ CompileStage(GL_VERTEX_SHADER, kTriVS, "tri"),
+  progComp = LinkProgram({ CompileStage(GL_VERTEX_SHADER, LayerVsOk() ? kTriLayerVS : kTriVS, "tri"),
                            CompileStage(GL_FRAGMENT_SHADER, ReadWithIncludes(d + "landCompositeFrag.glsl"), "landCompositeFrag") }, "composite");
   // Grass is an extra: a site without it is still a site.
   progGrass = LinkProgram({ CompileStage(GL_VERTEX_SHADER, ReadWithIncludes(d + "landGrassVert.glsl"), "landGrassVert"),
@@ -1078,7 +1187,7 @@ bool LandingSite::Impl::aux() {
   return progAux != 0;
 }
 void LandingSite::Impl::folClear() {
-  auto delTex = [](GLuint& t) { if (t) { glDeleteTextures(1, &t); t = 0; } };
+  auto delTex = [](GLuint& t) { PoolGive(t); };
   for (int l = 0; l < kMaxLevels; ++l) {
     delTex(fol.rawH[l]); delTex(fol.rawA[l]);
     for (int k = 0; k < 4; ++k) delTex(fol.view[k][l]);
@@ -1107,7 +1216,7 @@ void LandingSite::SetMountains(const std::vector<float>& map, double cellM, cons
 void LandingSite::dropStanding() {
   if (!impl) return;
   Impl& m = *impl;
-  auto delTex = [](GLuint& t) { if (t) { glDeleteTextures(1, &t); t = 0; } };
+  auto delTex = [](GLuint& t) { PoolGive(t); };
   if (ready && m.key != 0 && m.used && !m.fol.on) {
     // A site you stood on is kept for a while: coming back to it costs nothing.
     // One that was only built ahead and never landed on is not: each is about 150 MB.
@@ -1127,8 +1236,8 @@ void LandingSite::dropStanding() {
   m.folClear();
   m.cpuH.clear(); m.cpuH.shrink_to_fit(); m.cpuA.clear(); m.cpuA.shrink_to_fit();
   m.inst.clear();
-  m.sunBaked = false; m.rockX = 1e30; m.treeX = m.treeZ = 1e30; for (auto& k : m.keep) k = {}; m.shadowFrame = 0;
-  m.weatherHalf = -1.0;
+  m.sunBaked = false; m.sunStep = -1; m.sunRow = 0; m.sClear = false; m.rockX = 1e30; m.treeX = m.treeZ = 1e30; for (auto& k : m.keep) k = {}; m.shadowFrame = 0;
+  if (m.weatherGlobe != 1) m.weatherHalf = -1.0;     // the globe's cloud map is the planet's, not the site's: it stays
   m.key = 0; m.used = false;
   ready = false;
 }
@@ -1137,8 +1246,9 @@ void LandingSite::dropStanding() {
 void LandingSite::CancelNext() {
   if (!impl) return;
   Impl& m = *impl;
-  auto delTex = [](GLuint& t) { if (t) { glDeleteTextures(1, &t); t = 0; } };
+  auto delTex = [](GLuint& t) { PoolGive(t); };
   if (m.co) { m.co.destroy(); m.co = {}; }
+  m.rbClear();
   for (int i = 0; i < 2; ++i) { delTex(m.texH[i]); delTex(m.texA[i]); delTex(m.texS[i]); }
   delTex(m.parentS); delTex(m.mtnTex); delTex(m.hgtTex);
   delTex(m.refH); delTex(m.refA); delTex(m.parentRA); delTex(m.parentRH);
@@ -1158,6 +1268,7 @@ void LandingSite::CancelNext() {
 void LandingSite::Destroy() {
   CancelNext();
   dropStanding();
+  PoolFree();
 }
 
 // ─── Generation ──────────────────────────────────────────────────────────────
@@ -1255,16 +1366,23 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
     m.texDelta = MakeTex2D(GL_R32I, kTexN, GL_NEAREST);
     m.texFlow  = MakeTex2D(GL_R32I, kTexN, GL_NEAREST);
   }
+  // (a new texture is cleared by the GPU as it is made: a pause between the
+  // large ones, so a first site does not make them all in one frame)
+  co_yield 0;
   b.arrH = MakeArray(GL_R32F, kTexN, L);
   b.arrA = MakeArray(GL_RGBA8, kTexN, L);
+  co_yield 0;
   b.arrN = MakeArray(GL_RGBA16F, kTexN, L);
+  co_yield 0;
   b.arrS = MakeArray(GL_R16F, kTexN, L);
+  { const float one = 1.0f; glClearTexImage(b.arrS, 0, GL_RED, GL_FLOAT, &one); }   // no shadow yet: here, in a step with a budget, not on the site's first frame
   for (GLuint t : { b.arrH, b.arrA, b.arrN, b.arrS }) {
     glBindTexture(GL_TEXTURE_2D_ARRAY, t);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, in.follow ? GL_REPEAT : GL_MIRRORED_REPEAT);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, in.follow ? GL_REPEAT : GL_MIRRORED_REPEAT);
   }
   if (in.follow) for (int l = 0; l < L; ++l) {
+    co_yield 0;
     b.rawH[l] = MakeTex2D(GL_R32F, kTexN, GL_LINEAR);
     b.rawA[l] = MakeTex2D(GL_RGBA16F, kTexN, GL_LINEAR);
     for (GLuint t : { b.rawH[l], b.rawA[l] }) {
@@ -1279,6 +1397,7 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
     glBufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)kDroplets * 32, nullptr, GL_DYNAMIC_COPY);
   }
 
+  if (in.follow) co_yield 0;
   const SurfaceRecipe& r = in.recipe;
   const U g{m.progGen};
   glUseProgram(m.progGen);
@@ -1288,7 +1407,7 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
   glActiveTexture(GL_TEXTURE9); glBindTexture(GL_TEXTURE_2D, m.mtnTex);
 
   if (in.hgt && in.hgtN > 0 && in.hgt->size() == (size_t)in.hgtN * in.hgtN * 2) {
-    if (m.hgtTex) glDeleteTextures(1, &m.hgtTex);
+    PoolGive(m.hgtTex);
     m.hgtTex = MakeTex2D(GL_RG32F, in.hgtN, GL_NEAREST);
     glBindTexture(GL_TEXTURE_2D, m.hgtTex);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, in.hgtN, in.hgtN, GL_RG, GL_FLOAT, in.hgt->data());
@@ -1341,11 +1460,18 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
   };
   const float erosion = std::clamp(r.erosion, 0.0f, 1.0f);
   // How many pauses the whole build has, so that Progress() can say how far along it is.
+  // Begun from high up, a following site is made only as fine as is any use
+  // from there: the finer levels are let go at once anyway, and made when
+  // the camera is low enough to want them.
+  int lMin = 0;
+  if (in.follow && in.folEyeM > 0.0)
+    while (lMin < L - 1 && in.folEyeM >= 8.0 * 0.5 * kTexN * (double)m.levelSpacing(lMin)) ++lMin;
+  b.lMin = lMin;
   {
-    int total = 5;
-    for (int l = L - 1; l >= 0; --l) {
+    int total = 5 + 3 + (in.follow ? L + 1 : 0);
+    for (int l = L - 1; l >= lMin; --l) {
       const float sp = m.levelSpacing(l);
-      total += 9;
+      total += 12 + (in.follow ? 1 : 0);
       if (in.quick) continue;
       if (l < L - 1) total += 8;
       if (water > 0.01f && !in.ocean && sp >= 3.9f) total += (l == L - 1 ? 140 : (sp >= 60.0f ? 90 : (sp >= 15.0f ? 50 : 30))) / ((fast & 1) ? 8 : 1);
@@ -1361,7 +1487,7 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
   tick(5);
   // LAND_SKIP: 1 = no stream cutting, 2 = no rain erosion, 4 = no slumping (for finding what shapes a peak)
   const int skip = in.quick ? 7 : (std::getenv("LAND_SKIP") ? std::atoi(std::getenv("LAND_SKIP")) : 0);
-  for (int l = L - 1; l >= 0; --l) {
+  for (int l = L - 1; l >= lMin; --l) {
     const float sp = m.levelSpacing(l);
     glUseProgram(m.progGen);
     g.i("uTop", l == L - 1 ? 1 : 0);
@@ -1548,24 +1674,52 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
     tick(3);
     // Finish: final heights to the other texture, materials and normals
     // straight into their array layers.
-    glBindFramebuffer(GL_FRAMEBUFFER, m.fbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m.texH[1 - cur], 0);
-    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, b.arrA, 0, l);
-    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, b.arrN, 0, l);
-    glDrawBuffers(3, three);
-    glUseProgram(m.progGen);
-    g.i("uMode", 3);
-    bind2D(2, m.texH[cur]); bind2D(3, m.texA[cur]);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    // in two halves, a frame apart: the whole of it was one 12 to 27 ms step
+    for (int half = 0; half < 2; ++half) {
+      if (half) { co_yield 0; enter(); }
+      glBindFramebuffer(GL_FRAMEBUFFER, m.fbo);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m.texH[1 - cur], 0);
+      glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, b.arrA, 0, l);
+      glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, b.arrN, 0, l);
+      glDrawBuffers(3, three);
+      glUseProgram(m.progGen);
+      g.i("uMode", 3);
+      bind2D(2, m.texH[cur]); bind2D(3, m.texA[cur]);
+      glEnable(GL_SCISSOR_TEST);
+      glScissor(0, half * (kTexN / 2), kTexN, kTexN / 2);
+      glDrawArrays(GL_TRIANGLES, 0, 3);
+      glDisable(GL_SCISSOR_TEST);
+    }
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, 0, 0);
+    co_yield 0; enter();
     glCopyImageSubData(m.texH[1 - cur], GL_TEXTURE_2D, 0, 0, 0, 0, b.arrH, GL_TEXTURE_2D_ARRAY, 0, 0, 0, l, kTexN, kTexN, 1);
+    // The CPU's copy of this level, read back as it is finished, into buffers
+    // the GPU fills in its own time. Read from the whole array at the end, the
+    // first read made the driver lay out all of it: 47 ms in one frame.
+    {
+      const GLsizeiptr one = (GLsizeiptr)kTexN * kTexN;
+      glPixelStorei(GL_PACK_ALIGNMENT, 1);
+      for (int k = 0; k < 2; ++k) {
+        if (!m.rbBuf[l][k]) glGenBuffers(1, &m.rbBuf[l][k]);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, m.rbBuf[l][k]);
+        glBufferData(GL_PIXEL_PACK_BUFFER, one * 4, nullptr, GL_STREAM_READ);
+        if (k == 0) glGetTextureSubImage(m.texH[1 - cur], 0, 0, 0, 0, kTexN, kTexN, 1, GL_RED, GL_FLOAT, (GLsizei)(one * 4), nullptr);
+        else        glGetTextureSubImage(b.arrA, 0, 0, 0, l, kTexN, kTexN, 1, GL_RGBA, GL_UNSIGNED_BYTE, (GLsizei)(one * 4), nullptr);
+      }
+      glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+      glPixelStorei(GL_PACK_ALIGNMENT, 4);
+      if (m.rbFence[l]) glDeleteSync(m.rbFence[l]);
+      m.rbFence[l] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    }
+    co_yield 0; enter();
     // The next level starts from this one with its sea bed, not from the drawn
     // level, whose water is flat at 0: from that it could not tell sea from
     // shore, and its own detail raised islands out of it.
     glCopyImageSubData(m.texH[cur], GL_TEXTURE_2D, 0, 0, 0, 0, m.parentH, GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
     glCopyImageSubData(m.texA[cur],     GL_TEXTURE_2D, 0, 0, 0, 0, m.parentA, GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
     if (in.follow) {
+      co_yield 0; enter();
       glCopyImageSubData(m.texH[cur], GL_TEXTURE_2D, 0, 0, 0, 0, b.rawH[l], GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
       glCopyImageSubData(m.texA[cur], GL_TEXTURE_2D, 0, 0, 0, 0, b.rawA[l], GL_TEXTURE_2D, 0, 0, 0, 0, kTexN, kTexN, 1);
     }
@@ -1580,14 +1734,24 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
   for (GLuint t : { b.arrH, b.arrA, b.arrN }) { glBindTexture(GL_TEXTURE_2D_ARRAY, t); glGenerateMipmap(GL_TEXTURE_2D_ARRAY); co_yield 0; enter(); }
   b.cpuH.resize((size_t)L * kTexN * kTexN);
   b.cpuA.resize((size_t)L * kTexN * kTexN * 4);
-  glPixelStorei(GL_PACK_ALIGNMENT, 1);
-  glBindTexture(GL_TEXTURE_2D_ARRAY, b.arrH);
-  glGetTexImage(GL_TEXTURE_2D_ARRAY, 0, GL_RED, GL_FLOAT, b.cpuH.data());
-  co_yield 0; enter();
-  { const auto mm = std::minmax_element(b.cpuH.begin(), b.cpuH.end()); b.hMin = *mm.first; b.hMax = *mm.second; }
-  glBindTexture(GL_TEXTURE_2D_ARRAY, b.arrA);
-  glGetTexImage(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA, GL_UNSIGNED_BYTE, b.cpuA.data());
-  glPixelStorei(GL_PACK_ALIGNMENT, 4);
+  {
+    // a level a step, each once the GPU has filled its buffers
+    const size_t one = (size_t)kTexN * kTexN;
+    for (int l = L - 1; l >= lMin; --l) {
+      while (m.rbFence[l] && glClientWaitSync(m.rbFence[l], 0, 0) == GL_TIMEOUT_EXPIRED) { co_yield 0; enter(); }
+      for (int k = 0; k < 2; ++k) {
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, m.rbBuf[l][k]);
+        const void* src = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)(one * 4), GL_MAP_READ_BIT);
+        if (src) std::memcpy(k == 0 ? (void*)(b.cpuH.data() + (size_t)l * one) : (void*)(b.cpuA.data() + (size_t)l * one * 4), src, one * 4);
+        glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+      }
+      glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+      if (l > lMin) { co_yield 0; enter(); }
+    }
+    m.rbClear();
+    const auto mm = std::minmax_element(b.cpuH.begin() + (std::ptrdiff_t)((size_t)lMin * one), b.cpuH.end());   // (levels under lMin are never read)
+    b.hMin = *mm.first; b.hMax = *mm.second;
+  }
   if (bt) {
     const double n = glfwGetTime();
     std::cerr << "[build] setup " << btAcc[5] << " raw " << btAcc[0] << " valleys " << btAcc[1] << " rain " << btAcc[2]
@@ -1597,7 +1761,7 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
 
   // the scratch the build worked in is not needed to draw the site
   {
-    auto delTex = [](GLuint& t) { if (t) { glDeleteTextures(1, &t); t = 0; } };
+    auto delTex = [](GLuint& t) { PoolGive(t); };
     for (int i = 0; i < 2; ++i) { delTex(m.texH[i]); delTex(m.texA[i]); delTex(m.texS[i]); }
     delTex(m.parentS); delTex(m.mtnTex); delTex(m.hgtTex); delTex(m.parentH); delTex(m.parentA); delTex(m.texDelta); delTex(m.texFlow);
     delTex(m.refH); delTex(m.refA); delTex(m.parentRA); delTex(m.parentRH);
@@ -1764,6 +1928,7 @@ void LandingSite::Prewarm() {
   impl->meshes();
   if (impl->progTree != 0 && impl->progImp != 0) impl->treeMeshes();
   impl->noiseFill(96);
+  impl->aux();         // the second generator program: linked here, not by the first shadow of the first ground (30 ms)
 }
 
 bool LandingSite::Impl::startBuild(const LandInputs& inp, uint64_t k, bool autoSwap) {
@@ -1833,7 +1998,7 @@ bool LandingSite::Swap() {
   Impl& m = *impl;
   dropStanding();
   Impl::Kept& b = m.bld;
-  m.arrH = b.arrH; m.arrA = b.arrA; m.arrN = b.arrN; m.arrS = b.arrS;
+  m.arrH = b.arrH; m.arrA = b.arrA; m.arrN = b.arrN; m.arrS = b.arrS; m.sClear = !m.bldKept;   // a site kept in memory holds its old shadows
   m.cpuH = std::move(b.cpuH); m.cpuA = std::move(b.cpuA);
   m.levels = b.levels; m.hMin = b.hMin; m.hMax = b.hMax;
   m.key = b.key;
@@ -1842,10 +2007,11 @@ bool LandingSite::Swap() {
   if (in.follow) {
     Impl::Fol& F = m.fol;
     F.on = true;
-    m.sunBaked = false;                 // its shadows are made again the way the strips make them
+    m.sunBaked = false; m.sunStep = -1; m.sunRow = 0; // its shadows are made again the way the strips make them
     for (int l = 0; l < kMaxLevels; ++l) {
       F.rawH[l] = b.rawH[l]; F.rawA[l] = b.rawA[l];
-      F.valid[l] = l < m.levels; F.w[l] = 1.0f;
+      F.valid[l] = l < m.levels && l >= b.lMin; F.w[l] = 1.0f;
+      if (l < b.lMin) F.cpuC[l][0] = F.cpuC[l][1] = 1 << 28;      // not made yet: nothing of it is known to the CPU copy
     }
   }
   m.bld = {};
@@ -2186,7 +2352,15 @@ void LandingSite::Follow(double x, double z, double eyeM, double speedMS, double
   if (wasScissor) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
 }
 
-void LandingSite::Impl::bakeShadow(const LandInputs& in, const vec3& sun, float sunSize) {
+void LandingSite::Impl::bakeShadow(const LandInputs& in, const vec3& sun, float sunSize, int lFrom, int lTo, bool mips, int y0, int y1) {
+  if (lFrom < 0) lFrom = levels - 1;
+  y0 = std::max(y0, 0); y1 = std::min(y1, kTexN);
+  if (y1 <= y0) return;
+  // Rows y0..y1 only: a texel's shadow reads its own level's heights and its
+  // parent's shadow, never its neighbours' shadow, so a level can be made in strips.
+  const bool wasScissor = glIsEnabled(GL_SCISSOR_TEST);
+  glEnable(GL_SCISSOR_TEST);
+  glScissor(0, y0, kTexN, y1 - y0);
   PerfCpu perfJob("job: land: ground shadow");
   (void)in;
   // Not the build's program: a build in the middle of a level keeps that
@@ -2212,7 +2386,8 @@ void LandingSite::Impl::bakeShadow(const LandInputs& in, const vec3& sun, float 
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tmp, 0);
   const GLenum one[1] = { GL_COLOR_ATTACHMENT0 };
   glDrawBuffers(1, one);
-  for (int l = levels - 1; l >= 0; --l) {
+  for (int l = lFrom; l >= lTo; --l) {
+    if (fol.on && !fol.valid[l]) continue;         // not there: it gets its shadow when it is made
     g.i("uTop", l == levels - 1 ? 1 : 0);
     g.i("uLayer", l);
     g.f("uSpacing", levelSpacing(l));
@@ -2221,11 +2396,12 @@ void LandingSite::Impl::bakeShadow(const LandInputs& in, const vec3& sun, float 
     g.f("uWinHalf", fol.on ? (float)(kTexN / 2 - kFolMargin - 24) : 0.0f);
     g.f("uReach", fol.on ? (float)kFolReach : 0.0f);
     glDrawArrays(GL_TRIANGLES, 0, 3);
-    glCopyImageSubData(tmp, GL_TEXTURE_2D, 0, 0, 0, 0, arrS, GL_TEXTURE_2D_ARRAY, 0, 0, 0, l, kTexN, kTexN, 1);
+    glCopyImageSubData(tmp, GL_TEXTURE_2D, 0, 0, y0, 0, arrS, GL_TEXTURE_2D_ARRAY, 0, 0, y0, l, kTexN, y1 - y0, 1);
   }
+  if (!wasScissor) glDisable(GL_SCISSOR_TEST);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
   glBindTexture(GL_TEXTURE_2D_ARRAY, arrS);
-  glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+  if (mips) glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
   glActiveTexture(GL_TEXTURE0);
   g.i("uFollow", 0); g.f2("uWinC", 0.0f, 0.0f); g.f("uWinHalf", 0.0f); g.f("uReach", 0.0f);
   bakedSun = sun; bakedSunSize = sunSize; sunBaked = true;
@@ -2350,17 +2526,20 @@ void LandingSite::Render(const LandFrame& f) {
   static const bool timeIt = std::getenv("LAND_TIME") != nullptr;
   std::chrono::steady_clock::time_point t0;
   if (timeIt) { glFinish(); t0 = std::chrono::steady_clock::now(); }
-  static double tSec[9]; static const char* tName[9] = {"scatter","sun+ground shadow","rock shadow","terrain","rocks","trees","grass","sky half","composite"};
+  double tOne[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+  static double tSec[10]; static const char* tName[10] = {"scatter","sun+ground shadow","rock shadow","terrain","rocks","trees","grass","sky half","composite","air block + dome"};
   std::chrono::steady_clock::time_point tm0 = t0;
   auto mark = [&](int i) { if (!timeIt) return; glFinish(); auto n = std::chrono::steady_clock::now();
-                           tSec[i] += std::chrono::duration<double, std::milli>(n - tm0).count(); tm0 = n; };
+                           const double d = std::chrono::duration<double, std::milli>(n - tm0).count(); tSec[i] += d; tOne[i] += d; tm0 = n; };
   const double cx = f.camSite[0], cy = f.camSite[1], cz = f.camSite[2];
   // From high up nothing a few metres across is a pixel: stones, grass and
   // their shadows from 3 km, trees from 60 km. They are neither placed nor drawn.
   // The ground, stones, trees and grass are drawn smaller than the view in
   // its own frames and enlarged by the composite: nearly all their cost is
   // by the pixel. A capture draws them at full size.
-  const float gScale = (f.live && !so) ? std::clamp(gLandFast.groundSize, 0.5f, 1.0f) : 1.0f;
+  // (Sky-only frames too: their buffer only says "no ground", and a change of
+  // its size makes every target of the view again, 60 ms on the frame the ground first shows.)
+  const float gScale = f.live ? std::clamp(gLandFast.groundSize, 0.5f, 1.0f) : 1.0f;
   const int   gW = std::max(1, (int)std::lround(f.targetW * gScale)), gH = std::max(1, (int)std::lround(f.targetH * gScale));
   // (also by the height over the sphere: on a site's first frames its own heights are not settled)
   const double upHi = (so || !gLandFast.high) ? 0.0 : std::max(cy - (double)Height(cx, cz), (double)f.camAltM - 9000.0);
@@ -2474,7 +2653,34 @@ void LandingSite::Render(const LandFrame& f) {
   // ── the ground's own shadow, rebuilt when the sun has moved ──
   {
     const float dot = f.sunDir.x * m.bakedSun.x + f.sunDir.y * m.bakedSun.y + f.sunDir.z * m.bakedSun.z;
-    if (!m.sunBaked || dot < 0.999998f) m.bakeShadow(in, f.sunDir, f.sunSize);
+    // All levels at once is 150 ms of GPU. That is only done where the
+    // nearest ground would be seen without its shadows (a site first drawn
+    // from low down); otherwise a level a frame, widest first, the levels not
+    // yet done keeping the sun they had (or no shadow, on a new site, which
+    // from high up is still fading in).
+    if (!m.sunBaked && !hiA) { m.bakeShadow(in, f.sunDir, f.sunSize); m.sunStep = -1; m.sClear = false; }
+    else {
+      bool fresh = false;
+      if (m.sunStep < 0 && (!m.sunBaked || dot < 0.999998f)) {
+        if (!m.sunBaked) {
+          if (!m.sClear) { const float one = 1.0f; glClearTexImage(m.arrS, 0, GL_RED, GL_FLOAT, &one); }
+          fresh = true; m.sClear = false;
+        }
+        m.sunStep = m.levels - 1; m.sunRow = 0;
+        m.bakedSun = f.sunDir; m.bakedSunSize = f.sunSize; m.sunBaked = true;
+      }
+      if (fresh) {}          // a site's first frame has enough first things in it: its shadows start on the next
+      else {
+      if (m.sunRow == 0)
+        while (m.sunStep > 0 && m.fol.on && !m.fol.valid[std::min(m.sunStep, m.levels - 1)]) --m.sunStep;   // levels not there cost no frame
+      if (m.sunStep >= 0) {
+        const int l = std::min(m.sunStep, m.levels - 1), S = kTexN / 4;
+        m.bakeShadow(in, m.bakedSun, m.bakedSunSize, l, l, l == 0 && m.sunRow + S >= kTexN, m.sunRow, m.sunRow + S);
+        m.sunRow += S;
+        if (m.sunRow >= kTexN) { m.sunRow = 0; m.sunStep = l - 1; }
+      }
+      }
+    }
   }
 
   // Near trees as meshes. `share` > 0 fixes how much of each crown is drawn; otherwise distance decides.
@@ -2581,11 +2787,14 @@ void LandingSite::Render(const LandFrame& f) {
       M[2] = -Lx / (2 * D); M[6] = -Ly / (2 * D); M[10] = -Lz / (2 * D); M[14] = 0.5f - (Lx * d[0] + Ly * d[1] + Lz * d[2]) / (2 * D);
       M[3] = 0; M[7] = 0; M[11] = 0; M[15] = 1;
       if (!fresh) continue;
+      // Empty from high up is a matrix that sends every lookup outside the map,
+      // not a clear: the first read after a clear of these three (192 MB of
+      // depth) cost 22 ms, on the frame the ground first showed.
+      if (skipHi) { std::memset(M, 0, sizeof(shadowMat[c])); M[15] = 1.0f; M[12] = M[13] = 9.0f; continue; }
       glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m.shadowTex[c], 0);
       glClearDepth(1.0);
       glClear(GL_DEPTH_BUFFER_BIT);
       if (!sunVisible && c < 2) continue;
-      if (skipHi) continue;
       glUseProgram(m.progRock);
       rk.m4("uShadowMat", M);
       // stones are too small to matter in the wide map
@@ -3099,7 +3308,11 @@ void LandingSite::Render(const LandFrame& f) {
   c.i("uColor", 0); c.i("uDistTex", 1);
   // always given its own unit: left at 0 it would share one with a flat texture, and nothing at all would be drawn
   c.i("uNoise3", 13); c.f("uNoiseOn", 0.0f);
-  c.i("uCloudSun", 20); c.f("uCloudSunOn", 0.0f);
+  c.f("uCloudSunOn", 0.0f);
+  // (Every 3D texture of this program has its unit before anything is drawn with it. The air's two got theirs
+  // further down, after the weather map: on a session's first frame they stood at unit 0 with a 2D one, the
+  // map's draw failed without a word and there was no cloud until something drew it again.)
+  c.i("uAirIns", 22); c.i("uAirTr", 23);
   const float* vw = f.hasSky ? f.skyView : f.view;
   const float vinv[9] = { vw[0], vw[3], vw[6], vw[1], vw[4], vw[7], vw[2], vw[5], vw[8] };
   c.m3("uViewInv", vinv);
@@ -3259,7 +3472,7 @@ void LandingSite::Render(const LandFrame& f) {
       const double reach = R * std::tan(th) * 1.05;
       const double phase = (double)f.cloudDrift;
       const double shear = phase * (double)f.cloudBanded * 1.5;
-      const float  look[5] = { f.cloudCover, f.cloudScale, f.cloudBanded, f.cloudTurb, f.cloudSoft };
+      const float  look[6] = { f.cloudCover, f.cloudScale, f.cloudBanded, f.cloudTurb, f.cloudSoft, (float)R };
       float toMap[9];
       double camOff = 0.0, camOut = 1.0;
       auto mapMatrix = [&]() {
@@ -3313,7 +3526,6 @@ void LandingSite::Render(const LandFrame& f) {
       // map is drawn again, a few heights a frame when only the sun has moved
       // against the deck.
       if (gLandFast.cloudLight) {
-        const int VN = 256, VH = 16;
         const vec3  sv = f.hasSky ? f.skySun : f.sunDir;
         const float sl[3] = { sv.x, sv.y, sv.z };
         double sm[3], sdk[3];
@@ -3321,50 +3533,13 @@ void LandingSite::Render(const LandFrame& f) {
           sm[r]  = (double)toMap[r * 3] * sl[0] + (double)toMap[r * 3 + 1] * sl[1] + (double)toMap[r * 3 + 2] * sl[2];
           sdk[r] = (double)toDeck[r * 3] * sl[0] + (double)toDeck[r * 3 + 1] * sl[1] + (double)toDeck[r * 3 + 2] * sl[2];
         }
-        if (!m.sunVol) {
-          glGenTextures(1, &m.sunVol);
-          glBindTexture(GL_TEXTURE_3D, m.sunVol);
-          glTexStorage3D(GL_TEXTURE_3D, 1, GL_R16F, VN, VN, VH);
-          glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-          glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-          glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-          glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-          glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
-          m.sunVolOk = false;
-        }
-        const double moved = std::sqrt((sm[0] - m.sunVolDir[0]) * (sm[0] - m.sunVolDir[0]) + (sm[1] - m.sunVolDir[1]) * (sm[1] - m.sunVolDir[1])
-                                     + (sm[2] - m.sunVolDir[2]) * (sm[2] - m.sunVolDir[2]));
-        int n = 0;
-        if (stale || !m.sunVolOk) { m.sunVolNext = 0; n = VH; }
-        else if (m.sunVolNext < VH) n = 4;
-        else if (moved > 0.004) { m.sunVolNext = 0; n = 4; }
-        if (m.sunVolNext == 0 && n > 0) for (int r = 0; r < 3; ++r) m.sunVolDir[r] = sm[r];
-        if (n > 0) {
-          GLuint fb = 0;
-          glGenFramebuffers(1, &fb);
-          glBindFramebuffer(GL_FRAMEBUFFER, fb);
-          glViewport(0, 0, VN, VN);
-          glDisable(GL_BLEND);
-          glActiveTexture(GL_TEXTURE20); glBindTexture(GL_TEXTURE_3D, 0);
-          c.i("uPass", 6);
-          c.f3("uSunMap", (float)m.sunVolDir[0], (float)m.sunVolDir[1], (float)m.sunVolDir[2]);
-          for (int k = 0; k < n && m.sunVolNext < VH; ++k, ++m.sunVolNext) {
-            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, m.sunVol, 0, m.sunVolNext);
-            const GLenum one[1] = { GL_COLOR_ATTACHMENT0 };
-            glDrawBuffers(1, one);
-            c.f("uVolH", ((float)m.sunVolNext + 0.5f) / (float)VH);
-            glDrawArrays(GL_TRIANGLES, 0, 3);
-          }
-          glEnable(GL_BLEND);
-          glBindFramebuffer(GL_FRAMEBUFFER, f.targetFbo);
-          glViewport(0, 0, f.targetW, f.targetH);
-          glDeleteFramebuffers(1, &fb);
-          m.sunVolOk = true;
-        }
-        glActiveTexture(GL_TEXTURE20); glBindTexture(GL_TEXTURE_3D, m.sunVol);
+        // The two far looks toward the sun read the weather map itself (the
+        // shader's sunFar): a stored block of them, three times coarser than
+        // the map, drew staircases where the light turns at dusk.
+        c.f3("uSunMap", (float)sm[0], (float)sm[1], (float)sm[2]);
         c.f3("uSunDeck", (float)sdk[0], (float)sdk[1], (float)sdk[2]);
         c.f("uCloudSunOn", 1.0f);
-      } else m.sunVolOk = false;
+      }
     } else {
       const double reach = (std::sqrt(2.0 * R * top) + 70000.0) * 1.05;
       const double gcx = m.gJ[0] * cx + m.gJ[1] * cz + m.gOf[0], gcz = m.gJ[2] * cx + m.gJ[3] * cz + m.gOf[1];
@@ -3434,7 +3609,10 @@ void LandingSite::Render(const LandFrame& f) {
     double pos[3] = { cx, cy, cz };
     if (f.hasSky) for (int a = 0; a < 3; ++a) pos[a] = f.fr[1][a] * (radiusM + a0s);
     const double deck = cloudy ? ((double)f.cloudDrift + (double)f.cloudTimeS * 18.0 / radiusM) * radiusM : 0.0;
-    bool part = gLandFast.sky && f.live && K.valid && m.progKeep && K.hasSky == f.hasSky && K.so == so;
+    // From the sky alone to the ground coming in, the sky is the same sky (it is
+    // worked out under the fading ground too): the last picture still holds.
+    bool part = gLandFast.sky && f.live && K.valid && m.progKeep && K.hasSky == f.hasSky
+             && (K.so == so || (K.so && !so && f.groundFade < 0.05f));
     if (part) {
       const double nearM = !cloudy ? 20000.0
                          : std::max(a0s < cbase ? cbase - a0s : a0s > cbase * 7.63 ? a0s - cbase * 7.63 : 0.0, 300.0);
@@ -3532,17 +3710,32 @@ void LandingSite::Render(const LandFrame& f) {
     // show as rings round the point under the camera.
     const double upG = cy - (double)Height(cx, cz);
     c.f("uAirMin", upG > 2000.0 ? (float)(0.8 * upG) : 0.0f);
+    // From above all the ground the block is kept by the ground's height (see
+    // the shader, pass 7): 32 heights between the lowest and highest there is.
+    const double hHi = std::max((double)m.hMax + 300.0, 0.0015 * radiusM), hLo = std::min((double)m.hMin, 0.0) - 100.0;
+    const bool   byAlt = upA > hHi + 1000.0;
+    const int    AN = byAlt ? 32 : AD;
+    c.f4("uAirAlt", byAlt ? 1.0f : 0.0f, (float)hLo, (float)hHi, (float)AN);
     const bool blendWas = glIsEnabled(GL_BLEND);
     glDisable(GL_BLEND);
     glBindFramebuffer(GL_FRAMEBUFFER, m.airFbo);
     const GLenum two[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
     glViewport(0, 0, AW, AH);
     c.i("uPass", 7);
-    for (int k = 0; k < AD; ++k) {
+    if (LayerVsOk()) {
+      // every distance in one draw: 64 changes of target cost more than the air they filled
+      glFramebufferTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, m.airIns, 0);
+      glFramebufferTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, m.airTr, 0);
+      glDrawBuffers(2, two);
+      c.i("uLayered", 1); c.f("uAirW", -1.0f);
+      glDrawArraysInstanced(GL_TRIANGLES, 0, 3, AN);
+      c.i("uLayered", 0);
+    } else
+    for (int k = 0; k < AN; ++k) {
       glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, m.airIns, 0, k);
       glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, m.airTr, 0, k);
       if (k == 0) glDrawBuffers(2, two);
-      c.f("uAirW", (float)k / (float)(AD - 1));
+      c.f("uAirW", (float)k / (float)(AN - 1));
       glDrawArrays(GL_TRIANGLES, 0, 3);
     }
     if (blendWas) glEnable(GL_BLEND);
@@ -3551,6 +3744,7 @@ void LandingSite::Render(const LandFrame& f) {
     glActiveTexture(GL_TEXTURE22); glBindTexture(GL_TEXTURE_3D, m.airIns);
     glActiveTexture(GL_TEXTURE23); glBindTexture(GL_TEXTURE_3D, m.airTr);
   }
+  mark(9);
   c.i("uPass", skyHalf ? 2 : 0);
   glDrawArrays(GL_TRIANGLES, 0, 3);
 
@@ -3566,9 +3760,17 @@ void LandingSite::Render(const LandFrame& f) {
   if (timeIt) {
     glFinish();
     static int n = 0; static double sum = 0.0;
-    sum += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    const double one = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    sum += one;
     mark(8);
-    if (n == 7) { for (int i = 0; i < 9; ++i) { std::cerr << "[land]   " << tName[i] << ": " << tSec[i] / 8.0 << " ms\n"; tSec[i] = 0.0; } }
+    // LAND_TIME=<ms>: every single call longer than that, with its parts
+    static const double slow = std::atof(std::getenv("LAND_TIME"));
+    if (slow > 1.5 && one > slow) {
+      std::cerr << "[land-slow] " << one << " ms" << (so ? " (sky only)" : "") << " up " << upHi << ":";
+      for (int i = 0; i < 10; ++i) std::cerr << "  " << tName[i] << " " << tOne[i];
+      std::cerr << "\n";
+    }
+    if (n == 7) { for (int i = 0; i < 10; ++i) { std::cerr << "[land]   " << tName[i] << ": " << tSec[i] / 8.0 << " ms\n"; tSec[i] = 0.0; } }
     if (++n == 8) { std::cerr << "[land] ground, plants and sky: " << sum / n << " ms a frame\n"; n = 0; sum = 0.0; }
   }
   if (wasCull) glEnable(GL_CULL_FACE);

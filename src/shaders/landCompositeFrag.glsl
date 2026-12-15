@@ -23,14 +23,13 @@ uniform sampler2D uFrontTex;    // and the cloud in front of the ground, from th
 uniform sampler2D uSunLut;
 uniform sampler2D uWeather;     // where clouds are and how tall, drawn once over the whole reach of the sky
 uniform sampler3D uNoise3;      // the stored cloud noise: a block that repeats in every direction (landNoiseFrag.glsl fills it)
-uniform sampler3D uCloudSun;    // how much cloud lies toward the sun from a place and height in the layer: the weather map by 16 heights
 uniform float uCloudSunOn;
 uniform vec3  uSunMap;          // the sun's direction in the weather map's frame
 uniform vec3  uSunDeck;         // and in the space the clouds' shapes are laid out in
 uniform sampler3D uAirIns, uAirTr;   // the air between the eye and ground, by place in the view and distance: its light, and what it lets through
 uniform float uGScale;          // 1 = the ground's buffer is smaller than the view: it is enlarged here
+uniform vec4  uAirAlt;           // from above all the ground the block is kept by the ground's HEIGHT, not its distance: (on, lowest, highest, how many heights)
 uniform float uAirLut, uAirMax, uAirMin, uAirW;   // looked up there (1) or marched for each pixel; the furthest distance kept; pass 7: the distance being filled, as its cube root's share
-uniform float uVolH;            // pass 6: the height being filled, as a share of the layer
 uniform float uNoiseOn;         // 1 once it is filled
 uniform vec4  uNoiseMean;       // its mean, by channel
 uniform vec4  uWeatherMap;      // its centre, 1 / its width, 1 = use it (of the drifting pattern), 2 = use it (of the site's own ground: the globe's clouds)
@@ -298,6 +297,30 @@ float cloudNeed(float hgt, out float anvil) {
   anvil = smoothstep(0.84, 0.88, hgt) * (1.0 - smoothstep(0.94, 0.97, hgt));
   return mix(0.08 + 1.12 * hgt, 0.96, anvil);
 }
+// Cloud toward the sun from a place on the weather map (uv 0..1) at a height
+// in the layer: the march's two far looks (21% and 45% of the layer's depth
+// away), without billows, read off the map where they fall.
+float sunFar(vec2 uv01, float hv) {
+  float thick = uCloudAlt.y - uCloudAlt.x;
+  vec2  p = (uv01 - 0.5) / uWeatherMap.z;
+  vec3  P = normalize(vec3(p.x, uRadiusM, p.y)) * (uRadiusM + uCloudAlt.x + hv * thick);
+  float s = 0.0;
+  for (int k = 0; k < 2; ++k) {
+    vec3  Q = P + uSunMap * thick * (k == 0 ? 0.21 : 0.45);
+    float r = length(Q), h = (r - uRadiusM - uCloudAlt.x) / thick;
+    vec3  dq = Q / r;
+    if (h <= 0.0 || h >= 1.0 || dq.y < 0.05) continue;
+    vec2  uv = uRadiusM * dq.xz / dq.y * uWeatherMap.z;
+    float e = max(abs(uv.x), abs(uv.y));
+    if (e >= 0.49) continue;
+    float anvil;
+    vec3  cf = cloudForm(textureLod(uWeather, uv + 0.5, 0.0).rg, 1.0);
+    float d = cf.x - cloudNeed(h, anvil);
+    s += cf.y * clamp(d / max(uCloud.w * 0.55, 0.03), 0.0, 1.0) * smoothstep(0.0, 0.025, h) * (1.0 - smoothstep(0.95, 1.0, h))
+       * (1.0 - smoothstep(0.42, 0.49, e)) * (k == 0 ? 0.18 : 0.30);
+  }
+  return s;
+}
 float billowMean() { return 0.5 * uNoiseMean.r + 0.35 * uNoiseMean.r + 0.15 * dot(uNoiseMean.gba, vec3(0.625, 0.25, 0.125)); }
 // the most billows can add to a cloud's surface
 float billowMax() { return uNoiseOn > 0.5 ? 0.8 * (1.0 - billowMean()) : 0.0; }
@@ -556,7 +579,7 @@ void cloudLayer(float a0, vec3 rd, float dither, int NC, float tMax, out vec3 ad
         // the billows, at the place on the map this step already read.
         float tt = thick * 0.06;
         ld = (cloudNear((al + msL * tt - uCloudAlt.x) / thick, gQ + uSunDeck * (tt / 16000.0)) * 0.14
-            + textureLod(uCloudSun, vec3(mapUV, (al - uCloudAlt.x) / thick), 0.0).r * sig) * thick;
+            + sunFar(mapUV, (al - uCloudAlt.x) / thick) * sig) * thick;
       } else
       for (int k = 0; k < 4; ++k) {
         float tt = thick * kLo[k];
@@ -633,9 +656,11 @@ void addClouds(float a0, vec3 rd, float dither, int NC, inout vec3 rgb, inout fl
 }
 // Cloud between the eye and ground t away. Only from the base of the layer up:
 // under it there is none.
+float gFrontTc = 1.0;      // what the last cloudFront let through of what is behind
 vec4 cloudFront(float a0, vec3 rd, float dither, int NC, float tMax) {
   vec3 add; float cover, Tc;
   cloudLayer(a0, rd, dither, NC, tMax, add, cover, Tc);
+  gFrontTc = Tc;
   if (a0 > uCloudAlt.y * 1.09) {
     vec3 ca; float cc, cA;
     cirrusLayer(a0, rd, tMax, ca, cc, cA);
@@ -887,30 +912,6 @@ void main() {
     } else FragColor = vec4(weatherAt(wp), 0.0, 1.0);
     return;
   }
-  if (uPass == 6) {
-    // Cloud toward the sun from a place on the map at one height: the march's
-    // two far looks (21% and 45% of the layer's depth away), without billows.
-    float thick = uCloudAlt.y - uCloudAlt.x;
-    vec2  p = (vUV - 0.5) / uWeatherMap.z;
-    vec3  P = normalize(vec3(p.x, uRadiusM, p.y)) * (uRadiusM + uCloudAlt.x + uVolH * thick);
-    float s = 0.0;
-    for (int k = 0; k < 2; ++k) {
-      vec3  Q = P + uSunMap * thick * (k == 0 ? 0.21 : 0.45);
-      float r = length(Q), h = (r - uRadiusM - uCloudAlt.x) / thick;
-      vec3  dq = Q / r;
-      if (h <= 0.0 || h >= 1.0 || dq.y < 0.05) continue;
-      vec2  uv = uRadiusM * dq.xz / dq.y * uWeatherMap.z;
-      float e = max(abs(uv.x), abs(uv.y));
-      if (e >= 0.49) continue;
-      float anvil;
-      vec3  cf = cloudForm(texture(uWeather, uv + 0.5).rg, 1.0);
-      float d = cf.x - cloudNeed(h, anvil);
-      s += cf.y * clamp(d / max(uCloud.w * 0.55, 0.03), 0.0, 1.0) * smoothstep(0.0, 0.025, h) * (1.0 - smoothstep(0.95, 1.0, h))
-         * (1.0 - smoothstep(0.42, 0.49, e)) * (k == 0 ? 0.18 : 0.30);
-    }
-    FragColor = vec4(s, 0.0, 0.0, 1.0);
-    return;
-  }
   if (uPass == 3) {
     vec2 sz = vec2(textureSize(uSunLut, 0));
     vec2 q = (gl_FragCoord.xy - 0.5) / (sz - 1.0);
@@ -973,7 +974,18 @@ void main() {
     // The air out to one distance, for every direction of the view: ground
     // pixels look it up. It is smooth across the view and in distance, so a
     // small block holds it.
-    float t = uAirMin + (uAirMax - uAirMin) * uAirW * uAirW * uAirW;
+    float aw = uAirW < 0.0 ? float(gl_Layer) / (uAirAlt.x > 0.5 ? uAirAlt.w - 1.0 : 63.0) : uAirW;      // all of them in one draw: by the layer
+    float t = uAirMin + (uAirMax - uAirMin) * aw * aw * aw;
+    if (uAirAlt.x > 0.5) {
+      // Seen from above, the air changes fastest in the last kilometre over the
+      // ground, and set distances from the eye fall kilometres short of the
+      // ground or under it: what lay between them was wrong by an amount that
+      // went round once a distance, in rings. Kept by the ground's height, each
+      // is the air to where this ray comes down to that height: exact for it.
+      float h  = mix(uAirAlt.y, uAirAlt.z, aw);
+      float r0 = uRadiusM + a0, b = r0 * rd.y;
+      t = max(-b - sqrt(max(b * b + (h - a0) * (2.0 * uRadiusM + h + a0), 0.0)), 0.0);
+    }
     vec3  tr = vec3(1.0), ins = vec3(0.0);
     if (t > 0.0) { gAirHit = true; ins = airMarch(a0, rd, t, 0.5, 20, tr); }
     FragColor = vec4(ins, 1.0);
@@ -1007,12 +1019,20 @@ void main() {
       open += dot(vec4(lessThan(a4, vec4(0.5))), vec4(1.0));
     }
     // and no cloud in front of the ground where every such pixel is sky
-    if (front && open < full) { FragFront = cloudFront(a0, rd, dither, 64, land ? gd : 1e30); FragOk.g = 1.0; }
+    bool gotFront = false;
+    if (front && open < full) { FragFront = cloudFront(a0, rd, dither, 64, land ? gd : 1e30); FragOk.g = 1.0; gotFront = true; }
     if (open < 0.5) {
       if (uGFade >= 1.0) { FragColor = vec4(0.0); return; }
       // ground that is only part of the picture yet: the sky over the globe shows through it
       FragOk.r = 1.0;
-      FragColor = sky(a0, rd, dither, 16, 40); FragColor.rgb *= uDim;
+      // The cloud between the eye and the ground has just been marched, and the
+      // globe lies where the ground does: it is the same cloud, not marched again.
+      if (gotFront && land && uWeatherMap.w > 1.5) {
+        FragColor = sky(a0, rd, dither, 16, 0);
+        FragColor.rgb = FragColor.rgb * (1.0 - FragFront.a) + FragFront.rgb;
+        FragColor.a = 1.0 - (1.0 - FragColor.a) * gFrontTc;
+      } else FragColor = sky(a0, rd, dither, 16, 40);
+      FragColor.rgb *= uDim;
       return;
     }
     FragOk.r = 1.0;
@@ -1034,7 +1054,11 @@ void main() {
     col *= mix(1.0, mix(0.36, 1.0, cloudShadow(rd * gd)), smoothstep(3000.0, 30000.0, gd));
   if (air && !(water && uDebug > 3.5)) {
     vec3 tr, ins;
-    if (uAirLut > 0.5) {
+    if (uAirLut > 0.5 && uAirAlt.x > 0.5) {
+      float zf = clamp((altAt(a0, rd.y, gd) - uAirAlt.y) / (uAirAlt.z - uAirAlt.y), 0.0, 1.0) * (uAirAlt.w - 1.0);
+      vec3  q  = vec3(uv, (zf + 0.5) / 64.0);
+      ins = texture(uAirIns, q).rgb; tr = texture(uAirTr, q).rgb;
+    } else if (uAirLut > 0.5) {
       // A smooth curve through the four kept distances round this one. Straight
       // lines between two left a kink at each, seen as rings round the point
       // under the camera.

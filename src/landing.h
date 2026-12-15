@@ -27,6 +27,7 @@ struct LandInputs {
   double   gO[2]{0, 0};
   bool     quick{false};          // no erosion: built in about a second, for the ground that follows a flying camera
   bool     follow{false};         // a quick site whose levels each slide with the camera: only the strip that comes into view is made
+  double   folEyeM{0.0};          // a following site begun from this high up: only the levels of use from there are made at first (the rest when wanted)
   bool     glade{true};           // a clearing in the forest round the middle: for a place landed on, not for ground flown over
   bool     picSea{false};         // the planet's picture says where the water is, point by point
   bool     hasAir{false};

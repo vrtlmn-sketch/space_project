@@ -4648,3 +4648,62 @@ then five frames of 150 to 355 ms in the ground view's first draws.
 - Also here: the wide tree shadow map's shadows fade out in a round edge
   (`rockShadow`), where its square edge showed from above as a dark square
   of forest.
+
+## Entering the atmosphere, second round: what each first frame waited for (2026-12-15)
+
+Asked for by the user: the lag on first entering the air, as the ground is
+made. Found by timing each piece with `glFinish` round it (temporary prints,
+removed). Hover at 500 km over the Earth at dusk, 1280x720, `FPS_LOG=1`: frames while the
+first site builds 75 to 88 ms with spikes before, about 52 ms (worst 61) now;
+steady 33 ms once it stands. Two check shots (dusk, Kamchatka by day).
+
+**Picture fixes found on the way:**
+- **Rings round the point under the camera from ~500 km** were the air lookup
+  (`uAirIns/uAirTr`) laid out by DISTANCE: from high up every ground pixel is
+  at nearly the same distance, so its 64 slices showed as rings. From over the
+  ground's highest point (+1 km) the block is laid out by the HEIGHT the ray
+  comes down to (`uAirAlt`, 32 slices between `hMin` and `hMax`).
+- **The first cloud map of a session was black**: the air lookup's two
+  `sampler3D`s sat at unit 0 with a 2D sampler (GL_INVALID_OPERATION, the draw
+  dropped). Their units are set before the weather map draw now.
+- **Dark grid-aligned boxes in cloud at dusk** were the stored sun block
+  (three times coarser than the map). Removed; the two far looks toward the
+  sun read the weather map directly (`sunFar`).
+- The weather map is kept across site swaps (it is the planet's, not the
+  site's).
+
+**One-off costs, each a stop of 20 to 400 ms, and what was done:**
+- **A new texture is cleared by the GPU as it is made** (radeonsi), and a site
+  is several hundred MB: 200 to 600 ms. Textures the ground lets go are kept
+  for the next site (`PoolGive` / `PoolTake` in landing.cpp, up to 450 MB,
+  freed in `Destroy`), and the first site's are made a few a frame.
+- **Reading the finished levels back from the whole array** made the driver
+  lay out all of it: 47 ms. Each level is read into buffers as it is finished
+  (`rbBuf`, `rbFence`) and copied out when its fence has passed.
+- **The CPU copy (64 MB) was zeroed by `resize`**: a 40 ms stop.
+  `CpuH`/`CpuA` use an allocator that does not zero; levels a following site
+  did not build are never read (`cpuC` = 1<<28).
+- The finish pass is drawn in two halves a frame apart, and its copies each
+  in a frame of their own: those steps were 12 to 29 ms.
+- **A `glClear` of a large depth texture leaves a fast-clear state whose
+  first read is a pass over the whole texture** (22 ms for the three 4096
+  shadow maps). From high up the shadow maps are not cleared at all when
+  empty, only given a matrix that sends every lookup outside them.
+- **Recreating render targets costs ~30 ms on first use**: the ground buffer is
+  the same size in sky-only frames as with ground, so the frame ground first
+  shows does not make every target again. The sky keep carries across that
+  change.
+- The second generator program (`aux()`) is linked in `Prewarm`, not in the
+  first shadow strip (30 ms).
+- Sun shadows are made a quarter of a level a frame (rows, scissored).
+- A following site does not build the fine levels the eye is too high for
+  (`folEyeM`, `lMin`).
+- Tried and no help: drawing a texture once to warm it, a 1 px draw of each
+  program, `radeonsi_inline_uniforms=false`.
+
+Still there: `prepare (whole)` 36 to 79 ms on the frame a site is begun (the
+planet reading's upload), surface bakes of generated moons at startup (30 to
+50 ms a frame, not entry-specific), and while hovering with the view still the
+build is given 33 ms a frame on purpose. `LAND_TIME=<ms>` prints a land call
+only when it is over that many ms, so its rows are the SLOW frames, not the
+typical ones.

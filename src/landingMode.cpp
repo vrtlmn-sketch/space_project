@@ -1485,6 +1485,7 @@ void Renderer::StepLandFree(std::vector<PhysicsObject>& physicsObjects) {
       else {
       landPreIn.quick = true;                          // the kind that is there in a second: its detail comes when you are low
       landPreIn.follow = gLandFast.follow;
+      landPreIn.folEyeM = altM;
       landPreIn.glade = false;
       landPreObj = best; landPreName = o.name; landPreSeenAt = now;
       landFreeIn = 0.0; landDatumReady = false; landApproachFade = 0.0f; landApproachHide = nullptr;
@@ -2148,7 +2149,9 @@ void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
   const bool approach = !inner && !landed && (landDescentActive || landAscentActive || (landFreeOwns && LandPassIsFree())) && landApproachFade > 0.0f
                      && gSite.Ready() && landApproachObj >= 0 && landApproachObj < (int)physicsObjects.size();
   // A site that has just been built is drawn a few times with nothing of it shown.
-  const bool warm = !inner && !landed && !approach && landWarm > 0 && landPreValid && gSite.Ready();
+  // (Not a site made for free flight: this draws from a camera standing at the site's middle, which from
+  // hundreds of kilometres up is four long frames of stones, grass and shadow maps nobody is near.)
+  const bool warm = !inner && !landed && !approach && landWarm > 0 && landPreValid && gSite.Ready() && !landFreeOwns;
   // High over a world its air and clouds are drawn here, over the globe.
   int skyObj = -1; float skyShare = 0.0f;
   if (!landed) {
