@@ -175,7 +175,8 @@ void main() {
     pic = planetTexel(xz, fw);
     if (outK > 0.0) {
       float sea = 0.0;
-      if (uFarSea == 1) {
+      if (uFarSea == 1 && uHasRead == 1) sea = smoothstep(0.42, 0.58, planetSea(xz));
+      else if (uFarSea == 1) {
         float blue = (pic.b - max(pic.r, pic.g)) / max(pic.b, 0.02);
         sea = smoothstep(0.21, 0.29, blue) * smoothstep(0.56, 0.44, dot(pic.rgb, vec3(0.299, 0.587, 0.114)));
       } else if (uFarSea == 2) sea = pic.a;

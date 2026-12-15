@@ -4284,3 +4284,57 @@ run or looked at by me.**
   site's forest share, snow line, tree line and climate** (LandFollow, same
   region anchor only): they are one reading a site, and read again at the new
   middle they moved woods and snow at the moment of landing.
+
+## The planet's reading, and a ground level seen from space (2026-12-15)
+
+Asked for by the user: sea that was clearly sea in the globe's picture became
+land on the way down, a crater's painted shadow became dark soil, craters in
+a picture were not hollows, and the step from globe to ground was the roughest
+part of an approach. Their rule again: from space to touching the ground
+things only gain detail; a crater stays a crater and a mountain a mountain.
+
+**`PlanetReading`** (landingMode.cpp): one RGBA8 texture per pictured planet,
+made once on the CPU from its picture (at most 4096 wide) and kept
+(`LandInputs::readTex`; `uPic` in the generator, `uPlanetRead` on unit 21 in
+the ground's shaders, `ReadingAt` on the CPU).
+- **A world with air: alpha is the sea.** Sea is "blue for its brightness" as
+  before, OR nearly black and not red (`lum < 0.075`, `r <= max(g, b) + 0.02`):
+  the Earth picture's water at 58 N 159 W is (4, 16, 6), green over blue, and
+  failed the blue test. That adds 1.4% of the map. **White is land** (snow and
+  ice): a prototype that treated white as unknown and filled it from its
+  neighbours turned Greenland, Antarctica and winter Siberia into sea. The
+  Earth picture is a winter one with snow, not cloud.
+- **An airless world: rgb has painted shadows taken out, alpha is relief.**
+  Both by comparing a texel with its surroundings a few texels wide (three box
+  blurs of radius width/512): darker than that is a shadow, raised to it (deep
+  in one its hue is noise, so the surroundings' colour is used); alpha is
+  (brightness / surroundings - 1), which the generator raises as height at the
+  widest level (`picRelief`, `uPicRelief` = 0.6 x the dry mountain height).
+  The planets' normal maps are `assets/convert.py`: slopes of the picture's
+  brightness, nothing more. So this is the same relief the globe is lit with.
+  **A wide blur (16 texels) smears the real dark regions of Mars**: it has to
+  be crater-shadow sized.
+- Near ground takes its colour from the reading; far ground (past 25 km) is
+  still the raw picture, so it joins the globe.
+- The old per-pixel blue tests in the generator and the far-ground shader go
+  by the reading; `SeaShare` is no longer called.
+
+**A seventh level** (`kMaxLevels` 7): a kilometre a texel and 1024 km across
+on a world large enough (0.45 R at least 512 km). The ground starts to show
+from 8% of the radius up (`FadeHi`, was 3%: 510 km on an Earth, was 191).
+- The mountain map is 80 x 80 (`kLandMtnN`) with cells as wide as before, so
+  a wider top level is covered by more of the same cells.
+- The widest level is now built at a kilometre a texel and the old widest is
+  its child: ground on large worlds is not the same ground as before this.
+- A site is about 24 MB larger, a following one 36.
+- `curveDrop` treats site metres as a chord and the generator as a tangent:
+  0.3% apart at 512 km. Not a level wider than this without fixing that.
+
+**Checked once, by picture** (the user allowed a few screenshots): the Alaska
+spot from 400, 120 and 40 km is sea in all three with the snowy coast in the
+same place. Mars and the Moon were not looked at.
+
+**Harness.** `LAND_HOVER=<body> LAND_HOVER_AT=lat,lon,km` parks over that
+place looking straight down. It needs `EXPLORE_MODE=1 GALAXY_PREP=1
+WIN_FIXED=1` or the scene is not drawn at all (a dark grey frame with only
+the interface); `LIVE_SHOT=<frame>` saves the window.

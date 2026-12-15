@@ -90,6 +90,130 @@ float SeaShare(GLuint tex, uint64_t stamp) {
   t.seaShare = n ? (float)sea / (float)n : 0.0f;
   return t.seaShare;
 }
+// A pictured planet, read once. The picture is all there is to say what the
+// planet is like at a place, and three things in it mislead the ground when it
+// is taken as it comes: deep water that is nearly black and not blue, a
+// crater's painted shadow (it is light, not dark soil), and relief, which the
+// picture only shows as light and dark.
+//  rgb  the colour, with what is darker than its surroundings by a few texels
+//       (a shadow) raised to them; large dark country is left as it is
+//  a    a world with air: sea, 0..1.  An airless one: relief, 0.5 = level,
+//       under it where the picture is darker than round about (a hollow in
+//       shadow), over it where it is brighter (a lit rim). It is what the
+//       globe's own relief map is made from, so the two agree.
+struct PlanetRead {
+  GLuint src{0}, tex{0}; uint64_t stamp{0}; GLint w0{0}, h0{0}; bool air{false};
+  int w{0}, h{0};
+  std::vector<unsigned char> px;
+  float seaShare{0.0f};
+};
+static void BoxBlur(std::vector<float>& a, int w, int h, int r) {
+  std::vector<float> t(a.size());
+  for (int y = 0; y < h; ++y) {                       // along a parallel: it wraps
+    const float* s = &a[(size_t)y * w]; float* d = &t[(size_t)y * w];
+    double acc = 0.0;
+    for (int k = -r; k <= r; ++k) acc += s[((k % w) + w) % w];
+    for (int x = 0; x < w; ++x) {
+      d[x] = (float)(acc / (2 * r + 1));
+      acc += s[(x + r + 1) % w] - s[((x - r) % w + w) % w];
+    }
+  }
+  for (int x = 0; x < w; ++x) {
+    double acc = 0.0;
+    for (int k = -r; k <= r; ++k) acc += t[(size_t)std::clamp(k, 0, h - 1) * w + x];
+    for (int y = 0; y < h; ++y) {
+      a[(size_t)y * w + x] = (float)(acc / (2 * r + 1));
+      acc += t[(size_t)std::min(y + r + 1, h - 1) * w + x] - t[(size_t)std::max(y - r, 0) * w + x];
+    }
+  }
+}
+PlanetRead* PlanetReading(GLuint tex, uint64_t stamp, bool air) {
+  if (!tex) return nullptr;
+  static PlanetRead slots[6];
+  static int next = 0;
+  GLint was = 0;
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &was);
+  glBindTexture(GL_TEXTURE_2D, tex);
+  GLint w = 0, h = 0, level = 0;
+  glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
+  glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
+  for (PlanetRead& t : slots)
+    if (t.src == tex && t.stamp == stamp && t.w0 == w && t.h0 == h && t.air == air) { glBindTexture(GL_TEXTURE_2D, (GLuint)was); return t.tex ? &t : nullptr; }
+  PlanetRead& t = slots[next];
+  next = (next + 1) % 6;
+  if (t.tex) glDeleteTextures(1, &t.tex);
+  t = PlanetRead{};
+  t.src = tex; t.stamp = stamp; t.w0 = w; t.h0 = h; t.air = air;
+  while (w > 4096 && h > 1) { w /= 2; h /= 2; ++level; }
+  GLint lw = 0, lh = 0;
+  glGetTexLevelParameteriv(GL_TEXTURE_2D, level, GL_TEXTURE_WIDTH, &lw);
+  glGetTexLevelParameteriv(GL_TEXTURE_2D, level, GL_TEXTURE_HEIGHT, &lh);
+  if (lw < 16 || lh < 8) { glBindTexture(GL_TEXTURE_2D, (GLuint)was); return nullptr; }
+  t.w = lw; t.h = lh;
+  t.px.resize((size_t)lw * lh * 4);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  glGetTexImage(GL_TEXTURE_2D, level, GL_RGBA, GL_UNSIGNED_BYTE, t.px.data());
+  glPixelStorei(GL_PACK_ALIGNMENT, 4);
+  const size_t n = (size_t)lw * lh;
+  std::vector<float> A(n);
+  if (air) {
+    // Sea: blue for its brightness, or close to black and not red (deep water
+    // in a picture is often nearly black and a little green). White is snow
+    // and ice: land.
+    size_t sea = 0;
+    for (size_t i = 0; i < n; ++i) {
+      const float r = t.px[i * 4] / 255.0f, g = t.px[i * 4 + 1] / 255.0f, b = t.px[i * 4 + 2] / 255.0f;
+      const float lum = r * 0.299f + g * 0.587f + b * 0.114f;
+      const bool s = ((b - std::max(r, g)) / std::max(b, 0.02f) > 0.25f && lum < 0.5f) || (lum < 0.075f && r <= std::max(g, b) + 0.02f);
+      A[i] = s ? 1.0f : 0.0f;
+      sea += s;
+    }
+    t.seaShare = (float)sea / (float)n;
+    BoxBlur(A, lw, lh, 1);                             // a shore is a band a texel or two wide: noise places the line in it
+    for (size_t i = 0; i < n; ++i) t.px[i * 4 + 3] = (unsigned char)std::lround(std::clamp(A[i], 0.0f, 1.0f) * 255.0f);
+  } else {
+    const int r = std::max(2, lw / 512);               // a few texels: a crater's shadow, not a dark plain
+    std::vector<float> L(n), C[3];
+    for (auto& c : C) c.resize(n);
+    for (size_t i = 0; i < n; ++i) {
+      for (int k = 0; k < 3; ++k) C[k][i] = t.px[i * 4 + k] / 255.0f;
+      L[i] = C[0][i] * 0.299f + C[1][i] * 0.587f + C[2][i] * 0.114f;
+    }
+    std::vector<float> Lw = L;
+    for (int p = 0; p < 3; ++p) { BoxBlur(Lw, lw, lh, r); for (auto& c : C) BoxBlur(c, lw, lh, r); }
+    for (size_t i = 0; i < n; ++i) {
+      const float ratio = L[i] / std::max(Lw[i], 0.02f);
+      A[i] = ratio - 1.0f;
+      if (ratio < 1.0f) {
+        const float gain = std::min(1.0f / std::max(ratio, 1e-3f), 6.0f);
+        const float k = std::clamp((0.75f - ratio) / 0.45f, 0.0f, 1.0f);    // deep in a shadow its own hue is noise
+        for (int c = 0; c < 3; ++c) {
+          const float v = (t.px[i * 4 + c] / 255.0f) * gain * (1.0f - k) + C[c][i] * k;
+          t.px[i * 4 + c] = (unsigned char)std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f);
+        }
+      }
+    }
+    BoxBlur(A, lw, lh, 1);
+    for (size_t i = 0; i < n; ++i) t.px[i * 4 + 3] = (unsigned char)std::lround(std::clamp(0.5f + 0.5f * A[i] / 0.6f, 0.0f, 1.0f) * 255.0f);
+  }
+  glGenTextures(1, &t.tex);
+  glBindTexture(GL_TEXTURE_2D, t.tex);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, lw, lh, 0, GL_RGBA, GL_UNSIGNED_BYTE, t.px.data());
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+  glGenerateMipmap(GL_TEXTURE_2D);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glBindTexture(GL_TEXTURE_2D, (GLuint)was);
+  return &t;
+}
+static void ReadingAt(const PlanetRead& t, double u, double v, float out[4]) {
+  const int x = std::clamp((int)(u * t.w), 0, t.w - 1), y = std::clamp((int)(v * t.h), 0, t.h - 1);
+  const unsigned char* p = &t.px[((size_t)y * (size_t)t.w + (size_t)x) * 4];
+  for (int k = 0; k < 4; ++k) out[k] = (float)p[k] / 255.0f;
+}
 dvec3 Cross(const dvec3& a, const dvec3& b) { return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x }; }
 double Dot(const dvec3& a, const dvec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 dvec3 Norm(const dvec3& a) { const double l = std::sqrt(Dot(a, a)); return l > 0 ? dvec3{ a.x / l, a.y / l, a.z / l } : dvec3{0, 1, 0}; }
@@ -104,7 +228,8 @@ dvec3 MulT(const double R[9], const dvec3& v) {
 // two sites next to each other read the same cells. A normal map is rough where
 // the planet has relief; with none, ranges are placed by the planet's seed.
 std::vector<float> MountainMap(GLuint normalTex, LandInputs& in, double half, uint64_t stamp) {
-  std::vector<float> out(400, 0.0f);
+  const int N = kLandMtnN;
+  std::vector<float> out((size_t)N * N, 0.0f);
   const TexRead* tr = normalTex ? &ReadTex(normalTex, 2048, stamp) : nullptr;
   const int lw = tr ? tr->lw : 0, lh = tr ? tr->lh : 0;
   auto hash3 = [&](double x, double y, double z) {
@@ -122,11 +247,13 @@ std::vector<float> MountainMap(GLuint normalTex, LandInputs& in, double half, ui
     }
     return acc;
   };
-  const double cellM = 2.0 * half / 16.0;
-  const double i0x = std::floor((in.gO[0] - half) / cellM) - 1.0, i0z = std::floor((in.gO[1] - half) / cellM) - 1.0;
+  // Cells as wide as when the widest level was a quarter of a kilometre a
+  // texel: a wider level is covered by more of the same cells.
+  const double cellM = 2.0 * std::min(half, 0.5 * 1024.0 * 256.0) / 16.0;
+  const double i0x = std::floor(in.gO[0] / cellM) - N / 2, i0z = std::floor(in.gO[1] / cellM) - N / 2;
   in.mtnCell = cellM; in.mtnO[0] = i0x; in.mtnO[1] = i0z;
-  for (int j = 0; j < 20; ++j)
-    for (int i = 0; i < 20; ++i) {
+  for (int j = 0; j < N; ++j)
+    for (int i = 0; i < N; ++i) {
       const double tx = (i0x + i + 0.5) * cellM / in.radiusM, tz = (i0z + j + 0.5) * cellM / in.radiusM;
       const double up = std::sqrt(std::max(1.0 - tx * tx - tz * tz, 0.0));
       const dvec3 d = Norm(dvec3{ in.anchor.x * up + in.aEast.x * tx + in.aSouth.x * tz,
@@ -149,17 +276,17 @@ std::vector<float> MountainMap(GLuint normalTex, LandInputs& in, double half, ui
             acc += std::sqrt(nx * nx + ny * ny); ++n;
           }
         rough = acc / n;
-        out[(size_t)j * 20 + i] = (float)std::clamp((rough - 0.03) / 0.10, 0.0, 1.0);
+        out[(size_t)j * N + i] = (float)std::clamp((rough - 0.03) / 0.10, 0.0, 1.0);
       } else {
         rough = 0.6 * noise3(dvec3{ d.x * 5.0, d.y * 5.0, d.z * 5.0 }) + 0.4 * noise3(dvec3{ d.x * 13.0 + 7.0, d.y * 13.0, d.z * 13.0 });
-        out[(size_t)j * 20 + i] = (float)std::clamp((rough - 0.50) / 0.20, 0.0, 1.0);
+        out[(size_t)j * N + i] = (float)std::clamp((rough - 0.50) / 0.20, 0.0, 1.0);
       }
     }
   return out;
 }
 // The ground view comes in by height: nothing of it at FadeHi of the radius
 // up, all of it by FadeLo. Free flight hands over to the ground view there.
-double FadeHi() { static const double v = std::getenv("LAND_FADE_HI") ? std::atof(std::getenv("LAND_FADE_HI")) : 0.03;  return v; }
+double FadeHi() { static const double v = std::getenv("LAND_FADE_HI") ? std::atof(std::getenv("LAND_FADE_HI")) : 0.08;  return v; }
 double FadeLo() { static const double v = std::getenv("LAND_FADE_LO") ? std::atof(std::getenv("LAND_FADE_LO")) : 0.003; return v; }
 double FreeLoM(double radiusM) { return std::max(FadeLo() * radiusM, 30.0); }
 // Under this height above the ground its worked detail (valleys, erosion) is
@@ -304,11 +431,21 @@ bool Renderer::PrepareLanding(std::vector<PhysicsObject>& physicsObjects, int id
     in.planetColor = here;
     // A picture of a planet says where its seas are; the recipe does not know.
     const bool pictured = o.surfaceBakedHash == 0;
-    const float lum = here.x * 0.299f + here.y * 0.587f + here.z * 0.114f;
-    if (pictured && (here.z - std::max(here.x, here.y)) / std::max(here.z, 0.02f) > 0.25f && lum < 0.5f && o.atmosphereEnabled) in.ocean = true;
-    // A picture with seas in it says where each of them is: the ground reads
-    // it place by place, and a site can hold a coast.
-    in.picSea = pictured && o.atmosphereEnabled && SeaShare(in.planetTex, stamp) > 0.02f;
+    const PlanetRead* rd = pictured ? PlanetReading(in.planetTex, stamp, o.atmosphereEnabled) : nullptr;
+    if (rd) {
+      float q[4];
+      ReadingAt(*rd, u, v, q);
+      in.readTex = rd->tex;
+      if (o.atmosphereEnabled) {
+        if (q[3] > 0.5f) in.ocean = true;
+        // A picture with seas in it says where each of them is: the ground reads
+        // it place by place, and a site can hold a coast.
+        in.picSea = rd->seaShare > 0.02f;
+      } else {
+        in.planetColor = vec3{ q[0], q[1], q[2] };       // without the shadow painted on it
+        in.picRelief = 0.6f;
+      }
+    }
   }
   const bool seaHere = in.ocean;
   if (in.picSea) in.ocean = false;
@@ -350,7 +487,7 @@ bool Renderer::PrepareLanding(std::vector<PhysicsObject>& physicsObjects, int id
   if (picturedGlobe) {
     in.mtnFromMap = true;
     in.mtnMap = MountainMap(ro.normalMapLoaded() ? ro.normalMapHandle() : 0, in, LandingSite::TopHalfExtentM(radiusM), stamp);
-    if (const char* e = std::getenv("LAND_MOUNTAINS")) in.mtnMap.assign(400, (float)std::atof(e));
+    if (const char* e = std::getenv("LAND_MOUNTAINS")) in.mtnMap.assign((size_t)kLandMtnN * kLandMtnN, (float)std::atof(e));
     const int kx = std::clamp((int)(in.gO[0] / in.mtnCell - in.mtnO[0]), 0, 19), kz = std::clamp((int)(in.gO[1] / in.mtnCell - in.mtnO[1]), 0, 19);
     mtnHere = in.mtnMap[(size_t)kz * 20 + (size_t)kx];
   }
@@ -1322,7 +1459,19 @@ void Renderer::HarnessParkAt(std::vector<PhysicsObject>& physicsObjects, const s
       const double d2 = Dot(v, v);
       if (d2 > 0.0 && d2 < best) { best = d2; n = Norm(v); }
     }
-    const double d = (double)o.renderRadius() * (double)activeSizeExag() * radii;
+    double d = (double)o.renderRadius() * (double)activeSizeExag() * radii;
+    // LAND_HOVER_AT=lat,lon,km: over that place of the body, that high, looking straight down
+    if (const char* e = std::getenv("LAND_HOVER_AT")) {
+      double lat = 0, lon = 0, km = 100;
+      if (std::sscanf(e, "%lf,%lf,%lf", &lat, &lon, &km) == 3) {
+        const double la = lat * M_PI / 180.0, a = (lon + 180.0) * M_PI / 180.0;
+        double R9[9];
+        EulerDegToMat3d(o.renderedObject.rotationDeg, R9);
+        n = Norm(Mul(R9, dvec3{ std::cos(la) * std::cos(a), std::sin(la), std::cos(la) * std::sin(a) }));
+        const double rKm = (double)o.renderRadius() * units::kKmPerAU;
+        d = (double)o.renderRadius() * (double)activeSizeExag() * (1.0 + km / rKm);
+      }
+    }
     cameraTranslate[0] = -((ro.coordinates.x - gCamAnchor[0]) + ro.localOffset.x + n.x * d);
     cameraTranslate[1] = -((ro.coordinates.y - gCamAnchor[1]) + ro.localOffset.y + n.y * d);
     cameraTranslate[2] = -((ro.coordinates.z - gCamAnchor[2]) + ro.localOffset.z + n.z * d);

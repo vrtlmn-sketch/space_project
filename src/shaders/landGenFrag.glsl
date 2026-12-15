@@ -60,6 +60,7 @@ uniform float uReach;       // shadows: how many texels toward the sun a level l
 uniform float uLim;         // mode 10: how far the worked ground may leave the quick ground's shape, metres
 uniform float uGPer;        // this level's period, metres (0 = the widest level: not wrapped)
 uniform sampler2D uPic;     // the planet's picture
+uniform float uPicRelief;   // metres the picture's own light and dark stand for as relief (airless pictured worlds), 0 = none
 uniform int   uPicSea;      // 1 = the picture says where the water is
 uniform float uLift;        // pictured worlds with seas: how far the land stands out of them, metres
 uniform float uMtnCell;     // metres a cell of the mountain map
@@ -205,21 +206,29 @@ float picSea(vec3 d, vec2 G, out float inland) {
   float u = atan(d.z, d.x) / 6.2831853;
   if (u < 0.0) u += 1.0;
   float v = acos(clamp(d.y, -1.0, 1.0)) / 3.14159265;
-  vec3  c = textureLod(uPic, vec2(u, v), 0.0).rgb;
-  // How blue for its brightness: deep sea in a picture is close to black, and
-  // the plain difference of channels there is too small to tell from land.
-  float blue = (c.b - max(c.r, c.g)) / max(c.b, 0.02);
-  float lum  = dot(c, vec3(0.299, 0.587, 0.114));
-  float dark = smoothstep(0.56, 0.44, lum);
-  inland = 1.0 - smoothstep(0.0, 0.30, blue) * dark;
+  // uPic is the planet's reading: its alpha is the sea, worked out once for
+  // the whole planet (deep water that is nearly black counts, snow does not).
+  float s = textureLod(uPic, vec2(u, v), 0.0).a;
+  inland = 1.0 - smoothstep(0.25, 0.60, s);
   // Noise wider than it shifts the shore by: the shore winds, it does not break into islands.
-  float w = blue - 0.25 + 0.12 * gfbm(G / 9000.0 + SO.xy, 3) + 0.03 * gfbm(G / 1700.0 + SO.yx, 3);
-  return smoothstep(-0.04, 0.04, w) * dark;
+  float w = (s - 0.5) * 0.7 + 0.12 * gfbm(G / 9000.0 + SO.xy, 3) + 0.03 * gfbm(G / 1700.0 + SO.yx, 3);
+  return smoothstep(-0.04, 0.04, w);
+}
+// An airless pictured world: the relief its picture shows as light and dark
+// (the reading's alpha), -1..1. Read smoothly: its texels are kilometres wide.
+float picRelief(vec3 d) {
+  float u = atan(d.z, d.x) / 6.2831853;
+  if (u < 0.0) u += 1.0;
+  float v = acos(clamp(d.y, -1.0, 1.0)) / 3.14159265;
+  vec2 ts = vec2(textureSize(uPic, 0));
+  vec2 p = vec2(u, v) * ts - 0.5, i = floor(p), f = p - i;
+  f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  return textureLod(uPic, (i + 0.5 + f) / ts, 0.0).a * 2.0 - 1.0;
 }
 
 // How mountainous a point of a pictured planet is, and how far its range lifts it (0..1).
 float rangeAt(vec2 xz, out float M) {
-  float raw = texture(uMtnMap, (xz / uMtnCell - uMtnO) / 20.0).r;
+  float raw = texture(uMtnMap, (xz / uMtnCell - uMtnO) / 80.0).r;
   M = smoothstep(0.10, 0.80, raw + 0.45 * gfbm(xz / 30000.0 + SO.yx, 3) * smoothstep(0.02, 0.30, raw));
   float wet = uMtn.z;
   float ws = clamp(pow(uRadiusM / 6.371e6, 0.75), 0.15, 1.5);      // a small world's ranges are small
@@ -270,6 +279,7 @@ void modeBuild() {
       // shows, so with a pictured sea little of that is kept.
       h = ((t0 - href()) * (uPicSea == 1 ? 0.12 : 1.0) + (t1 - t0) * mix(0.15, 1.0, M)) * uReliefM;
       h += uMtn.y * rg;
+      if (uPicRelief > 0.0) h += uPicRelief * picRelief(d);
     } else {
       float low = lowLand(G);
       h = (planetTerrainK(d, mix(0.22, 1.0, low)) - href()) * uReliefM;

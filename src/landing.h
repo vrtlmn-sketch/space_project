@@ -11,6 +11,8 @@ extern LandFast gLandFast;
 
 // A landing site: the ground around one point on a planet, generated from the
 // planet's surface recipe and drawn at walking height. See landing.cpp.
+constexpr int kLandMtnN = 80;     // the mountain map is this many cells a side
+
 struct LandInputs {
   SurfaceRecipe recipe;
   double   radiusM{1.0e6};
@@ -30,6 +32,12 @@ struct LandInputs {
   bool     ocean{false};          // the landing point is open water (textured planets)
   float    ice{0.0f};
   unsigned planetTex{0};
+  // What a pictured planet's picture says, worked out once (PlanetReading):
+  // its colour with painted shadows taken out, and in alpha where its seas
+  // are (a world with air) or its relief as the picture's light and dark
+  // show it (an airless one). Ground, far ground and the CPU all go by it.
+  unsigned readTex{0};
+  float    picRelief{0.0f};       // how strongly that relief is raised, 0 = none
   vec3     planetColor{0.5f, 0.45f, 0.4f};
   uint32_t seed{1};
   float    plants{0.0f};          // 0 = nothing grows here

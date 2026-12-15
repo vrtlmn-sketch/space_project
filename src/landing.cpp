@@ -29,7 +29,7 @@ namespace {
 
 constexpr int   kTexN      = 1024;
 constexpr float kSpacing0  = 0.25f;
-constexpr int   kMaxLevels = 6;
+constexpr int   kMaxLevels = 7;         // the widest, a kilometre a texel on a large world, is the ground as seen from space
 constexpr int   kGridN     = 256;       // cells across one ring of the ground mesh
 constexpr float kRing0     = 0.125f;    // metres per cell in the innermost ring
 constexpr int   kHoleHalf  = 62;        // cells left out of a ring's middle (the finer ring covers 64)
@@ -1080,13 +1080,13 @@ void LandingSite::Impl::folClear() {
   fol = Fol{};
 }
 void LandingSite::SetMountains(const std::vector<float>& map, double cellM, const double o[2]) {
-  if (!impl || map.size() != 400) return;
+  if (!impl || map.size() != (size_t)kLandMtnN * kLandMtnN) return;
   in.mtnMap = map; in.mtnCell = cellM; in.mtnO[0] = o[0]; in.mtnO[1] = o[1];
   if (impl->fol.mtnTex) {
     GLint was = 0;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &was);
     glBindTexture(GL_TEXTURE_2D, impl->fol.mtnTex);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 20, 20, GL_RED, GL_FLOAT, map.data());
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kLandMtnN, kLandMtnN, GL_RED, GL_FLOAT, map.data());
     glBindTexture(GL_TEXTURE_2D, (GLuint)was);
   }
 }
@@ -1194,6 +1194,7 @@ void LandingSite::Impl::genUniforms(const U& g, const LandInputs& in, int L) {
   const bool  dry   = !in.hasAir;
   g.f("uMtnSpan", (float)(kTexN * (double)m.levelSpacing(L - 1)));
   g.f4("uMtn", in.mtnFromMap ? 1.0f : 0.0f, reliefM * 0.10f * (float)std::sqrt(6.371e6 / std::max(R, 1.0e5)) * (dry ? 1.6f : 1.0f), water, dry ? 1.0f : 0.0f);
+  g.f("uPicRelief", in.readTex ? in.picRelief * reliefM * 0.10f * (float)std::sqrt(6.371e6 / std::max(R, 1.0e5)) * 1.6f : 0.0f);
   g.i("uFollow", in.follow ? 1 : 0); g.i("uTor", 0);
   g.f2("uWinC", 0.0f, 0.0f); g.f("uWinHalf", 0.0f); g.f("uReach", 0.0f);
 }
@@ -1218,14 +1219,14 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
     for (int i = 0; i < 3; ++i) { m.hH[i] = MakeTex2D(GL_R32F, Nh, GL_LINEAR); m.hA[i] = MakeTex2D(GL_RGBA16F, Nh, GL_LINEAR); }
     for (int i = 0; i < 2; ++i) m.hS[i] = MakeTex2D(GL_R32F, Nh, GL_LINEAR);
   }
-  m.mtnTex   = MakeTex2D(GL_R32F, 20, GL_LINEAR);
+  m.mtnTex   = MakeTex2D(GL_R32F, kLandMtnN, GL_LINEAR);
   {
-    std::vector<float> mm(400, 0.0f);
-    if (in.mtnFromMap && in.mtnMap.size() == 400) mm = in.mtnMap;
+    std::vector<float> mm((size_t)kLandMtnN * kLandMtnN, 0.0f);
+    if (in.mtnFromMap && in.mtnMap.size() == mm.size()) mm = in.mtnMap;
     glBindTexture(GL_TEXTURE_2D, m.mtnTex);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 20, 20, GL_RED, GL_FLOAT, mm.data());
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kLandMtnN, kLandMtnN, GL_RED, GL_FLOAT, mm.data());
   }
   m.parentH  = MakeTex2D(GL_R32F, kTexN, GL_LINEAR);
   m.parentA  = MakeTex2D(GL_RGBA16F, kTexN, GL_LINEAR);
@@ -1274,7 +1275,7 @@ LandingSite::Impl::BuildTask LandingSite::Impl::buildCo(LandInputs in) {
     glBindVertexArray(m.vaoTri);
     glViewport(0, 0, kTexN, kTexN);
     glActiveTexture(GL_TEXTURE9); glBindTexture(GL_TEXTURE_2D, m.mtnTex);
-    glActiveTexture(GL_TEXTURE11); glBindTexture(GL_TEXTURE_2D, (GLuint)in.planetTex);
+    glActiveTexture(GL_TEXTURE11); glBindTexture(GL_TEXTURE_2D, (GLuint)(in.readTex ? in.readTex : in.planetTex));
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, m.drops);
   };
   enter();
@@ -1594,7 +1595,8 @@ static uint64_t SiteKey(const LandInputs& in) {
                       in.snowOn ? 1.f : 0.f, in.snowLine, in.treeLine, in.lapse };
   add(f, sizeof f); add(&in.seed, sizeof in.seed);
   add(&in.anchor, sizeof in.anchor); add(&in.aEast, sizeof in.aEast); add(in.gO, sizeof in.gO);
-  const float f2[] = { in.quick ? 1.f : 0.f, in.follow ? 2.f : 0.f, in.picSea ? 1.f : 0.f, in.glade ? 1.f : 0.f, (float)in.mtnCell, (float)in.mtnO[0], (float)in.mtnO[1] };
+  const float f2[] = { in.quick ? 1.f : 0.f, in.follow ? 2.f : 0.f, in.picSea ? 1.f : 0.f, in.glade ? 1.f : 0.f, (float)in.mtnCell, (float)in.mtnO[0], (float)in.mtnO[1],
+                       (float)in.readTex, in.picRelief };
   add(f2, sizeof f2);
   if (!in.mtnMap.empty()) add(in.mtnMap.data(), in.mtnMap.size() * sizeof(float));
   return h ? h : 1;
@@ -1895,16 +1897,16 @@ void LandingSite::Follow(double x, double z, double eyeM, double speedMS, double
     glViewport(0, 0, N, N);
     glBindFramebuffer(GL_FRAMEBUFFER, m.fboAux);
     if (!F.mtnTex) {
-      F.mtnTex = MakeTex2D(GL_R32F, 20, GL_LINEAR);
-      std::vector<float> mm(400, 0.0f);
-      if (in.mtnFromMap && in.mtnMap.size() == 400) mm = in.mtnMap;
+      F.mtnTex = MakeTex2D(GL_R32F, kLandMtnN, GL_LINEAR);
+      std::vector<float> mm((size_t)kLandMtnN * kLandMtnN, 0.0f);
+      if (in.mtnFromMap && in.mtnMap.size() == mm.size()) mm = in.mtnMap;
       glBindTexture(GL_TEXTURE_2D, F.mtnTex);
-      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 20, 20, GL_RED, GL_FLOAT, mm.data());
+      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kLandMtnN, kLandMtnN, GL_RED, GL_FLOAT, mm.data());
     }
     if (!F.tmpS) F.tmpS = MakeTex2D(GL_R16F, N, GL_NEAREST);
     auto bind2D  = [](int unit, GLuint t) { glActiveTexture(GL_TEXTURE0 + (GLenum)unit); glBindTexture(GL_TEXTURE_2D, t); };
     auto bindArr = [](int unit, GLuint t) { glActiveTexture(GL_TEXTURE0 + (GLenum)unit); glBindTexture(GL_TEXTURE_2D_ARRAY, t); };
-    bind2D(9, F.mtnTex); bind2D(11, (GLuint)in.planetTex);
+    bind2D(9, F.mtnTex); bind2D(11, (GLuint)(in.readTex ? in.readTex : in.planetTex));
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, m.drops);
     const GLenum bufs[3] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2 };
     typedef std::vector<std::array<int, 4>> Rects;
@@ -2609,6 +2611,7 @@ void LandingSite::Render(const LandFrame& f) {
   glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D_ARRAY, m.arrN);
   glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D_ARRAY, m.arrS);
   glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D, in.planetTex);
+  glActiveTexture(GL_TEXTURE21); glBindTexture(GL_TEXTURE_2D, in.readTex ? in.readTex : in.planetTex);
   glActiveTexture(GL_TEXTURE5); glBindTexture(GL_TEXTURE_2D, m.shadowTex[0]);
   glActiveTexture(GL_TEXTURE6); glBindTexture(GL_TEXTURE_2D, m.shadowTex[1]);
   glActiveTexture(GL_TEXTURE8); glBindTexture(GL_TEXTURE_2D, m.shadowTex[2]);
@@ -2623,6 +2626,7 @@ void LandingSite::Render(const LandFrame& f) {
     u.f3("uE",  (float)in.east.x, (float)in.east.y, (float)in.east.z);
     u.f3("uNn", (float)in.north.x, (float)in.north.y, (float)in.north.z);
     u.i("uPlanetTex", 4); u.i("uHasPlanetTex", in.planetTex ? 1 : 0);
+    u.i("uPlanetRead", 21); u.i("uHasRead", in.readTex ? 1 : 0);
     u.v3("uPlanetColor", in.planetColor);
     u.f4("uPlants", grassOn ? in.plants : 0.0f, in.pictured ? 1.0f : 0.0f, in.climate,
          0.07f + 0.21f * in.plants * in.climate);

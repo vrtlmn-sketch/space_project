@@ -6,6 +6,8 @@
 // provinces and patches and keeps off steep ground and out of the water.
 uniform vec3  uP0, uE, uNn;       // site frame in the planet's own space
 uniform sampler2D uPlanetTex;     // the globe's colour map
+uniform sampler2D uPlanetRead;    // the planet's reading: colour without painted shadows, a = sea or relief
+uniform int       uHasRead;
 uniform int   uHasPlanetTex;
 uniform vec3  uPlanetColor;
 uniform vec4  uPlants;            // amount (0 = none), 1 = the picture says where, climate here, blade height in metres
@@ -45,7 +47,16 @@ vec3 planetColour(vec2 xz) {
   float u = atan(d.z, d.x) / 6.2831853;
   if (u < 0.0) u += 1.0;
   float v = acos(clamp(d.y, -1.0, 1.0)) / 3.14159265;
+  if (uHasRead == 1) return textureLod(uPlanetRead, vec2(u, v), 0.0).rgb;
   return textureLod(uPlanetTex, vec2(u, v), 0.0).rgb;
+}
+// The sea as the planet's reading has it (worlds with air), 0..1.
+float planetSea(vec2 xz) {
+  vec3 d = normalize(uP0 + (uE * xz.x - uNn * xz.y) / uRadiusM);
+  float u = atan(d.z, d.x) / 6.2831853;
+  if (u < 0.0) u += 1.0;
+  float v = acos(clamp(d.y, -1.0, 1.0)) / 3.14159265;
+  return textureLod(uPlanetRead, vec2(u, v), 0.0).a;
 }
 
 float ggHash(vec2 p) {

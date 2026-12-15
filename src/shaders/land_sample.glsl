@@ -15,7 +15,7 @@ uniform float uRadiusM;
 // what is good in it (under 0: not there), and how far it has faded in. A site
 // built in one piece has every window at its middle; on ground that follows the
 // camera each level's window slides on its own.
-uniform vec4  uLC[6];
+uniform vec4  uLC[7];
 
 float levelSpacing(int l) { return uSpacing0 * exp2(2.0 * float(l)); }
 
