@@ -16,6 +16,7 @@ flat in float vSparse;
 flat in float vShock;
 flat in int   vBody;
 flat in vec4  vLong;
+flat in float vTop;
 
 uniform mat4  uProj;
 uniform float uUnit;
@@ -125,10 +126,12 @@ void main() {
   float pb = dot(o0, d0) / A, pD = pb * pb - (dot(o0, o0) - sky * sky) / A;
   if (pD <= 0.0) discard;
   float sP = sqrt(pD), pin = (-pb - sP) * Rb, pout = (-pb + sP) * Rb;
-  float t = max(tin, pin);
+  float t = max(tin, pin), dn = dot(d, vOut), flat1 = (vTop - dot(e, vOut)) / (abs(dn) < 1e-4 ? 1e-4 : dn);
+  if (dn < 0.0) t = max(t, flat1); else tout = min(tout, flat1);
   if (t > min(tout, pout)) discard;
 
   vec3 hit = vC + e + d * t;
+  if (hit.z > -0.05 * vR) discard;                   // the camera is in it: what is beyond is seen, or it hides everything and shows nothing
   vec3 at  = o0 + d0 * (t / Rb);                       // the same point in the planet as it was
   float px = uPix * -hit.z;                            // a pixel here, in planet radii
 
@@ -199,7 +202,7 @@ void main() {
   }
 
   // Seas and forests are a film: what has been torn up is rock and dust.
-  float whole = 1.0 - smoothstep(0.02, 0.80, vBroken + 0.5 * (lump - 0.5) * loose);
+  float whole = 1.0 - smoothstep(0.02, 0.62, vBroken + 0.5 * (lump - 0.5) * loose);
   vec3 dust = mix(vec3(0.27, 0.165, 0.105), vec3(0.19, 0.16, 0.145), n1.x);
   dust = mix(dust, mix(vec3(dot(crust, vec3(0.299, 0.587, 0.114))), crust, 0.35), 0.22);      // a little of its colour, or it reads as green slime
   dust = mix(dust, vec3(0.25, 0.235, 0.23), smoothstep(0.46, 0.52, 1.0 - length(at)) * 0.7);      // the iron
@@ -224,7 +227,7 @@ void main() {
   // Ground keeps the facing it had in its planet only while it has not been
   // tipped over: from then on, its relief goes on the way it faces now.
   vec3 was = uViewRot * turn(vQ, dir), rough = uViewRot * turn(vQ, skinN) - was;
-  N = normalize(mix(N, was, whole * smoothstep(0.55, 0.88, dot(was, vOut) / max(length(vOut), 1e-4))) + rough * whole);
+  N = normalize(mix(N, was, whole * smoothstep(0.55, 0.88, dot(was, vOut) / max(length(vOut), 1e-4))) + rough * whole * (1.0 - bare) * (1.0 - smoothstep(0.02, 0.14, vBroken)));      // its old mountains do not outlive it
 
   // Molten matter: hotter along the folds it has been stirred into.
   float fold = 1.0 - abs(2.0 * n1.x - 1.0) * 1.6; fold = max(fold, 0.0) * max(1.0 - abs(2.0 * n2.x - 1.0) * 1.2, 0.0);

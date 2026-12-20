@@ -35,6 +35,7 @@ flat out float vSparse;
 flat out float vShock;
 flat out int   vBody;
 flat out vec4  vLong;          // the way the piece is drawn out, and how far
+flat out float vTop;          // how far over its middle the ground ends
 
 #include "collision_shock.glsl"
 #include "collision_inner.glsl"
@@ -53,6 +54,7 @@ vec4 turnOf(uint a, uint b) {
 void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
 
 void main() {
+  vTop = 1e3;
   vE = vec2(0.0); vC = vOut = vP0 = vec3(0.0); vR = vT = vBroken = vSparse = vShock = 0.0; vQ = vec4(1,0,0,0); vBody = 0; vLong = vec4(1.0, 0.0, 0.0, 1.0);
   if (uMode == 3) { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.5, 1.0); return; }
 
@@ -101,17 +103,20 @@ void main() {
     if (part == 1) {
       r = uSpacing * mix(1.8, 3.4, h11(k + 5.3)) * wide;
       p += (o * far + axis * (h11(k + 9.1) * 2.0 - 1.0) * along) * uSpacing * wide;
-      vLong = vec4(uViewRot * axis, clamp(along, 1.2, 2.6));
-      vBroken = loose * thin * mix(0.45, 1.0, smoothstep(0.215, 0.30, squeeze));
+      // With nothing round it, it is no ball of haze but a long faint streak.
+      float alone = 1.0 - smoothstep(0.215, 0.32, squeeze);
+      r *= mix(1.0, 1.5, alone);
+      vLong = vec4(uViewRot * axis, mix(clamp(along, 1.2, 2.6), 4.5, alone));
+      vBroken = loose * thin * mix(1.0, 0.16, alone);
     } else if (part == 3) {                            // dust lying on torn ground, of its own colour: where the one ends and the other begins is not to be seen
       r = uSpacing * mix(1.1, 2.0, h11(k + 5.3));
       p += (outN / max(expo, 0.2) * (0.25 + 0.75 * far) + o * 0.7) * uSpacing;
-      vBroken = 2.6 * loose * smoothstep(0.12, 0.36, expo);
+      vBroken = 2.6 * loose * smoothstep(0.12, 0.36, expo) * smoothstep(0.30, 0.52, squeeze);
     } else {
       float up = far * far * 4.5;
       r = uSpacing * (1.6 + 0.65 * up);
       p += (outN / max(expo, 0.2) * up + o * 1.2) * uSpacing;
-      vBroken = loose * smoothstep(0.14, 0.40, expo) * (1.0 - 0.7 * thin) / (1.0 + 0.35 * up);
+      vBroken = loose * smoothstep(0.14, 0.40, expo) * (1.0 - 0.7 * thin) * smoothstep(0.215, 0.36, squeeze) / (1.0 + 0.35 * up);
       T /= 1.0 + 0.10 * up;
     }
     T *= 0.72 + 0.50 * h11(k + 21.7);
@@ -150,6 +155,8 @@ void main() {
     r *= pow(L, -0.40);
     vLong = vec4(uViewRot * axis, L);
     vBroken = broken;
+    // At the surface it ends where the ground does: flat, or every piece is a dome.
+    if (part == 0) vTop = mix(1.6 * r * L, min((1.0 - length(p0)) * Rb, 0.5 * uSpacing) + 0.08 * uSpacing, smoothstep(0.12, 0.28, expo) * (1.0 - sparse));
   } else {
     float k = f.p.w * 977.0 + float(part) * 13.7 + float(i % 4096);
     float z = h11(k) * 2.0 - 1.0, a = h11(k + 3.1) * 6.2831853, l = pow(h11(k + 7.7), 0.3333);
@@ -175,7 +182,7 @@ void main() {
     float back = 1.0 + 4.5 * uSpacing / max(-C.z, 0.3 * uSpacing);
     C *= back; r *= back;
     outN = turn(q, normalize(f.p.xyz + 1e-6)); expo = 1.0;
-    if (loose < 0.5 && dot(uViewRot * outN, normalize(C)) > 0.25) { none(); return; }        // the far half: never seen through a gap
+    if (loose < 0.5 && -C.z > 14.0 * uSpacing && dot(uViewRot * outN, normalize(C)) > 0.25) { none(); return; }        // the far half: never seen through a gap
   }
   if (C.z > -0.2 * r * vLong.w) { none(); return; }
   r = max(r, uMode == 2 ? 0.0 : 0.7 * uPix * -C.z);

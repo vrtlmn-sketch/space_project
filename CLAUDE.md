@@ -5075,3 +5075,20 @@ ticked become particles when they meet. Test scene: `projects/collision.json`.
 - The time step comes down by itself when two ticked planets are about to meet,
   and a reset puts it back.
 - Not there yet: air, rings, more than two bodies, landing, the raytracer.
+- **Outlines are enlarged along a curve** (cubic B-spline over 4 x 4 texels of the
+  small picture: the coverage at the edge against the sky, and colour and facing
+  where a near piece lies over matter further back). Enlarged texel by texel the
+  summed picture showed its own texels as stair-steps.
+- **Against the sky, torn ground frays into dust** by how much of the sky is round
+  a pixel, read from a half-size picture of what is matter and how far off
+  (`far`, made after the sum, with mips; `uStage` 2). It also tells the melt
+  which neighbours lie well in front or behind.
+- **A surface piece is cut flat on its outer side** (`vTop`) once struck ground is
+  exposed: round tops read as balls standing on the surface. The relief map is
+  off on ground the shock has broken (old mountains showed through).
+- **A flying haze puff on its own is a long faint streak**: a soft round one in
+  black sky read as a dot. Haze along flight and dust lying on ground go by how
+  crowded the matter is.
+- A piece the camera is inside is not drawn (it showed as a flat slab hiding
+  everything). Deep inside pieces are kept only near the camera.
+- Still seen: a few thin crisp slivers at the limb where the shock was weak.

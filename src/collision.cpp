@@ -1120,7 +1120,7 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
     for (size_t i = 0; i < N; ++i) if (shown(rc[i])) list.push_back((uint32_t)i * 64u);
     // Then the inside, so that a gap in the surface shows the rock under it and
     // not the far side. Last, so that nearly all of it is thrown out by depth.
-    for (size_t i = 0; i < N; ++i) if (!shown(rc[i]) && rc[i].n[0]*rc[i].n[0] + rc[i].n[1]*rc[i].n[1] + rc[i].n[2]*rc[i].n[2] > 25) list.push_back((uint32_t)i * 64u + 63u);
+    for (size_t i = 0; i < N; ++i) if (!shown(rc[i])) list.push_back((uint32_t)i * 64u + 63u);
     g.whole = (int)list.size() - g.haze;
     g.wholeList.assign(list.begin() + g.haze, list.end());
     g.loose = (int)loose.size();
@@ -1218,7 +1218,7 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   // Into pictures of their own: first the front surface, set back a little;
   // then everything that lies in front of that is added up by weight, so
   // neighbours melt into each other; then lit and laid into the scene.
-  struct Target { int w{0}, h{0}; GLuint fbo{0}, tex[4]{}, mistFbo{0}, mist{0}; };
+  struct Target { int w{0}, h{0}; GLuint fbo{0}, tex[4]{}, mistFbo{0}, farFbo{0}, far{0}, mist{0}; };
   static Target targets[2];
   const int tw = std::max(vp[2] * 2 / 3, 1), thh = std::max(vp[3] * 2 / 3, 1);      // soft matter: drawn smaller, laid on smoothly
   // Close up each piece covers much of the view and is smooth over it, so the
@@ -1270,15 +1270,15 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   if (ti < 0) {
     ti = 1 - lastT;
     Target& t = targets[ti];
-    if (t.fbo) { glDeleteFramebuffers(1, &t.fbo); glDeleteTextures(4, t.tex); glDeleteFramebuffers(1, &t.mistFbo); glDeleteTextures(1, &t.mist); }
+    if (t.fbo) { glDeleteFramebuffers(1, &t.fbo); glDeleteTextures(4, t.tex); glDeleteFramebuffers(1, &t.mistFbo); glDeleteTextures(1, &t.mist); glDeleteFramebuffers(1, &t.farFbo); glDeleteTextures(1, &t.far); }
     t.w = tw; t.h = thh;
     glGenFramebuffers(1, &t.fbo); glGenTextures(4, t.tex);
     glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
     const GLenum fmt[4] = {GL_RGBA16F, GL_RGBA16F, GL_RGBA16F, GL_DEPTH_COMPONENT32F};
     for (int a = 0; a < 4; ++a) {
       glBindTexture(GL_TEXTURE_2D, t.tex[a]);
-      glTexStorage2D(GL_TEXTURE_2D, 1, fmt[a], std::max(t.w, 1), std::max(t.h, 1));
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, a < 3 ? GL_LINEAR : GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, a < 3 ? GL_LINEAR : GL_NEAREST);
+      glTexStorage2D(GL_TEXTURE_2D, a < 3 ? 1 + (int)std::floor(std::log2((float)std::max({t.w, t.h, 1}))) : 1, fmt[a], std::max(t.w, 1), std::max(t.h, 1));
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, a < 3 ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, a < 3 ? GL_LINEAR : GL_NEAREST);
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
       glFramebufferTexture2D(GL_FRAMEBUFFER, a < 3 ? GL_COLOR_ATTACHMENT0 + a : GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, t.tex[a], 0);
     }
@@ -1291,6 +1291,14 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glBindFramebuffer(GL_FRAMEBUFFER, t.mistFbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.mist, 0);
+    glGenFramebuffers(1, &t.farFbo); glGenTextures(1, &t.far);      // where there is matter, and how far off, to be read blurred
+    glBindTexture(GL_TEXTURE_2D, t.far);
+    const int fw = std::max(t.w / 2, 1), fh = std::max(t.h / 2, 1);
+    glTexStorage2D(GL_TEXTURE_2D, 1 + (int)std::floor(std::log2((float)std::max(fw, fh))), GL_RG16F, fw, fh);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindFramebuffer(GL_FRAMEBUFFER, t.farFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.far, 0);
     glBindTexture(GL_TEXTURE_2D, g.skin[0].tex);       // back on unit 0
   }
   lastT = ti;
@@ -1309,17 +1317,24 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   glDepthMask(GL_TRUE);
   const float far1 = 0.0f;
   glClearBufferfv(GL_COLOR, 0, none4); glClearBufferfv(GL_COLOR, 1, none4); glClearBufferfv(GL_COLOR, 2, none4); glClearBufferfv(GL_DEPTH, 0, &far1);
-  const GLsizei count = (GLsizei)g.whole * 6;
+  GLsizei count = 0;
+  float eye[3];                                        // the camera, where the pieces are measured from
+  for (int a = 0; a < 3; ++a) eye[a] = -(float)(gViewRotD[a]*vc[0] + gViewRotD[3+a]*vc[1] + gViewRotD[6+a]*vc[2]);
   {                                                    // nearest first, so what is hidden is thrown out before it is worked out
     const Rec* rc = (const Rec*)g.recs->get(next);
     static std::vector<std::pair<float, uint32_t>> order; order.clear();
     static std::vector<uint32_t> sorted; sorted.clear();
     for (uint32_t code : g.wholeList) {
       const Rec& q = rc[code >> 6];
+      if ((code & 63u) && q.n[0]*q.n[0] + q.n[1]*q.n[1] + q.n[2]*q.n[2] <= 25) {      // the deep inside only round a camera that is in it
+        const float x = eye[0] - q.p[0], y = eye[1] - q.p[1], w = eye[2] - q.p[2], in = 9.0f * g.spacing;
+        if (x*x + y*y + w*w > in * in) continue;
+      }
       order.push_back({-(float)(gViewRotD[6]*q.p[0] + gViewRotD[7]*q.p[1] + gViewRotD[8]*q.p[2]) + ((code & 63u) ? 4.5f * g.spacing : 0.0f), code});
     }
     std::sort(order.begin(), order.end());
     for (const auto& o : order) sorted.push_back(o.second);
+    count = (GLsizei)sorted.size() * 6;
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, bufList);
     glBufferSubData(GL_SHADER_STORAGE_BUFFER, (GLintptr)g.haze * 4, (GLsizeiptr)(sorted.size() * 4), sorted.data());
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
@@ -1336,6 +1351,25 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   glUniform1i(U("uSurface"), 8);
   glTextureBarrier();                                  // read only, while it is also what is tested against
   glDrawArrays(GL_TRIANGLES, g.haze * 6, count);
+  for (int a = 0; a < 3; ++a) { glBindTexture(GL_TEXTURE_2D, t.tex[a]); glGenerateMipmap(GL_TEXTURE_2D); }      // what torn matter is blurred from
+  {
+    const GLboolean deep = glIsEnabled(GL_DEPTH_TEST);
+    glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND);
+    glBindFramebuffer(GL_FRAMEBUFFER, t.farFbo);
+    glClearBufferfv(GL_COLOR, 0, none4);
+    glViewport(0, 0, std::max(sw / 2, 1), std::max(sh / 2, 1));
+    glUseProgram(progLay);
+    glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, t.tex[3]); glActiveTexture(GL_TEXTURE0);
+    glUniform1i(glGetUniformLocation(progLay, "uDepth"), 3);
+    glUniform1i(glGetUniformLocation(progLay, "uStage"), 2);
+    glUniform3f(glGetUniformLocation(progLay, "uBack"), proj[10], proj[14], 1.0f / (float)g.L);
+    for (int u = 0; u < 4; ++u) { const char* n[4] = {"uAlbedo", "uNormal", "uPlace", "uMist"}; glUniform1i(glGetUniformLocation(progLay, n[u]), 9); }      // not the one written to
+    glUniform1i(glGetUniformLocation(progLay, "uFar"), 9);
+    glActiveTexture(GL_TEXTURE9); glBindTexture(GL_TEXTURE_2D, 0); glActiveTexture(GL_TEXTURE0);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glBindTexture(GL_TEXTURE_2D, t.far); glGenerateMipmap(GL_TEXTURE_2D);
+    if (deep) glEnable(GL_DEPTH_TEST);
+  }
   }
 
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)sceneFbo);
@@ -1358,6 +1392,7 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   const int unit[4] = {0, 1, 2, 3};
   for (int a = 0; a < 4; ++a) { glActiveTexture(GL_TEXTURE0 + unit[a]); glBindTexture(GL_TEXTURE_2D, t.tex[a]); }
   glActiveTexture(GL_TEXTURE0);
+  glActiveTexture(GL_TEXTURE9); glBindTexture(GL_TEXTURE_2D, t.far); glActiveTexture(GL_TEXTURE0); glUniform1i(V("uFar"), 9);
   glUniform1i(V("uAlbedo"), 0); glUniform1i(V("uNormal"), 1); glUniform1i(V("uPlace"), 2); glUniform1f(V("uSpacing"), g.spacing); glUniform1i(V("uDepth"), 3);
   shock(progLay);
   glUniform3f(V("uBack"), proj[10], proj[14], 1.0f / (float)g.L);

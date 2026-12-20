@@ -16,6 +16,7 @@ uniform sampler2D uTex0, uTex1;
 uniform vec2  uHasTex;
 uniform int   uStage;         // 1: only the mist, laid over everything
 uniform sampler2D uMist;
+uniform sampler2D uFar;       // half the size: is there matter, and how far off times that
 uniform vec2  uMistShare;
 #include "collision_light.glsl"
 #include "collision_shock.glsl"
@@ -27,6 +28,12 @@ float noise(vec3 x) {
              mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z);
 }
 void main() {
+  if (uStage == 2) {
+    vec4 g = textureGather(uDepth, gl_FragCoord.xy * 2.0 / vec2(textureSize(uDepth, 0))), on = step(1e-30, g);
+    FragColor = vec4(dot(on, vec4(0.25)), dot(on * min(uBack.y / (g + uBack.x) * uBack.z, 400.0), vec4(0.25)), 0.0, 1.0);
+    gl_FragDepth = 1.0;
+    return;
+  }
   ivec2 px = ivec2(gl_FragCoord.xy) - uOrigin;
   if (uStage == 1) {
     FragColor = texture(uMist, min((vec2(px) + 0.5) / uView.xy * uMistShare, uMistShare - 0.6 / vec2(textureSize(uMist, 0))));
@@ -34,31 +41,39 @@ void main() {
     return;
   }
   vec2 uv = (vec2(px) + 0.5) / uView.xy * uShare, lim = uShare - 0.6 / vec2(textureSize(uAlbedo, 0));
-  float z = texture(uDepth, min(uv, lim)).r, cover = 1.0;
+  float z = textureLod(uDepth, min(uv, lim), 0.0).r, cover = 1.0;
   {                                                    // its outline, smooth although the picture is small
     vec4 g = textureGather(uDepth, min(uv, lim));
     vec4 on = step(1e-30, g);
     if (on != vec4(1.0)) {
-      vec2 f = fract(min(uv, lim) * vec2(textureSize(uDepth, 0)) - 0.5);
-      cover = smoothstep(0.2, 0.8, mix(mix(on.w, on.z, f.x), mix(on.x, on.y, f.x), f.y));
+      // Smooth by a curve over 4 x 4 texels, or the small picture shows as steps.
+      vec2 ts = vec2(textureSize(uDepth, 0)), q = min(uv, lim) * ts - 0.5, i0 = floor(q), f = q - i0;
+      vec4 wx = vec4(pow(1.0 - f.x, 3.0), 3.0*f.x*f.x*f.x - 6.0*f.x*f.x + 4.0, -3.0*f.x*f.x*f.x + 3.0*f.x*f.x + 3.0*f.x + 1.0, f.x*f.x*f.x) / 6.0;
+      vec4 wy = vec4(pow(1.0 - f.y, 3.0), 3.0*f.y*f.y*f.y - 6.0*f.y*f.y + 4.0, -3.0*f.y*f.y*f.y + 3.0*f.y*f.y + 3.0*f.y + 1.0, f.y*f.y*f.y) / 6.0;
+      vec4 g0 = step(1e-30, textureGather(uDepth, (i0 + vec2(0.0, 0.0)) / ts)), g1 = step(1e-30, textureGather(uDepth, (i0 + vec2(2.0, 0.0)) / ts));
+      vec4 g2 = step(1e-30, textureGather(uDepth, (i0 + vec2(0.0, 2.0)) / ts)), g3 = step(1e-30, textureGather(uDepth, (i0 + vec2(2.0, 2.0)) / ts));
+      // a gather is (0,1) (1,1) (1,0) (0,0) of the 2 x 2 at its lower left
+      float sm = wy.x * dot(wx, vec4(g0.w, g0.z, g1.w, g1.z)) + wy.y * dot(wx, vec4(g0.x, g0.y, g1.x, g1.y))
+               + wy.z * dot(wx, vec4(g2.w, g2.z, g3.w, g3.z)) + wy.w * dot(wx, vec4(g2.x, g2.y, g3.x, g3.y));
+      cover = smoothstep(0.25, 0.75, sm);
       if (cover > 0.0) z = max(max(g.x, g.y), max(g.z, g.w));
       else z = 0.0;
     }
   }
   if (cover < 1.0) {
     // A gap with matter on both sides of it is closed with what is round it.
-    float r = min(1.5 * uSpacing / (uPix * max(-uMid[0].z, 0.3)), 0.12 * uView.y), best = 0.0;
+    float r = min(1.5 * uSpacing / (uPix * max(-uMid[0].z, 0.3)), 0.30 * uView.y), best = 0.0;
     int pairs = 0; vec2 was = uv;
     for (int i = 0; i < 4; ++i) {
       float th = (float(i) + 0.5) * 0.7853982;
       vec2 o = vec2(cos(th), sin(th)) * r / uView.xy * uShare;
       vec2 u0 = clamp(uv + o, vec2(0.0), lim), u1 = clamp(uv - o, vec2(0.0), lim);
-      float z0 = texture(uDepth, u0).r, z1 = texture(uDepth, u1).r;
+      float z0 = textureLod(uDepth, u0, 0.0).r, z1 = textureLod(uDepth, u1, 0.0).r;
       if (z0 > 0.0 && z1 > 0.0) ++pairs;
       for (int k = 2; k > 0; --k) {                    // the nearest there is
         vec2 a0 = clamp(uv + o * float(k) * 0.33, vec2(0.0), lim), a1 = clamp(uv - o * float(k) * 0.33, vec2(0.0), lim);
-        if (texture(uDepth, a0).r > 0.0) { z0 = texture(uDepth, a0).r; u0 = a0; }
-        if (texture(uDepth, a1).r > 0.0) { z1 = texture(uDepth, a1).r; u1 = a1; }
+        if (textureLod(uDepth, a0, 0.0).r > 0.0) { z0 = textureLod(uDepth, a0, 0.0).r; u0 = a0; }
+        if (textureLod(uDepth, a1, 0.0).r > 0.0) { z1 = textureLod(uDepth, a1, 0.0).r; u1 = a1; }
       }
       if (z0 > 0.0 && (best == 0.0 || z0 < best)) { best = z0; uv = u0; }
       if (z1 > 0.0 && (best == 0.0 || z1 < best)) { best = z1; uv = u1; }
@@ -67,52 +82,89 @@ void main() {
     else if (z <= 0.0) discard;
     else uv = was;
   }
-  vec4 a = texture(uAlbedo, min(uv, lim));
+  vec4 a = textureLod(uAlbedo, min(uv, lim), 0.0);
   if (a.a <= 1e-5) discard;
-  vec4 pl = texture(uPlace, min(uv, lim)) / a.a;
+  vec4 pl = textureLod(uPlace, min(uv, lim), 0.0) / a.a;
   float away = uBack.y / (z + uBack.x) * uBack.z * uPix;      // a pixel there, planet radii
   uv = min(uv, lim);
-  vec4 n = texture(uNormal, uv);
+  vec4 n = textureLod(uNormal, uv, 0.0);
+  {
+    // Where a near piece lies over matter further back, its edge is taken from
+    // a curve over 4 x 4 texels too: enlarged texel by texel it shows as steps.
+    vec4 g = textureGather(uDepth, uv);
+    float lo = min(min(g.x, g.y), min(g.z, g.w)), hi = max(max(g.x, g.y), max(g.z, g.w));
+    if (lo <= 0.0 || hi > 1.02 * lo) {
+      vec2 ts = vec2(textureSize(uAlbedo, 0)), q = uv * ts - 0.5, i0 = floor(q), f = q - i0;
+      vec4 wx = vec4(pow(1.0 - f.x, 3.0), 3.0*f.x*f.x*f.x - 6.0*f.x*f.x + 4.0, -3.0*f.x*f.x*f.x + 3.0*f.x*f.x + 3.0*f.x + 1.0, f.x*f.x*f.x) / 6.0;
+      vec4 wy = vec4(pow(1.0 - f.y, 3.0), 3.0*f.y*f.y*f.y - 6.0*f.y*f.y + 4.0, -3.0*f.y*f.y*f.y + 3.0*f.y*f.y + 3.0*f.y + 1.0, f.y*f.y*f.y) / 6.0;
+      vec2 g0 = vec2(wx.x + wx.y, wy.x + wy.y), g1 = vec2(wx.z + wx.w, wy.z + wy.w);
+      vec2 p0 = (i0 + vec2(wx.y, wy.y) / g0 - 0.5) / ts, p1 = (i0 + vec2(wx.w, wy.w) / g1 + 1.5) / ts;
+      p0 = min(p0, lim); p1 = min(p1, lim);
+      vec4 ab = g0.y * (g0.x * textureLod(uAlbedo, p0, 0.0) + g1.x * textureLod(uAlbedo, vec2(p1.x, p0.y), 0.0))
+              + g1.y * (g0.x * textureLod(uAlbedo, vec2(p0.x, p1.y), 0.0) + g1.x * textureLod(uAlbedo, p1, 0.0));
+      vec4 nb = g0.y * (g0.x * textureLod(uNormal, p0, 0.0) + g1.x * textureLod(uNormal, vec2(p1.x, p0.y), 0.0))
+              + g1.y * (g0.x * textureLod(uNormal, vec2(p0.x, p1.y), 0.0) + g1.x * textureLod(uNormal, p1, 0.0));
+      if (ab.a > 1e-5) { a = ab; n = nb; }
+    }
+  }
   // Torn matter runs together: its colour, facing and heat are taken from
   // round about, so no single piece can be made out from close by.
   float other = smoothstep(1.15, 2.85, pl.x), all = 1.0;                  // how much of it is the second planet
-  float melt = 1.0 - smoothstep(0.75, 0.995, abs(pl.a)), wide = min(0.85 * uSpacing / away, 0.10 * uView.y);
-  float torn = melt;
+  float melt = 1.0 - smoothstep(0.75, 0.995, abs(pl.a)), wide = min(0.85 * uSpacing / away, 0.26 * uView.y);
+  bool  second = pl.a < 0.0;
+  int   body = second ? 1 : 0;
+  vec3  at = pl.xyz - vec3(second ? 4.0 : 0.0, 0.0, 0.0);
+  float torn = melt, ragged = melt, texel = uShare.y * float(textureSize(uAlbedo, 0).y) / uView.y;
+  if (uSince > 0.0) { vec3 s0 = shockAt(at, body); ragged = max(ragged, smoothstep(0.015, 0.12, s0.y) * smoothstep(0.0, 0.4, s0.x)); }
   if (melt < 0.99 && wide > 2.0 && uSince > 0.0) {     // also whole ground that has torn matter beside it, or the line between stays
-    float by = 0.0;
-    for (int i = 0; i < 6; ++i) {
-      float th = float(i) * 1.0471976 + 0.4;
-      vec2  u = clamp(uv + vec2(cos(th), sin(th)) * ((i & 1) == 0 ? 0.45 : 0.9) * wide / uView.xy * uShare, vec2(0.0), lim);
-      vec4  p1 = texture(uPlace, u);
-      float w1 = texture(uAlbedo, u).a;
-      if (w1 > 1e-5) by += 1.0 - smoothstep(0.75, 0.995, abs(p1.a) / w1);
+    float by = 0.0, lod = log2(max(wide * texel * 0.7, 1.0));
+    vec2  lim1 = uShare - 0.5 * exp2(lod) / vec2(textureSize(uAlbedo, 0));
+    for (int i = 0; i < 4; ++i) {
+      float th = float(i) * 1.5707963 + 0.4;
+      vec2  u = clamp(uv + vec2(cos(th), sin(th)) * 0.6 * wide / uView.xy * uShare, uShare - lim1, lim1);
+      by += 1.0 - smoothstep(0.75, 0.995, abs(textureLod(uPlace, u, lod).a) / max(textureLod(uAlbedo, u, lod).a, 1e-5));
     }
-    melt = max(melt, min(by / 2.5, 1.0));
+    melt = max(melt, min(by / 2.0, 1.0));
+  }
+  // Against the sky broken ground thins out into its own dust: what stands out
+  // from the rest first, so no piece is seen for what it is.
+  if (ragged > 0.01) {
+    float far = min(1.15 * uSpacing / away, 0.26 * uView.y), full = 0.0, lod = log2(max(far * texel * 0.5, 1.0));
+    if (far > 1.5) {
+      vec2 lim1 = uShare - 0.5 * exp2(lod) / vec2(textureSize(uFar, 0));
+      for (int i = 0; i < 6; ++i) {
+        float th = float(i) * 1.0471976 + 0.2;
+        full += textureLod(uFar, clamp(uv + vec2(cos(th), sin(th)) * 0.6 * far / uView.xy * uShare, uShare - lim1, lim1), lod).r;
+      }
+      full = 1.0 - full / 6.0;
+      if (full > 0.02) full += 0.24 * (noise(at * 11.0) * 0.6 + noise(at * 27.0 + 3.0) * 0.4 - 0.5);
+      cover *= 1.0 - ragged * smoothstep(0.04, 0.62, full);
+      if (cover < 0.004) discard;
+    }
   }
   if (melt > 0.01 && wide > 2.0) {
-    vec4  a0 = a, n0 = n; float other0 = other, jump = 0.0, empty = 0.0;
-    float spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 2.3999632;      // or the edge of a thing is seen again at every tap
+    vec4  a0 = a, n0 = n; float other0 = other, jump = 0.0;
+    float here = uBack.y / (z + uBack.x) * uBack.z;
+    float lod = log2(max(wide * melt * texel * 0.55, 1.0));
+    vec2  lim1 = uShare - 0.5 * exp2(lod) / vec2(textureSize(uAlbedo, 0));
     a = n = vec4(0.0); other = all = 0.0;
     for (int i = 0; i < 8; ++i) {
-      float r = sqrt((float(i) + 0.5) / 8.0), th = float(i) * 2.3999632 + spin;
-      vec2  u = clamp(uv + vec2(cos(th), sin(th)) * r * wide * melt / uView.xy * uShare, vec2(0.0), lim);
-      float z1 = texture(uDepth, u).r;
-      if (z1 <= 0.0) { empty += 1.0; continue; }
+      float r = sqrt((float(i) + 0.5) / 8.0), th = float(i) * 2.3999632;
+      vec2  u = clamp(uv + vec2(cos(th), sin(th)) * r * wide * melt / uView.xy * uShare, uShare - lim1, lim1);
+      vec2  f1 = textureLod(uFar, u, max(lod - 1.0, 0.0)).rg;
       // not from what lies well in front or behind
-      float apart = abs(uBack.y / (z1 + uBack.x) - uBack.y / (z + uBack.x)) * uBack.z / uSpacing;
+      float apart = f1.x > 0.02 ? abs(f1.y / f1.x - here) / uSpacing : 0.0;
       float k = (1.0 - 0.6 * r * r) / (1.0 + 0.02 * apart * apart);
       jump += smoothstep(0.8, 3.0, apart);
-      a += texture(uAlbedo, u) * k; n += texture(uNormal, u) * k;
-      vec4 p1 = texture(uPlace, u);
-      other += smoothstep(1.15, 2.85, p1.x / max(texture(uAlbedo, u).a, 1e-5)) * k; all += k;
+      vec4 a1 = textureLod(uAlbedo, u, lod);
+      a += a1 * k; n += textureLod(uNormal, u, lod) * k;
+      other += smoothstep(1.15, 2.85, textureLod(uPlace, u, lod).x / max(a1.a, 1e-5)) * k; all += k;
     }
     // What is here counts most, or its folds are wiped out; not at the edge of
     // something in front, which is to melt into what is behind.
     float own = mix(3.0, 0.3, smoothstep(0.0, 3.0, jump)), hold = mix(3.0, 1.0, smoothstep(0.0, 3.0, jump));
     n.a = n.a + n0.a * own * hold; n.a *= (all + own) / (all + own * hold);      // heat less so: what glows between the dark is to be seen
     a += a0 * own; n.xyz += n0.xyz * own; other += other0 * own; all += own;
-    // Against the sky it thins out into its own dust.
-    cover *= 1.0 - 0.92 * torn * smoothstep(0.3, 4.3, empty);
   }
   gl_FragDepth = z;
   vec3 albedo = a.rgb / a.a, broken = albedo;
@@ -123,9 +175,6 @@ void main() {
   vec3  P = -V * (dist / V.z);
 
   // ── The ground the shock has been through ─────────────────────────────────
-  bool  second = pl.a < 0.0;
-  vec3  at = pl.xyz - vec3(second ? 4.0 : 0.0, 0.0, 0.0);
-  int   body = second ? 1 : 0;
   other /= all;
   float mixed = 4.0 * other * (1.0 - other);      // both planets in one pixel
   float solid = smoothstep(0.40, 0.98, abs(pl.a)) * smoothstep(0.90, 0.97, length(at)) * (1.0 - smoothstep(1.04, 1.12, length(at))) * (1.0 - mixed);
