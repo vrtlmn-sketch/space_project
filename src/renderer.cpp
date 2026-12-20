@@ -4578,7 +4578,7 @@ void Renderer::CameraViewMatrix(const vec3& rotationDeg, float out[9]) const {
 // Wireframe frustum trapezoid for each spawned camera (rasterized view only).
 void Renderer::DrawCameraFrustums() {
   if (rayTracerView || sceneRenderW <= 0 || sceneRenderH <= 0) return;
-  ImDrawList* dl = ImGui::GetForegroundDrawList();
+  ImDrawList* dl = SceneDrawList();
   int selCam = SelectedCameraIndex();
 
   for (int ci = 0; ci < (int)sceneCameras.size(); ++ci) {
@@ -6175,9 +6175,11 @@ void Renderer::DrawUI(std::vector<PhysicsObject>& physicsObjects, std::vector<st
 
   // Gizmo + click-to-select only make sense over the rasterized view —
   // the raytraced view uses its own projection (and bends light).
-  if (!cinematicFullscreen)
-    DrawCameraFrustums();
-    DrawGizmoAndPick(physicsObjects, clouds);
+  ImDrawList* sceneDl = SceneDrawList();
+  if (editorViewport) sceneDl->PushClipRect(ImVec2(sceneImageOffX, sceneImageOffY), ImVec2(sceneImageOffX + (float)sceneRenderW, sceneImageOffY + (float)sceneRenderH));
+  if (!cinematicFullscreen) DrawCameraFrustums();
+  DrawGizmoAndPick(physicsObjects, clouds);
+  if (editorViewport) sceneDl->PopClipRect();
 
   // Deferred quick-menu delete: run after every panel has drawn, so nothing is
   // iterating the list we are about to modify.
@@ -6297,8 +6299,7 @@ void Renderer::DrawFrameMarker(std::vector<PhysicsObject>& physicsObjects,
   } else return;
   float x, y;
   if (!RelToScreen(rel, x, y)) return;
-  // With the scene under the panels the marker goes under them too.
-  ImDrawList* dl = editorViewport ? ImGui::GetForegroundDrawList() : ImGui::GetBackgroundDrawList();
+  ImDrawList* dl = SceneDrawList();
   dl->PushClipRect(ImVec2(sceneImageOffX, sceneImageOffY), ImVec2(sceneImageOffX + (float)sceneRenderW, sceneImageOffY + (float)sceneRenderH));
   const double d = std::sqrt(rel.x * rel.x + rel.y * rel.y + rel.z * rel.z);
   const double px = rad > 0.0 && d > rad ? std::asin(rad / d) * sceneRenderH * 0.5 / std::tan(zoom * M_PI / 360.0) : rad > 0.0 ? 1e9 : 0.0;
@@ -6318,13 +6319,22 @@ void Renderer::DrawFrameMarker(std::vector<PhysicsObject>& physicsObjects,
   dl->PopClipRect();
 }
 
+// Where what is drawn ON the scene goes (gizmo, outlines, names): over the
+// picture and under every panel. With the Viewport panel open the picture is in
+// that panel, and so is this.
+ImDrawList* Renderer::SceneDrawList() const {
+  if (editorViewport)
+    if (const ImGuiWindow* w = ImGui::FindWindowByName("Viewport"); w && w->Active && !w->Hidden) return w->DrawList;
+  return ImGui::GetBackgroundDrawList();
+}
+
 // Draw the translate gizmo for the selected object and handle click-to-select.
 void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
                                 std::vector<std::unique_ptr<CloudObject>>& clouds) {
   if (sceneRenderW <= 0 || sceneRenderH <= 0) return;
 
   ImGuiIO&   io = ImGui::GetIO();
-  ImDrawList* dl = ImGui::GetForegroundDrawList();
+  ImDrawList* dl = SceneDrawList();
 
   // Release drag when mouse button is up
   if (gizmoDragging && !ImGui::IsMouseDown(0))
@@ -6443,7 +6453,7 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
         // kind 0 = move (axis 0-2 arrows, 3 = centre free), kind 1 = rotate rings
         int   hovKind = -1, hovAxis = -1;
         if (gizmoDragging) { hovKind = gizmoDragKind; hovAxis = gizmoDragAxis; }
-        else {
+        else if (editorViewport ? viewportHovered : !io.WantCaptureMouse) {      // not through a panel
           float best = 9.0f;
           if (showMoveGizmo) {
             float dC = std::sqrt((mp.x-bx)*(mp.x-bx) + (mp.y-by)*(mp.y-by));
@@ -12355,7 +12365,7 @@ void Renderer::DrawQuitDialog(const SceneCallbacks& cb) {
 // ─────────────────────────────────────────────────────────────────────────────
 void Renderer::DrawGhostObject() {
   ImGuiIO& io = ImGui::GetIO();
-  ImDrawList* dl = ImGui::GetBackgroundDrawList();
+  ImDrawList* dl = SceneDrawList();
 
   // Draw a circle at mouse position as visual ghost indicator
   ImVec2 mp = io.MousePos;
@@ -12499,7 +12509,7 @@ std::vector<ImVec2> Renderer::CloudScreenHull(CloudObject& c) {
 void Renderer::DrawCloudHighlight(CloudObject& c) {
   std::vector<ImVec2> hull = CloudScreenHull(c);
   if (hull.size() < 3) return;
-  ImDrawList* dl = ImGui::GetForegroundDrawList();
+  ImDrawList* dl = SceneDrawList();
   dl->AddPolyline(hull.data(), (int)hull.size(), IM_COL32(255, 255, 255, 170),
                   ImDrawFlags_Closed, 1.5f);
 }
@@ -12512,7 +12522,7 @@ void Renderer::DrawObjectHighlight(PhysicsObject& obj, bool frame) {
   float bx, by;
   if (!RelToScreen(rel, bx, by)) return;
 
-  ImDrawList* dl = ImGui::GetForegroundDrawList();
+  ImDrawList* dl = SceneDrawList();
 
   float effR = obj.renderRadius() * activeSizeExag();
   if (obj.shaderType == ObjectType::BlackHole)

@@ -1812,6 +1812,7 @@ public:
   void CameraViewMatrix(const vec3& rotationDeg, float out[9]) const;
   // Draw wireframe frustums for all spawned cameras (rasterized view only)
   void DrawCameraFrustums();
+  struct ImDrawList* SceneDrawList() const;
   // Camera selection helpers: encode camera i as selectedIdx = -(kCameraSelBase + i).
   // The base bounds how many CLOUDS can exist before cloud sentinels -(2+i)
   // collide with camera sentinels — it used to be 1000, and a universe of ≥998
