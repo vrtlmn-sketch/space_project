@@ -1534,7 +1534,13 @@ void Renderer::StepLandFree(std::vector<PhysicsObject>& physicsObjects) {
 // view is the picture, none by the height that picture has gone out at.
 void Renderer::LandFreeCarry(std::vector<PhysicsObject>& physicsObjects) {
   if (landed) return;
-  if (frameCamKeyed) { landCarryObj = -1; return; }
+  if (frameCamKeyed) {                                 // its keys have put it where it belongs
+    landCarryObj = -1;
+    if (landFreeLive && gSite.Ready() && landFreeCarryObj >= 0 && landFreeCarryObj < (int)physicsObjects.size())
+      UpdateLandApproach(physicsObjects[(size_t)landFreeCarryObj], landFreeCarryObj, true);
+    LandFreeNoteCam();
+    return;
+  }
   const int idx = landFreeCarryObj;
   if (idx < 0 || idx >= (int)physicsObjects.size()) { landCarryObj = -1; return; }
   PhysicsObject& o = physicsObjects[(size_t)idx];
@@ -1573,6 +1579,12 @@ void Renderer::LandFreeCarry(std::vector<PhysicsObject>& physicsObjects) {
   // the ground's place in the picture, for the camera and the world as they now are
   if (landFreeLive && gSite.Ready()) UpdateLandApproach(o, idx, true);
   LandFreeNoteCam();
+}
+
+double Renderer::GroundShare(const PhysicsObject& o, const dvec3& d) const {
+  if (o.shaderType != ObjectType::Planet && o.shaderType != ObjectType::SmallBody) return 0.0;
+  const double exag = (double)activeSizeExag(), auToM = units::kKmPerAU * 1000.0;
+  return CoShare((std::sqrt(Dot(d, d)) - (double)o.renderRadius() * exag) * auToM / exag, (double)o.renderRadius() * auToM);
 }
 
 // How a world has turned since it was last asked about: the axis and the

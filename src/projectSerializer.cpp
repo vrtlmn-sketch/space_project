@@ -86,7 +86,7 @@ static dvec3 jsonToDVec3(const json& j) {
 // lanes used to inline their own copies, which is how a new per-key field
 // would have silently gone missing from two of the five sites.
 static json keyframeToJson(const CameraKeyframe& kf) {
-  return {
+  json j = {
     {"frame",    kf.frame},
     {"pos",      json::array({kf.pos[0], kf.pos[1], kf.pos[2]})},
     {"rotation", kf.rotation}, {"pitch", kf.pitch}, {"roll", kf.roll}, {"zoom", kf.zoom},
@@ -95,6 +95,13 @@ static json keyframeToJson(const CameraKeyframe& kf) {
     // zoom doesn't drift off target via the Euler round-trip.
     {"m", json::array({kf.m[0],kf.m[1],kf.m[2],kf.m[3],kf.m[4],kf.m[5],kf.m[6],kf.m[7],kf.m[8]})}
   };
+  if (kf.tie) {                      // what it belongs to; keys of the scene are written as before
+    json t = { {"kind", kf.tie == 2 ? "cloud" : "body"}, {"name", kf.tieName}, {"at", json::array({kf.rel[0], kf.rel[1], kf.rel[2]})} };
+    if (kf.tieNth) t["nth"] = kf.tieNth;
+    if (kf.grounded) t["aim"] = json(std::vector<float>(kf.relM, kf.relM + 9));
+    j["with"] = t;
+  }
+  return j;
 }
 // `zoomDefault`: cameras fall back to 45 (FOV), object lanes to 0 (unused).
 static CameraKeyframe jsonToKeyframe(const json& kf, float zoomDefault) {
@@ -115,6 +122,19 @@ static CameraKeyframe jsonToKeyframe(const json& kf, float zoomDefault) {
   if (kf.contains("m") && kf["m"].is_array() && kf["m"].size() >= 9) {
     for (int i = 0; i < 9; ++i) cf.m[i] = kf["m"][i].get<float>();
     cf.mValid = true;   // exact aim available (see keyframeToJson)
+  }
+  if (kf.contains("with") && kf["with"].is_object()) {
+    const json& t = kf["with"];
+    if (t.contains("at") && t["at"].is_array() && t["at"].size() >= 3) {
+      cf.tie     = t.value("kind", "body") == "cloud" ? 2 : 1;
+      cf.tieName = t.value("name", "");
+      cf.tieNth  = t.value("nth", 0);
+      for (int i = 0; i < 3; ++i) cf.rel[i] = t["at"][i].get<double>();
+      if (t.contains("aim") && t["aim"].is_array() && t["aim"].size() >= 9) {
+        cf.grounded = true;
+        for (int i = 0; i < 9; ++i) cf.relM[i] = t["aim"][i].get<float>();
+      }
+    }
   }
   return cf;
 }

@@ -24,7 +24,9 @@ bool Same(const std::vector<CameraKeyframe>& a, const std::vector<CameraKeyframe
   for (size_t i = 0; i < a.size(); ++i) {
     const CameraKeyframe &p = a[i], &q = b[i];
     if (p.frame != q.frame || p.rotation != q.rotation || p.pitch != q.pitch || p.roll != q.roll ||
-        p.zoom != q.zoom || p.smooth != q.smooth || p.mValid != q.mValid) return false;
+        p.zoom != q.zoom || p.smooth != q.smooth || p.mValid != q.mValid ||
+        p.tie != q.tie || p.tieName != q.tieName || p.tieNth != q.tieNth || p.grounded != q.grounded) return false;
+    for (int k = 0; k < 3; ++k) if (p.rel[k] != q.rel[k]) return false;
     for (int k = 0; k < 3; ++k) if (p.pos[k] != q.pos[k]) return false;
     for (int k = 0; k < 9; ++k) if (p.m[k] != q.m[k]) return false;
   }

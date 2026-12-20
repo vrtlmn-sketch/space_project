@@ -3086,24 +3086,11 @@ int main(int argc, char** argv) {
       // Only drive the camera inside the keyframed range: outside it the
       // freecam stays free, so you can fly to the next shot before capturing.
       if (kfFrame >= (double)kfs.front().frame && kfFrame <= (double)kfs.back().frame) {
-        KeyframePose p;
-        Renderer::EvalKeyframesAt(kfs, kfFrame, p);
-        renderer.cameraTranslate[0] = p.pos[0] + gCamAnchor[0];
-        renderer.cameraTranslate[1] = p.pos[1] + gCamAnchor[1];
-        renderer.cameraTranslate[2] = p.pos[2] + gCamAnchor[2];
-        renderer.rotation = p.rotation;
-        renderer.pitch    = p.pitch;
-        renderer.roll     = p.roll;
-        renderer.zoom     = p.zoom;
-        if (p.mdValid)     renderer.SetCameraMatrixD(p.md);  // exact aim in DOUBLE → deep-zoom smooth
-        else if (p.mValid) renderer.SetCameraMatrix(p.m);    // float aim (older path)
-        else               renderer.syncMatrixFromEuler();   // old keyframes without a matrix
-        renderer.frameCamKeyed = true;
-        renderer.invalidateZoomAnchor();   // playback moved the camera → next scroll re-anchors
+        renderer.PoseKeyedCamera(physicsObjects, clouds, kfFrame, false);
       }
     }
     if (!renderer.paused || renderer.playheadMoved)
-      renderer.UpdateSceneCameraKeyframes(renderer.timelinePlayhead);
+      renderer.UpdateSceneCameraKeyframes(renderer.timelinePlayhead, physicsObjects, clouds);
 
     // ── Live raster black-hole lensing: pick the dominant on-screen hole, bake
     // its far-field cube once, and hand the framing to the renderer (which lenses
@@ -3481,7 +3468,7 @@ int main(int argc, char** argv) {
     PerfMark("g: scene scale");
     renderer.UpdateStarStreak();
     renderer.HandleLandRequest(physicsObjects);
-    const bool lockPass = renderer.FrameActive() || renderer.Landed() || renderer.LandFreeCarrying();
+    const bool lockPass = renderer.FrameActive() || renderer.frameCamKeyed || renderer.Landed() || renderer.LandFreeCarrying();
     renderer.BeginImpostorBatch();
     for (int i : objectOrder) {
       physicsObjects[i].Update(physicsObjects, cloudSources, renderer, !lockPass);
@@ -3500,6 +3487,7 @@ int main(int argc, char** argv) {
 
     if (lockPass) {
       renderer.ApplyExploreLock(physicsObjects, clouds);
+      if (renderer.frameCamKeyed) renderer.PoseKeyedCamera(physicsObjects, clouds, renderer.continuousPlayhead, true);
       renderer.LandFreeCarry(physicsObjects);
       renderer.StepLanding(physicsObjects);
       for (int i : objectOrder) {
@@ -3507,6 +3495,8 @@ int main(int argc, char** argv) {
         if (!renderer.exploring()) lineObjects[i].Update(renderer);
       }
     }
+    if (!renderer.paused || renderer.playheadMoved)       // the things their keys belong to have just been stepped
+      renderer.UpdateSceneCameraKeyframes(renderer.timelinePlayhead, physicsObjects, clouds);
     renderer.FlushImpostorBatch();
 
     PerfMark("h: bodies update + draw");
@@ -4633,9 +4623,9 @@ cp.planetsPerSystem = 4;
                                           dvec3(c->position.x, c->position.y, c->position.z),
                                           c->rotationDeg);
       } else if (selCamIdx >= 0) {
-        renderer.InsertSceneCameraKeyframe(selCamIdx, curFrame);
+        renderer.InsertSceneCameraKeyframe(selCamIdx, curFrame, physicsObjects, clouds);
       } else {
-        renderer.InsertCameraKeyframe(curFrame);
+        renderer.InsertCameraKeyframe(curFrame, physicsObjects, clouds);
       }
     }
 

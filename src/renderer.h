@@ -57,6 +57,18 @@ struct CameraKeyframe {
   // through with continuous velocity. Scales this key's spline tangent only, so
   // one sharp key in a run of smooth ones behaves exactly as you'd expect.
   float smooth{1.0f};
+  // A camera key placed beside something that moves belongs to it: the camera's
+  // place is kept relative to it, so the path goes along with it. `pos` and `m`
+  // above stay the place in the scene it was captured at, used when the thing
+  // is not there. Placed low over its ground it turns with it too (`grounded`:
+  // `rel` and `relM` are then along the body's own axes).
+  int         tie{0};              // 0 the scene, 1 a body, 2 a cloud
+  std::string tieName;
+  int         tieNth{0};           // which of those with that name
+  unsigned long long tieId{0};     // its editId while the project is open; not saved
+  double      rel[3]{};            // the camera from it, AU
+  bool        grounded{false};
+  float       relM[9]{1,0,0,0,1,0,0,0,1};
 };
 
 // One evaluated keyframe state — same channels as CameraKeyframe, minus frame.
@@ -1812,14 +1824,29 @@ public:
   bool captureRequested{false}; // set by C key; main.cpp polls, calls InsertCameraKeyframe, resets
   bool clearCaptureRequested{false}; // set by Shift+C; main.cpp polls, calls RemoveCameraKeyframe, resets
   // Insert or overwrite a camera keyframe at the given frame
-  void InsertCameraKeyframe(unsigned int frame);
+  void InsertCameraKeyframe(unsigned int frame, const std::vector<PhysicsObject>& physicsObjects, const std::vector<std::unique_ptr<CloudObject>>& clouds);
   // Remove the camera keyframe at (or nearest to) the given frame
   void RemoveCameraKeyframe(unsigned int frame);
   // Per-spawned-camera keyframes: capture/remove the camera's own transform
-  void InsertSceneCameraKeyframe(int camIdx, unsigned int frame);
+  void InsertSceneCameraKeyframe(int camIdx, unsigned int frame, const std::vector<PhysicsObject>& physicsObjects, const std::vector<std::unique_ptr<CloudObject>>& clouds);
   void RemoveSceneCameraKeyframe(int camIdx, unsigned int frame);
   // Interpolate keyframed cameras' transforms to the given frame (playback)
-  void UpdateSceneCameraKeyframes(unsigned int frame);
+  void UpdateSceneCameraKeyframes(unsigned int frame, const std::vector<PhysicsObject>& physicsObjects,
+                                  const std::vector<std::unique_ptr<CloudObject>>& clouds);
+  // The freecam from its keys, where the things they belong to are now. Called
+  // before anything is drawn, and again once the bodies have been stepped.
+  void PoseKeyedCamera(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, double frame, bool stepped);
+  // Ties a key to the reference frame, or with none to a moving body close by.
+  void TieKeyframe(CameraKeyframe& kf, const std::vector<PhysicsObject>& physicsObjects, const std::vector<std::unique_ptr<CloudObject>>& clouds,
+                   const dvec3& camOrigin, const dvec3& camLocal, const float viewM[9]) const;
+  int  KeyTieIndex(const CameraKeyframe& kf, const std::vector<PhysicsObject>& physicsObjects, const std::vector<std::unique_ptr<CloudObject>>& clouds) const;
+  void RenameKeyTies(const std::vector<PhysicsObject>& physicsObjects, const std::vector<std::unique_ptr<CloudObject>>& clouds, int sel, const std::string& name);
+  struct KeyOrigin { dvec3 at{0.0, 0.0, 0.0}, off{0.0, 0.0, 0.0}; };
+  // The keys as they stand now, positions measured from `org`. sign: -1 for the
+  // freecam's keys, which hold a translate, +1 for a scene camera's position.
+  std::vector<CameraKeyframe> ResolveKeyframes(const std::vector<CameraKeyframe>& kfs, const std::vector<PhysicsObject>& physicsObjects,
+                                               const std::vector<std::unique_ptr<CloudObject>>& clouds, double frame, double sign, KeyOrigin& org) const;
+  double GroundShare(const PhysicsObject& o, const dvec3& camFromBody) const;      // how much the camera turns with it, 0..1
 
   // ONE evaluator for every keyframe lane (freecam, spawned cameras, planets,
   // clouds). There used to be four copies of the bracketing-search-and-lerp, so

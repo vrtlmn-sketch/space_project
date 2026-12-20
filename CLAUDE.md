@@ -4870,3 +4870,28 @@ catalogue (proper motion and radial velocity; CC BY-SA), added to Sol's.
   anything, from being anyone's parent, and off the step slider's marks.
 - One headless run of 5 Myr: Sol and Sirius 3 500 ly on and still neighbours,
   no star thrown out, Earth at 1 AU.
+
+## Camera keys belong to what they were placed beside (2026-12-20)
+
+Asked for by the user: keys placed on or near a planet that moves must play
+near it. `CameraKeyframe::tie` / `rel`; freecam and scene cameras.
+
+- A key is tied when it is captured: to the reference frame, or with none to the
+  moving body largest in the sky within 20 of its radii (`TieKeyframe`). Keys
+  without a tie, old projects' among them, play as they did.
+- **Playback places the keys first and interpolates after** (`ResolveKeyframes`):
+  each key goes where its thing is NOW, measured from that thing, and the one
+  evaluator runs through those. So a path keeps its shape round a moving planet,
+  and one from a planet to another goes over from the one to the other.
+- Captured low over the ground (`GroundShare` >= 0.5) a key is kept along the
+  body's own axes, aim included, and turns with it. Between two keys at one world
+  with one of them like that, the distance from its middle is interpolated too:
+  the straight line went through the planet.
+- The camera is posed before the frame (scene scale) and again once the bodies
+  have been stepped (`PoseKeyedCamera`), or it is a step behind.
+- Playing a lane with ties sets the reference frame to the nearest key's thing,
+  so the camera goes on with it past the last key.
+- Saved as `with` on the key, by name and which of that name; a thing that is gone
+  leaves the key at its place in the scene. A cloud's is its origin, not its
+  drift under another cloud's pull.
+- Checked headless: Earth 2.4 AU on, the camera on the path round it exactly.

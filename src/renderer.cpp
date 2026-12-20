@@ -8874,12 +8874,16 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
     std::vector<float> keyY(kfs.size(), yMid);
     ImDrawList* fg = ImGui::GetForegroundDrawList();
     if (curveOn) {
+      // A camera's keys as they stand now, round what they belong to.
+      KeyOrigin org;
+      const std::vector<CameraKeyframe> ev = laneId < 1000
+        ? ResolveKeyframes(kfs, physicsObjects, clouds, (double)kfs[(size_t)kfDragIndex].frame, laneId < 0 ? -1.0 : 1.0, org) : kfs;
       // Scalar chooser.
       double mean[3] = {0, 0, 0};
-      for (auto& k : kfs) for (int c = 0; c < 3; c++) mean[c] += k.pos[c];
+      for (auto& k : ev) for (int c = 0; c < 3; c++) mean[c] += k.pos[c];
       for (int c = 0; c < 3; c++) mean[c] /= (double)kfs.size();
       double cov[3][3] = {{0,0,0},{0,0,0},{0,0,0}};
-      for (auto& k : kfs) {
+      for (auto& k : ev) {
         const double d[3] = { k.pos[0]-mean[0], k.pos[1]-mean[1], k.pos[2]-mean[2] };
         for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) cov[r][c] += d[r]*d[c];
       }
@@ -8891,7 +8895,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
       // that noisy axis made the curve jagged. Treat it as a shared position and
       // graph the angle/zoom that is actually changing instead.
       const double meanMagSq = mean[0]*mean[0] + mean[1]*mean[1] + mean[2]*mean[2];
-      const bool usePos = tr > 1e-18 * std::max(1.0, meanMagSq);
+      const bool usePos = tr > 1e-18 * (ev[(size_t)kfDragIndex].tie ? meanMagSq : std::max(1.0, meanMagSq));
       if (usePos) {
         for (int it = 0; it < 12; it++) {          // power iteration → principal axis
           double nx[3] = {0, 0, 0};
@@ -8904,7 +8908,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
       int angCh = 0;                                  // 0 rotation, 1 pitch, 2 roll, 3 zoom
       if (!usePos) {
         float lo[4] = {1e30f,1e30f,1e30f,1e30f}, hi[4] = {-1e30f,-1e30f,-1e30f,-1e30f};
-        for (auto& k : kfs) {
+        for (auto& k : ev) {
           const float v[4] = { k.rotation, k.pitch, k.roll, k.zoom };
           for (int c = 0; c < 4; c++) { lo[c] = std::min(lo[c], v[c]); hi[c] = std::max(hi[c], v[c]); }
         }
@@ -8924,7 +8928,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
       double vmin = 1e300, vmax = -1e300;
       for (int i = 0; i < N; i++) {
         const double f = (double)timelineStart + (double)denom * (double)i / (double)(N - 1);   // ruler frame at this pixel
-        KeyframePose p; EvalKeyframesAt(kfs, f, p);
+        KeyframePose p; EvalKeyframesAt(ev, f, p);
         sx[(size_t)i] = laneP.x + (float)i / (float)(N - 1) * sliderW;
         sv[(size_t)i] = (float)scalar(p);
         vmin = std::min(vmin, (double)sv[(size_t)i]); vmax = std::max(vmax, (double)sv[(size_t)i]);
@@ -8941,7 +8945,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
                     held ? IM_COL32(230, 90, 80, 90) : IM_COL32(235, 85, 75, 240), held ? 1.0f : 2.0f);
       }
       for (size_t ki = 0; ki < kfs.size(); ki++) {
-        KeyframePose p; EvalKeyframesAt(kfs, (double)kfs[ki].frame, p);
+        KeyframePose p; EvalKeyframesAt(ev, (double)kfs[ki].frame, p);
         keyY[ki] = toY(scalar(p));
       }
     }
@@ -8991,8 +8995,10 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
           if (!kfDragMoved) {
             // Never moved: a click → jump to this keyframe.
             paused = true;
+            timelinePlayhead = ck.frame; continuousPlayhead = (double)ck.frame;
             GoToFrame(physicsObjects, clouds, ck.frame);
             onJump(ck);
+            playheadMoved = true;                 // everything with keys is posed for it on the next frame
           } else if (kfDragAxis == 1) {
             // Retimed: keep the lane sorted so interpolation stays well-ordered.
             std::sort(kfs.begin(), kfs.end(),
@@ -9006,6 +9012,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
         ImGui::BeginTooltip();
         ImGui::Text("%s @ frame %u  ·  smooth %.2f", name, ck.frame, ck.smooth);
+        if (ck.tie) ImGui::Text("%s %s", ck.grounded ? "goes along and turns with" : "goes along with", ck.tieName.empty() ? "its cloud" : ck.tieName.c_str());
         ImGui::TextDisabled("drag sideways: retime   drag up/down: smooth   click: jump   right-click: delete");
         ImGui::EndTooltip();
         if (ImGui::IsMouseClicked(0)) {
@@ -9106,10 +9113,13 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
     if (b == 0) captureRequested = true;
     if (b == 1) clearCaptureRequested = true;
     int d = drawKeyframeLane("Freecam", -1, cameraKeyframes, SelectedCameraIndex() < 0,
-      [&](const CameraKeyframe& ck) {
-        cameraTranslate[0] = ck.pos[0] + gCamAnchor[0];
-        cameraTranslate[1] = ck.pos[1] + gCamAnchor[1];
-        cameraTranslate[2] = ck.pos[2] + gCamAnchor[2];
+      [&](const CameraKeyframe& key) {
+        KeyOrigin org;
+        const CameraKeyframe ck = ResolveKeyframes({key}, physicsObjects, clouds, (double)key.frame, -1.0, org)[0];
+        cameraTranslate[0] = (gCamAnchor[0] - org.at.x) - org.off.x + ck.pos[0];
+        cameraTranslate[1] = (gCamAnchor[1] - org.at.y) - org.off.y + ck.pos[1];
+        cameraTranslate[2] = (gCamAnchor[2] - org.at.z) - org.off.z + ck.pos[2];
+        exploreLockHasLast = false;               // it is there already: the jump in time does not carry it as well
         rotation = ck.rotation; pitch = ck.pitch; roll = ck.roll; zoom = ck.zoom;
         if (ck.mValid) SetCameraMatrix(ck.m);   // exact aim, no Euler round-trip
         else           syncMatrixFromEuler();
@@ -9123,9 +9133,11 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
   for (int cami = 0; cami < (int)sceneCameras.size(); ++cami) {
     SceneCamera& cam = sceneCameras[cami];
     int d = drawKeyframeLane(cam.name.c_str(), cami, cam.keyframes, SelectedCameraIndex() == cami,
-      [&, cami](const CameraKeyframe& ck) {
+      [&, cami](const CameraKeyframe& key) {
         SceneCamera& c = sceneCameras[cami];
-        c.position    = dvec3(ck.pos[0], ck.pos[1], ck.pos[2]);
+        KeyOrigin org;
+        const CameraKeyframe ck = ResolveKeyframes({key}, physicsObjects, clouds, (double)key.frame, 1.0, org)[0];
+        c.position    = org.at + (org.off + dvec3(ck.pos[0], ck.pos[1], ck.pos[2]));
         c.rotationDeg = { ck.pitch, ck.rotation, ck.roll };
         c.fov         = ck.zoom;
         selectedIdx = CameraSentinel(cami);
@@ -10563,6 +10575,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
     nameBuf[sizeof(nameBuf) - 1] = '\0';
     PropLabel("Name");
     if (ImGui::InputText("##iname", nameBuf, sizeof(nameBuf))) {
+      RenameKeyTies(physicsObjects, clouds, selectedIdx, nameBuf);
       obj.name = nameBuf;
       if (IsFrame(selectedIdx)) exploreLockName = obj.name;
     }
@@ -11266,6 +11279,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
         nameBuf[sizeof(nameBuf) - 1] = '\0';
         PropLabel("Name");
         if (ImGui::InputTextWithHint("##cloudname", "Name", nameBuf, sizeof(nameBuf))) {
+          RenameKeyTies(physicsObjects, clouds, selectedIdx, nameBuf);
           cloud->name = nameBuf;
           if (IsFrame(selectedIdx)) explorePlayCloudName = cloud->name;
         }
@@ -15033,23 +15047,7 @@ void Renderer::DispatchAndCaptureRecordingFrame() {
 // ─────────────────────────────────────────────────────────────────────────────
 // Camera keyframe helpers
 // ─────────────────────────────────────────────────────────────────────────────
-void Renderer::InsertCameraKeyframe(unsigned int frame) {
-  // If a keyframe already exists at this frame, overwrite it
-  for (auto& kf : cameraKeyframes) {
-    if (kf.frame == frame) {
-      kf.pos[0] = cameraTranslate[0] - gCamAnchor[0];
-      kf.pos[1] = cameraTranslate[1] - gCamAnchor[1];
-      kf.pos[2] = cameraTranslate[2] - gCamAnchor[2];
-      kf.rotation = rotation;
-      kf.pitch    = pitch;
-      kf.roll     = roll;
-      kf.zoom     = zoom;
-      for (int i = 0; i < 9; ++i) kf.m[i] = camMatrix[i];
-      kf.mValid = true;
-      return;
-    }
-  }
-  // Otherwise insert, keeping the vector sorted by frame
+void Renderer::InsertCameraKeyframe(unsigned int frame, const std::vector<PhysicsObject>& physicsObjects, const std::vector<std::unique_ptr<CloudObject>>& clouds) {
   CameraKeyframe kf;
   kf.frame   = frame;
   kf.pos[0]  = cameraTranslate[0] - gCamAnchor[0];
@@ -15061,6 +15059,11 @@ void Renderer::InsertCameraKeyframe(unsigned int frame) {
   kf.zoom     = zoom;
   for (int i = 0; i < 9; ++i) kf.m[i] = camMatrix[i];   // exact aim, no Euler round-trip
   kf.mValid = true;
+  TieKeyframe(kf, physicsObjects, clouds, dvec3{gCamAnchor[0], gCamAnchor[1], gCamAnchor[2]},
+              dvec3{-cameraTranslate[0], -cameraTranslate[1], -cameraTranslate[2]}, camMatrix);
+  for (auto& k : cameraKeyframes)
+    if (k.frame == frame) { kf.smooth = k.smooth; k = kf; return; }   // re-capture keeps the tuned smoothness
+  // Otherwise insert, keeping the vector sorted by frame
   auto it = cameraKeyframes.begin();
   while (it != cameraKeyframes.end() && it->frame < frame) ++it;
   cameraKeyframes.insert(it, kf);
@@ -15085,7 +15088,7 @@ void Renderer::RemoveCameraKeyframe(unsigned int frame) {
 // ── Per-spawned-camera keyframes ─────────────────────────────────────────────
 // A camera keyframe stores the camera's OWN transform (position, Euler degrees,
 // FOV) at a frame; playback interpolates these to animate the camera.
-void Renderer::InsertSceneCameraKeyframe(int camIdx, unsigned int frame) {
+void Renderer::InsertSceneCameraKeyframe(int camIdx, unsigned int frame, const std::vector<PhysicsObject>& physicsObjects, const std::vector<std::unique_ptr<CloudObject>>& clouds) {
   if (camIdx < 0 || camIdx >= (int)sceneCameras.size()) return;
   SceneCamera& cam = sceneCameras[camIdx];
   CameraKeyframe kf;
@@ -15095,6 +15098,9 @@ void Renderer::InsertSceneCameraKeyframe(int camIdx, unsigned int frame) {
   kf.rotation = cam.rotationDeg.y;
   kf.roll     = cam.rotationDeg.z;
   kf.zoom     = cam.fov;
+  float viewM[9];
+  CameraViewMatrix(cam.rotationDeg, viewM);
+  TieKeyframe(kf, physicsObjects, clouds, cam.position, dvec3{0.0, 0.0, 0.0}, viewM);
   for (auto& k : cam.keyframes)
     if (k.frame == frame) { kf.smooth = k.smooth; k = kf; return; }   // re-capture keeps the tuned smoothness
   auto it = cam.keyframes.begin();
@@ -15115,14 +15121,195 @@ void Renderer::RemoveSceneCameraKeyframe(int camIdx, unsigned int frame) {
   kfs.erase(kfs.begin() + best);
 }
 
-void Renderer::UpdateSceneCameraKeyframes(unsigned int frame) {
+void Renderer::UpdateSceneCameraKeyframes(unsigned int frame, const std::vector<PhysicsObject>& physicsObjects,
+                                          const std::vector<std::unique_ptr<CloudObject>>& clouds) {
   for (auto& cam : sceneCameras) {
+    if (cam.keyframes.empty()) continue;
+    KeyOrigin org;
     KeyframePose p;
-    if (!EvalKeyframes(cam.keyframes, frame, p)) continue;
-    cam.position    = dvec3(p.pos[0], p.pos[1], p.pos[2]);
+    if (!EvalKeyframes(ResolveKeyframes(cam.keyframes, physicsObjects, clouds, (double)frame, 1.0, org), frame, p)) continue;
+    cam.position    = org.at + (org.off + dvec3(p.pos[0], p.pos[1], p.pos[2]));
     cam.rotationDeg = { p.pitch, p.rotation, p.roll };
     cam.fov         = p.zoom;
   }
+}
+
+// ── Keys that belong to something that moves ─────────────────────────────────
+void Renderer::TieKeyframe(CameraKeyframe& kf, const std::vector<PhysicsObject>& physicsObjects,
+                           const std::vector<std::unique_ptr<CloudObject>>& clouds,
+                           const dvec3& camOrigin, const dvec3& camLocal, const float viewM[9]) const {
+  // the camera from a place: the big parts first
+  auto from = [&](const dvec3& at, const dvec3& off) { return ((camOrigin - at) + camLocal) - off; };
+  kf.tie = 0;
+  int body = exploreLockObj;
+  if (body >= (int)physicsObjects.size() || (body >= 0 && physicsObjects[(size_t)body].inertSlot())) body = -1;
+  const int ci = FrameCloud();
+  if (body < 0 && ci >= 0 && ci < (int)clouds.size() && clouds[(size_t)ci]) {
+    const CloudObject& c = *clouds[(size_t)ci];
+    kf.tie = 2; kf.tieName = c.name; kf.tieId = c.editId; kf.tieNth = 0;
+    for (int i = 0; i < ci; ++i) if (clouds[(size_t)i] && clouds[(size_t)i]->name == c.name) ++kf.tieNth;
+    const dvec3 d = from(c.position, dvec3{0.0, 0.0, 0.0});
+    kf.rel[0] = d.x; kf.rel[1] = d.y; kf.rel[2] = d.z;
+    return;
+  }
+  if (body < 0) {
+    // No reference frame: the moving body that is largest in the sky here, if
+    // the camera is within twenty of its radii.
+    double best = 1.0 / 20.0;
+    for (int i = 0; i < (int)physicsObjects.size(); ++i) {
+      const PhysicsObject& o = physicsObjects[(size_t)i];
+      if (o.inertSlot() || o.shaderType == ObjectType::Nebula) continue;
+      if (!o.simulatePhysics && o.keyframes.empty() && !o.isUniverseSlot()) continue;
+      const dvec3 d = from(o.data.position, o.localOffset);
+      const double s = (double)o.renderRadius() * activeSizeExag() / std::max(std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z), 1e-300);
+      if (s > best) { best = s; body = i; }
+    }
+    if (body < 0) return;
+  }
+  const PhysicsObject& o = physicsObjects[(size_t)body];
+  kf.tie = 1; kf.tieName = o.name; kf.tieId = o.editId; kf.tieNth = 0;
+  for (int i = 0; i < body; ++i) if (!physicsObjects[(size_t)i].inertSlot() && physicsObjects[(size_t)i].name == o.name) ++kf.tieNth;
+  dvec3 d = from(o.data.position, o.localOffset);
+  kf.grounded = GroundShare(o, d) >= 0.5;
+  if (kf.grounded) {
+    double B[9];
+    EulerDegToMat3d(o.renderedObject.rotationDeg, B);
+    d = dvec3{ B[0] * d.x + B[3] * d.y + B[6] * d.z, B[1] * d.x + B[4] * d.y + B[7] * d.z, B[2] * d.x + B[5] * d.y + B[8] * d.z };
+    for (int i = 0; i < 3; ++i) for (int j = 0; j < 3; ++j)      // each row of a view is an axis in the scene
+      kf.relM[i * 3 + j] = (float)(viewM[i * 3] * B[j] + viewM[i * 3 + 1] * B[3 + j] + viewM[i * 3 + 2] * B[6 + j]);
+  }
+  kf.rel[0] = d.x; kf.rel[1] = d.y; kf.rel[2] = d.z;
+}
+
+int Renderer::KeyTieIndex(const CameraKeyframe& kf, const std::vector<PhysicsObject>& physicsObjects,
+                          const std::vector<std::unique_ptr<CloudObject>>& clouds) const {
+  int first = -1, nth = kf.tieNth;
+  if (kf.tie == 1) {
+    for (int i = 0; i < (int)physicsObjects.size(); ++i) {
+      const PhysicsObject& o = physicsObjects[(size_t)i];
+      if (o.inertSlot()) continue;
+      if (kf.tieId) { if (o.editId == kf.tieId) return i; continue; }
+      if (o.name != kf.tieName) continue;
+      if (first < 0) first = i;
+      if (nth-- == 0) return i;
+    }
+  } else if (kf.tie == 2) {
+    for (int i = 0; i < (int)clouds.size(); ++i) {
+      if (!clouds[(size_t)i]) continue;
+      if (kf.tieId) { if (clouds[(size_t)i]->editId == kf.tieId) return i; continue; }
+      if (clouds[(size_t)i]->name != kf.tieName) continue;
+      if (first < 0) first = i;
+      if (nth-- == 0) return i;
+    }
+  }
+  return first;
+}
+
+// The thing `sel` is about to be called `name`: its keys go on finding it.
+void Renderer::RenameKeyTies(const std::vector<PhysicsObject>& physicsObjects, const std::vector<std::unique_ptr<CloudObject>>& clouds,
+                             int sel, const std::string& name) {
+  const int tie = sel >= 0 ? 1 : 2, idx = sel >= 0 ? sel : -(sel + 2);
+  int nth = 0;
+  if (tie == 1) { for (int i = 0; i < idx; ++i) if (!physicsObjects[(size_t)i].inertSlot() && physicsObjects[(size_t)i].name == name) ++nth; }
+  else            for (int i = 0; i < idx; ++i) if (clouds[(size_t)i] && clouds[(size_t)i]->name == name) ++nth;
+  auto lane = [&](std::vector<CameraKeyframe>& kfs) {
+    for (auto& k : kfs)
+      if (k.tie == tie && KeyTieIndex(k, physicsObjects, clouds) == idx) { k.tieName = name; k.tieNth = nth; }
+  };
+  lane(cameraKeyframes);
+  for (auto& c : sceneCameras) lane(c.keyframes);
+}
+
+std::vector<CameraKeyframe> Renderer::ResolveKeyframes(const std::vector<CameraKeyframe>& kfs, const std::vector<PhysicsObject>& physicsObjects,
+                                                       const std::vector<std::unique_ptr<CloudObject>>& clouds, double frame, double sign, KeyOrigin& org) const {
+  org = KeyOrigin{};
+  std::vector<CameraKeyframe> out = kfs;
+  std::vector<int> idx(kfs.size(), -1);
+  bool any = false;
+  for (size_t i = 0; i < kfs.size(); ++i)
+    if (kfs[i].tie) { idx[i] = KeyTieIndex(kfs[i], physicsObjects, clouds); any = any || idx[i] >= 0; }
+  if (!any) { for (auto& k : out) k.tie = 0; return out; }
+  auto place = [&](size_t i) {
+    KeyOrigin o;
+    if (kfs[i].tie == 2) o.at = clouds[(size_t)idx[i]]->position;
+    else { o.at = physicsObjects[(size_t)idx[i]].data.position; o.off = physicsObjects[(size_t)idx[i]].localOffset; }
+    return o;
+  };
+  // Everything is measured from the thing the path is beside at this frame, so
+  // a short way off it is not rounded away far from the middle of the scene.
+  double bestD = 1e300;
+  for (size_t i = 0; i < kfs.size(); ++i) {
+    const double d = std::fabs((double)kfs[i].frame - frame);
+    if (idx[i] >= 0 && d < bestD) { bestD = d; org = place(i); }
+  }
+  bool turned = false;
+  for (size_t i = 0; i < out.size(); ++i) {
+    CameraKeyframe& k = out[i];
+    dvec3 p;
+    if (idx[i] < 0) {
+      k.tie = 0;
+      p = (dvec3{ k.pos[0] * sign, k.pos[1] * sign, k.pos[2] * sign } - org.at) - org.off;
+    } else {
+      dvec3 d{ k.rel[0], k.rel[1], k.rel[2] };
+      if (k.tie == 1 && k.grounded) {
+        double B[9];
+        EulerDegToMat3d(physicsObjects[(size_t)idx[i]].renderedObject.rotationDeg, B);
+        d = dvec3{ B[0] * d.x + B[1] * d.y + B[2] * d.z, B[3] * d.x + B[4] * d.y + B[5] * d.z, B[6] * d.x + B[7] * d.y + B[8] * d.z };
+        for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c)
+          k.m[r * 3 + c] = (float)(k.relM[r * 3] * B[c * 3] + k.relM[r * 3 + 1] * B[c * 3 + 1] + k.relM[r * 3 + 2] * B[c * 3 + 2]);
+        if (sign > 0.0) {                              // a scene camera is played by its angles
+          const double r2d = 57.29577951308232;
+          k.pitch    = (float)(std::asin(std::clamp(-(double)k.m[5], -1.0, 1.0)) * r2d);
+          k.rotation = (float)(std::atan2((double)k.m[2], (double)k.m[8]) * r2d);
+          k.roll     = (float)(std::atan2((double)k.m[3], (double)k.m[4]) * r2d);
+          turned = true;
+        }
+      }
+      const KeyOrigin o = place(i);
+      p = d + ((o.at - org.at) + (o.off - org.off));
+    }
+    k.pos[0] = p.x * sign; k.pos[1] = p.y * sign; k.pos[2] = p.z * sign;
+  }
+  if (turned)                                          // the short way round from one key to the next
+    for (size_t i = 1; i < out.size(); ++i) {
+      auto near = [](float& a, float b) { a -= 360.0f * std::round((a - b) / 360.0f); };
+      near(out[i].pitch, out[i - 1].pitch); near(out[i].rotation, out[i - 1].rotation); near(out[i].roll, out[i - 1].roll);
+    }
+  return out;
+}
+
+void Renderer::PoseKeyedCamera(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds,
+                               double frame, bool stepped) {
+  if (!stepped) {
+    // The camera goes along with what its keys belong to, past the last one too.
+    bool ties = false;
+    const CameraKeyframe* nearest = nullptr;
+    for (const auto& k : cameraKeyframes) {
+      ties = ties || k.tie != 0;
+      if (!nearest || std::fabs((double)k.frame - frame) < std::fabs((double)nearest->frame - frame)) nearest = &k;
+    }
+    if (ties) {
+      const int i = nearest->tie ? KeyTieIndex(*nearest, physicsObjects, clouds) : -1;
+      const int sel = nearest->tie == 2 ? -(i + 2) : i;
+      if (i < 0) { if (!nearest->tie) ClearReferenceFrame(); }
+      else if (!IsFrame(sel)) SetReferenceFrame(physicsObjects, clouds, sel, true);
+    }
+  }
+  KeyOrigin org;
+  KeyframePose p;
+  if (!EvalKeyframesAt(ResolveKeyframes(cameraKeyframes, physicsObjects, clouds, frame, -1.0, org), frame, p)) return;
+  cameraTranslate[0] = (gCamAnchor[0] - org.at.x) - org.off.x + p.pos[0];
+  cameraTranslate[1] = (gCamAnchor[1] - org.at.y) - org.off.y + p.pos[1];
+  cameraTranslate[2] = (gCamAnchor[2] - org.at.z) - org.off.z + p.pos[2];
+  rotation = p.rotation;
+  pitch    = p.pitch;
+  roll     = p.roll;
+  zoom     = p.zoom;
+  if (p.mdValid)     SetCameraMatrixD(p.md);  // exact aim in DOUBLE → deep-zoom smooth
+  else if (p.mValid) SetCameraMatrix(p.m);    // float aim (older path)
+  else               syncMatrixFromEuler();   // old keyframes without a matrix
+  frameCamKeyed = true;
+  invalidateZoomAnchor();   // playback moved the camera → next scroll re-anchors
 }
 
 // ── The keyframe evaluator ───────────────────────────────────────────────────
@@ -15144,7 +15331,8 @@ void Renderer::UpdateSceneCameraKeyframes(unsigned int frame) {
 // shortest-path fixups are needed.
 namespace {
 
-struct KfChannels { double v[7]; };   // pos xyz, rotation, pitch, roll, zoom
+constexpr int kKfN = 8;
+struct KfChannels { double v[kKfN]; };   // pos xyz, rotation, pitch, roll, zoom, distance from the origin (see EvalKeyframesAt)
 
 KfChannels kfChannels(const CameraKeyframe& k) {
   // Zoom (FOV) is carried in LOG space so it interpolates GEOMETRICALLY between
@@ -15152,7 +15340,8 @@ KfChannels kfChannels(const CameraKeyframe& k) {
   // zooming) instead of hugging the wide FOV then rushing through the deep end
   // (which read as a teleport). Unpacked with exp() in writePose.
   return { { k.pos[0], k.pos[1], k.pos[2], k.rotation, k.pitch, k.roll,
-             std::log((double)std::max(k.zoom, 1e-9f)) } };
+             std::log((double)std::max(k.zoom, 1e-9f)),
+             std::sqrt(k.pos[0]*k.pos[0] + k.pos[1]*k.pos[1] + k.pos[2]*k.pos[2]) } };
 }
 
 // Tangent at key i for the segment [i0, i0+1] of duration `segDur`, in units of
@@ -15161,7 +15350,7 @@ KfChannels kfTangent(const std::vector<CameraKeyframe>& kfs, int i, int i0, doub
   const KfChannels p0 = kfChannels(kfs[i0]);
   const KfChannels p1 = kfChannels(kfs[i0 + 1]);
   KfChannels chord{};
-  for (int c = 0; c < 7; c++) chord.v[c] = p1.v[c] - p0.v[c];
+  for (int c = 0; c < kKfN; c++) chord.v[c] = p1.v[c] - p0.v[c];
 
   const double sm = std::clamp((double)kfs[i].smooth, 0.0, 1.0);
   if (sm <= 0.0) return chord;
@@ -15175,10 +15364,13 @@ KfChannels kfTangent(const std::vector<CameraKeyframe>& kfs, int i, int i0, doub
     const KfChannels a = kfChannels(kfs[ip]);
     const KfChannels b = kfChannels(kfs[in]);
     const double s = segDur / span;
-    for (int c = 0; c < 7; c++) cr.v[c] = (b.v[c] - a.v[c]) * s;
+    for (int c = 0; c < kKfN; c++) cr.v[c] = (b.v[c] - a.v[c]) * s;
+    // coming down to the ground and going on along it: level at the key, not under it
+    const double at = kfChannels(kfs[i]).v[7];
+    if ((at - a.v[7]) * (b.v[7] - at) <= 0.0) cr.v[7] = 0.0;
   }
   KfChannels t{};
-  for (int c = 0; c < 7; c++) t.v[c] = chord.v[c] + (cr.v[c] - chord.v[c]) * sm;
+  for (int c = 0; c < kKfN; c++) t.v[c] = chord.v[c] + (cr.v[c] - chord.v[c]) * sm;
   return t;
 }
 
@@ -15270,8 +15462,16 @@ bool Renderer::EvalKeyframesAt(const std::vector<CameraKeyframe>& kfs,
   const KfChannels p0 = kfChannels(k0), p1 = kfChannels(k1);
   const KfChannels m0 = kfTangent(kfs, i, i, dur), m1 = kfTangent(kfs, i + 1, i, dur);
   KfChannels r{};
-  for (int c = 0; c < 7; c++)
+  for (int c = 0; c < kKfN; c++)
     r.v[c] = h00*p0.v[c] + h10*m0.v[c] + h01*p1.v[c] + h11*m1.v[c];
+  // Between two places at one world, one of them low over its ground, the path
+  // goes round it: a straight line from one to the other would go through it.
+  // (The keys are measured from that world's middle here: ResolveKeyframes.)
+  if (k0.tie == 1 && k1.tie == 1 && (k0.grounded || k1.grounded) && k0.tieName == k1.tieName && k0.tieNth == k1.tieNth) {
+    const double l = std::sqrt(r.v[0]*r.v[0] + r.v[1]*r.v[1] + r.v[2]*r.v[2]);
+    const double d = std::clamp(r.v[7], std::min(p0.v[7], p1.v[7]), std::max(p0.v[7], p1.v[7]));
+    if (l > 0.0) for (int c = 0; c < 3; c++) r.v[c] *= d / l;
+  }
   writePose(r);
   // Hold the position EXACTLY constant across a segment whose two keys share it
   // to within the double ULP. At 2.6e15 AU that ULP is ~0.5 AU; interpolating it
@@ -15280,7 +15480,7 @@ bool Renderer::EvalKeyframesAt(const std::vector<CameraKeyframe>& kfs,
   {
     const double dx = k1.pos[0]-k0.pos[0], dy = k1.pos[1]-k0.pos[1], dz = k1.pos[2]-k0.pos[2];
     const double m2 = k0.pos[0]*k0.pos[0] + k0.pos[1]*k0.pos[1] + k0.pos[2]*k0.pos[2];
-    if (dx*dx + dy*dy + dz*dz <= 1e-18 * std::max(1.0, m2)) {
+    if (dx*dx + dy*dy + dz*dz <= 1e-18 * (k0.tie ? m2 : std::max(1.0, m2))) {
       out.pos[0] = k0.pos[0]; out.pos[1] = k0.pos[1]; out.pos[2] = k0.pos[2];
     }
   }
