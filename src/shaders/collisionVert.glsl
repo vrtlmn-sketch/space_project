@@ -1,12 +1,11 @@
 #version 460 core
 // Planets in a collision (collision.cpp): no vertex input, everything is read
-// from the two buffers. Each particle is one large ball and seven smaller
-// pieces that only show once its part of the planet has broken up.
+// from the buffers. Each particle has one body, and once its part of the planet
+// has broken up, many bits of all sizes that lie along the flow.
 struct From { vec4 p; vec4 pad; };                 // where in its planet (radius 1) it came from, seed; which planet
-struct Now  { vec3 p; uint q0; uint q1; uint v0; uint v1; uint n; };      // place; turn and squeeze; speed and heat; outward, broken
 layout(std430, binding = 10) readonly buffer FromBuf { From from[]; };
-layout(std430, binding = 11) readonly buffer NowBuf  { Now  now[]; };
-layout(std430, binding = 12) readonly buffer ListBuf { uint list[]; };        // what to draw: particle * 8 + piece
+layout(std430, binding = 11) readonly buffer NowBuf  { uint now[]; };         // 10 a particle: Rec in collision.cpp
+layout(std430, binding = 12) readonly buffer ListBuf { uint list[]; };        // what to draw: particle * 32 + piece
 
 uniform mat4  uProj;
 uniform mat3  uViewRot;
@@ -15,9 +14,11 @@ uniform float uUnit;         // AU per planet radius
 uniform float uSpacing;
 uniform vec2  uRadius;
 uniform float uHeat;         // kelvin per unit of heat
-uniform int   uHaze;
+uniform float uBits;         // bits drawn of each loose particle
+uniform float uPix;
+uniform int   uMode;         // 0 front surface, 1 added up, 2 dust between, 3 whole view
 
-out vec2 vE;                 // from the centre of the ball, across the view
+out vec2 vE;                 // from the centre of the piece, across the view
 flat out vec3  vC;
 flat out float vR;
 flat out vec3  vP0;
@@ -25,12 +26,14 @@ flat out vec4  vQ;
 flat out vec3  vOut;
 flat out float vT;
 flat out float vBroken;
-flat out float vSeed;
+flat out float vSparse;
+flat out float vShock;
+flat out float vCrack;
 flat out int   vBody;
+flat out vec4  vLong;          // the way the piece is drawn out, and how far
 
 vec3 turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.yzw, cross(q.yzw, v) + q.x * v); }
 float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
-
 vec4 turnOf(uint a, uint b) {
   uvec3 o = uvec3(a & 0xffffu, a >> 16, b & 0xffffu);
   int big = int((o.x & 1u) | ((o.y & 1u) << 1));
@@ -44,59 +47,88 @@ vec4 turnOf(uint a, uint b) {
 void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
 
 void main() {
+  vE = vec2(0.0); vC = vOut = vP0 = vec3(0.0); vR = vT = vBroken = vSparse = vShock = vCrack = 0.0; vQ = vec4(1,0,0,0); vBody = 0; vLong = vec4(1.0, 0.0, 0.0, 1.0);
+  if (uMode == 3) { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.5, 1.0); return; }
+
   const vec2 K[6] = vec2[6](vec2(-1,-1), vec2(1,-1), vec2(1,1), vec2(-1,-1), vec2(1,1), vec2(-1,1));
   uint one = list[gl_VertexID / 6];
-  int part = int(one & 7u), i = int(one >> 3);
-  vE = vec2(0.0); vC = vOut = vP0 = vec3(0.0); vR = vT = vBroken = vSeed = 0.0; vQ = vec4(1,0,0,0); vBody = 0;
+  int part = int(one & 31u), i = int(one >> 5), w = i * 10;
 
   From f = from[i];
-  Now  s = now[i];
-  vec3  outN   = unpackSnorm4x8(s.n).xyz;
-  float broken = float(s.n >> 24) / 255.0;
-  float squeeze = float(s.q1 >> 16) / 65535.0 * 8.0;
-  float expo   = length(outN);
-  if (expo < 0.10 && squeeze > 0.80) { none(); return; }      // buried
+  vec3  p       = vec3(uintBitsToFloat(now[w]), uintBitsToFloat(now[w+1]), uintBitsToFloat(now[w+2]));
+  vec4  q       = turnOf(now[w+3], now[w+4]);
+  float squeeze = float(now[w+4] >> 16) / 65535.0 * 8.0;
+  float u       = float(now[w+6] >> 16) / 65535.0;
+  vec3  outN    = unpackSnorm4x8(now[w+7]).xyz;
+  float broken  = float(now[w+7] >> 24) / 255.0;
+  vec3  axis    = normalize(unpackSnorm4x8(now[w+8]).xyz + vec3(1e-5, 0.0, 0.0));
+  float longer  = exp2(float(now[w+8] >> 24) / 255.0 * 3.0);
 
-  float u = float(s.v1 >> 16) / 65535.0;
+  float sh = float(now[w+9] & 255u) / 255.0;
+  vShock = sh * sh;
+  vCrack = float((now[w+9] >> 8) & 255u) / 255.0;
   float T = u * u * 16.0 * uHeat;
   T = T / (1.0 + T / 9000.0);                       // what melting and boiling take up
-  vec4  q  = turnOf(s.q0, s.q1);
   vBody    = int(f.pad.x);
   float Rb = (vBody == 0) ? uRadius.x : uRadius.y;
-  float loose = smoothstep(0.12, 0.7, broken);
-  vec3  p = s.p, p0 = f.p.xyz;
+  float expo   = length(outN);
+  float loose  = smoothstep(0.12, 0.7, broken);
+  float sparse = (1.0 - smoothstep(0.24, 0.46, squeeze)) * loose;
+  // What throws off dust: the thin, and every torn surface from the start.
+  float spray = max(1.0 - smoothstep(0.34, 0.62, squeeze), smoothstep(0.10, 0.30, expo) * 0.9) * loose;
+  // The matter round it, spread as thin as it now is and drawn out along the flow.
+  float wide = mix(1.0, clamp(pow(max(squeeze, 0.02) / 0.6, -0.3333), 1.0, 2.2), loose);
+  float along = mix(1.0, clamp(longer, 1.0, 5.0), loose);
+  vec3  p0 = f.p.xyz;
   float r;
 
-  if (uHaze != 0) {
-    float hot = smoothstep(1700.0, 4200.0, T) * loose * smoothstep(0.12, 0.45, expo);
-    if (hot <= 0.01) { none(); return; }
-    r = uSpacing * 3.4;
-    vBroken = hot;
+  if (uMode == 2) {
+    r = uSpacing * 2.6 * wide;
+    vBroken = loose * smoothstep(0.10, 0.40, expo) * smoothstep(0.2135, 0.235, squeeze);
+    vec3 C = uViewRot * p + uCentre;
+    float px = r / max(-C.z, 1e-3) / uPix;           // close up they would fill the view many times over
+    vBroken *= 1.0 - smoothstep(45.0, 130.0, px);
+    if (vBroken <= 0.01 || C.z > -r) { none(); return; }
   } else if (part == 0) {
-    r = uSpacing * mix(1.15, 0.55, smoothstep(0.35, 0.9, broken) * smoothstep(0.12, 0.5, expo));
+    r = uSpacing * mix(1.15, 1.50, loose) * mix(1.0, wide, 0.5) * mix(1.0, 0.42, sparse * sparse);
+    // Drawn out by the flow, so that a thin stream is a thread and not beads.
+    float L = mix(1.0, clamp(along * 1.25, 1.0, 2.8), loose * (1.0 - 0.6 * sparse));
+    r *= pow(L, -0.40);
+    vLong = vec4(uViewRot * axis, L);
     vBroken = broken;
   } else {
-    if (loose <= 0.02) { none(); return; }
     float k = f.p.w * 977.0 + float(part) * 13.7 + float(i % 4096);
-    float z = h11(k) * 2.0 - 1.0, a = h11(k + 3.1) * 6.2831853, l = pow(h11(k + 7.7), 0.45);
-    vec3  o = vec3(sqrt(1.0 - z * z) * vec2(cos(a), sin(a)), z) * l * uSpacing * 0.85;
+    float z = h11(k) * 2.0 - 1.0, a = h11(k + 3.1) * 6.2831853, l = pow(h11(k + 7.7), 0.3333);
+    vec3  o = vec3(sqrt(1.0 - z * z) * vec2(cos(a), sin(a)), z) * l * uSpacing;
     p0 += o / Rb;
-    p  += turn(q, o) * mix(1.0, clamp(pow(max(squeeze, 0.02), -0.3333), 1.0, 3.0), loose);
-    r   = uSpacing * mix(0.11, 0.44, h11(k + 11.3) * h11(k + 5.9)) * loose;
-    if (length(p0) > 1.0) p0 *= 0.99 / length(p0);
+    vec3 d = turn(q, o) * 1.5;
+    float da = dot(d, axis);
+    d = (d - axis * da) * inversesqrt(along) + axis * da * along;
+    p += d * wide;
+    float h = h11(k + 11.3);
+    r = uSpacing * (mix(0.026, 0.12, h * h * h) + 0.14 * pow(h, 18.0)) * spray * clamp(uBits - float(part) + 1.0, 0.0, 1.0);
+    if (r < uSpacing * 0.004) { none(); return; }
     vBroken = broken;
   }
 
   vec3 C = uViewRot * p + uCentre;
-  if (C.z > -0.2 * r) { none(); return; }
-  vE = K[gl_VertexID % 6] * r * 1.12;
-  vC = C; vR = r; vP0 = p0; vQ = q; vT = T;
-  vOut  = uViewRot * (outN / max(expo, 1e-4));
-  vSeed = f.p.w;
+  if (C.z > -0.2 * r * vLong.w) { none(); return; }
+  r = max(r, uMode == 2 ? 0.0 : 0.7 * uPix * -C.z);
+  float reach = r * vLong.w;
+  // Fitted to the piece: as long as it looks from here, and no wider than it is.
+  vec2  k2 = K[gl_VertexID % 6] * 1.06;
+  float side = length(vLong.xy);
+  vec2  lie = side > 1e-3 ? vLong.xy / side : vec2(1.0, 0.0);
+  float far = r * sqrt(side * side * vLong.w * vLong.w + 1.0 - side * side);
+  // Off to the side of the view its far end leans outward.
+  float lean = 1.0 + 0.5 * reach / max(-C.z, 1e-3);
+  vE = (lie * k2.x * far + vec2(-lie.y, lie.x) * k2.y * r) * (vLong.w > 1.01 ? lean : 1.0);
+  vC = C; vR = r; vP0 = p0; vQ = q; vT = T; vSparse = sparse;
+  vOut = uViewRot * (outN / max(expo, 1e-4));
   vec4 clip = uProj * vec4((C + vec3(vE, 0.0)) * uUnit, 1.0);
-  // The depth of the ball's nearest point: the fragment only goes further, so
-  // what is hidden can be thrown out before it is shaded.
-  float nz = min(C.z + r, C.z * 0.02) * uUnit;
+  // The depth of its nearest point: a pixel only lies further, so what is
+  // hidden can be thrown out before it is worked out.
+  float nz = min(C.z + (uMode == 2 ? 0.0 : reach), C.z * 0.02) * uUnit;
   clip.z = clamp((uProj[2][2] * nz + uProj[3][2]) / -nz, 0.0, 1.0) * clip.w;
   gl_Position = clip;
 }

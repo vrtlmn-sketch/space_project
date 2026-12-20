@@ -4992,9 +4992,26 @@ ticked become particles when they meet. Test scene: `projects/collision.json`.
   of mass, so floats are enough anywhere.
 - The three inner loops are written for AVX2 by hand. Left to the compiler the
   gravity one was not vectorised at all, and a step took 22 ms in place of 8.
-- **A particle is a ball cut by its planet's original sphere**, reading the
-  planet's own picture where it came from, so a planet that is not torn looks as
-  it did. Its turn needs 15 bits a part: at 8 the edge had specks.
+- **The matter is drawn as ONE surface, not as particles** (`DrawCollision`): a
+  first pass writes the front depth set a little back, a second adds up colour,
+  normal and heat of everything in front of that, and `collisionLayFrag.glsl`
+  lights the sum and lays it on the scene, with depth. At 2/3 of the view's size:
+  at 3/4 and over it fell to about 50 fps. Drawn one by one they read as balls at
+  any particle count.
+- A piece reads its planet's own picture where it came from, so a planet that is
+  not torn looks as it did. Its turn needs 15 bits a part: at 8 the edge had specks.
+- **What is drawn is the mean over a particle's neighbours** (`us`, `bs`, `cs`:
+  heat, damage, cracks). A particle's own values show as discs.
+- Torn matter is cut by noise of set sizes on the planet, not of the piece's size,
+  and throws off dust from its first moment; pieces are drawn out along the flow
+  (`axis`, `longer`). Dust that only came with thinness read as big balls turning
+  into smaller ones.
+- **Shock** (`sh`): how fast matter is squeezed against its sound speed. It splits
+  the crust (`cr`), and the cracks glow. Viscosity is half the usual so that it
+  travels. A dust front drawn where it passes came out as blotches the size of
+  the particles at 10 000, and was taken out.
+- The particle count is read when a collision is prepared: changed before contact
+  it is prepared again, changed during one it waits for the next.
 - Outside the pair, the centre of mass goes by everything else's gravity
   (`PhysicsObject::Update`, `collCom`); where each planet is from there, its
   particles say. Frames are recorded, so scrubbing and reset work as for any body.

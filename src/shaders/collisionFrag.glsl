@@ -1,6 +1,7 @@
 #version 460 core
 layout(depth_less) out float gl_FragDepth;
-out vec4 FragColor;
+layout(location = 0) out vec4 outAlbedo;      // colour x weight, weight
+layout(location = 1) out vec4 outNormal;      // normal x weight, heat x weight
 
 in vec2 vE;
 flat in vec3  vC;
@@ -10,147 +11,178 @@ flat in vec4  vQ;
 flat in vec3  vOut;
 flat in float vT;
 flat in float vBroken;
-flat in float vSeed;
+flat in float vSparse;
+flat in float vShock;
+flat in float vCrack;
 flat in int   vBody;
+flat in vec4  vLong;
 
 uniform mat4  uProj;
-uniform mat3  uViewRot;
 uniform float uUnit;
 uniform vec2  uRadius;
 uniform float uSpacing;
 uniform float uPix;          // a pixel at distance 1
-uniform int   uLightCount;
-uniform vec3  uLightDir[8];
-uniform vec3  uLightCol[8];
-uniform int   uRealistic;
-uniform int   uHaze;
+uniform int   uMode;
+uniform float uHazeOf;
 uniform sampler2D uTex0, uTex1, uNorm0, uNorm1;
 uniform vec4  uHas;          // has a picture (2), strength of its relief (2)
 uniform vec3  uColor[2];
+#include "collision_light.glsl"
 
 vec3 turnBack(vec4 q, vec3 v) { vec3 a = -q.yzw; return v + 2.0 * cross(a, cross(a, v) + q.x * v); }
 vec3 turn(vec4 q, vec3 v)     { return v + 2.0 * cross(q.yzw, cross(q.yzw, v) + q.x * v); }
 
 float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
-float noise(vec3 x) {
-  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y),
-             mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z);
-}
-vec3 blackbody(float T) {
-  float t = clamp(T, 1000.0, 6600.0) / 100.0;
-  return vec3(1.0, clamp(0.39008 * log(t) - 0.63184, 0.0, 1.0), t <= 19.0 ? 0.0 : clamp(0.54321 * log(t - 10.0) - 1.19625, 0.0, 1.0));
-}
-vec3 glow(float T) {
-  float b = smoothstep(1100.0, 5200.0, T);
-  return blackbody(min(T * 0.60, 3200.0)) * (0.40 * b * b + 0.45 * smoothstep(5200.0, 9000.0, T));
+vec4 noiseD(vec3 x) {                                  // smooth noise and its slope
+  vec3 i = floor(x), f = fract(x), u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
+  float a = h31(i), b = h31(i + vec3(1,0,0)), c = h31(i + vec3(0,1,0)), d = h31(i + vec3(1,1,0));
+  float e = h31(i + vec3(0,0,1)), g = h31(i + vec3(1,0,1)), h = h31(i + vec3(0,1,1)), k = h31(i + vec3(1,1,1));
+  float k1 = b - a, k2 = c - a, k3 = e - a, k4 = a - b - c + d, k5 = a - c - e + h, k6 = a - b - e + g, k7 = -a + b + c - d + e - g - h + k;
+  return vec4(a + k1*u.x + k2*u.y + k3*u.z + k4*u.x*u.y + k5*u.y*u.z + k6*u.z*u.x + k7*u.x*u.y*u.z,
+              du * vec3(k1 + k4*u.y + k6*u.z + k7*u.y*u.z, k2 + k5*u.z + k4*u.x + k7*u.z*u.x, k3 + k6*u.x + k5*u.y + k7*u.x*u.y));
 }
 
 void main() {
-  if (uHaze != 0) {
+  float loose = smoothstep(0.12, 0.7, vBroken);
+  if (uMode == 2) {                                    // dust between the pieces
     float r2 = dot(vE, vE) / (vR * vR);
     if (r2 > 1.0) discard;
-    float a = exp(-3.5 * r2) - 0.0302;
+    float a = (exp(-3.0 * r2) - 0.0498) * vBroken;
     gl_FragDepth = gl_FragCoord.z;
-    vec3 c = glow(vT) * a * vBroken * 0.10;
-    FragColor = vec4(uRealistic != 0 ? c : min(c, vec3(0.1)), 1.0);
+    vec3 c = vec3(0.0);
+    for (int i = 0; i < min(uLightCount, 8); ++i) c += uLightCol[i] * 0.30;
+    if (uLightCount == 0) c = vec3(0.30);
+    c = c * vec3(0.30, 0.19, 0.12) + glow(vT) * 1.6;
+    a = 1.0 - pow(1.0 - mix(0.045, 0.085, smoothstep(2200.0, 5500.0, vT)) * a, uHazeOf);
+    outAlbedo = vec4((uRealistic != 0 ? c : min(c, vec3(1.0))) * a, a);
+    outNormal = vec4(0.0);
     return;
   }
+
   float Rb = (vBody == 0) ? uRadius.x : uRadius.y;
+  mat3 back = transpose(uViewRot);
   vec3 e = vec3(vE, 0.0), d = normalize(vC + e);
-  // Where the line of sight is inside the ball...
-  float b = dot(e, d), D = b * b - dot(e, e) + vR * vR;
+  // Worked out with the stretch taken back out, where the piece is a ball.
+  vec3  un = vLong.xyz * (1.0 - 1.0 / vLong.w);
+  vec3  es = e - un * dot(e, vLong.xyz), ds = d - un * dot(d, vLong.xyz);
+  float A = dot(ds, ds), b = dot(es, ds) / A, D = b * b - (dot(es, es) - vR * vR) / A;
   if (D <= 0.0) discard;
   float sD = sqrt(D), tin = -b - sD, tout = -b + sD;
-  // ...and inside the planet as it was. A piece is what is in both, so its one
-  // side is the planet's surface and the rest is torn rock.
-  vec3  o0 = vP0 + turnBack(vQ, transpose(uViewRot) * e) / Rb;
-  vec3  d0 = turnBack(vQ, transpose(uViewRot) * d);
-  float pb = dot(o0, d0), pD = pb * pb - dot(o0, o0) + 1.0;
+  // A piece of an unbroken planet is cut by the planet's surface. One that has
+  // come loose is no longer.
+  vec3  o0 = vP0 + turnBack(vQ, back * es) / Rb;
+  vec3  d0 = turnBack(vQ, back * ds);
+  float sky = 1.0 + smoothstep(0.10, 0.45, vBroken) * 1.4 * uSpacing / Rb;
+  float pb = dot(o0, d0) / A, pD = pb * pb - (dot(o0, o0) - sky * sky) / A;
   if (pD <= 0.0) discard;
   float sP = sqrt(pD), pin = (-pb - sP) * Rb, pout = (-pb + sP) * Rb;
-  bool  skin = pin > tin;
   float t = max(tin, pin);
   if (t > min(tout, pout)) discard;
 
   vec3 hit = vC + e + d * t;
-  float z = hit.z * uUnit;
+  vec3 at  = o0 + d0 * (t / Rb);                       // the same point in the planet as it was
+  float px = uPix * -hit.z;                            // a pixel here, in planet radii
+
+  // Its weight falls to nothing at its rim, so its outline is never seen where
+  // it has neighbours; where it has none, the edge is torn and not round.
+  float rho2 = 1.0 - D * A / (vR * vR);
+  // Torn at every size at once, whatever size the pieces are; and as the matter
+  // thins out it goes to flakes and threads along the same tears.
+  float edge = 1.0;
+  if (loose > 0.0 && vR > 2.0 * px) {
+    bool  bit = vR < 0.5 * uSpacing;
+    float f0 = bit ? Rb / vR * 1.7 : 4.0;
+    float rag = noiseD(at * f0 + 7.0).x * (bit ? 1.0 : 0.46);
+    if (!bit) rag += noiseD(at * 10.5 + 17.0).x * 0.31 + noiseD(at * 27.0 + 29.0).x * 0.23;
+    rag = clamp((rag - 0.5) * (bit ? 1.0 : 1.9) + 0.5, 0.0, 1.0);
+    edge = bit ? mix(1.0, 0.30 + 1.15 * rag, loose) : mix(1.0, 0.45 + 1.0 * rag, loose) * (1.0 - vSparse * clamp(1.95 - 1.75 * rag, 0.0, 1.0));
+  }
+  if (edge < 0.05) discard;
+  float w = 1.0 - rho2 / (edge * edge);
+  if (vR < 1.2 * px) w = 1.0 - 0.5 * rho2;             // a speck
+  if (w < (uMode == 0 ? 0.16 : 0.004)) discard;
+  w *= w;
+
+  float z = (hit.z - (uMode == 0 ? mix(1.2, 1.9, loose * (1.0 - vSparse)) * vR : 0.0)) * uUnit;
   gl_FragDepth = clamp((uProj[2][2] * z + uProj[3][2]) / -z, 0.0, 1.0);
+  if (uMode == 0) { outAlbedo = outNormal = vec4(0.0); return; }
 
-  vec3 at = o0 + d0 * (t / Rb);                    // the same point in the planet as it was
-  float loose = smoothstep(0.12, 0.7, vBroken);
-  float px = uPix * -hit.z;                         // a pixel here, in planet radii
-  float fine = 1.0 - smoothstep(0.004, 0.02, px);   // small detail fades out before it is finer than a pixel
-  float n1 = noise(at * 17.0 + vSeed * 3.0), n2 = mix(0.5, noise(at * 61.0), fine);
-  float lump = n1 * 0.6 + n2 * 0.4;
+  vec3  dir  = normalize(at);
+  float deep = (1.0 - length(at)) * Rb / uSpacing;     // under the surface, in particles
+  bool  first = (vBody == 0);
 
-  vec3 N, albedo;
-  float T;
-  vec3 dir = normalize(at);
+  // Rock: lumps in lumps, each size dropped before it is finer than a pixel.
+  float f1 = 3.0 * Rb / uSpacing * 0.35, f2 = f1 * 3.3, f3 = f2 * 3.1;
+  float k2 = 1.0 - smoothstep(0.15, 0.5, px / Rb * f2), k3 = 1.0 - smoothstep(0.15, 0.5, px / Rb * f3);
+  vec4 n1 = vec4(0.5, 0.0, 0.0, 0.0), n2 = n1, n3 = n1;
+  if (vBroken > 0.04) {
+    n1 = noiseD(at * f1);
+    if (k2 > 0.0) n2 = mix(n2, noiseD(at * f2 + 3.0), k2);
+    if (k3 > 0.0 && vSparse > 0.0) n3 = mix(n3, noiseD(at * f3 + 5.0), k3);
+  }
+  float lump = n1.x * 0.45 + n2.x * 0.33 + n3.x * 0.22;
+  vec3  bump = n1.yzw * 0.45 + n2.yzw * 0.40 + n3.yzw * 0.32;
+
   vec2 uv = vec2(atan(dir.z, dir.x) / 6.2831853, acos(clamp(dir.y, -1.0, 1.0)) / 3.14159265);
   if (uv.x < 0.0) uv.x += 1.0;
-  bool first = (vBody == 0);
-  bool pic = (first ? uHas.x : uHas.y) > 0.0;
-  vec2 size = vec2(first ? textureSize(uTex0, 0) : textureSize(uTex1, 0));
-  float lod = log2(max(size.y * px / (Rb * 3.14159265), 1e-4));
   vec3 crust = uColor[vBody];
-  if (pic) crust = first ? textureLod(uTex0, uv, max(lod, 0.0)).rgb : textureLod(uTex1, uv, max(lod, 0.0)).rgb;
-  if (skin) {
-    N = dir;
-    float relief = first ? uHas.z : uHas.w;
-    if (relief > 0.0) {
-      float nl = max(log2(max(float(first ? textureSize(uNorm0, 0).y : textureSize(uNorm1, 0).y) * px / (Rb * 3.14159265), 1e-4)), 0.0);
-      vec3 m = (first ? textureLod(uNorm0, uv, nl).xyz : textureLod(uNorm1, uv, nl).xyz) * 2.0 - 1.0;
-      m = normalize(vec3(m.xy * relief * 4.0, max(m.z, 1e-4)));
-      vec3 east = normalize(vec3(-dir.z, 0.0, dir.x) + 1e-6);
-      vec3 down = cross(dir, east);
-      if (down.y > 0.0) down = -down;
-      N = normalize(east * m.x + down * m.y + dir * m.z);
-    }
-    N = uViewRot * turn(vQ, N);
-    albedo = crust;
-    float lum = dot(crust, vec3(0.299, 0.587, 0.114));
-    float sea = smoothstep(0.02, 0.14, crust.b - max(crust.r, crust.g)) * (1.0 - smoothstep(0.32, 0.60, lum));
-    albedo *= mix(1.0, 0.32, sea);
-    // Scorched as the rock under it heats up.
-    float burnt = smoothstep(1500.0, 4500.0, vT) * mix(0.35, 1.0, loose);
-    albedo = mix(albedo, vec3(0.16, 0.09, 0.055) * (0.6 + 0.8 * lump), burnt * 0.9);
-    T = 300.0 + max(vT - 1800.0, 0.0) * mix(0.15, 0.75, loose) * smoothstep(0.25, 0.75, lump);
-  } else {
-    vec3 ball = normalize(e + d * t);
-    N = normalize(mix(ball, vOut, 0.40));
-    if (dot(N, -d) < 0.0) N = ball;
-    float deep = 1.0 - length(at);
-    vec3 rock = mix(vec3(0.34, 0.20, 0.12), crust, 0.35 * exp(-deep * 30.0));
-    rock = mix(rock, vec3(0.30, 0.28, 0.27), smoothstep(0.46, 0.52, deep));    // the iron
-    albedo = rock * (0.45 + 1.0 * lump);
-    T = vT * (0.62 + 0.62 * lump);
-    // The crust has a thickness: just under the surface it is still itself.
-    float top = 1.0 - smoothstep(0.25, 0.60, deep * Rb / uSpacing + 0.25 * (lump - 0.5));
-    albedo = mix(albedo, crust * (0.75 + 0.5 * lump), top);
-    T = mix(T, 300.0 + max(T - 1800.0, 0.0) * 0.6, top);
-    // Not torn yet: a gap between two pieces is still the planet's surface.
-    float whole = 1.0 - smoothstep(0.04, 0.30, vBroken);
-    N = normalize(mix(N, uViewRot * turn(vQ, dir), whole));
-    albedo = mix(albedo, crust, whole);
-    T = mix(T, 300.0, whole);
+  if ((first ? uHas.x : uHas.y) > 0.0) {
+    float lod = max(log2(max(float(first ? textureSize(uTex0, 0).y : textureSize(uTex1, 0).y) * px / (Rb * 3.14159265), 1e-4)), 0.0);
+    crust = first ? textureLod(uTex0, uv, lod).rgb : textureLod(uTex1, uv, lod).rgb;
+  }
+  float lum = dot(crust, vec3(0.299, 0.587, 0.114));
+  float sea = smoothstep(0.02, 0.14, crust.b - max(crust.r, crust.g)) * (1.0 - smoothstep(0.32, 0.60, lum));
+  crust *= mix(1.0, 0.32, sea);
+  vec3 skinN = dir;
+  float relief = first ? uHas.z : uHas.w;
+  if (relief > 0.0 && loose < 1.0) {
+    float nl = max(log2(max(float(first ? textureSize(uNorm0, 0).y : textureSize(uNorm1, 0).y) * px / (Rb * 3.14159265), 1e-4)), 0.0);
+    vec3 m = (first ? textureLod(uNorm0, uv, nl).xyz : textureLod(uNorm1, uv, nl).xyz) * 2.0 - 1.0;
+    m = normalize(vec3(m.xy * relief * 4.0, max(m.z, 1e-4)));
+    vec3 east = normalize(vec3(-dir.z, 0.0, dir.x) + 1e-6), down = cross(dir, east);
+    if (down.y > 0.0) down = -down;
+    skinN = normalize(east * m.x + down * m.y + dir * m.z);
   }
 
-  vec3  V = -d;
-  float NdV = max(dot(N, V), 0.0), day = -1.0, level = 0.0;
-  vec3  Lo = vec3(0.0);
-  if (uLightCount == 0) {
-    vec3 L = normalize(uViewRot * vec3(0.0, 1.0, 1.0));
-    day = dot(N, L); level = 1.0;
-    Lo = albedo * max(day, 0.0);
+  // Seas and forests are a film: what has been torn up is rock and dust.
+  float whole = 1.0 - smoothstep(0.04, 0.45, vBroken + 0.5 * (lump - 0.5) * loose);
+  vec3 dust = mix(vec3(0.27, 0.165, 0.105), vec3(0.19, 0.16, 0.145), n1.x);
+  dust = mix(dust, uColor[vBody] * 0.0 + crust, 0.22);
+  dust = mix(dust, vec3(0.25, 0.235, 0.23), smoothstep(0.46, 0.52, 1.0 - length(at)) * 0.7);      // the iron
+  dust *= 0.72 + 0.56 * lump;
+  float top = 1.0 - smoothstep(0.25, 0.60, deep + 0.35 * (lump - 0.5));
+  vec3 torn = mix(dust, crust * (0.8 + 0.4 * lump), top * (1.0 - smoothstep(0.15, 0.75, vBroken)));
+  vec3 albedo = mix(torn, crust, whole);
+  float burnt = smoothstep(1500.0, 4500.0, vT);
+  albedo = mix(albedo, dust * vec3(0.75, 0.55, 0.45), burnt * (1.0 - whole) * 0.6);
+
+  // Solid matter faces out of itself, not out of each particle.
+  vec3 ball = es + ds * t;
+  ball = normalize(ball - un * dot(ball, vLong.xyz));
+  vec3 N = normalize(mix(vOut, ball, mix(0.10, 0.75, vSparse)) + 1e-5);
+  if (dot(N, -d) < -0.2) N = ball;
+  vec3 g = uViewRot * turn(vQ, bump);
+  g -= N * dot(g, N);
+  N = normalize(N - g * 0.22 * loose);
+  N = normalize(mix(N, uViewRot * turn(vQ, skinN), whole));
+
+  // Cracks: the lines where a smooth field passes its middle, as wide as the
+  // shock was strong there, branching finer where it was strongest.
+  float vein = 0.0;
+  if (vCrack > 0.02) {
+    vec4 l1 = noiseD(at * 5.0 + 11.0), l2 = noiseD(at * 13.0 + 23.0);
+    float d1 = abs(l1.x - 0.5) / max(length(l1.yzw) * 5.0, 0.4), d2 = abs(l2.x - 0.5) / max(length(l2.yzw) * 13.0, 1.0);
+    float pr = px / Rb * 0.7, reach = vCrack + 0.5 * (n1.x - 0.5);
+    float w1 = 0.012 * smoothstep(0.12, 0.9, reach), w2 = 0.006 * smoothstep(0.45, 1.0, reach);
+    vein = max(w1 / (w1 + pr) * exp(-d1 / max(w1 + pr, 1e-5)), w2 / (w2 + pr) * exp(-d2 / max(w2 + pr, 1e-5)));
+    vein *= smoothstep(0.02, 0.20, vCrack);
   }
-  for (int i = 0; i < min(uLightCount, 8); ++i) {
-    float nl = dot(N, uViewRot * uLightDir[i]);
-    day = max(day, nl);
-    level += max(uLightCol[i].r, max(uLightCol[i].g, uLightCol[i].b));
-    Lo += albedo * uLightCol[i] * (max(nl, 0.0) * 0.97);
-  }
-  vec3 c = (Lo + albedo * 0.015 * smoothstep(-0.10, 0.12, day) * level) * mix(0.5, 1.0, smoothstep(0.0, 0.35, NdV));
-  c += glow(T);
-  FragColor = vec4(uRealistic != 0 ? c : min(c, vec3(1.0)), 1.0);
+  float T = vT * (0.86 + 0.28 * lump);
+  // Solid ground glows only with what it has been heated by, and through its cracks.
+  float ground = 300.0 + max(vT - 1250.0, 0.0) * (0.95 + 0.5 * (lump - 0.5));
+  T = mix(T, ground, max(top, whole));
+  T = max(T * mix(1.0, 0.82 + 0.5 * vein, loose), mix(300.0, 2600.0 + 3600.0 * vCrack, sqrt(vein)) * (1.0 - 0.7 * loose));
+  albedo *= 1.0 - 0.75 * vein;
+  outAlbedo = vec4(albedo, 1.0) * w;
+  outNormal = vec4(N, T * 0.001) * w;
 }
