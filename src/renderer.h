@@ -2277,25 +2277,35 @@ public:
   // renders more than it shows. 0 = always the window's own size. Creative
   // ignores it: Rendering -> Raster Resolution does exactly what it is told.
   int  exploreResolutionH = 720;
-  // The editor's floating panels (LayoutFloatingPanels). moved / w / h: what
-  // was set by hand, the place as gaps from the nearest corner, 0 = automatic.
-  enum PanelId { kPanControls, kPanScene, kPanCinematic, kPanRight, kPanBottom, kPanViewport, kPanCount };
+  // The editor's floating panels (LayoutFloatingPanels). The first ones have a
+  // place of their own; past kPanCount are those made by pulling a tab out.
+  enum PanelId { kPanControls, kPanScene, kPanCinematic, kPanRight, kPanBottom, kPanViewport, kPanCount, kPanMax = kPanCount + 9 };
   struct FloatPanel {
-    bool  moved = false, right = false, bottom = false;
-    float gapX = 0.0f, gapY = 0.0f, w = 0.0f, h = 0.0f;
-    float wantW = 0.0f, wantH = 0.0f;                  // what its content needs, 0 = all the room there is
+    bool  cx = false, cy = false;                      // placed by hand along x / y: u then holds its edges, as shares of the window
+    float u[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    float wantW = 0.0f, wantH = 0.0f;                  // what its content needs, 0 = not known yet
     float x = 0.0f, y = 0.0f, sw = 0.0f, sh = 0.0f;    // where it is
+    unsigned int node = 0;                             // its dock node
+    const char*  tab = nullptr;                        // the open tab
+    bool  live = false, drag = false;                  // on screen; in the mouse's hand
     bool  min = false;                                 // minimised: a name tag at a border, kept as gaps from a corner
     float fold = 0.0f;                                 // 0 open .. 1 a tag; the panel itself shows only at 0
     int   foldHold = 0;
     bool  tagRight = false, tagBottom = false, tagDrag = false;
     float tagX = 0.0f, tagY = 0.0f, tagDX = 0.0f, tagDY = 0.0f;
   };
-  FloatPanel  floatPanels[kPanCount];
+  FloatPanel  floatPanels[kPanMax];
+  int         tabPanel[9] = { 1, 2, 3, 3, 3, 3, 4, 4, 4 };   // the panel each of kTabs is in
   bool        panelsDirty = false, panelTabsRestore = false;
-  int         floatFrame = -2;
-  float       floatFade = 1.0f;
-  const char* panelTab[2] = { "Inspector", "Timeline" };   // the open tab: right, bottom
+  int         floatFrame = -2, panelSettle = 0;
+  float       floatFade = 1.0f, panelsOut = 0.0f;            // coming in 0 .. 1; going out 1 .. 0
+  void   PanelTabClass() const;
+  bool   PanelOfTabFolded(const char* tab) const;
+  ImVec2 SlideOffset(const FloatPanel& f) const;
+  void   KeepPanelShares(FloatPanel& f, int axis);
+  ImVec2 SnapPanel(int i) const;
+  void   MovePanelLine(int i, int axis, bool startEdge, float from, float by);
+  void   DrawPanelsLeaving();
   bool PanelsFloat() const;
   void LayoutFloatingPanels(unsigned int oldDockspace);
   void RestorePanelTabs();

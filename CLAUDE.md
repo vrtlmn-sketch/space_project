@@ -4939,23 +4939,28 @@ Its ruler is its own (`span`, doubling) and leaves the editor's zoom alone.
 `explorePanelTop` is for text that must stay above it. Ctrl flies 6 times as fast
 in space too (`kFlyBoost`, shared with the ground view's flying).
 
-## The editor's panels float over the scene (2026-12-20)
+## The editor's panels float over the scene, on an invisible grid (2026-12-20)
 
-`LayoutFloatingPanels` (renderer.cpp) places every panel every frame: as tall as
-its content, never taller than the place the old docked layout gave it.
+`LayoutFloatingPanels` (renderer.cpp) places every panel every frame.
 
-- Scene, Controls, Cinematic View and Viewport are plain windows (`BeginPanel`);
-  Inspector and Timeline are floating dock nodes, so their tabs stay tabs.
-- **A panel says what height it needs** (`EndPanel`, `NotePanelHeight`, or
-  `floatPanels[id].wantH`; 0 = all the room there is). A panel whose child takes
-  the rest of it must say so itself, or it never shrinks.
-- Moved or sized by hand it keeps that, as gaps from the nearest corner, in
-  settings.json (`panels`). Reset Layout forgets it.
+- **A place is a share of the window** (`FloatPanel::u`, `KeepPanelShares`), so it
+  scales with the window, and two panels side by side share one number with the gap
+  kept between them. A dragged panel snaps to borders and to the others
+  (`SnapPanel`); resizing one takes along whatever ends on the same line
+  (`MovePanelLine`).
+- **Every tab can be pulled out and dropped into any panel** (`kTabs`, `tabPanel`).
+  Pulled out, it is a new panel (ids past `kPanCount`). Controls and Viewport are
+  plain windows and take no tabs. A new tab needs a row in `kTabs`, a slot in
+  `tabPanel`, and `PanelTabClass()` before its Begin.
+- **A panel is the same size whichever tab is open.** Only its default height asks
+  its home window (`wantH`: Timeline, Scene, Cinematic View); a tab must not set it.
+- Saved in settings.json (`layout`). Reset Layout forgets it.
+- **Coming in**, the panels are laid out for 5 frames out of sight (`panelSettle`),
+  until each knows its height, then slide in. Leaving, plain boxes slide out
+  (`DrawPanelsLeaving`).
 - **Minimised** (`MinimisePanel`, `DrawFoldedPanels`), a panel is a name tag at the
   nearest border. The panel itself is still drawn, far off screen, because the
   timeline steps the playhead while it draws; `fold` runs the animation.
-- Docking by hand is switched off on purpose (`ConfigDockingWithShift` is set
-  against the Shift key each frame). Panels move by title or by any tab.
 - A host window is drawn in NewFrame, one frame after a node is placed, so a node
   is never given a place while the mouse holds it.
 - **The harness still has the docked layout** (`PanelsFloat()`, off without an ini

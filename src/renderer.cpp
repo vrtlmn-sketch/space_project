@@ -152,17 +152,19 @@ float Em(float px) { return px * ImGui::GetFontSize() / 14.0f; }
 // App settings (settings.json) + themes
 // ─────────────────────────────────────────────────────────────────────────────
 namespace {
-// The editor's floating panels, by Renderer::PanelId. With a tab: a group of
-// tabs, held by a dock node of its own.
-struct PanelInfo { const char* key; const char* window; const char* node; };
-const PanelInfo kPanelInfo[] = {
-  { "controls",  "Controls",       nullptr },
-  { "scene",     "Scene",          nullptr },
-  { "cinematic", "Cinematic View", nullptr },
-  { "inspector", nullptr,          "##PanelInspector" },
-  { "timeline",  nullptr,          "##PanelTimeline" },
-  { "viewport",  "Viewport",       nullptr },
+// Every window that is a tab of one of the editor's floating panels, and the
+// panel it starts in (Renderer::PanelId).
+struct PanelTab { const char* name; int home; };
+const PanelTab kTabs[] = {
+  { "Scene", Renderer::kPanScene },     { "Cinematic View", Renderer::kPanCinematic },
+  { "Inspector", Renderer::kPanRight }, { "Rendering", Renderer::kPanRight },     { "Camera", Renderer::kPanRight }, { "History", Renderer::kPanRight },
+  { "Timeline", Renderer::kPanBottom }, { "Text Editor", Renderer::kPanBottom },  { "CLI", Renderer::kPanBottom },
 };
+constexpr int kTabCount = (int)(sizeof(kTabs) / sizeof(kTabs[0]));
+const char* TabNamed(const std::string& name) {
+  for (const PanelTab& t : kTabs) if (name == t.name) return t.name;
+  return nullptr;
+}
 }
 
 void Renderer::LoadAppSettings() {
@@ -176,24 +178,25 @@ void Renderer::LoadAppSettings() {
     appTheme[sizeof(appTheme) - 1] = '\0';
     vimMode = root.value("vimMode", false);
     exploreResolutionH = std::max(0, root.value("exploreResolution", 720));
-    if (root.contains("panels") && root["panels"].is_object())
-      for (int i = 0; i < kPanCount; ++i) {
-        const auto it = root["panels"].find(kPanelInfo[i].key);
-        if (it == root["panels"].end() || !it->is_array() || it->size() != 7) continue;
+    for (int t = 0; t < kTabCount; ++t) tabPanel[t] = kTabs[t].home;
+    if (root.contains("layout") && root["layout"].is_object()) {
+      const nlohmann::json& lay = root["layout"];
+      for (int t = 0; t < kTabCount; ++t)
+        if (const int i = lay.at("tabs").value(kTabs[t].name, kTabs[t].home); i >= kPanScene && i < kPanMax && i != kPanViewport) tabPanel[t] = i;
+      for (const nlohmann::json& j : lay.at("panels")) {
+        const int i = j.value("id", -1);
+        if (i < 0 || i >= kPanMax) continue;
         FloatPanel& f = floatPanels[i];
-        f.moved = (*it)[0].get<int>() != 0;  f.right = (*it)[1].get<int>() != 0;  f.bottom = (*it)[2].get<int>() != 0;
-        f.gapX = (*it)[3].get<float>();      f.gapY = (*it)[4].get<float>();
-        f.w = std::max(0.0f, (*it)[5].get<float>());  f.h = std::max(0.0f, (*it)[6].get<float>());
+        f.cx = j.contains("x"); if (f.cx) { f.u[0] = j["x"].at(0).get<float>(); f.u[1] = j["x"].at(1).get<float>(); }
+        f.cy = j.contains("y"); if (f.cy) { f.u[2] = j["y"].at(0).get<float>(); f.u[3] = j["y"].at(1).get<float>(); }
+        f.tab = TabNamed(j.value("open", std::string{}));
+        if (j.contains("tag")) {
+          f.min = true; f.fold = 1.0f;
+          f.tagRight = j["tag"].at(0).get<int>() != 0; f.tagBottom = j["tag"].at(1).get<int>() != 0;
+          f.tagX = j["tag"].at(2).get<float>();        f.tagY = j["tag"].at(3).get<float>();
+        }
       }
-    if (root.contains("minimised") && root["minimised"].is_object())
-      for (int i = 0; i < kPanCount; ++i) {
-        const auto it = root["minimised"].find(kPanelInfo[i].key);
-        if (it == root["minimised"].end() || !it->is_array() || it->size() != 4) continue;
-        FloatPanel& f = floatPanels[i];
-        f.min = true; f.fold = 1.0f;
-        f.tagRight = (*it)[0].get<int>() != 0;  f.tagBottom = (*it)[1].get<int>() != 0;
-        f.tagX = (*it)[2].get<float>();         f.tagY = (*it)[3].get<float>();
-      }
+    }
     recentOpened.clear();
     if (root.contains("recent") && root["recent"].is_object())
       for (auto it = root["recent"].begin(); it != root["recent"].end(); ++it)
@@ -208,11 +211,20 @@ void Renderer::SaveAppSettings() {
   root["theme"]   = std::string(appTheme);
   root["vimMode"] = vimMode;
   root["exploreResolution"] = exploreResolutionH;
-  for (int i = 0; i < kPanCount; ++i) {                 // only those moved or sized by hand
-    const FloatPanel& f = floatPanels[i];
-    if (f.moved || f.w > 0.0f || f.h > 0.0f)
-      root["panels"][kPanelInfo[i].key] = { (int)f.moved, (int)f.right, (int)f.bottom, f.gapX, f.gapY, f.w, f.h };
-    if (f.min) root["minimised"][kPanelInfo[i].key] = { (int)f.tagRight, (int)f.tagBottom, f.tagX, f.tagY };
+  {
+    nlohmann::json tabs = nlohmann::json::object(), list = nlohmann::json::array();
+    for (int t = 0; t < kTabCount; ++t) tabs[kTabs[t].name] = tabPanel[t];
+    for (int i = 0; i < kPanMax; ++i) {
+      const FloatPanel& f = floatPanels[i];
+      if (!f.cx && !f.cy && !f.min && !f.tab) continue;
+      nlohmann::json j = { {"id", i} };
+      if (f.cx)  j["x"] = { f.u[0], f.u[1] };
+      if (f.cy)  j["y"] = { f.u[2], f.u[3] };
+      if (f.tab) j["open"] = f.tab;
+      if (f.min) j["tag"] = { (int)f.tagRight, (int)f.tagBottom, f.tagX, f.tagY };
+      list.push_back(j);
+    }
+    root["layout"] = { {"tabs", tabs}, {"panels", list} };
   }
   {
     nlohmann::json rec = nlohmann::json::object();
@@ -479,8 +491,8 @@ void Renderer::ApplyTheme(const char* name) {
     c[ImGuiCol_FrameBgHovered]       = p.hover;
     c[ImGuiCol_FrameBgActive]        = p.active;
 
-    c[ImGuiCol_TitleBg]              = p.window;
-    c[ImGuiCol_TitleBgActive]        = p.window;
+    c[ImGuiCol_TitleBg]              = p.chrome;
+    c[ImGuiCol_TitleBgActive]        = p.chrome;
     c[ImGuiCol_TitleBgCollapsed]     = tint(p.window, 0.90f);
     c[ImGuiCol_MenuBarBg]            = p.window;
 
@@ -510,12 +522,13 @@ void Renderer::ApplyTheme(const char* name) {
     c[ImGuiCol_ResizeGripActive]     = p.accent;
 
     c[ImGuiCol_InputTextCursor]      = p.text;
-    c[ImGuiCol_Tab]                  = p.chrome;
-    c[ImGuiCol_TabHovered]           = p.hover;
-    c[ImGuiCol_TabSelected]          = p.window;
+    // Tabs are pieces you can take hold of: each its own chip, the open one lit.
+    c[ImGuiCol_Tab]                  = p.child;
+    c[ImGuiCol_TabHovered]           = p.active;
+    c[ImGuiCol_TabSelected]          = p.active;
     c[ImGuiCol_TabSelectedOverline]  = p.accent;
-    c[ImGuiCol_TabDimmed]            = p.chrome;
-    c[ImGuiCol_TabDimmedSelected]    = p.window;
+    c[ImGuiCol_TabDimmed]            = p.child;
+    c[ImGuiCol_TabDimmedSelected]    = p.active;
     c[ImGuiCol_TabDimmedSelectedOverline] = ImVec4(0, 0, 0, 0);
 
     c[ImGuiCol_DockingPreview]       = tint(p.accent, 0.50f);
@@ -5915,7 +5928,7 @@ void Renderer::UpdateSceneScale(std::vector<PhysicsObject>& physicsObjects, std:
 void Renderer::DrawUI(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, const SceneCallbacks& cb) {
   // Exploration has no panels, no dock, no gizmo and no picking — returning
   // here is what makes clicking a planet do nothing: the pick code never runs.
-  if (exploring()) { ImGui::GetStyle().Alpha = 1.0f; DrawExplorationUI(physicsObjects, clouds, cb); return; }
+  if (exploring()) { ImGui::GetStyle().Alpha = 1.0f; DrawPanelsLeaving(); DrawExplorationUI(physicsObjects, clouds, cb); return; }
   // Scene scale (near/far, focusDistance, forward zoom target) was already
   // computed before the objects drew this frame (main loop) — the UI panels
   // below read those members. Not recomputed here: in a universe this scan is
@@ -7218,6 +7231,7 @@ void Renderer::DrawControlsPanel(const SceneCallbacks& /*cb*/) {
   if (ImGui::Button("Reset Layout")) {
     dockLayoutInitialized = false;
     for (FloatPanel& f : floatPanels) f = FloatPanel{};
+    for (int t = 0; t < kTabCount; ++t) tabPanel[t] = kTabs[t].home;
     SaveAppSettings();
   }
   ImGui::SameLine();
@@ -7347,6 +7361,8 @@ void Renderer::DrawSimulationRow(const SceneCallbacks& cb) {
 // A panel that is new to a saved layout would open floating; the first time it
 // appears it joins the Inspector's tab group instead.
 void Renderer::DockBesideInspector() {
+  PanelTabClass();
+  if (PanelsFloat()) return;                                 // LayoutFloatingPanels says where it goes
   ImGuiWindow* insp = ImGui::FindWindowByName("Inspector");
   if (insp && insp->DockId != 0) ImGui::SetNextWindowDockID(insp->DockId, ImGuiCond_FirstUseEver);
 }
@@ -7472,12 +7488,12 @@ void Renderer::DrawTextEditor() {
   textEditorCaptured = false;
 
   ImGui::SetNextWindowSize(ImVec2(Em(700), Em(500)), ImGuiCond_FirstUseEver);
+  PanelTabClass();
   if (!ImGui::Begin("Text Editor", nullptr, ImGuiWindowFlags_NoCollapse)) {
     ImGui::End();
     return;
   }
 
-  floatPanels[kPanBottom].wantH = 0.0f;           // text wants the room
   ImGuiStyle& style = ImGui::GetStyle();
   ImVec2 avail = ImGui::GetContentRegionAvail();
   float lineH  = ImGui::GetTextLineHeight();
@@ -7698,7 +7714,8 @@ void Renderer::DrawTextEditor() {
 // DrawCliPanel — command line placeholder (docked next to the timeline)
 // ─────────────────────────────────────────────────────────────────────────────
 void Renderer::DrawCliPanel() {
-  if (ImGui::Begin("CLI", nullptr, ImGuiWindowFlags_NoCollapse)) floatPanels[kPanBottom].wantH = 0.0f;
+  PanelTabClass();
+  ImGui::Begin("CLI", nullptr, ImGuiWindowFlags_NoCollapse);
 
   // Scrollback log
   float inputRowH = ImGui::GetFrameHeightWithSpacing();
@@ -8809,6 +8826,7 @@ void Renderer::DrawExplorePlayPanel(const std::vector<PhysicsObject>& physicsObj
 void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds,
                             const SceneCallbacks& cb) {
   ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+  PanelTabClass();
   const bool shown = ImGui::Begin("Timeline", nullptr, flags);
 
 
@@ -9481,16 +9499,48 @@ bool Renderer::PanelsFloat() const { return ImGui::GetIO().IniFilename != nullpt
 
 bool Renderer::BeginPanel(int id, const char* name, int flags) {
   if (PanelsFloat()) {
-    const FloatPanel& f = floatPanels[id];
-    const ImGuiWindow* w = ImGui::FindWindowByName(name);
-    if (f.fold > 0.0f) ImGui::SetNextWindowPos(kOffScreen);
-    else if (!w || std::fabs(w->Pos.x - f.x) > 0.5f || std::fabs(w->Pos.y - f.y) > 0.5f) ImGui::SetNextWindowPos(ImVec2(f.x, f.y));
-    if (!w || std::fabs(w->SizeFull.x - f.sw) > 0.5f || std::fabs(w->SizeFull.y - f.sh) > 0.5f) ImGui::SetNextWindowSize(ImVec2(f.sw, f.sh));
-    flags |= ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings;
+    if (id != kPanControls && id != kPanViewport) PanelTabClass();
+    else {
+      const FloatPanel& f = floatPanels[id];
+      const ImVec2 o = SlideOffset(f);
+      const ImGuiWindow* w = ImGui::FindWindowByName(name);
+      if (!w || std::fabs(w->Pos.x - f.x - o.x) > 0.5f || std::fabs(w->Pos.y - f.y - o.y) > 0.5f) ImGui::SetNextWindowPos(ImVec2(f.x + o.x, f.y + o.y));
+      if (!w || std::fabs(w->SizeFull.x - f.sw) > 0.5f || std::fabs(w->SizeFull.y - f.sh) > 0.5f) ImGui::SetNextWindowSize(ImVec2(f.sw, f.sh));
+      flags |= ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings;
+    }
   }
   const bool shown = ImGui::Begin(name, nullptr, flags);
-  if (PanelsFloat() && id != kPanControls && id != kPanViewport) MinimiseButton(id);
   return shown;
+}
+
+// Before the Begin of a window that is a tab: it always has a tab, alone in its
+// panel too, so it can be pulled out of any panel and dropped into any other.
+// Nothing else (a pop-up) can be dropped among them.
+void Renderer::PanelTabClass() const {
+  if (!PanelsFloat()) return;
+  ImGuiWindowClass c;
+  c.ClassId = 0x5ACE;
+  c.DockingAlwaysTabBar = true;
+  c.DockingAllowUnclassed = false;
+  ImGui::SetNextWindowClass(&c);
+}
+
+bool Renderer::PanelOfTabFolded(const char* tab) const {
+  if (!PanelsFloat()) return false;
+  for (int t = 0; t < kTabCount; ++t) if (!std::strcmp(kTabs[t].name, tab)) return floatPanels[tabPanel[t]].fold > 0.0f;
+  return false;
+}
+
+// Coming in and going out, a panel slides over the border it is nearest to.
+ImVec2 Renderer::SlideOffset(const FloatPanel& f) const {
+  const float k = 1.0f - floatFade, a = k * k * Em(46.0f);
+  if (a <= 0.0f) return ImVec2(0.0f, 0.0f);
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  const float l = f.x - vp->WorkPos.x, t = f.y - vp->WorkPos.y, r = vp->WorkSize.x - l - f.sw, b = vp->WorkSize.y - t - f.sh;
+  const float m = std::min(std::min(l, r), std::min(t, b)) + 1.0f;
+  // At two borders, the one along its long side.
+  if (f.sw >= f.sh ? (t <= m || b <= m) : !(l <= m || r <= m)) return ImVec2(0.0f, std::floor(t <= b ? -a : a));
+  return ImVec2(std::floor(l <= r ? -a : a), 0.0f);
 }
 
 // A minus in a little circle, at the right end of the current window's title.
@@ -9519,7 +9569,7 @@ void Renderer::MinimisePanel(int id) {
   const ImVec2 size = FoldTagSize(id);
   SnapTag(f, f.x - vp->WorkPos.x, f.y - vp->WorkPos.y, f.sw, f.sh, size.x, size.y);
   f.min = true;
-  if (kPanelInfo[id].node) ImGui::DockBuilderSetNodePos(ImHashStr(kPanelInfo[id].node), kOffScreen);
+  ImGui::DockBuilderSetNodePos(f.node, kOffScreen);
   SaveAppSettings();
 }
 
@@ -9540,7 +9590,7 @@ void Renderer::SnapTag(FloatPanel& f, float x, float y, float w, float h, float 
 }
 
 const char* Renderer::PanelTitle(int id) const {
-  return kPanelInfo[id].window ? kPanelInfo[id].window : panelTab[id == kPanRight ? 0 : 1];
+  return floatPanels[id].tab ? floatPanels[id].tab : "";
 }
 
 ImVec2 Renderer::FoldTagSize(int id) const {
@@ -9554,10 +9604,11 @@ void Renderer::DrawFoldedPanels() {
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const ImGuiStyle& st = ImGui::GetStyle();
   const float dt = std::min(ImGui::GetIO().DeltaTime, 0.05f);
-  ImRect taken[kPanCount];
+  ImRect taken[kPanMax];
   int    nTaken = 0;
-  for (int i = 0; i < kPanCount; ++i) {
+  for (int i = 0; i < kPanMax; ++i) {
     FloatPanel& f = floatPanels[i];
+    if (!f.live) continue;
     f.fold = std::clamp(f.fold + (f.min ? dt : -dt) / 0.17f, 0.0f, 1.0f);
     if (f.fold > 0.0f) f.foldHold = 3;                       // the panel takes a frame or two to be back under it
     else if (f.foldHold-- <= 0) { f.foldHold = 0; continue; }
@@ -9626,130 +9677,251 @@ void Renderer::NotePanelHeight(int id, ImGuiWindow* parent) {
 
 void Renderer::EndPanel(int id) { NotePanelHeight(id, nullptr); ImGui::End(); }
 
+// The grid. Places are kept as shares of the window, counted so that two panels
+// side by side share ONE number whatever the window's size, with the gap between
+// them: left = gap + u0 * (D - gap), right = u1 * (D - gap).
+void Renderer::KeepPanelShares(FloatPanel& f, int axis) {
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  const float gap = Em(8.0f);
+  const float W = std::max((axis ? vp->WorkSize.y : vp->WorkSize.x) - gap, 1.0f);
+  const float n = axis ? f.sh : f.sw;
+  const float a = std::clamp(axis ? f.y - vp->WorkPos.y : f.x - vp->WorkPos.x, 0.0f, std::max(W + gap - n, 0.0f));
+  f.u[axis * 2] = (a - gap) / W;
+  f.u[axis * 2 + 1] = (a + n) / W;
+  (axis ? f.cy : f.cx) = true;
+}
+
+// How far panel i is from lining up with a border or another panel, per axis;
+// 0 when nothing is near.
+ImVec2 Renderer::SnapPanel(int i) const {
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  const FloatPanel& f = floatPanels[i];
+  const float gap = Em(8.0f), reach = Em(14.0f);
+  float best[2] = { reach, reach }, d[2] = { 0.0f, 0.0f };
+  auto offer = [&](int axis, float from, float to) {
+    const float v = to - from;
+    if (std::fabs(v) < best[axis]) { best[axis] = std::fabs(v); d[axis] = v; }
+  };
+  const float x0 = f.x, x1 = f.x + f.sw, y0 = f.y, y1 = f.y + f.sh;
+  offer(0, x0, vp->WorkPos.x + gap);  offer(0, x1, vp->WorkPos.x + vp->WorkSize.x - gap);
+  offer(0, (x0 + x1) * 0.5f, vp->WorkPos.x + vp->WorkSize.x * 0.5f);
+  offer(1, y0, vp->WorkPos.y + gap);  offer(1, y1, vp->WorkPos.y + vp->WorkSize.y - gap);
+  for (int j = 0; j < kPanMax; ++j) {
+    const FloatPanel& o = floatPanels[j];
+    if (j == i || !o.live || o.fold > 0.0f) continue;
+    const float a0 = o.x, a1 = o.x + o.sw, b0 = o.y, b1 = o.y + o.sh;
+    offer(0, x0, a0); offer(0, x1, a1); offer(0, x0, a1 + gap); offer(0, x1, a0 - gap);
+    offer(1, y0, b0); offer(1, y1, b1); offer(1, y0, b1 + gap); offer(1, y1, b0 - gap);
+  }
+  return ImVec2(d[0], d[1]);
+}
+
+// A grid line moved by resizing panel i: what else ends or begins on it goes along.
+void Renderer::MovePanelLine(int i, int axis, bool startEdge, float from, float by) {
+  const float gap = Em(8.0f), tol = 2.5f, least = Em(90.0f);
+  for (int j = 0; j < kPanMax; ++j) {
+    FloatPanel& o = floatPanels[j];
+    if (j == i || j == kPanControls || j == kPanViewport || !o.live || o.fold > 0.0f) continue;
+    float& a = axis ? o.y : o.x;
+    float& n = axis ? o.sh : o.sw;
+    const bool start = std::fabs(a - (startEdge ? from : from + gap)) < tol;
+    const bool end   = std::fabs(a + n - (startEdge ? from - gap : from)) < tol;
+    if (start == end || n + (start ? -by : by) < least) continue;
+    if (start) { a += by; n -= by; } else n += by;
+    KeepPanelShares(o, axis);
+  }
+}
+
 void Renderer::LayoutFloatingPanels(unsigned int oldDockspace) {
   ImGuiContext& g = *ImGui::GetCurrentContext();
   ImGuiIO& io = ImGui::GetIO();
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const ImVec2 O = vp->WorkPos, D = vp->WorkSize;
+  const float gap = Em(8.0f);
 
-  // Panels move by their title, and nothing docks into anything.
   io.ConfigWindowsMoveFromTitleBarOnly = true;
-  io.ConfigDockingWithShift = !io.KeyShift;
-  if (g.MovingWindow) g.MouseStationaryTimer = std::min(g.MouseStationaryTimer, 0.5f);   // or it advises holding Shift to dock
+  io.ConfigDockingNoSplit = true;                            // dropped on a panel, a tab joins it; it never splits it
 
-  // Coming into the editor, the panels fade in over the view.
+  // Coming into the editor, the panels are laid out for a few frames out of
+  // sight, until each knows the height it needs, and then slide in.
   const int frame = ImGui::GetFrameCount();
-  if (frame != floatFrame + 1) { floatFade = 0.0f; panelTabsRestore = true; }
-  floatFrame = frame;
-  floatFade = std::min(1.0f, floatFade + std::min(io.DeltaTime, 0.05f) / 0.18f);
-  ImGui::GetStyle().Alpha = 0.1f + 0.9f * floatFade * (2.0f - floatFade);
-
-  ImGuiID node[kPanCount] = {};
-  for (int i = 0; i < kPanCount; ++i) if (kPanelInfo[i].node) node[i] = ImHashStr(kPanelInfo[i].node);
-
   const bool build = !dockLayoutInitialized;
+  if (frame != floatFrame + 1) { floatFade = 0.0f; panelSettle = 5; panelTabsRestore = true; }
+  else if (build) panelSettle = 5;
+  floatFrame = frame;
+  const bool settling = panelSettle > 0;
+  if (settling) { --panelSettle; if (build) floatFade = 0.0f; }
+  else floatFade = std::min(1.0f, floatFade + std::min(io.DeltaTime, 0.034f) / 0.24f);
+  ImGui::GetStyle().Alpha = settling ? 0.004f : std::max(0.004f, floatFade * (2.0f - floatFade));
+  panelsOut = 1.0f;
+
   if (build) {
     dockLayoutInitialized = true;
     panelTabsRestore = true;
-    panelTab[0] = "Inspector";
-    panelTab[1] = "Timeline";
     ImGui::DockBuilderRemoveNode(oldDockspace);              // what a saved layout may still hold
-    for (int i = 0; i < kPanCount; ++i) {
-      if (!node[i]) { ImGui::DockBuilderDockWindow(kPanelInfo[i].window, 0); continue; }
-      ImGui::DockBuilderAddNode(node[i], ImGuiDockNodeFlags_None);
+    ImGui::DockBuilderDockWindow("Controls", 0);
+    ImGui::DockBuilderDockWindow("Viewport", 0);
+    for (int i = 0; i < kPanMax; ++i) {
+      char id[24]; std::snprintf(id, sizeof(id), "##Panel%d", i);
+      floatPanels[i].node = ImHashStr(id);
+      if (i == kPanControls || i == kPanViewport) continue;
+      ImGui::DockBuilderRemoveNode(floatPanels[i].node);
+      if (std::find(std::begin(tabPanel), std::end(tabPanel), i) != std::end(tabPanel)) ImGui::DockBuilderAddNode(floatPanels[i].node, ImGuiDockNodeFlags_None);
     }
-    for (const char* n : {"Inspector", "Rendering", "Camera", "History"}) ImGui::DockBuilderDockWindow(n, node[kPanRight]);
-    for (const char* n : {"Timeline", "Text Editor", "CLI"})              ImGui::DockBuilderDockWindow(n, node[kPanBottom]);
+    for (int t = 0; t < kTabCount; ++t) ImGui::DockBuilderDockWindow(kTabs[t].name, floatPanels[tabPanel[t]].node);
   }
 
-  // Which tab is open in each group, to open it again after exploration.
-  if (!panelTabsRestore) {
-    for (const char* n : {"Inspector", "Rendering", "Camera", "History"})
-      if (const ImGuiWindow* w = ImGui::FindWindowByName(n); w && w->WasActive && w->DockIsActive && w->DockTabIsVisible) panelTab[0] = n;
-    for (const char* n : {"Timeline", "Text Editor", "CLI"})
-      if (const ImGuiWindow* w = ImGui::FindWindowByName(n); w && w->WasActive && w->DockIsActive && w->DockTabIsVisible) panelTab[1] = n;
+  // Which tab is in which panel now. A tab pulled out has a node of its own,
+  // which is a new panel.
+  bool hasTab[kPanMax] = {};
+  for (FloatPanel& f : floatPanels) f.live = false;
+  floatPanels[kPanControls].live = true;
+  floatPanels[kPanViewport].live = editorViewport;
+  for (int t = 0; t < kTabCount; ++t) {
+    const ImGuiWindow* w = ImGui::FindWindowByName(kTabs[t].name);
+    if (!build && w && w->DockId) {
+      int at = -1, spare = -1;
+      for (int i = 0; i < kPanMax; ++i) {
+        if (i == kPanControls || i == kPanViewport) continue;
+        if (floatPanels[i].node == w->DockId) { at = i; break; }
+        if (i >= kPanCount && spare < 0 && !hasTab[i] && std::find(std::begin(tabPanel), std::end(tabPanel), i) == std::end(tabPanel)) spare = i;
+      }
+      if (at < 0 && spare >= 0 && w->DockNode) {
+        at = spare;
+        FloatPanel& f = floatPanels[at];
+        f = FloatPanel{};
+        f.node = w->DockId;
+        f.x = w->DockNode->Pos.x;  f.y = w->DockNode->Pos.y;
+        f.sw = w->DockNode->Size.x; f.sh = w->DockNode->Size.y;
+        KeepPanelShares(f, 0); KeepPanelShares(f, 1);
+        f.drag = ImGui::IsMouseDown(0);
+      }
+      if (at >= 0 && at != tabPanel[t]) { tabPanel[t] = at; panelsDirty = true; }
+    }
+    FloatPanel& f = floatPanels[tabPanel[t]];
+    hasTab[tabPanel[t]] = true;
+    if (settling ? std::strcmp(kTabs[t].name, "History") != 0 : (w && w->WasActive)) f.live = true;
+    if (!f.tab) f.tab = kTabs[t].name;
+    if (!panelTabsRestore && !settling && floatFade > 0.5f && w && w->WasActive && w->DockIsActive && w->DockTabIsVisible && f.tab != kTabs[t].name) {
+      f.tab = kTabs[t].name;
+      panelsDirty = true;
+    }
   }
+  for (int i = kPanScene; i < kPanMax; ++i)                  // all its tabs went elsewhere
+    if (!hasTab[i] && i != kPanViewport) {
+      const FloatPanel was = floatPanels[i];
+      floatPanels[i] = FloatPanel{};
+      floatPanels[i].wantH = was.wantH; floatPanels[i].node = i < kPanCount ? was.node : 0;
+    }
 
   // What the mouse did to each since the last frame.
-  bool held[kPanCount] = {};
-  for (int i = 0; i < kPanCount; ++i) {
+  bool held[kPanMax] = {};
+  for (int i = 0; i < kPanMax; ++i) {
     FloatPanel& f = floatPanels[i];
-    ImGuiDockNode* n = node[i] ? ImGui::DockBuilderGetNode(node[i]) : nullptr;
-    if (n) n->SetLocalFlags(n->LocalFlags | ImGuiDockNodeFlags_NoUndocking | ImGuiDockNodeFlags_NoWindowMenuButton | ImGuiDockNodeFlags_NoCloseButton);
-    ImGuiWindow* w = node[i] ? (n ? n->HostWindow : nullptr) : ImGui::FindWindowByName(kPanelInfo[i].window);
-    if (!w || !w->WasActive || f.sw <= 0.0f || build || f.fold > 0.0f) continue;
-    // A tab dragged takes its whole group along.
-    if (n && !g.MovingWindow && g.ActiveId && ImGui::IsMouseDragging(0))
-      for (ImGuiWindow* t : n->Windows)
-        if (t->TabId == g.ActiveId) { ImGui::StartMouseMovingWindow(w); break; }
-    const bool moving = g.MovingWindow && g.MovingWindow->RootWindowDockTree == w;
-    const bool dPos  = std::fabs(w->Pos.x - f.x) > 0.5f || std::fabs(w->Pos.y - f.y) > 0.5f;
-    const bool dW    = std::fabs(w->SizeFull.x - f.sw) > 0.5f, dH = std::fabs(w->SizeFull.y - f.sh) > 0.5f;
-    const bool sizing = !moving && g.ActiveId && g.ActiveIdWindow == w && (dW || dH);
-    if (!moving && !sizing) continue;
-    held[i] = true;
-    if (!dPos && !sizing) continue;
-    const bool hangsLow = i == kPanBottom || i == kPanCinematic;             // its own place is measured from below
-    const bool stays = sizing && !f.moved && std::fabs(w->Pos.x - f.x) < 0.5f &&
-                       std::fabs(hangsLow ? w->Pos.y + w->SizeFull.y - f.y - f.sh : w->Pos.y - f.y) < 1.5f;
-    if (sizing && dW) f.w = w->SizeFull.x;
-    if (sizing && dH) f.h = w->SizeFull.y;
-    f.x = w->Pos.x; f.y = w->Pos.y; f.sw = w->SizeFull.x; f.sh = w->SizeFull.y;
-    if (dPos && !stays) {
-      const float l = f.x - O.x, t = f.y - O.y, r = D.x - l - f.sw, b = D.y - t - f.sh;
-      f.moved = true;
-      f.right = r < l;  f.gapX = f.right ? r : l;
-      f.bottom = b < t && b >= 0.0f; f.gapY = f.bottom ? b : t;
+    if (!f.live) continue;
+    const bool own = i == kPanControls || i == kPanViewport; // a plain window, not tabs
+    ImGuiDockNode* n = own ? nullptr : ImGui::DockBuilderGetNode(f.node);
+    if (n) n->SetLocalFlags(n->LocalFlags | ImGuiDockNodeFlags_NoWindowMenuButton | ImGuiDockNodeFlags_NoCloseButton);
+    const ImGuiWindow* w = own ? ImGui::FindWindowByName(i == kPanControls ? "Controls" : "Viewport") : n ? n->HostWindow : nullptr;
+    if (settling || floatFade < 1.0f || f.fold > 0.0f) { f.drag = false; continue; }
+    const bool there = w && w->WasActive && f.sw > 0.0f;
+    const bool moving = there && g.MovingWindow && g.MovingWindow->RootWindowDockTree == w;
+    if (moving && (std::fabs(w->Pos.x - f.x) > 0.5f || std::fabs(w->Pos.y - f.y) > 0.5f)) f.drag = true;
+    if (f.drag) {
+      if (ImGui::IsMouseDown(0)) {
+        held[i] = true;
+        if (there) { f.x = w->Pos.x; f.y = w->Pos.y; f.sw = w->SizeFull.x; f.sh = w->SizeFull.y; }
+        const ImVec2 d = SnapPanel(i);
+        if (d.x != 0.0f || d.y != 0.0f)                      // where it will go when let go
+          ImGui::GetForegroundDrawList()->AddRect(ImVec2(f.x + d.x, f.y + d.y), ImVec2(f.x + d.x + f.sw, f.y + d.y + f.sh),
+                                                  ImGui::GetColorU32(ImGuiCol_SliderGrab, 0.7f), ImGui::GetStyle().WindowRounding, 0, Em(1.5f));
+        continue;
+      }
+      f.drag = false;
+      const ImVec2 d = SnapPanel(i);
+      f.x += d.x; f.y += d.y;
+      KeepPanelShares(f, 0); KeepPanelShares(f, 1);
+      panelsDirty = true;
+      continue;
     }
+    if (!there || moving || !g.ActiveId || g.ActiveIdWindow != w) continue;
+    const float dl = w->Pos.x - f.x, dt = w->Pos.y - f.y;
+    const float dr = w->Pos.x + w->SizeFull.x - f.x - f.sw, db = w->Pos.y + w->SizeFull.y - f.y - f.sh;
+    const bool wide = std::fabs(w->SizeFull.x - f.sw) > 0.5f, tall = std::fabs(w->SizeFull.y - f.sh) > 0.5f;
+    if (!wide && !tall) continue;
+    held[i] = true;
+    if (wide && std::fabs(dl) > 0.5f) MovePanelLine(i, 0, true,  f.x, dl);
+    if (wide && std::fabs(dr) > 0.5f) MovePanelLine(i, 0, false, f.x + f.sw, dr);
+    if (tall && std::fabs(dt) > 0.5f) MovePanelLine(i, 1, true,  f.y, dt);
+    if (tall && std::fabs(db) > 0.5f) MovePanelLine(i, 1, false, f.y + f.sh, db);
+    f.x = w->Pos.x; f.y = w->Pos.y; f.sw = w->SizeFull.x; f.sh = w->SizeFull.y;
+    if (wide) KeepPanelShares(f, 0);
+    if (tall) KeepPanelShares(f, 1);
     panelsDirty = true;
   }
   if (panelsDirty && !ImGui::IsMouseDown(0)) { panelsDirty = false; SaveAppSettings(); }
 
-  // Their places: the shares of the window the docked layout had.
-  const float gap = Em(8.0f), minH = Em(34.0f);
-  const float leftW = std::floor(D.x * 0.17f), rightW = std::floor(D.x * 0.20f), third = std::floor(D.y * 0.31f);
-  const float rightX = D.x - gap - rightW, midX = gap + leftW + gap;
-  auto place = [&](int i, float x, float y, float w, float maxH, bool fromBottom, bool fit) {
+  // Their places when left alone: a column down each side, the timeline
+  // between them. In a narrow window the timeline gets the whole width and the
+  // columns end above it. A panel is the same size whichever tab is open.
+  auto place = [&](int i, float x0, float y0, float x1, float y1) {
     FloatPanel& f = floatPanels[i];
     if (held[i]) return;
-    if (f.w > 0.0f && i != kPanControls) w = f.w;
-    float h = f.h > 0.0f && i != kPanControls ? f.h : fit && f.wantH > 0.0f ? std::min(f.wantH, maxH) : maxH;
-    w = std::floor(std::clamp(w, Em(80.0f), std::max(D.x, Em(80.0f))));
-    if (f.moved && f.h <= 0.0f) h = std::min(h, std::max(D.y - f.gapY - gap, Em(160.0f)));   // stays where it was put, as tall as there is room
-    h = std::floor(std::clamp(h, minH, std::max(D.y, minH)));
-    if (fromBottom) y -= h;
-    if (f.moved) {
-      x = f.right  ? D.x - f.gapX - w : f.gapX;
-      y = f.bottom ? D.y - f.gapY - h : f.gapY;
-    }
-    f.x = std::floor(O.x + std::clamp(x, 0.0f, std::max(D.x - w, 0.0f)));
-    f.y = std::floor(O.y + std::clamp(y, 0.0f, std::max(D.y - h, 0.0f)));
+    float w = x1 - x0, h = y1 - y0;
+    if (f.cx) { x0 = gap + f.u[0] * (D.x - gap); if (i != kPanControls) w = f.u[1] * (D.x - gap) - x0; }
+    if (f.cy) { y0 = gap + f.u[2] * (D.y - gap); if (i != kPanControls) h = f.u[3] * (D.y - gap) - y0; }
+    w = std::floor(std::clamp(w, std::min(Em(120.0f), D.x), std::max(D.x - 2.0f * gap, 1.0f)) + 0.5f);
+    h = std::floor(std::clamp(h, std::min(Em(34.0f), D.y), std::max(D.y - 2.0f * gap, 1.0f)) + 0.5f);
+    f.x = std::floor(O.x + std::clamp(x0, 0.0f, std::max(D.x - w, 0.0f)) + 0.5f);
+    f.y = std::floor(O.y + std::clamp(y0, 0.0f, std::max(D.y - h, 0.0f)) + 0.5f);
     f.sw = w; f.sh = h;
   };
-  FloatPanel& ctl = floatPanels[kPanControls];
-  place(kPanControls, gap, gap, ctl.wantW > 0.0f ? std::min(ctl.wantW, D.x - 2.0f * gap) : D.x - 2.0f * gap,
-        ctl.wantH > 0.0f ? ctl.wantH : Em(40.0f), false, true);
-  const float under = ctl.moved ? gap : gap + ctl.sh + gap;
-  place(kPanCinematic, gap, D.y - gap, leftW, third, true, true);
-  const FloatPanel& cine = floatPanels[kPanCinematic];
-  const float tagH = Em(28.0f);
-  place(kPanScene, gap, under, leftW, (cine.min ? D.y - gap - tagH : cine.moved ? D.y : cine.y - O.y) - gap - under, false, true);
-  // The right column goes up to the top when the row of buttons ends short of
-  // it (with room for what the row says while it records).
-  const float rightY = !ctl.moved && gap + ctl.sw + Em(230.0f) > rightX ? under : gap;
-  place(kPanRight, rightX, rightY, rightW, D.y - gap - rightY, false, true);
-  place(kPanBottom, midX, D.y - gap, rightX - gap - midX, third, true, true);
-  const FloatPanel& bot = floatPanels[kPanBottom];
-  place(kPanViewport, midX, under, rightX - gap - midX, (bot.min ? D.y - gap - tagH : bot.moved ? D.y : bot.y - O.y) - gap - under, false, false);
+  auto fit = [&](int i, float most) { const float h = floatPanels[i].wantH; return h > 0.0f ? std::min(h, most) : most; };
+  const bool  narrow = D.x < Em(1250.0f);
+  const float leftW  = std::floor(std::min(std::max(D.x * 0.17f, Em(230.0f)), D.x * 0.36f));
+  const float rightW = std::floor(std::min(std::max(D.x * 0.20f, Em(280.0f)), D.x * 0.42f));
+  const float third  = std::floor(D.y * 0.31f);
+  const float rightX = D.x - gap - rightW, midX = gap + leftW + gap;
 
-  for (int i = 0; i < kPanCount; ++i) {
-    if (!node[i] || held[i]) continue;
+  const FloatPanel& ctl = floatPanels[kPanControls];
+  const float ctlW = ctl.wantW > 0.0f ? std::min(ctl.wantW, D.x - 2.0f * gap) : D.x - 2.0f * gap, ctlH = ctl.wantH > 0.0f ? ctl.wantH : Em(38.0f);
+  const float ctlX = std::floor((D.x - ctlW) * 0.5f);
+  place(kPanControls, ctlX, gap, ctlX + ctlW, gap + ctlH);
+  // The columns go up to the top beside the row of buttons where it leaves them
+  // room, also for what the row says while it records (half of it on each side).
+  const bool  beside = ctl.cy || (D.x - ctlW - Em(230.0f)) * 0.5f > std::max(leftW, rightW) + 2.0f * gap;
+  const float under = ctl.cy ? gap : gap + ctlH + gap, sideY = beside ? gap : under;
+
+  const float tagH = Em(28.0f);
+  const FloatPanel& bot = floatPanels[kPanBottom];
+  place(kPanBottom, narrow ? gap : midX, D.y - gap - fit(kPanBottom, third), narrow ? D.x - gap : rightX - gap, D.y - gap);
+  // Where what stands on the bottom row ends.
+  auto above = [&](const FloatPanel& f, float floor) {
+    if (!f.live) return floor;
+    if (f.min || f.fold > 0.0f) return floor - tagH - gap;
+    return f.y - O.y > D.y * 0.35f ? std::min(floor, f.y - O.y - gap) : floor;
+  };
+  const float floorY = D.y - gap;
+  const float sideFloor = narrow ? above(bot, floorY) : floorY;
+  const FloatPanel& cine = floatPanels[kPanCinematic];
+  place(kPanCinematic, gap, sideFloor - fit(kPanCinematic, third), gap + leftW, sideFloor);
+  const bool cineUnder = cine.x - O.x < gap + leftW;         // still in the left column
+  const float sceneFloor = cineUnder ? above(cine, sideFloor) : sideFloor;
+  place(kPanScene, gap, sideY, gap + leftW, sideY + fit(kPanScene, std::max(sceneFloor - sideY, Em(120.0f))));
+  place(kPanRight, rightX, sideY, D.x - gap, sideY + std::min(std::floor(D.y * 0.5f), std::max(sideFloor - sideY, Em(120.0f))));
+  place(kPanViewport, midX, under, rightX - gap, above(bot, floorY));
+  for (int i = kPanCount; i < kPanMax; ++i)
+    if (floatPanels[i].live) place(i, gap, under, gap + leftW, under + third);
+
+  for (int i = 0; i < kPanMax; ++i) {
     const FloatPanel& f = floatPanels[i];
-    const ImGuiDockNode* n = ImGui::DockBuilderGetNode(node[i]);
+    if (i == kPanControls || i == kPanViewport || !f.node || held[i]) continue;
+    const ImGuiDockNode* n = ImGui::DockBuilderGetNode(f.node);
     if (!n) continue;
-    if (f.fold > 0.0f) { ImGui::DockBuilderSetNodePos(node[i], kOffScreen); continue; }
-    if (build || std::fabs(n->Pos.x - f.x) > 0.5f || std::fabs(n->Pos.y - f.y) > 0.5f)      ImGui::DockBuilderSetNodePos(node[i], ImVec2(f.x, f.y));
-    if (build || std::fabs(n->Size.x - f.sw) > 0.5f || std::fabs(n->Size.y - f.sh) > 0.5f) ImGui::DockBuilderSetNodeSize(node[i], ImVec2(f.sw, f.sh));
+    if (f.fold > 0.0f) { ImGui::DockBuilderSetNodePos(f.node, kOffScreen); continue; }
+    const ImVec2 o = SlideOffset(f);
+    if (build || std::fabs(n->Pos.x - f.x - o.x) > 0.5f || std::fabs(n->Pos.y - f.y - o.y) > 0.5f) ImGui::DockBuilderSetNodePos(f.node, ImVec2(f.x + o.x, f.y + o.y));
+    if (build || std::fabs(n->Size.x - f.sw) > 0.5f || std::fabs(n->Size.y - f.sh) > 0.5f)         ImGui::DockBuilderSetNodeSize(f.node, ImVec2(f.sw, f.sh));
   }
 
   // A soft shadow under every window there is.
@@ -9766,23 +9938,43 @@ void Renderer::LayoutFloatingPanels(unsigned int oldDockspace) {
   }
 }
 
-// The groups are made anew when the editor comes up: open the tab that was
+// The panels are made anew when the editor comes up: open the tab that was
 // open in each. Called once their windows have been submitted.
 void Renderer::RestorePanelTabs() {
-  for (int i : {(int)kPanRight, (int)kPanBottom})            // the groups' title bars belong to their host windows
-    if (const ImGuiDockNode* n = ImGui::DockBuilderGetNode(ImHashStr(kPanelInfo[i].node)); n && n->HostWindow && n->HostWindow->Active) {
-      ImGui::Begin(n->HostWindow->Name);
-      MinimiseButton(i);
-      ImGui::End();
-    }
-  if (bottomTabNext) { panelTab[1] = bottomTabNext; bottomTabNext = nullptr; panelTabsRestore = true; }
+  for (int i = kPanScene; i < kPanMax; ++i) {                // a panel's title bar belongs to its host window
+    if (i == kPanViewport || !floatPanels[i].live) continue;
+    const ImGuiDockNode* n = ImGui::DockBuilderGetNode(floatPanels[i].node);
+    if (!n || !n->HostWindow || !n->HostWindow->Active) continue;
+    ImGui::Begin(n->HostWindow->Name);
+    MinimiseButton(i);
+    ImGui::End();
+  }
   if (!panelTabsRestore) return;
-  panelTabsRestore = false;
-  for (int k : {1, 0})
-    if (ImGuiWindow* w = ImGui::FindWindowByName(panelTab[k]); w && w->DockNode) {
+  for (const FloatPanel& f : floatPanels)
+    if (const ImGuiWindow* w = f.tab ? ImGui::FindWindowByName(f.tab) : nullptr; w && w->DockNode) {
       w->DockNode->SelectedTabId = w->TabId;
-      ImGui::SetWindowFocus(panelTab[k]);
+      if (w->DockNode->TabBar) w->DockNode->TabBar->NextSelectedTabId = w->TabId;
     }
+  if (panelSettle > 0) return;                               // new windows take the focus, and the tab, as they come up
+  panelTabsRestore = false;
+  if (floatPanels[kPanRight].tab) ImGui::SetWindowFocus(floatPanels[kPanRight].tab);
+}
+
+// Leaving the editor: the panels, as plain boxes, slide out and fade.
+void Renderer::DrawPanelsLeaving() {
+  if (panelsOut <= 0.0f) return;
+  panelsOut = std::max(0.0f, panelsOut - std::min(ImGui::GetIO().DeltaTime, 0.034f) / 0.2f);
+  floatFade = panelsOut;
+  const float A = panelsOut * panelsOut;
+  ImDrawList* dl = ImGui::GetForegroundDrawList();
+  const float round = ImGui::GetStyle().WindowRounding;
+  for (int i = 0; i < kPanMax; ++i) {
+    const FloatPanel& f = floatPanels[i];
+    if (!f.live || f.fold > 0.0f || i == kPanViewport) continue;
+    const ImVec2 o = SlideOffset(f), p(f.x + o.x, f.y + o.y), q(p.x + f.sw, p.y + f.sh);
+    dl->AddRectFilled(p, q, ImGui::GetColorU32(ImGuiCol_WindowBg, A), round);
+    dl->AddRect(p, q, ImGui::GetColorU32(ImGuiCol_Border, A), round);
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -11034,6 +11226,7 @@ static void DrawSurfaceEditor(SurfaceRecipe& r, bool small) {
 
 void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, const SceneCallbacks& cb) {
   ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse;
+  PanelTabClass();
   ImGui::Begin("Inspector", nullptr, flags);
 
   // ── The universe itself ──
@@ -13090,7 +13283,7 @@ void Renderer::DrawPipWindow() {
   ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar;
   // Hidden behind another tab or collapsed, nothing of it is on screen, and
   // the pass that fills it is skipped from the next frame on (main.cpp).
-  pipVisible = BeginPanel(kPanCinematic, "Cinematic View", flags) && floatPanels[kPanCinematic].fold <= 0.0f;
+  pipVisible = BeginPanel(kPanCinematic, "Cinematic View", flags) && !PanelOfTabFolded("Cinematic View");
 
   // ── View source: Freecam or a spawned camera ──
   if (secondaryCameraSource >= (int)sceneCameras.size()) secondaryCameraSource = -1;
