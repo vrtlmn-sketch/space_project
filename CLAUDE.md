@@ -4959,6 +4959,9 @@ in space too (`kFlyBoost`, shared with the ground view's flying).
   is searched for (`StepSceneOpen`, `sceneOpenT`), and only while it has its panel
   to itself. Shut, the list is not made at all. A menu that belongs to the list
   must be named there, or the list shuts under it.
+- **The Scene list is ONE list in one order** (`Entry`, `before`). It was blocks,
+  each sorted by itself, so the Moon came after 2000 galaxies. Bodies of the galaxy
+  the camera is in are listed on their own; a folded galaxy far off keeps its own.
 - **Coming in**, the panels are laid out for 5 frames out of sight (`panelSettle`),
   until each knows its height, then slide in. Leaving, plain boxes slide out
   (`DrawPanelsLeaving`).

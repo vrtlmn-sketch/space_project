@@ -10552,6 +10552,29 @@ const char* const kFrameTip = "The camera goes along with it as time plays, here
 static float SceneRowH()    { return std::floor(ImGui::GetTextLineHeight() * 2.0f + ImGui::GetStyle().ItemSpacing.y); }
 static float SceneRowFont() { return std::floor(ImGui::GetFontSize() * 1.15f); }
 
+// Names in the order a reader expects: capitals count as small letters and a
+// number by its value, so NGC 238 comes before NGC 1265.
+static int NameOrder(const std::string& a, const std::string& b) {
+  size_t i = 0, j = 0;
+  auto digit = [](char c) { return c >= '0' && c <= '9'; };
+  while (i < a.size() && j < b.size()) {
+    if (digit(a[i]) && digit(b[j])) {
+      while (i < a.size() && a[i] == '0') ++i;
+      while (j < b.size() && b[j] == '0') ++j;
+      size_t ie = i, je = j;
+      while (ie < a.size() && digit(a[ie])) ++ie;
+      while (je < b.size() && digit(b[je])) ++je;
+      if (ie - i != je - j) return ie - i < je - j ? -1 : 1;
+      for (; i < ie; ++i, ++j) if (a[i] != b[j]) return a[i] < b[j] ? -1 : 1;
+      continue;
+    }
+    const int x = std::tolower((unsigned char)a[i]), y = std::tolower((unsigned char)b[j]);
+    if (x != y) return x < y ? -1 : 1;
+    ++i; ++j;
+  }
+  return a.size() - i < b.size() - j ? -1 : a.size() - i > b.size() - j ? 1 : 0;
+}
+
 static bool SceneRow(const char* id, bool selected, KindRGBf dot, const char* name, const char* detail, bool frame = false) {
   const bool gray = selected && gSceneRowGray;
   if (gray) {
@@ -10779,8 +10802,8 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
   // them, so they are listed UNDER it, not loose among the user's objects.
   int universeBodies = 0;
   for (const auto& o : physicsObjects) if (o.isUniverseSlot() && o.uniActive) ++universeBodies;
-  bool universeOpen = false;
-  if (universeCount > 0) {
+  bool universeOpen = true;                                  // folded, its galaxies are not listed
+  auto universeRow = [&]() {
     if (SceneScrollWanted() &&
         ((selectedIdx >= 0 && selectedIdx < (int)physicsObjects.size() && physicsObjects[selectedIdx].isUniverseSlot()) ||
          (selectedIdx <= -2 && selectedIdx > -kCameraSelBase && -(selectedIdx + 2) < (int)clouds.size() &&
@@ -10790,7 +10813,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     if (selectedIdx != -1 || ghostSelActive) universeSelected = false;
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, std::floor((SceneRowH() - ImGui::GetTextLineHeight()) * 0.5f)));
     universeOpen = ImGui::TreeNodeEx("##universeNode",
-                       ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow |
+                       ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow |
                        (universeSelected ? ImGuiTreeNodeFlags_Selected : 0),
                        "Universe   %d galaxies, %d bodies", universeCount, universeBodies);
     ImGui::PopStyleVar();
@@ -10810,10 +10833,27 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       }
       ImGui::EndDragDropTarget();
     }
-  }
+  };
 
-  // Cloud entries. Universe members render as ONE contiguous block under the
-  // [U] node, loose clouds after — DISPLAY grouping only, the clouds vector is
+  // What a row says at its right end: what the list is sorted by, or else what it is.
+  auto sortDetail = [&](double d2, double radius, const std::string& other) {
+    return uniSortMode == 0 ? units::FormatDistanceAU(std::sqrt(d2)) : uniSortMode == 3 && radius > 0.0 ? units::FormatDistanceAU(radius) : other;
+  };
+  auto cloudSize = [&](int i) {
+    if (clouds[i]->renderedObject.isGalaxy) return (double)clouds[i]->renderedObject.galaxyDesc.radius;
+    dvec3 c; double r = 1.0; clouds[i]->boundsEstimate(c, r); return r;
+  };
+  auto bodySize = [&](const PhysicsObject& o) { return (double)std::max(o.visualRadius, o.shaderType == ObjectType::BlackHole ? o.schwarzschildRadius : 0.0f); };
+  // To the surface: beside a giant planet, the giant comes before its moons.
+  auto bodyDist2 = [&](const PhysicsObject& o) {
+    const double d2 = camDist2(o.data.position, o.localOffset);
+    if (o.shaderType == ObjectType::Nebula) return d2;
+    const double d = std::max(std::sqrt(d2) - (double)o.visualRadius, 0.0);
+    return d * d;
+  };
+  auto bodyDetail = [&](const PhysicsObject& o) { return sortDetail(bodyDist2(o), bodySize(o), BodyDetail(o)); };
+
+  // Cloud entries. Where a row stands is DISPLAY only, the clouds vector is
   // never reordered (selection sentinels -(2+i) index into it).
   auto drawCloudRow = [&](int i) {
     const bool inUniverse = clouds[i]->universeMember;
@@ -10829,7 +10869,8 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     char cloudName[96];
     if (!clouds[i]->name.empty()) snprintf(cloudName, sizeof(cloudName), "%s", clouds[i]->name.c_str());
     else                          snprintf(cloudName, sizeof(cloudName), "Cloud %d", i);
-    const std::string cloudDetail = GroupedCount(shownCount) + (cro.isGalaxy ? " stars" : " particles");
+    const std::string cloudDetail = sortDetail(camDist2(clouds[i]->position, dvec3{0,0,0}), uniSortMode == 3 ? cloudSize(i) : 0.0,
+                                               GroupedCount(shownCount) + (cro.isGalaxy ? " stars" : " particles"));
     if (SceneRow(cloudId, rowLit(sentinel, cloudSel), KindRGB(cro.isGalaxy ? kAkGalaxy : kAkCloud), cloudName, cloudDetail.c_str(), IsFrame(sentinel))) {
       selectedIdx   = cloudSel ? -1 : sentinel;
       if (!cloudSel) focusInspectorNext = true;
@@ -10868,54 +10909,98 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     }
     if (inUniverse) ImGui::Unindent(Em(20.0f));
   };
-  if (universeOpen) {
-    // ── Universe > galaxy > bodies ────────────────────────────────────────────
-    // The galaxy is the container: its black hole, nebulae, stars and planets
-    // are all SIBLINGS under it. Planets used to nest under their star, which
-    // read as ownership they do not have - a planet belongs to the galaxy the
-    // same way its star does. One level, one rule, and every row means the
-    // same thing wherever it appears.
-
-    // Which galaxies to show, and which of their bodies.
-    struct GalRow { int cloud; double d2; std::vector<int> bodies; };
+  {
+    // ONE list in one order: the user's own things, cameras, galaxies and what
+    // is in the galaxy the camera is in. An unfolded galaxy has its contents
+    // under it, in the same order.
+    struct GalRow { int cloud; std::vector<int> bodies; };
+    enum { kRowGalaxy, kRowCloud, kRowCamera, kRowObject, kRowBody };
+    struct Entry { int type, idx; double key, d2; const std::string* name; };
     static std::vector<GalRow> rows; rows.clear();
-    static std::vector<int> cloudOfGal; cloudOfGal.clear();
+    static std::vector<Entry> order; order.clear();
     static std::unordered_map<uint64_t, int> rowOfGal; rowOfGal.clear();   // (record, galaxy) -> its row
+    static std::unordered_set<int> openGal;        // galaxies are folded until you open them
+    static const std::string kNoName = "Cloud";
+    const bool bodiesOnly = (uniFilterMode >= 2);
+    // Galaxies last among the kinds: there are thousands of them.
+    auto kindRank = [](int kind) { return kind == 3 ? 0 : kind == 2 ? 1 : kind == 1 ? 2 : 3; };
+    auto add = [&](int type, int idx, double d2, double size, int rank, const std::string& name) {
+      order.push_back({type, idx, uniSortMode == 1 ? (double)rank : uniSortMode == 3 ? -size : 0.0, d2, &name});
+    };
+    auto before = [&](const Entry& a, const Entry& b) {
+      if (uniSortMode == 2) {
+        if (const int c = NameOrder(*a.name, *b.name)) return c < 0;
+      } else if (a.key != b.key) return a.key < b.key;
+      return a.d2 < b.d2;
+    };
     for (int i = 0; i < (int)clouds.size(); i++) {
-      if (!clouds[i] || !clouds[i]->universeMember) continue;
-      rows.push_back({i, camDist2(clouds[i]->position, dvec3{0,0,0}), {}});
+      if (!clouds[i]) continue;
+      const std::string& nm = clouds[i]->name.empty() ? kNoName : clouds[i]->name;
+      const double d2 = camDist2(clouds[i]->position, dvec3{0,0,0}), size = uniSortMode == 3 ? cloudSize(i) : 0.0;
+      if (clouds[i]->universeMember) {
+        rowOfGal.emplace(((uint64_t)(uint32_t)clouds[i]->uniRecord << 32) | (uint32_t)clouds[i]->uniIndex, (int)rows.size());
+        add(kRowGalaxy, (int)rows.size(), d2, size, 5, nm);
+        rows.push_back({i, {}});
+      } else if (!bodiesOnly && nameOk(cloudLabel(i))) add(kRowCloud, i, d2, size, 5, nm);
     }
+    for (int i = 0; i < (int)sceneCameras.size() && uniFilterMode == 0; i++)
+      if (nameOk(sceneCameras[i].name)) add(kRowCamera, i, camDist2(sceneCameras[i].position, dvec3{0,0,0}), 0.0, 4, sceneCameras[i].name);
     for (int i = 0; i < (int)physicsObjects.size(); i++) {
       const PhysicsObject& o = physicsObjects[i];
-      if (!o.isUniverseSlot() || !o.uniActive) continue;
+      if (o.isUniverseSlot() && !o.uniActive) continue;
       if (!passes(bodyKind(o)) || !nameOk(o.name)) continue;
-      // Its galaxy's row, by a table made once a frame: looked for down the
-      // rows, a few hundred bodies against two thousand galaxies was most of
-      // what this list cost.
-      if (rowOfGal.empty())
-        for (size_t k = 0; k < rows.size(); ++k)
-          rowOfGal.emplace(((uint64_t)(uint32_t)clouds[rows[k].cloud]->uniRecord << 32) | (uint32_t)clouds[rows[k].cloud]->uniIndex, (int)k);
-      const auto it = rowOfGal.find(((uint64_t)(uint32_t)o.uniRecord << 32) | (uint32_t)o.uniGalaxy);
-      if (it != rowOfGal.end()) rows[(size_t)it->second].bodies.push_back(i);
-    }
-    // Showing 2000 empty galaxy rows when you asked for planets is noise: with a
-    // body filter on, only galaxies that actually have some are listed.
-    const bool bodiesOnly = (uniFilterMode >= 2);
-    std::sort(rows.begin(), rows.end(), [&](const GalRow& a, const GalRow& b) {
-      switch (uniSortMode) {
-        case 2:  return clouds[a.cloud]->name < clouds[b.cloud]->name;
-        case 3:  return clouds[a.cloud]->renderedObject.galaxyDesc.radius >
-                        clouds[b.cloud]->renderedObject.galaxyDesc.radius;
-        default: return a.d2 < b.d2;      // "kind" has no meaning between galaxies
+      int type = kRowObject;
+      if (o.isUniverseSlot()) {
+        const auto it = rowOfGal.find(((uint64_t)(uint32_t)o.uniRecord << 32) | (uint32_t)o.uniGalaxy);
+        if (it == rowOfGal.end()) continue;
+        GalRow& gr = rows[(size_t)it->second];
+        if (!searching && !bodiesOnly && openGal.count(gr.cloud)) { gr.bodies.push_back(i); continue; }
+        const CloudObject& gc = *clouds[gr.cloud];
+        const double R = gc.renderedObject.galaxyDesc.radius;
+        if (!searching && !bodiesOnly && camDist2(gc.position, dvec3{0,0,0}) > R * R) continue;      // in a folded galaxy far from here
+        type = kRowBody;
       }
-    });
+      add(type, i, bodyDist2(o), bodySize(o), kindRank(bodyKind(o)), o.name);
+    }
+    std::stable_sort(order.begin(), order.end(), before);
+
+    auto objectRow = [&](int i) {
+      auto& obj = physicsObjects[i];
+      char label[32];
+      snprintf(label, sizeof(label), "##o%d", i);
+      bool sel = (selectedIdx == i);
+      if (SceneRow(label, rowLit(i, sel), BodyRGB(obj), obj.name.c_str(), bodyDetail(obj).c_str(), IsFrame(i))) {
+        selectedIdx   = sel ? -1 : i;
+        if (!sel) focusInspectorNext = true;
+        highlightMode = 0;
+      }
+      noteRow(i);
+      if (ImGui::IsItemHovered()) {
+        if (hoverIdx != i) { hoverIdx = i; hoverStartTime = ImGui::GetTime(); }
+        hoverLastSeen = ImGui::GetTime();
+        hoverRowY     = ImGui::GetItemRectMin().y;
+      }
+    };
+    auto cameraRow = [&](int i) {
+      int sentinel = CameraSentinel(i);
+      bool camSel = (selectedIdx == sentinel);
+      char camId[32];
+      snprintf(camId, sizeof(camId), "##scam%d", i);
+      const std::string detail = sortDetail(camDist2(sceneCameras[i].position, dvec3{0,0,0}), 0.0, "camera");
+      if (SceneRow(camId, rowLit(sentinel, camSel), KindRGBf{0.85f, 0.85f, 0.85f}, sceneCameras[i].name.c_str(), detail.c_str())) {
+        selectedIdx   = camSel ? -1 : sentinel;
+        if (!camSel) focusInspectorNext = true;
+        highlightMode = 0;
+      }
+      noteRow(sentinel);
+    };
 
     auto bodyRow = [&](int i) {
       const PhysicsObject& o = physicsObjects[i];
       ImGui::Indent(Em(36.0f));
       char lbl[32];
       snprintf(lbl, sizeof(lbl), "##ub%d", i);
-      if (SceneRow(lbl, rowLit(i, selectedIdx == i), BodyRGB(o), o.name.c_str(), BodyDetail(o).c_str(), IsFrame(i))) {
+      if (SceneRow(lbl, rowLit(i, selectedIdx == i), BodyRGB(o), o.name.c_str(), bodyDetail(o).c_str(), IsFrame(i))) {
         selectedIdx = i; focusInspectorNext = true;
       }
       noteRow(i);
@@ -10967,10 +11052,8 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       ImGui::Unindent(Em(36.0f));
     };
 
-    int shownGal = 0;
-    static std::unordered_set<int> openGal;        // galaxies are folded until you open them
     static std::vector<UniListed> listed;
-    for (auto& r : rows) {
+    auto galaxyRow = [&](GalRow& r) {
       const CloudObject& gc = *clouds[r.cloud];
       const bool galOpen = openGal.count(r.cloud) != 0;
       // Not loaded, from the seed: everything notable when unfolded, and what
@@ -10992,8 +11075,14 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
         }
       }
       const bool showGhosts = !ghostsHere.empty() && (galOpen || searching);
-      if ((bodiesOnly || (searching && !nameOk(cloudLabel(r.cloud)))) && r.bodies.empty() && !showGhosts) continue;
-      ++shownGal;
+      if (ghostsHere.size() > 1)
+        std::stable_sort(ghostsHere.begin(), ghostsHere.end(), [&](const UniListed& a, const UniListed& b) {
+          if (uniSortMode == 2) return NameOrder(a.name, b.name) < 0;
+          if (uniSortMode == 3 && a.radius != b.radius) return a.radius > b.radius;
+          if (uniSortMode == 1 && a.kind != b.kind) return kindRank(a.kind) < kindRank(b.kind);
+          return camDist2(a.origin, a.offset) < camDist2(b.origin, b.offset);
+        });
+      if ((bodiesOnly || (searching && !nameOk(cloudLabel(r.cloud)))) && r.bodies.empty() && !showGhosts) return;
       // A galaxy that is one line and scrolled out of sight is a gap of a
       // row's height, as its unloaded bodies below are: two thousand rows
       // were made in full every frame, each with its arrow and its dot.
@@ -11007,7 +11096,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
           if (searching && id == sceneCursor && sceneCursorScroll)     // the cursor went here: bring it into view, where it is made
             ImGui::SetScrollFromPosY(p0.y - ImGui::GetWindowPos().y, 0.5f);
           ImGui::Dummy(ImVec2(1.0f, std::max(galRowH - ImGui::GetStyle().ItemSpacing.y, 0.0f)));
-          continue;
+          return;
         }
       }
       const float rowY0 = ImGui::GetCursorPosY();
@@ -11028,19 +11117,14 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       if (plainRow) galRowH = ImGui::GetCursorPosY() - rowY0;
       // Folded, a galaxy shows what is under it only to a search or a kind filter.
       if ((galOpen || searching || bodiesOnly) && !r.bodies.empty()) {
-        std::stable_sort(r.bodies.begin(), r.bodies.end(), [&](int a, int b) {
-          const PhysicsObject& oa = physicsObjects[a];
-          const PhysicsObject& ob = physicsObjects[b];
-          switch (uniSortMode) {
-            case 1:  return bodyKind(oa) != bodyKind(ob) ? bodyKind(oa) < bodyKind(ob)
-                            : camDist2(oa.data.position, oa.localOffset) <
-                              camDist2(ob.data.position, ob.localOffset);
-            case 2:  return oa.name < ob.name;
-            case 3:  return oa.visualRadius > ob.visualRadius;
-            default: return camDist2(oa.data.position, oa.localOffset) <
-                            camDist2(ob.data.position, ob.localOffset);
-          }
-        });
+        static std::vector<Entry> in; in.clear();
+        for (int i : r.bodies) {
+          const PhysicsObject& o = physicsObjects[i];
+          in.push_back({kRowBody, i, uniSortMode == 1 ? (double)kindRank(bodyKind(o)) : uniSortMode == 3 ? -bodySize(o) : 0.0, bodyDist2(o), &o.name});
+        }
+        std::stable_sort(in.begin(), in.end(), before);
+        r.bodies.clear();
+        for (const Entry& e : in) r.bodies.push_back(e.idx);
         for (int i : r.bodies) bodyRow(i);
       }
       // Every match is in the list, but only the rows in view are made: a
@@ -11062,12 +11146,23 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
           ImGui::Dummy(ImVec2(1.0f, std::max(bh - ImGui::GetStyle().ItemSpacing.y, 0.0f)));
         }
       }
+    };
+
+    // The universe's own row stands just before the first thing that is in it.
+    bool universeSaid = (searching && !nameOk("Universe")) || bodiesOnly;
+    for (const Entry& e : order) {
+      const bool member = e.type == kRowGalaxy || e.type == kRowBody;
+      if (member && !universeSaid) { universeSaid = true; universeRow(); }
+      if (member && !universeOpen) continue;
+      switch (e.type) {
+        case kRowGalaxy: galaxyRow(rows[(size_t)e.idx]); break;
+        case kRowCloud:  drawCloudRow(e.idx); break;
+        case kRowCamera: cameraRow(e.idx);    break;
+        default:         objectRow(e.idx);    break;
+      }
     }
-    if (shownGal == 0) {
-      ImGui::Indent(14.0f);
-      ImGui::TextDisabled("nothing of that kind nearby");
-      ImGui::Unindent(14.0f);
-    }
+    if (rowIds.empty() && !(searching && nameOk("Universe"))) ImGui::TextDisabled(searching ? "nothing found" : "nothing of that kind nearby");
+
     // The same quick menu a loaded row gets, beside the row.
     {
       static bool menuHot = false;
@@ -11100,77 +11195,6 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
         }
         ImGui::End();
       }
-    }
-    ImGui::TreePop();
-  }
-  // The user's own things follow the same show and sort.
-  if (uniFilterMode <= 1) {
-    static std::vector<int> own; own.clear();
-    for (int i = 0; i < (int)clouds.size(); i++)
-      if (clouds[i] && !clouds[i]->universeMember && nameOk(cloudLabel(i))) own.push_back(i);
-    auto cloudR = [&](int i) { dvec3 c; double r = 1.0; clouds[i]->boundsEstimate(c, r); return r; };
-    if (uniSortMode != 1)
-      std::stable_sort(own.begin(), own.end(), [&](int a, int b) {
-        switch (uniSortMode) {
-          case 2:  return clouds[a]->name < clouds[b]->name;
-          case 3:  return cloudR(a) > cloudR(b);
-          default: return camDist2(clouds[a]->position, dvec3{0,0,0}) < camDist2(clouds[b]->position, dvec3{0,0,0});
-        }
-      });
-    for (int i : own) drawCloudRow(i);
-  }
-
-  // Camera list
-  for (int i = 0; i < (int)sceneCameras.size() && uniFilterMode == 0; i++) {
-    if (!nameOk(sceneCameras[i].name)) continue;
-    int sentinel = CameraSentinel(i);
-    bool camSel = (selectedIdx == sentinel);
-    char camId[32];
-    snprintf(camId, sizeof(camId), "##scam%d", i);
-    if (SceneRow(camId, rowLit(sentinel, camSel), KindRGBf{0.85f, 0.85f, 0.85f}, sceneCameras[i].name.c_str(), "camera")) {
-      selectedIdx   = camSel ? -1 : sentinel;
-      if (!camSel) focusInspectorNext = true;
-      highlightMode = 0;
-    }
-    noteRow(sentinel);
-  }
-
-  // Object list
-  static std::vector<int> ownObjs; ownObjs.clear();
-  for (int i = 0; i < (int)physicsObjects.size(); i++) {
-    // Generated bodies are listed under the [U] node above, with the universe
-    // that made them — never loose among the user's own objects. (They are
-    // still ordinary objects: selectable, flyable, inspectable.)
-    if (physicsObjects[i].isUniverseSlot()) continue;
-    if (!passes(bodyKind(physicsObjects[i])) || !nameOk(physicsObjects[i].name)) continue;
-    ownObjs.push_back(i);
-  }
-  std::stable_sort(ownObjs.begin(), ownObjs.end(), [&](int a, int b) {
-    const PhysicsObject& oa = physicsObjects[a];
-    const PhysicsObject& ob = physicsObjects[b];
-    switch (uniSortMode) {
-      case 1:  return bodyKind(oa) != bodyKind(ob) ? bodyKind(oa) < bodyKind(ob)
-                      : camDist2(oa.data.position, oa.localOffset) < camDist2(ob.data.position, ob.localOffset);
-      case 2:  return oa.name < ob.name;
-      case 3:  return oa.visualRadius > ob.visualRadius;
-      default: return camDist2(oa.data.position, oa.localOffset) < camDist2(ob.data.position, ob.localOffset);
-    }
-  });
-  for (int i : ownObjs) {
-    auto& obj = physicsObjects[i];
-    char label[32];
-    snprintf(label, sizeof(label), "##o%d", i);
-    bool sel = (selectedIdx == i);
-    if (SceneRow(label, rowLit(i, sel), BodyRGB(obj), obj.name.c_str(), BodyDetail(obj).c_str(), IsFrame(i))) {
-      selectedIdx   = sel ? -1 : i;
-      if (!sel) focusInspectorNext = true;
-      highlightMode = 0;
-    }
-    noteRow(i);
-    if (ImGui::IsItemHovered()) {
-      if (hoverIdx != i) { hoverIdx = i; hoverStartTime = ImGui::GetTime(); }
-      hoverLastSeen = ImGui::GetTime();
-      hoverRowY     = ImGui::GetItemRectMin().y;
     }
   }
 
