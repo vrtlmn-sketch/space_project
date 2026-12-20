@@ -152,6 +152,23 @@ struct UniverseBodyEdit {
   dvec3 seenOrigin{}, seenOffset{};
 };
 
+// The same at runtime, where the edits of every universe are one flat list
+// (see UpdateUniverseContents in main.cpp).
+struct UniBodyEdit {
+  int   rec{-1}, gal{-1}, key{-1};
+  dvec3 origin{};      // where the user put it (frame origin)
+  dvec3 offset{};
+  bool  moved{false};
+  // Renamed or described. The body's kind, size and place are kept with it, so
+  // it can be listed, searched for and flown to while it is not loaded.
+  bool  renamed{false};
+  bool  deleted{false};   // removed by the user: never loaded or listed again
+  std::string name, description;
+  int   kind{0};       // 1 hole, 2 star, 3 planet, 4 nebula
+  float radius{0.0f};
+  dvec3 seenOrigin{}, seenOffset{};
+};
+
 struct UniverseRecord {
   std::string  catalog;           // a file of real galaxies (galaxyCatalog.h) in place of generated ones; empty = generated
   unsigned int seed{82947291u};

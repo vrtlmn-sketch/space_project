@@ -15,6 +15,7 @@
 #include <chrono>
 #include <random>
 
+#include "history.h"
 #include "mathStructs.h"
 #include "renderedObject.h"
 #include "physicsObject.h"
@@ -274,20 +275,7 @@ static int UniGalaxyStars(const GalaxyDesc& g, int starsPerGalaxy) {
 // One edited body. Generated content regenerates from the seed every session,
 // so an edit only survives if it is recorded against the body's stable key —
 // exactly how an edited galaxy is remembered (UniverseOverride).
-struct UniBodyEdit {
-  int   rec{-1}, gal{-1}, key{-1};
-  dvec3 origin{};      // where the user put it (frame origin)
-  dvec3 offset{};
-  bool  moved{false};
-  // Renamed or described. The body's kind, size and place are kept with it, so
-  // it can be listed, searched for and flown to while it is not loaded.
-  bool  renamed{false};
-  bool  deleted{false};   // removed by the user: never loaded or listed again
-  std::string name, description;
-  int   kind{0};       // 1 hole, 2 star, 3 planet, 4 nebula
-  float radius{0.0f};
-  dvec3 seenOrigin{}, seenOffset{};
-};
+// The struct is in projectSerializer.h.
 static std::vector<UniBodyEdit>* gUniEdits = nullptr;   // owned by main()
 
 static int UniKindOf(GalaxyContent::Kind k) {
@@ -1757,6 +1745,10 @@ int main(int argc, char** argv) {
   std::vector<UniBodyEdit> universeBodyEdits;
   gUniEdits = &universeBodyEdits;
 
+  // Undo and redo (history.h). Whatever leaves the scene is handed to it whole.
+  EditHistory history(renderer, physicsObjects, lineObjects, clouds, currentGrid, universeRecords, universeBodyEdits);
+  renderer.history = &history;
+
   // Spawn one record's galaxies. ONE CLOUD PER GALAXY: a galaxy has to be
   // selectable, locatable and editable, so it must exist in the scene rather
   // than be anonymous geometry inside a blob. `baseDir` resolves override
@@ -1948,8 +1940,8 @@ int main(int argc, char** argv) {
   // The inspector's Regenerate: everything a universe made goes, with what was
   // named, moved or deleted in it, and a new one is made from the form.
   renderer.universeRegenerate = [&](const UniverseFormState& uf) {
-    clouds.erase(std::remove_if(clouds.begin(), clouds.end(),
-                 [](const std::unique_ptr<CloudObject>& c) { return c && c->uniRecord >= 0; }), clouds.end());
+    for (auto& c : clouds) if (c && c->uniRecord >= 0) history.Bury(std::move(c));
+    std::erase_if(clouds, [](const std::unique_ptr<CloudObject>& c) { return !c || c->uniRecord >= 0; });
     for (auto& o : physicsObjects)
       if (o.isUniverseSlot()) { o.uniActive = false; o.renderedObject.inert = true; }
     universeRecords.clear();
@@ -1977,6 +1969,7 @@ int main(int argc, char** argv) {
 
   cb.deleteCloud = [&](int cloudIdx) {
     if (cloudIdx < 0 || cloudIdx >= (int)clouds.size()) return;
+    history.Bury(std::move(clouds[(size_t)cloudIdx]));
     clouds.erase(clouds.begin() + cloudIdx);
   };
 
@@ -1996,7 +1989,9 @@ int main(int argc, char** argv) {
     const int uRec = clouds[cloudIdx]->uniRecord;
     const int uIdx = clouds[cloudIdx]->uniIndex;
     cd.look = clouds[cloudIdx]->renderedObject.look;   // a respawn changes the particles, not how they are drawn
-    clouds[cloudIdx] = buildCloudFromData(cd);
+    auto rebuilt = buildCloudFromData(cd);
+    history.Bury(std::move(clouds[cloudIdx]));
+    clouds[cloudIdx] = std::move(rebuilt);
     clouds[cloudIdx]->uniRecord = uRec;
     clouds[cloudIdx]->uniIndex  = uIdx;
   };
@@ -2066,24 +2061,14 @@ int main(int argc, char** argv) {
       o.uniActive = false; o.renderedObject.inert = true;
       return;
     }
+    history.Bury(std::move(physicsObjects[(size_t)index]));
     physicsObjects.erase(physicsObjects.begin() + index);
     if (index < (int)lineObjects.size())
       lineObjects.erase(lineObjects.begin() + index);
   };
 
-  auto applySettingsToRenderer = [&](const SceneSettings& s) {
-    // Files store the ABSOLUTE camera translate (pre-anchor semantics): load
-    // it with a zero anchor; the per-frame rebase re-splits it immediately.
-    gCamAnchor[0] = gCamAnchor[1] = gCamAnchor[2] = 0.0;
-    renderer.cameraTranslate[0] = s.camX;
-    renderer.cameraTranslate[1] = s.camY;
-    renderer.cameraTranslate[2] = s.camZ;
-    renderer.rotation = s.camRotation;
-    renderer.pitch    = s.camPitch;
-    renderer.roll     = s.camRoll;
-    renderer.zoom     = s.camZoom;
-    renderer.syncMatrixFromEuler();
-    renderer.invalidateZoomAnchor();   // fresh scene → no stale zoom gesture
+  // Everything in the settings but the camera.
+  auto applyLookToRenderer = [&](const SceneSettings& s) {
     renderer.raytracerMethod  = s.raytracerMethod;
     renderer.cinematicFullscreen  = s.cinematicFullscreen;
     renderer.cinematicViewEnabled = s.cinematicViewEnabled;
@@ -2179,7 +2164,6 @@ int main(int argc, char** argv) {
     renderer.aeHiSize           = s.aeHiSize;
     renderer.aeHiPower          = s.aeHiPower;
     renderer.aeSpeedStops       = s.aeSpeedStops;
-    renderer.ResetAutoExposureTransition();   // a newly loaded scene jumps to its exposure
     renderer.dustContrast       = s.dustContrast;
     renderer.dustCoverage       = s.dustCoverage;
     renderer.dustClumpScale     = s.dustClumpScale;
@@ -2207,7 +2191,6 @@ int main(int argc, char** argv) {
     renderer.playbackSpeed   = s.playbackSpeed;
     renderer.exaggeratedSizes = s.exaggeratedSizes;
     renderer.sizeExagFactor   = s.sizeExagFactor;
-    renderer.sizesDirty       = true;
     renderer.ramBudgetGB   = s.ramBudgetGB;
     renderer.recStartFrame = s.recStartFrame;
     renderer.recStopFrame  = s.recStopFrame;
@@ -2221,6 +2204,24 @@ int main(int argc, char** argv) {
     renderer.SetRecordRes(s.recordResPreset, s.recordWidth, s.recordHeight);
     renderer.SetRecordFps(s.recordFps);
     renderer.SetRecordPath(s.recordPath);
+  };
+
+  auto applySettingsToRenderer = [&](const SceneSettings& s) {
+    // Files store the ABSOLUTE camera translate (pre-anchor semantics): load
+    // it with a zero anchor; the per-frame rebase re-splits it immediately.
+    gCamAnchor[0] = gCamAnchor[1] = gCamAnchor[2] = 0.0;
+    renderer.cameraTranslate[0] = s.camX;
+    renderer.cameraTranslate[1] = s.camY;
+    renderer.cameraTranslate[2] = s.camZ;
+    renderer.rotation = s.camRotation;
+    renderer.pitch    = s.camPitch;
+    renderer.roll     = s.camRoll;
+    renderer.zoom     = s.camZoom;
+    renderer.syncMatrixFromEuler();
+    renderer.invalidateZoomAnchor();   // fresh scene → no stale zoom gesture
+    applyLookToRenderer(s);
+    renderer.sizesDirty = true;
+    renderer.ResetAutoExposureTransition();   // a newly loaded scene jumps to its exposure
   };
 
   // ── What a galaxy contains, loaded or not (Scene list, searches, inspector) ──
@@ -2440,146 +2441,7 @@ int main(int argc, char** argv) {
     }
   };
 
-  cb.saveProject = [&]() {
-    std::string path(renderer.projectFileBuf);
-    if (path.empty()) path = "projects/project.json";
-    std::error_code dirEc;
-    auto parent = std::filesystem::path(path).parent_path();
-    if (!parent.empty()) std::filesystem::create_directories(parent, dirEc);
-
-    // Particle sidecars live beside the project: projects/foo.json ->
-    // projects/foo.data/. Paths in the JSON are relative to the project dir.
-    const std::string dataDirName = std::filesystem::path(path).stem().string() + ".data";
-    auto sidecarFull = [&](const std::string& rel) {
-      return parent.empty() ? rel : (parent / rel).string();
-    };
-    auto ensureDataDir = [&]() {
-      std::error_code ec;
-      std::filesystem::create_directories(sidecarFull(dataDirName), ec);
-    };
-
-    std::vector<CloudData> cloudDatas;
-    for (int ci = 0; ci < (int)clouds.size(); ++ci) {
-      const auto& c = clouds[ci];
-      if (c->uniRecord >= 0) continue;   // universe galaxies persist via records
-      CloudData cd;
-      cd.enabled = true;
-      cd.position = dvec3(c->position);
-      cd.count = c->particleCount();
-      cd.formationFile = c->formationFile;
-      cd.computeMethod = static_cast<int>(c->computeMethod);
-      cd.theta = c->barnesHutTheta;
-      cd.useDarkMatterHalo = c->useDarkMatterHalo;
-      cd.temperature = c->temperature;
-      cd.renderMode = c->renderMode;
-      cd.nebulaScatterScale = c->nebulaScatterScale;
-      cd.particleSizeSpread = c->particleSizeSpread;
-      cd.look = c->renderedObject.look;
-      cd.scale = c->scale;
-      cd.haloVFlat = c->renderedObject.haloVFlat;
-      cd.haloRCore = c->renderedObject.haloRCore;
-      cd.softRef    = c->renderedObject.softRef;
-      cd.lightCount = c->renderedObject.lightCount;
-      cd.haloSet   = true;
-      cd.rotation = c->rotationDeg;
-      cd.simulatePhysics = c->simulatePhysics;
-      cd.keyframes = c->keyframes;
-      cd.name = c->name;
-      cd.description = c->description;
-      cd.universeMember = c->universeMember;
-      // Procedural clouds (no formation file) keep their EXACT particles in a
-      // sidecar; they used to reload as a random blob of the same count.
-      if (c->formationFile.empty() && !c->renderedObject.particles().empty()) {
-        ensureDataDir();
-        std::string rel = dataDirName + "/cloud_" + std::to_string(ci) + ".pcl";
-        if (ProjectSerializer::SaveCloudParticles(sidecarFull(rel),
-                                                  c->renderedObject.particles()))
-          cd.dataFile = rel;
-      }
-      cloudDatas.push_back(cd);
-    }
-
-    // Universe records: refresh each record's sparse overrides by diffing the
-    // live scene against a regenerated baseline (generated content itself is
-    // never stored — docs/universe.md).
-    for (int r = 0; r < (int)universeRecords.size(); ++r) {
-      UniverseRecord& rec = universeRecords[r];
-      rec.overrides.clear();
-      UniverseParams up;
-      up.seed = rec.seed; up.radiusGly = rec.radiusGly;
-      up.galaxyCount = rec.galaxyCount; up.starsPerGalaxy = rec.starsPerGalaxy;
-      up.clustering = rec.clustering;
-      up.popSpiral = rec.popSpiral; up.popElliptical = rec.popElliptical;
-      up.popIrregular = rec.popIrregular;
-      up.centralBlackHoles = rec.centralBlackHoles;
-      up.nebulaePerGalaxy  = rec.nebulaePerGalaxy;
-      up.nebulaVolumeRes   = rec.nebulaVolumeRes;
-      up.planetsPerSystem  = rec.planetsPerSystem;
-      up.variety           = rec.variety;
-      up.liveObjectBudget  = rec.liveObjectBudget;
-      std::vector<GalaxyDesc> baseline;
-      const std::vector<RealGalaxy>* real = nullptr;
-      UniverseGalaxies(rec, up, baseline, real);
-      std::vector<bool> present(baseline.size(), false);
-      for (const auto& c : clouds) {
-        if (c->uniRecord != r || c->uniIndex < 0 || c->uniIndex >= (int)baseline.size())
-          continue;
-        present[c->uniIndex] = true;
-        const GalaxyDesc& g = baseline[c->uniIndex];
-        const std::string defName = UniverseGalaxyName(g, c->uniIndex, real);
-        const bool dataIdentity = c->simDirty && !c->renderedObject.particles().empty();
-        const bool edited =
-          c->position.x != g.position.x || c->position.y != g.position.y ||
-          c->position.z != g.position.z ||
-          c->rotationDeg.x != 0.0f || c->rotationDeg.y != 0.0f || c->rotationDeg.z != 0.0f ||
-          c->name != defName || !c->universeMember ||
-          c->temperature != 4500.f || c->renderMode != 0 ||
-          c->nebulaScatterScale != 0.4f || c->particleSizeSpread != 0.0f ||
-          c->renderedObject.look.any() ||
-          c->computeMethod != CloudComputeMethod::BarnesHutGPU ||
-          c->barnesHutTheta != 0.5f ||
-          c->renderedObject.galaxyFullStars != UniGalaxyStars(c->renderedObject.galaxyDesc, rec.starsPerGalaxy) ||
-          c->simulatePhysics || !c->keyframes.empty() || dataIdentity ||
-          !c->formationFile.empty();
-        if (!edited) continue;
-        UniverseOverride ov;
-        ov.index              = c->uniIndex;
-        ov.position           = dvec3(c->position);
-        ov.rotation           = c->rotationDeg;
-        ov.name               = c->name;
-        ov.member             = c->universeMember;
-        ov.temperature        = c->temperature;
-        ov.renderMode         = c->renderMode;
-        ov.nebulaScatterScale = c->nebulaScatterScale;
-        ov.particleSizeSpread = c->particleSizeSpread;
-        ov.look               = c->renderedObject.look;
-        ov.computeMethod      = static_cast<int>(c->computeMethod);
-        ov.theta              = c->barnesHutTheta;
-        ov.fullStars          = c->renderedObject.galaxyFullStars;
-        ov.simulatePhysics    = c->simulatePhysics;
-        ov.keyframes          = c->keyframes;
-        // Respawned onto a formation file: that file IS its identity now.
-        ov.formationFile      = c->formationFile;
-        ov.count              = c->particleCount();
-        ov.scale              = c->scale;
-        if (dataIdentity) {
-          ensureDataDir();
-          std::string rel = dataDirName + "/u" + std::to_string(r) + "_g"
-                          + std::to_string(c->uniIndex) + ".pcl";
-          if (ProjectSerializer::SaveCloudParticles(sidecarFull(rel),
-                                                    c->renderedObject.particles()))
-            ov.dataFile = rel;
-        }
-        rec.overrides.push_back(ov);
-      }
-      for (int i = 0; i < (int)baseline.size(); ++i) {
-        if (present[i]) continue;
-        UniverseOverride ov;
-        ov.index   = i;
-        ov.deleted = true;
-        rec.overrides.push_back(ov);
-      }
-    }
+  auto readSettingsFromRenderer = [&]() {
     SceneSettings s;
     s.camX        = renderer.cameraTranslate[0] - gCamAnchor[0];
     s.camY        = renderer.cameraTranslate[1] - gCamAnchor[1];
@@ -2724,6 +2586,165 @@ int main(int argc, char** argv) {
     s.keypoints       = renderer.keypoints;
     s.cameraKeyframes = renderer.cameraKeyframes;
     s.sceneCameras    = renderer.sceneCameras;
+    return s;
+  };
+  history.readSettings    = readSettingsFromRenderer;
+  history.writeSettings   = applyLookToRenderer;
+  history.clearSimulation = cb.clearSimulation;
+  history.writeGrid = [&](const GridData& g) {
+    GridFormState& gf = renderer.gridForm;
+    gf.visible = g.visible; gf.cellSize = g.cellSize; gf.radius = g.radius;
+    gf.showX = g.showX; gf.showY = g.showY; gf.showZ = g.showZ; gf.adaptive = g.adaptive;
+    cb.applyGrid(gf);
+  };
+  history.recordsChanged = [&]() {
+    for (auto& o : physicsObjects)
+      if (o.isUniverseSlot()) { o.uniActive = false; o.renderedObject.inert = true; }
+    for (auto& sc : gStarCache) { sc.rec = -1; sc.gal = -1; sc.pos.clear(); }
+    ++renderer.uniListStamp;
+  };
+
+  cb.saveProject = [&]() {
+    std::string path(renderer.projectFileBuf);
+    if (path.empty()) path = "projects/project.json";
+    std::error_code dirEc;
+    auto parent = std::filesystem::path(path).parent_path();
+    if (!parent.empty()) std::filesystem::create_directories(parent, dirEc);
+
+    // Particle sidecars live beside the project: projects/foo.json ->
+    // projects/foo.data/. Paths in the JSON are relative to the project dir.
+    const std::string dataDirName = std::filesystem::path(path).stem().string() + ".data";
+    auto sidecarFull = [&](const std::string& rel) {
+      return parent.empty() ? rel : (parent / rel).string();
+    };
+    auto ensureDataDir = [&]() {
+      std::error_code ec;
+      std::filesystem::create_directories(sidecarFull(dataDirName), ec);
+    };
+
+    std::vector<CloudData> cloudDatas;
+    for (int ci = 0; ci < (int)clouds.size(); ++ci) {
+      const auto& c = clouds[ci];
+      if (c->uniRecord >= 0) continue;   // universe galaxies persist via records
+      CloudData cd;
+      cd.enabled = true;
+      cd.position = dvec3(c->position);
+      cd.count = c->particleCount();
+      cd.formationFile = c->formationFile;
+      cd.computeMethod = static_cast<int>(c->computeMethod);
+      cd.theta = c->barnesHutTheta;
+      cd.useDarkMatterHalo = c->useDarkMatterHalo;
+      cd.temperature = c->temperature;
+      cd.renderMode = c->renderMode;
+      cd.nebulaScatterScale = c->nebulaScatterScale;
+      cd.particleSizeSpread = c->particleSizeSpread;
+      cd.look = c->renderedObject.look;
+      cd.scale = c->scale;
+      cd.haloVFlat = c->renderedObject.haloVFlat;
+      cd.haloRCore = c->renderedObject.haloRCore;
+      cd.softRef    = c->renderedObject.softRef;
+      cd.lightCount = c->renderedObject.lightCount;
+      cd.haloSet   = true;
+      cd.rotation = c->rotationDeg;
+      cd.simulatePhysics = c->simulatePhysics;
+      cd.keyframes = c->keyframes;
+      cd.name = c->name;
+      cd.description = c->description;
+      cd.universeMember = c->universeMember;
+      // Procedural clouds (no formation file) keep their EXACT particles in a
+      // sidecar; they used to reload as a random blob of the same count.
+      if (c->formationFile.empty() && !c->renderedObject.particles().empty()) {
+        ensureDataDir();
+        std::string rel = dataDirName + "/cloud_" + std::to_string(ci) + ".pcl";
+        if (ProjectSerializer::SaveCloudParticles(sidecarFull(rel),
+                                                  c->renderedObject.particles()))
+          cd.dataFile = rel;
+      }
+      cloudDatas.push_back(cd);
+    }
+
+    // Universe records: refresh each record's sparse overrides by diffing the
+    // live scene against a regenerated baseline (generated content itself is
+    // never stored — docs/universe.md).
+    for (int r = 0; r < (int)universeRecords.size(); ++r) {
+      UniverseRecord& rec = universeRecords[r];
+      rec.overrides.clear();
+      UniverseParams up;
+      up.seed = rec.seed; up.radiusGly = rec.radiusGly;
+      up.galaxyCount = rec.galaxyCount; up.starsPerGalaxy = rec.starsPerGalaxy;
+      up.clustering = rec.clustering;
+      up.popSpiral = rec.popSpiral; up.popElliptical = rec.popElliptical;
+      up.popIrregular = rec.popIrregular;
+      up.centralBlackHoles = rec.centralBlackHoles;
+      up.nebulaePerGalaxy  = rec.nebulaePerGalaxy;
+      up.nebulaVolumeRes   = rec.nebulaVolumeRes;
+      up.planetsPerSystem  = rec.planetsPerSystem;
+      up.variety           = rec.variety;
+      up.liveObjectBudget  = rec.liveObjectBudget;
+      std::vector<GalaxyDesc> baseline;
+      const std::vector<RealGalaxy>* real = nullptr;
+      UniverseGalaxies(rec, up, baseline, real);
+      std::vector<bool> present(baseline.size(), false);
+      for (const auto& c : clouds) {
+        if (c->uniRecord != r || c->uniIndex < 0 || c->uniIndex >= (int)baseline.size())
+          continue;
+        present[c->uniIndex] = true;
+        const GalaxyDesc& g = baseline[c->uniIndex];
+        const std::string defName = UniverseGalaxyName(g, c->uniIndex, real);
+        const bool dataIdentity = c->simDirty && !c->renderedObject.particles().empty();
+        const bool edited =
+          c->position.x != g.position.x || c->position.y != g.position.y ||
+          c->position.z != g.position.z ||
+          c->rotationDeg.x != 0.0f || c->rotationDeg.y != 0.0f || c->rotationDeg.z != 0.0f ||
+          c->name != defName || !c->universeMember ||
+          c->temperature != 4500.f || c->renderMode != 0 ||
+          c->nebulaScatterScale != 0.4f || c->particleSizeSpread != 0.0f ||
+          c->renderedObject.look.any() ||
+          c->computeMethod != CloudComputeMethod::BarnesHutGPU ||
+          c->barnesHutTheta != 0.5f ||
+          c->renderedObject.galaxyFullStars != UniGalaxyStars(c->renderedObject.galaxyDesc, rec.starsPerGalaxy) ||
+          c->simulatePhysics || !c->keyframes.empty() || dataIdentity ||
+          !c->formationFile.empty();
+        if (!edited) continue;
+        UniverseOverride ov;
+        ov.index              = c->uniIndex;
+        ov.position           = dvec3(c->position);
+        ov.rotation           = c->rotationDeg;
+        ov.name               = c->name;
+        ov.member             = c->universeMember;
+        ov.temperature        = c->temperature;
+        ov.renderMode         = c->renderMode;
+        ov.nebulaScatterScale = c->nebulaScatterScale;
+        ov.particleSizeSpread = c->particleSizeSpread;
+        ov.look               = c->renderedObject.look;
+        ov.computeMethod      = static_cast<int>(c->computeMethod);
+        ov.theta              = c->barnesHutTheta;
+        ov.fullStars          = c->renderedObject.galaxyFullStars;
+        ov.simulatePhysics    = c->simulatePhysics;
+        ov.keyframes          = c->keyframes;
+        // Respawned onto a formation file: that file IS its identity now.
+        ov.formationFile      = c->formationFile;
+        ov.count              = c->particleCount();
+        ov.scale              = c->scale;
+        if (dataIdentity) {
+          ensureDataDir();
+          std::string rel = dataDirName + "/u" + std::to_string(r) + "_g"
+                          + std::to_string(c->uniIndex) + ".pcl";
+          if (ProjectSerializer::SaveCloudParticles(sidecarFull(rel),
+                                                    c->renderedObject.particles()))
+            ov.dataFile = rel;
+        }
+        rec.overrides.push_back(ov);
+      }
+      for (int i = 0; i < (int)baseline.size(); ++i) {
+        if (present[i]) continue;
+        UniverseOverride ov;
+        ov.index   = i;
+        ov.deleted = true;
+        rec.overrides.push_back(ov);
+      }
+    }
+    const SceneSettings s = readSettingsFromRenderer();
     // Fold the runtime edit list back into the records they belong to, so a
     // moved planet is still where the user put it next time.
     for (auto& r : universeRecords) r.bodyEdits.clear();
@@ -2800,6 +2821,7 @@ int main(int argc, char** argv) {
     renderer.gridForm.showY   = currentGrid.showY;
     renderer.gridForm.showZ   = currentGrid.showZ;
     renderer.gridForm.adaptive = currentGrid.adaptive;
+    history.Reset("Opened " + std::string(renderer.projectNameBuf));
   };
 
   cb.newProject = [&]() {
@@ -2817,6 +2839,7 @@ int main(int argc, char** argv) {
     renderer.gridForm.showY   = currentGrid.showY;
     renderer.gridForm.showZ   = currentGrid.showZ;
     renderer.gridForm.adaptive = currentGrid.adaptive;
+    history.Reset("New project");
   };
 
   // ── Startup modal loop ────────────────────────────────────────────────────
@@ -2903,8 +2926,10 @@ int main(int argc, char** argv) {
   }
 
   // ── Main game loop ─────────────────────────────────────────────────────────
+  history.Reset("Opened " + std::string(renderer.projectNameBuf));
   while (true) {
     if (!renderer.BeginFrame()) continue;
+    if (!compareMode) history.BeginFrame();      // before anything acts on this frame's input
 
     // Set primary view based on which view is "main"
     // cinematicFullscreen=false → viewport fullscreen, Cinematic View in the PiP
@@ -4491,6 +4516,7 @@ cp.planetsPerSystem = 4;
     // Draw all UI panels
     PerfMark("previews");
     renderer.DrawUI(physicsObjects, clouds, cb);
+    history.Draw();
     PerfMark("ui build");
 
     // Procedural cloud generator (standalone window, opened from Cloud spawn tab)

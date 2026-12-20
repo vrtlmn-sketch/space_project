@@ -2,7 +2,7 @@
 #include <fstream>
 #include <iostream>
 #include <cstring>
-#include "json.hpp"
+#include "projectJson.h"
 #include "units.h"
 
 using json = nlohmann::json;
@@ -130,6 +130,588 @@ static std::vector<CameraKeyframe> jsonToKeyframes(const json& arr, float zoomDe
   return out;
 }
 
+// ─── One object, and the settings, as JSON ─────────────────────────────────────
+// Used by Save and Load below, and by the edit history (history.cpp), which
+// works out what an edit changed from the same description the file holds.
+json ObjectToJson(const PhysicsObject& obj)
+{
+  json o;
+  o["name"]        = obj.name;
+  if (!obj.description.empty()) o["description"] = obj.description;
+  o["mass"]        = obj.data.mass;
+  o["position"]    = dvec3ToJson(obj.data.position);
+  // Only written when it is actually used, so ordinary projects are unchanged.
+  if (obj.localOffset.x != 0.0 || obj.localOffset.y != 0.0 || obj.localOffset.z != 0.0)
+    o["localOffset"] = dvec3ToJson(obj.localOffset);
+  o["velocity"]    = dvec3ToJson(obj.data.velocity);
+  o["shaderType"]  = static_cast<int>(obj.shaderType);
+  o["temperature"] = obj.temperature;
+  o["rotation"]    = vec3ToJson(obj.rotationDeg);
+  if (obj.rotationPeriodH != 0.0f) o["rotationPeriodH"] = obj.rotationPeriodH;
+  o["schwarzschildRadius"] = obj.schwarzschildRadius;
+  {
+    o["starContrast"] = obj.starSurface.contrast;
+    o["starScale"]    = obj.starSurface.scale;
+    o["starEvolve"]   = obj.starSurface.evolve;
+    o["starSpots"]    = obj.starSurface.spots;
+    o["starWarp"]     = obj.starSurface.warp;
+  }
+  o["color"]        = vec3ToJson(obj.data.color);
+  o["texturePath"]  = obj.texturePath;
+  o["visualRadius"] = obj.visualRadius;
+  o["atmosphereEnabled"]   = obj.atmosphereEnabled;
+  o["atmosphereHeight"]    = obj.atmosphereHeight;
+  o["atmosphereFalloff"]   = obj.atmosphereFalloff;
+  o["atmosphereIntensity"] = obj.atmosphereIntensity;
+  o["atmosphereColor"]     = vec3ToJson(obj.atmosphereScatter);
+  o["cloudsEnabled"]       = obj.cloudsEnabled;
+  o["cloudCoverage"]       = obj.cloudCoverage;
+  o["cloudScale"]          = obj.cloudScale;
+  o["cloudBanded"]         = obj.cloudBanded;
+  o["cloudTurbulence"]     = obj.cloudTurbulence;
+  o["cloudSoftness"]       = obj.cloudSoftness;
+  o["cloudAltitude"]       = obj.cloudAltitude;
+  o["cloudWhiteness"]      = obj.cloudWhiteness;
+  o["cloudDrift"]          = obj.cloudDrift;
+  if (!obj.rings.empty()) {
+    json ringsArr = json::array();
+    for (const auto& rg : obj.rings) {
+      json r;
+      r["enabled"]           = rg.enabled;
+      r["name"]              = rg.name;
+      r["innerRadius"]       = rg.innerRadius;
+      r["outerRadius"]       = rg.outerRadius;
+      r["orientation"]       = vec3ToJson(rg.orientation);
+      r["tilt"]              = rg.tilt;
+      r["warp"]              = rg.warp;
+      r["thickness"]         = rg.thickness;
+      r["verticalFalloff"]   = rg.verticalFalloff;
+      r["edgeSoftness"]      = rg.edgeSoftness;
+      r["opacity"]           = rg.opacity;
+      r["banding"]           = rg.banding;
+      r["gapCount"]          = rg.gapCount;
+      r["gapWidth"]          = rg.gapWidth;
+      r["gapDepth"]          = rg.gapDepth;
+      r["zoneContrast"]      = rg.zoneContrast;
+      r["detail"]            = rg.detail;
+      r["seed"]              = rg.seed;
+      r["color"]             = vec3ToJson(rg.color);
+      r["colorOuter"]        = vec3ToJson(rg.colorOuter);
+      r["eccentricity"]      = rg.eccentricity;
+      r["eccentricityAngle"] = rg.eccentricityAngle;
+      r["centerOffset"]      = vec3ToJson(rg.centerOffset);
+      ringsArr.push_back(r);
+    }
+    o["rings"] = ringsArr;
+  }
+  if (obj.shaderType == ObjectType::Nebula) {
+    o["nebula"] = {
+      {"seed", obj.nebula.seed}, {"palette", obj.nebula.palette}, {"emission", obj.nebula.emission},
+      {"excitation", obj.nebula.excitation}, {"dust", obj.nebula.dust}, {"detail", obj.nebula.detail},
+      {"density", obj.nebula.density}, {"lights", obj.nebula.lights}, {"steps", obj.nebula.steps},
+      {"extent", json::array({obj.nebula.extent[0], obj.nebula.extent[1], obj.nebula.extent[2]})},
+      {"volumeRes", obj.nebula.volumeRes}, {"sourceCloud", obj.nebula.sourceCloud}
+    };
+  }
+  o["simulatePhysics"]     = obj.simulatePhysics;
+  o["keyframes"]           = keyframesToJson(obj.keyframes);
+  o["meshPath"]            = obj.meshPath;
+  o["normalMapPath"]       = obj.normalMapPath;
+  o["nightMapPath"]        = obj.nightMapPath;
+  o["normalMapStrength"]   = obj.normalMapStrength;
+  o["nightMapStrength"]    = obj.nightMapStrength;
+  {
+    SurfaceRecipe a = obj.surface, def; a.enabled = false;
+    const bool touched = SurfaceHash(a) != SurfaceHash(def) || a.erosion != def.erosion
+                      || a.sediment != def.sediment || a.rocks != def.rocks || a.plants != def.plants;
+    if (obj.surface.enabled || touched) o["surface"] = surfaceToJson(obj.surface);
+  }
+  return o;
+}
+
+json SettingsToJson(const SceneSettings& settings)
+{
+  json s;
+  // Camera
+  s["camX"]        = settings.camX;
+  s["camY"]        = settings.camY;
+  s["camZ"]        = settings.camZ;
+  s["camRotation"] = settings.camRotation;
+  s["camPitch"]    = settings.camPitch;
+  s["camRoll"]     = settings.camRoll;
+  s["camZoom"]     = settings.camZoom;
+
+  // Render mode
+  s["raytracerMethod"]  = settings.raytracerMethod;
+  s["cinematicFullscreen"]  = settings.cinematicFullscreen;
+  s["cinematicViewEnabled"] = settings.cinematicViewEnabled;
+  s["cinematicRaster"]      = settings.cinematicRaster;
+
+  // Doppler
+  s["dopplerMode"]         = settings.dopplerMode;
+  s["dopplerVelScale"]     = settings.dopplerVelScale;
+  s["dopplerBrightnessStr"]= settings.dopplerBrightnessStr;
+  s["dopplerColorStr"]     = settings.dopplerColorStr;
+
+  // Spheremap
+  s["backgroundColor"]   = vec3ToJson(settings.backgroundColor);
+  s["backgroundLevel"]   = settings.backgroundLevel;
+  s["spheremapEnabled"]  = settings.spheremapEnabled;
+  s["spheremapExposure"] = settings.spheremapExposure;
+  s["spheremapPath"]     = settings.spheremapPath;
+
+  // Quality
+  s["nebulaDetail"]    = settings.nebulaDetail;
+  s["rtMaxBounces"]    = settings.rtMaxBounces;
+  s["rtMaxSteps"]      = settings.rtMaxSteps;
+  s["rtLiveResPreset"] = settings.rtLiveResPreset;
+  s["rtLiveWidth"]     = settings.rtLiveWidth;
+  s["rtLiveHeight"]    = settings.rtLiveHeight;
+  s["rasterLiveResPreset"] = settings.rasterLiveResPreset;
+  s["rasterLiveWidth"]     = settings.rasterLiveWidth;
+  s["rasterLiveHeight"]    = settings.rasterLiveHeight;
+  s["rtExposure"]        = settings.rtExposure;
+  s["bloomStrength"]     = settings.bloomStrength;
+  s["bloomThreshold"]    = settings.bloomThreshold;
+  s["edgeLightStrength"] = settings.edgeLightStrength;
+  s["edgeBody"]   = settings.edgeBody;
+  s["edgeReach"]  = settings.edgeReach;
+  s["edgeShadow"] = settings.edgeShadow;
+  s["spikeStrength"]     = settings.spikeStrength;
+  s["spikeCount"]        = settings.spikeCount;
+  s["spikeAngle"]        = settings.spikeAngle;
+  s["spikeLength"]       = settings.spikeLength;
+  s["spikeDecay"]        = settings.spikeDecay;
+  s["spikeSecondary"]    = settings.spikeSecondary;
+  s["spikeChroma"]       = settings.spikeChroma;
+  s["unresolvedStrength"] = settings.unresolvedStrength;
+  s["lensingEnabled"]    = settings.lensingEnabled;
+  s["lensMaxStretch"]    = settings.lensMaxStretch;
+  s["lensMaxSprite"]     = settings.lensMaxSprite;
+  s["lensHazeArc"]       = settings.lensHazeArc;
+  s["spriteRefHeight"]   = settings.spriteRefHeight;
+  s["unresolvedSize"]    = settings.unresolvedSize;
+  s["resolvedCut"]       = settings.resolvedCut;
+  s["gasStrength"]       = settings.gasStrength;
+  s["impostorStrength"]  = settings.impostorStrength;
+  s["farFalloff"]        = settings.farFalloff;
+  s["rtCloudPointCap"]   = settings.rtCloudPointCap;
+  s["dustStrength"]      = settings.dustStrength;
+  s["dustReddening"]     = settings.dustReddening;
+  s["dustWeave"]         = settings.dustWeave;
+  s["armLight"]          = settings.armLight;
+  s["laneThin"]          = settings.laneThin;
+  s["laneJoin"]          = settings.laneJoin;
+  s["glowJoin"]          = settings.glowJoin;
+  s["dustFlat"]          = settings.dustFlat;
+  s["dustTear"]          = settings.dustTear;
+  s["pointSharp"]        = settings.pointSharp;
+  s["grain"]             = settings.grain;
+  s["coreGlow"]          = settings.coreGlow;
+  s["knots"]             = settings.knots;
+  s["armBias"]           = settings.armBias;
+  s["starsFront"]        = settings.starsFront;
+  s["dustDarkest"]       = settings.dustDarkest;
+  s["dustSettle"]        = settings.dustSettle;
+  s["popColour"]         = settings.popColour;
+  s["starLumSpread"]     = settings.starLumSpread;
+  s["spikeThreshold"]    = settings.spikeThreshold;
+  s["starFieldStops"]    = settings.starFieldStops;
+  s["pointObjectStops"]  = settings.pointObjectStops;
+  s["farGalaxyStops"]    = settings.farGalaxyStops;
+  s["realStarStops"]     = settings.realStarStops;
+  s["nearGalaxyStops"]   = settings.nearGalaxyStops;
+  s["lightHold"]         = settings.lightHold;
+  s["glareLimit"]        = settings.glareLimit;
+  s["ppGrain"] = settings.ppGrain;
+  s["ppClip"] = settings.ppClip;
+  s["ppColour"] = settings.ppColour;
+  s["ppContrast"] = settings.ppContrast;
+  s["ppShadow"] = settings.ppShadow;
+  s["ppPointSoft"] = settings.ppPointSoft;
+  s["ppFloor"] = settings.ppFloor;
+  s["ppSkyGlow"] = settings.ppSkyGlow;
+  s["ppVignette"] = settings.ppVignette;
+  s["ppAberration"] = settings.ppAberration;
+  s["ppSpikeVary"] = settings.ppSpikeVary;
+  s["ppEdgeSoft"] = settings.ppEdgeSoft;
+  s["ppDeepSky"] = settings.ppDeepSky;
+  s["ppSpikeTexture"] = settings.ppSpikeTexture;
+  s["starStreak"]        = settings.starStreak;
+  s["reflGlareLimit"]    = settings.reflGlareLimit;
+  s["nearStarStops"]     = settings.nearStarStops;
+  if (settings.starDepth != 0.0f) s["starDepth"] = settings.starDepth;
+  s["autoExposure"]      = settings.autoExposure;
+  s["aeLimit"]           = settings.aeLimit;
+  s["aeMaxDarkenStops"]  = settings.aeMaxDarkenStops;
+  s["aeHiLimit"]         = settings.aeHiLimit;
+  s["aeHiSize"]          = settings.aeHiSize;
+  s["aeHiPower"]         = settings.aeHiPower;
+  s["aeSpeedStops"]      = settings.aeSpeedStops;
+  s["dustContrast"]      = settings.dustContrast;
+  s["dustCoverage"]      = settings.dustCoverage;
+  s["dustClumpScale"]    = settings.dustClumpScale;
+  s["starSize"]          = settings.starSize;
+  s["starBudget"]        = settings.starBudget;
+  s["dustGlow"]          = settings.dustGlow;
+  s["dustPhaseG"]        = settings.dustPhaseG;
+  s["dustSkinDepth"]     = settings.dustSkinDepth;
+  s["dustSkinContrast"]  = settings.dustSkinContrast;
+  s["cineSSAA"]          = settings.cineSSAA;
+  s["softMotionMin"]     = settings.softMotionMin;
+  s["softManual"] = settings.softManual;
+  s["softAlways"] = settings.softAlways;
+  s["softFade"] = settings.softFade;
+  s["softDustFresh"] = settings.softDustFresh;
+  s["softDustSize"] = settings.softDustSize;
+  s["softGlowSize"] = settings.softGlowSize;
+  s["softGlowTurns"] = settings.softGlowTurns;
+  s["softPuffMin"] = settings.softPuffMin;
+  s["softEdgeMin"] = settings.softEdgeMin;
+  s["dustDetail"]        = settings.dustDetail;
+
+  // Simulation
+  s["simSpeed"]      = settings.simSpeed;
+  s["playbackSpeed"] = settings.playbackSpeed;
+  s["haloMergeStrength"] = settings.haloMergeStrength;
+  s["exaggeratedSizes"] = settings.exaggeratedSizes;
+  s["sizeExagFactor"]   = settings.sizeExagFactor;
+  s["ramBudgetGB"] = settings.ramBudgetGB;
+
+  // Recording
+  s["recordResPreset"] = settings.recordResPreset;
+  s["recordWidth"]     = settings.recordWidth;
+  s["recordHeight"]    = settings.recordHeight;
+  s["recordFps"]       = settings.recordFps;
+  s["recordPath"]      = settings.recordPath;
+
+  // Timeline markers
+  s["recStartFrame"] = settings.recStartFrame;
+  s["recStopFrame"]  = settings.recStopFrame;
+
+  json kpArr = json::array();
+  for (const auto& kp : settings.keypoints)
+    kpArr.push_back({{"frame", kp.frame}, {"label", kp.label}});
+  s["keypoints"] = kpArr;
+
+  s["cameraKeyframes"] = keyframesToJson(settings.cameraKeyframes);
+
+  // Spawned camera objects (with their own keyframe lanes)
+  json camArr = json::array();
+  for (const auto& cam : settings.sceneCameras) {
+    camArr.push_back({
+      {"name",     cam.name},
+      {"position", json::array({cam.position.x, cam.position.y, cam.position.z})},
+      {"rotation", json::array({cam.rotationDeg.x, cam.rotationDeg.y, cam.rotationDeg.z})},
+      {"fov",      cam.fov},
+      {"keyframes", keyframesToJson(cam.keyframes)}
+    });
+  }
+  s["sceneCameras"] = camArr;
+  return s;
+}
+
+PhysicsObjectData ObjectFromJson(const json& o)
+{
+  PhysicsObjectData pod;
+  pod.name        = o.value("name",        "Object");
+  pod.description = o.value("description", std::string{});
+  pod.mass        = o.value("mass",         1.0);
+  pod.position    = jsonToDVec3(o["position"]);
+  if (o.contains("localOffset")) pod.localOffset = jsonToDVec3(o["localOffset"]);
+  pod.velocity    = jsonToDVec3(o["velocity"]);
+  pod.shaderType  = o.value("shaderType",   0);
+  pod.temperature = o.value("temperature",  0.0f);
+  pod.rotation    = o.contains("rotation") ? jsonToVec3(o["rotation"]) : vec3{0,0,0};
+  pod.rotationPeriodH = o.value("rotationPeriodH", 0.0f);
+  pod.schwarzschildRadius = o.value("schwarzschildRadius",
+                                     (float)(units::kRsAUPerMsun * pod.mass));
+  // Absent = off, so a project that predates the star surface is unchanged.
+  pod.starContrast = o.value("starContrast", 1.0f);
+  pod.starScale    = o.value("starScale",    55.0f);
+  pod.starEvolve   = o.value("starEvolve",   0.05f);
+  pod.starSpots    = o.value("starSpots",    0.35f);
+  pod.starWarp     = o.value("starWarp",     1.0f);
+  pod.color       = o.contains("color") ? jsonToVec3(o["color"]) : vec3{0.55f, 0.25f, 0.15f};
+  pod.texturePath  = o.value("texturePath", std::string{});
+  pod.visualRadius = o.value("visualRadius", 0.0f);
+  pod.atmosphereEnabled   = o.value("atmosphereEnabled",   false);
+  pod.atmosphereHeight    = o.value("atmosphereHeight",    0.06f);
+  pod.atmosphereFalloff   = o.value("atmosphereFalloff",   4.0f);
+  pod.atmosphereIntensity = o.value("atmosphereIntensity", 1.0f);
+  pod.atmosphereColor     = o.contains("atmosphereColor")
+                            ? jsonToVec3(o["atmosphereColor"])
+                            : vec3{0.175f, 0.41f, 1.0f};
+  pod.cloudsEnabled       = o.value("cloudsEnabled",       false);
+  pod.cloudCoverage       = o.value("cloudCoverage",       0.45f);
+  pod.cloudScale          = o.value("cloudScale",          6.0f);
+  pod.cloudBanded         = o.value("cloudBanded",         0.0f);
+  pod.cloudTurbulence     = o.value("cloudTurbulence",     0.5f);
+  pod.cloudSoftness       = o.value("cloudSoftness",       0.18f);
+  pod.cloudAltitude       = o.value("cloudAltitude",       0.02f);
+  pod.cloudWhiteness      = o.value("cloudWhiteness",      1.0f);
+  pod.cloudDrift          = o.value("cloudDrift",          0.0f);
+  if (o.contains("nebula") && o["nebula"].is_object()) {
+    const json& nb = o["nebula"];
+    pod.nebulaSeed       = nb.value("seed", 7u);
+    pod.nebulaPalette    = nb.value("palette", 1);
+    pod.nebulaEmission   = nb.value("emission", 1.0f);
+    pod.nebulaExcitation = nb.value("excitation", 0.25f);
+    pod.nebulaDust       = nb.value("dust", 0.6f);
+    pod.nebulaDetail     = nb.value("detail", 1.0f);
+    pod.nebulaDensity    = nb.value("density", 1.0f);
+    pod.nebulaLights     = nb.value("lights", 3);
+    pod.nebulaSteps      = nb.value("steps", 40);
+  if (nb.contains("extent") && nb["extent"].is_array() && nb["extent"].size() >= 3)
+    for (int k = 0; k < 3; k++) pod.nebulaExtent[k] = nb["extent"][k].get<float>();
+  pod.nebulaVolumeRes  = nb.value("volumeRes", 96);
+  pod.nebulaSourceCloud= nb.value("sourceCloud", -1);
+  }
+  if (o.contains("rings") && o["rings"].is_array()) {
+    const PlanetRing def{};   // one source of ring defaults (physicsObject.h)
+    for (const auto& r : o["rings"]) {
+      PlanetRing rg;
+      rg.enabled           = r.value("enabled",           def.enabled);
+      rg.name              = r.value("name",              std::string{});
+      rg.innerRadius       = r.value("innerRadius",       def.innerRadius);
+      rg.outerRadius       = r.value("outerRadius",       def.outerRadius);
+      rg.orientation       = r.contains("orientation") ? jsonToVec3(r["orientation"]) : def.orientation;
+      rg.tilt              = r.value("tilt",              def.tilt);
+      rg.warp              = r.value("warp",              def.warp);
+      rg.thickness         = r.value("thickness",         def.thickness);
+      rg.verticalFalloff   = r.value("verticalFalloff",   def.verticalFalloff);
+      rg.edgeSoftness      = r.value("edgeSoftness",      def.edgeSoftness);
+      rg.opacity           = r.value("opacity",           def.opacity);
+      rg.banding           = r.value("banding",           def.banding);
+      rg.gapCount          = r.value("gapCount",          def.gapCount);
+      rg.gapWidth          = r.value("gapWidth",          def.gapWidth);
+      rg.gapDepth          = r.value("gapDepth",          def.gapDepth);
+      rg.zoneContrast      = r.value("zoneContrast",      def.zoneContrast);
+      rg.detail            = r.value("detail",            def.detail);
+      rg.seed              = r.value("seed",              def.seed);
+      rg.color             = r.contains("color") ? jsonToVec3(r["color"]) : def.color;
+      // A file written before the ring gained a second colour only has one.
+      // Defaulting the outer edge to it keeps that ring looking the same.
+      rg.colorOuter        = r.contains("colorOuter") ? jsonToVec3(r["colorOuter"]) : rg.color;
+      rg.eccentricity      = r.value("eccentricity",      def.eccentricity);
+      rg.eccentricityAngle = r.value("eccentricityAngle", def.eccentricityAngle);
+      rg.centerOffset      = r.contains("centerOffset") ? jsonToVec3(r["centerOffset"]) : def.centerOffset;
+      pod.rings.push_back(rg);
+      if ((int)pod.rings.size() >= kMaxPlanetRings) break;
+    }
+  }
+  pod.simulatePhysics     = o.value("simulatePhysics", true);
+  if (o.contains("keyframes")) pod.keyframes = jsonToKeyframes(o["keyframes"]);
+  pod.meshPath            = o.value("meshPath", std::string{});
+  pod.normalMapPath       = o.value("normalMapPath", std::string{});
+  pod.nightMapPath        = o.value("nightMapPath", std::string{});
+  pod.normalMapStrength   = o.value("normalMapStrength", 1.0f);
+  pod.nightMapStrength    = o.value("nightMapStrength", 1.6f);
+  if (o.contains("surface") && o["surface"].is_object()) pod.surface = jsonToSurface(o["surface"]);
+  return pod;
+}
+
+void SettingsFromJson(const json& s, SceneSettings& st)
+{
+
+  // Camera
+  st.camX        = s.value("camX",        0.0);
+  st.camY        = s.value("camY",        0.0);
+  st.camZ        = s.value("camZ",        0.0);
+  st.camRotation = s.value("camRotation", 0.0f);
+  st.camPitch    = s.value("camPitch",    0.0f);
+  st.camRoll     = s.value("camRoll",     0.0f);
+  st.camZoom     = s.value("camZoom",    45.0f);
+
+  // Render mode
+  st.raytracerMethod  = s.value("raytracerMethod",  0);
+  // Legacy key names are still read: raytracerIsMain/raytracerEnabled were
+  // this pair before they were named after what they do.
+  st.cinematicFullscreen  = s.value("cinematicFullscreen",
+                                    s.value("raytracerIsMain", false));
+  st.cinematicViewEnabled = s.value("cinematicViewEnabled",
+                                    s.value("raytracerEnabled", false));
+  st.cinematicRaster      = s.value("cinematicRaster", SceneSettings{}.cinematicRaster);
+
+  // Doppler
+  st.dopplerMode         = s.value("dopplerMode",         false);
+  st.dopplerVelScale     = s.value("dopplerVelScale",     1.581e-5f);
+  st.dopplerBrightnessStr= s.value("dopplerBrightnessStr",2.0f);
+  st.dopplerColorStr     = s.value("dopplerColorStr",     1.0f);
+
+  // Spheremap
+  st.backgroundColor   = s.contains("backgroundColor")
+                         ? jsonToVec3(s["backgroundColor"])
+                         : SceneSettings{}.backgroundColor;
+  st.backgroundLevel   = s.value("backgroundLevel",   SceneSettings{}.backgroundLevel);
+  st.spheremapEnabled  = s.value("spheremapEnabled",  false);
+  st.spheremapExposure = s.value("spheremapExposure", 5.0f);
+  st.spheremapPath     = s.value("spheremapPath",     std::string{"assets/default_spheremap.hdr"});
+
+  // Quality
+  st.nebulaDetail    = s.value("nebulaDetail",    0.0f);
+  st.rtMaxBounces    = s.value("rtMaxBounces",    1);
+  st.rtMaxSteps      = s.value("rtMaxSteps",      256);
+  st.rtLiveResPreset = s.value("rtLiveResPreset", 1);
+  st.rtLiveWidth     = s.value("rtLiveWidth",     142);
+  st.rtLiveHeight    = s.value("rtLiveHeight",    80);
+  st.rasterLiveResPreset = s.value("rasterLiveResPreset", SceneSettings{}.rasterLiveResPreset);
+  st.rasterLiveWidth     = s.value("rasterLiveWidth",     SceneSettings{}.rasterLiveWidth);
+  st.rasterLiveHeight    = s.value("rasterLiveHeight",    SceneSettings{}.rasterLiveHeight);
+  st.rtExposure         = s.value("rtExposure",         SceneSettings{}.rtExposure);
+  st.bloomStrength      = s.value("bloomStrength",      SceneSettings{}.bloomStrength);
+  st.bloomThreshold     = s.value("bloomThreshold",     SceneSettings{}.bloomThreshold);
+  st.edgeLightStrength  = s.value("edgeLightStrength",  SceneSettings{}.edgeLightStrength);
+  st.edgeBody   = s.value("edgeBody",   SceneSettings{}.edgeBody);
+  st.edgeReach  = s.value("edgeReach",  SceneSettings{}.edgeReach);
+  st.edgeShadow = s.value("edgeShadow", SceneSettings{}.edgeShadow);
+  st.spikeStrength      = s.value("spikeStrength",      SceneSettings{}.spikeStrength);
+  st.spikeCount         = s.value("spikeCount",         SceneSettings{}.spikeCount);
+  st.spikeAngle         = s.value("spikeAngle",         SceneSettings{}.spikeAngle);
+  st.spikeLength        = s.value("spikeLength",        SceneSettings{}.spikeLength);
+  st.spikeDecay         = s.value("spikeDecay",         SceneSettings{}.spikeDecay);
+  st.spikeSecondary     = s.value("spikeSecondary",     SceneSettings{}.spikeSecondary);
+  st.spikeChroma        = s.value("spikeChroma",        SceneSettings{}.spikeChroma);
+  st.unresolvedStrength = s.value("unresolvedStrength", SceneSettings{}.unresolvedStrength);
+  st.lensingEnabled     = s.value("lensingEnabled",     SceneSettings{}.lensingEnabled);
+  st.lensMaxStretch     = s.value("lensMaxStretch",     SceneSettings{}.lensMaxStretch);
+  st.lensMaxSprite      = s.value("lensMaxSprite",      SceneSettings{}.lensMaxSprite);
+  st.lensHazeArc        = s.value("lensHazeArc",        SceneSettings{}.lensHazeArc);
+  st.spriteRefHeight    = s.value("spriteRefHeight",    SceneSettings{}.spriteRefHeight);
+  st.unresolvedSize     = s.value("unresolvedSize",     SceneSettings{}.unresolvedSize);
+  st.resolvedCut        = s.value("resolvedCut",        SceneSettings{}.resolvedCut);
+  st.gasStrength        = s.value("gasStrength",        0.5f);
+  st.impostorStrength   = s.value("impostorStrength",   SceneSettings{}.impostorStrength);
+  st.farFalloff         = s.value("farFalloff",         SceneSettings{}.farFalloff);
+  st.rtCloudPointCap    = s.value("rtCloudPointCap",    2000);
+  st.dustStrength       = s.value("dustStrength",       1.0f);
+  st.dustReddening      = s.value("dustReddening",      SceneSettings{}.dustReddening);
+  st.dustWeave          = s.value("dustWeave",          SceneSettings{}.dustWeave);
+  st.armLight           = s.value("armLight",           SceneSettings{}.armLight);
+  st.laneThin           = s.value("laneThin",           SceneSettings{}.laneThin);
+  st.laneJoin           = s.value("laneJoin",           SceneSettings{}.laneJoin);
+  st.glowJoin           = s.value("glowJoin",           SceneSettings{}.glowJoin);
+  st.dustFlat           = s.value("dustFlat",           SceneSettings{}.dustFlat);
+  st.dustTear           = s.value("dustTear",           SceneSettings{}.dustTear);
+  st.pointSharp         = s.value("pointSharp",         SceneSettings{}.pointSharp);
+  st.grain              = s.value("grain",              SceneSettings{}.grain);
+  st.coreGlow           = s.value("coreGlow",           SceneSettings{}.coreGlow);
+  st.knots              = s.value("knots",              SceneSettings{}.knots);
+  st.armBias            = s.value("armBias",            SceneSettings{}.armBias);
+  st.starsFront         = s.value("starsFront",         SceneSettings{}.starsFront);
+  st.dustDarkest        = s.value("dustDarkest",        SceneSettings{}.dustDarkest);
+  st.dustSettle         = s.value("dustSettle",         SceneSettings{}.dustSettle);
+  st.popColour          = s.value("popColour",          SceneSettings{}.popColour);
+  st.starLumSpread      = s.value("starLumSpread",      SceneSettings{}.starLumSpread);
+  st.spikeThreshold     = s.value("spikeThreshold",     SceneSettings{}.spikeThreshold);
+  st.starFieldStops     = s.value("starFieldStops",     SceneSettings{}.starFieldStops);
+  st.pointObjectStops   = s.value("pointObjectStops",   SceneSettings{}.pointObjectStops);
+  st.farGalaxyStops     = s.value("farGalaxyStops",     SceneSettings{}.farGalaxyStops);
+  st.realStarStops      = s.value("realStarStops",      SceneSettings{}.realStarStops);
+  st.nearGalaxyStops    = s.value("nearGalaxyStops",    SceneSettings{}.nearGalaxyStops);
+  st.lightHold          = s.value("lightHold",          SceneSettings{}.lightHold);
+  st.glareLimit         = s.value("glareLimit",         SceneSettings{}.glareLimit);
+  st.ppGrain            = s.value("ppGrain",            SceneSettings{}.ppGrain);
+  st.ppClip             = s.value("ppClip",             SceneSettings{}.ppClip);
+  st.ppColour           = s.value("ppColour",           SceneSettings{}.ppColour);
+  st.ppContrast         = s.value("ppContrast",         SceneSettings{}.ppContrast);
+  st.ppShadow           = s.value("ppShadow",           SceneSettings{}.ppShadow);
+  st.ppPointSoft        = s.value("ppPointSoft",        SceneSettings{}.ppPointSoft);
+  st.ppFloor            = s.value("ppFloor",            SceneSettings{}.ppFloor);
+  st.ppSkyGlow          = s.value("ppSkyGlow",          SceneSettings{}.ppSkyGlow);
+  st.ppVignette         = s.value("ppVignette",         SceneSettings{}.ppVignette);
+  st.ppAberration       = s.value("ppAberration",       SceneSettings{}.ppAberration);
+  st.ppSpikeVary        = s.value("ppSpikeVary",        SceneSettings{}.ppSpikeVary);
+  st.ppEdgeSoft         = s.value("ppEdgeSoft",         SceneSettings{}.ppEdgeSoft);
+  st.ppDeepSky          = s.value("ppDeepSky",          SceneSettings{}.ppDeepSky);
+  st.ppSpikeTexture     = s.value("ppSpikeTexture",     SceneSettings{}.ppSpikeTexture);
+  st.starStreak         = s.value("starStreak",         SceneSettings{}.starStreak);
+  st.reflGlareLimit     = s.value("reflGlareLimit",     SceneSettings{}.reflGlareLimit);
+  st.nearStarStops      = s.value("nearStarStops",      SceneSettings{}.nearStarStops);
+  st.starDepth          = s.value("starDepth",          SceneSettings{}.starDepth);
+  st.autoExposure       = s.value("autoExposure",       SceneSettings{}.autoExposure);
+  st.aeLimit            = s.value("aeLimit",            SceneSettings{}.aeLimit);
+  st.aeMaxDarkenStops   = s.value("aeMaxDarkenStops",   SceneSettings{}.aeMaxDarkenStops);
+  st.aeHiLimit          = s.value("aeHiLimit",          SceneSettings{}.aeHiLimit);
+  st.aeHiSize           = s.value("aeHiSize",           SceneSettings{}.aeHiSize);
+  st.aeHiPower          = s.value("aeHiPower",          SceneSettings{}.aeHiPower);
+  st.aeSpeedStops       = s.value("aeSpeedStops",       SceneSettings{}.aeSpeedStops);
+  st.dustContrast       = s.value("dustContrast",       1.0f);
+  st.dustCoverage       = s.value("dustCoverage",       0.30f);
+  st.dustClumpScale     = s.value("dustClumpScale",     0.13f);
+  st.starSize           = s.value("starSize",           1.0f);
+  st.starBudget         = s.value("starBudget",         80000);
+  st.dustGlow           = s.value("dustGlow",           1.4f);
+  st.dustPhaseG         = s.value("dustPhaseG",         0.05f);
+  st.dustSkinDepth      = s.value("dustSkinDepth",      8.0f);
+  st.dustSkinContrast   = s.value("dustSkinContrast",   SceneSettings{}.dustSkinContrast);
+  st.cineSSAA           = s.value("cineSSAA",           SceneSettings{}.cineSSAA);
+  st.softMotionMin      = s.value("softMotionMin",      SceneSettings{}.softMotionMin);
+  st.softManual = s.value("softManual", SceneSettings{}.softManual);
+  st.softAlways = s.value("softAlways", SceneSettings{}.softAlways);
+  st.softFade = s.value("softFade", SceneSettings{}.softFade);
+  st.softDustFresh = s.value("softDustFresh", SceneSettings{}.softDustFresh);
+  st.softDustSize = s.value("softDustSize", SceneSettings{}.softDustSize);
+  st.softGlowSize = s.value("softGlowSize", SceneSettings{}.softGlowSize);
+  st.softGlowTurns = s.value("softGlowTurns", SceneSettings{}.softGlowTurns);
+  st.softPuffMin = s.value("softPuffMin", SceneSettings{}.softPuffMin);
+  st.softEdgeMin = s.value("softEdgeMin", SceneSettings{}.softEdgeMin);
+  st.dustDetail         = s.value("dustDetail",         SceneSettings{}.dustDetail);
+
+  // Simulation
+  st.simSpeed      = s.value("simSpeed",      1.0f);
+  st.playbackSpeed = s.value("playbackSpeed", SceneSettings{}.playbackSpeed);
+  st.haloMergeStrength = s.value("haloMergeStrength", SceneSettings{}.haloMergeStrength);
+  st.exaggeratedSizes = s.value("exaggeratedSizes", false);
+  st.sizeExagFactor   = s.value("sizeExagFactor",   750.0f);
+  st.ramBudgetGB = s.value("ramBudgetGB", 1.0f);
+
+  // Recording
+  st.recordResPreset = s.value("recordResPreset", 6);
+  st.recordWidth     = s.value("recordWidth",  1920);
+  st.recordHeight    = s.value("recordHeight", 1080);
+  st.recordFps       = s.value("recordFps",    30);
+  st.recordPath      = s.value("recordPath",   std::string{"output.mp4"});
+
+  // Timeline markers
+  st.recStartFrame = s.value("recStartFrame", -1);
+  st.recStopFrame  = s.value("recStopFrame",  -1);
+
+  if (s.contains("keypoints") && s["keypoints"].is_array()) {
+    for (const auto& kp : s["keypoints"]) {
+      Keypoint k;
+      k.frame = kp.value("frame", 0u);
+      k.label = kp.value("label", std::string{"Key"});
+      st.keypoints.push_back(k);
+    }
+  }
+
+  if (s.contains("cameraKeyframes"))
+    st.cameraKeyframes = jsonToKeyframes(s["cameraKeyframes"], 45.0f);
+
+  // Spawned camera objects
+  if (s.contains("sceneCameras") && s["sceneCameras"].is_array()) {
+    for (const auto& c : s["sceneCameras"]) {
+      SceneCamera cam;
+      cam.name = c.value("name", std::string{"Camera"});
+      if (c.contains("position") && c["position"].is_array() && c["position"].size() >= 3) {
+        cam.position = dvec3(c["position"][0].get<double>(),
+                             c["position"][1].get<double>(),
+                             c["position"][2].get<double>());
+      }
+      if (c.contains("rotation") && c["rotation"].is_array() && c["rotation"].size() >= 3) {
+        cam.rotationDeg = vec3{ c["rotation"][0].get<float>(),
+                                c["rotation"][1].get<float>(),
+                                c["rotation"][2].get<float>() };
+      }
+      cam.fov = c.value("fov", 45.0f);
+      if (c.contains("keyframes"))
+        cam.keyframes = jsonToKeyframes(c["keyframes"], 45.0f);
+      st.sceneCameras.push_back(cam);
+    }
+  }
+}
+
 // ─── Save ────────────────────────────────────────────────────────────────────
 bool ProjectSerializer::Save(const std::string& path,
                              const std::vector<PhysicsObject>& physicsObjects,
@@ -153,98 +735,7 @@ bool ProjectSerializer::Save(const std::string& path,
     // universe shareable as a few bytes however much is inside it, and it is
     // the same rule the generated galaxies already follow.
     if (obj.isUniverseSlot()) continue;
-    json o;
-    o["name"]        = obj.name;
-    if (!obj.description.empty()) o["description"] = obj.description;
-    o["mass"]        = obj.data.mass;
-    o["position"]    = dvec3ToJson(obj.data.position);
-    // Only written when it is actually used, so ordinary projects are unchanged.
-    if (obj.localOffset.x != 0.0 || obj.localOffset.y != 0.0 || obj.localOffset.z != 0.0)
-      o["localOffset"] = dvec3ToJson(obj.localOffset);
-    o["velocity"]    = dvec3ToJson(obj.data.velocity);
-    o["shaderType"]  = static_cast<int>(obj.shaderType);
-    o["temperature"] = obj.temperature;
-    o["rotation"]    = vec3ToJson(obj.rotationDeg);
-    if (obj.rotationPeriodH != 0.0f) o["rotationPeriodH"] = obj.rotationPeriodH;
-    o["schwarzschildRadius"] = obj.schwarzschildRadius;
-    {
-      o["starContrast"] = obj.starSurface.contrast;
-      o["starScale"]    = obj.starSurface.scale;
-      o["starEvolve"]   = obj.starSurface.evolve;
-      o["starSpots"]    = obj.starSurface.spots;
-      o["starWarp"]     = obj.starSurface.warp;
-    }
-    o["color"]        = vec3ToJson(obj.data.color);
-    o["texturePath"]  = obj.texturePath;
-    o["visualRadius"] = obj.visualRadius;
-    o["atmosphereEnabled"]   = obj.atmosphereEnabled;
-    o["atmosphereHeight"]    = obj.atmosphereHeight;
-    o["atmosphereFalloff"]   = obj.atmosphereFalloff;
-    o["atmosphereIntensity"] = obj.atmosphereIntensity;
-    o["atmosphereColor"]     = vec3ToJson(obj.atmosphereScatter);
-    o["cloudsEnabled"]       = obj.cloudsEnabled;
-    o["cloudCoverage"]       = obj.cloudCoverage;
-    o["cloudScale"]          = obj.cloudScale;
-    o["cloudBanded"]         = obj.cloudBanded;
-    o["cloudTurbulence"]     = obj.cloudTurbulence;
-    o["cloudSoftness"]       = obj.cloudSoftness;
-    o["cloudAltitude"]       = obj.cloudAltitude;
-    o["cloudWhiteness"]      = obj.cloudWhiteness;
-    o["cloudDrift"]          = obj.cloudDrift;
-    if (!obj.rings.empty()) {
-      json ringsArr = json::array();
-      for (const auto& rg : obj.rings) {
-        json r;
-        r["enabled"]           = rg.enabled;
-        r["name"]              = rg.name;
-        r["innerRadius"]       = rg.innerRadius;
-        r["outerRadius"]       = rg.outerRadius;
-        r["orientation"]       = vec3ToJson(rg.orientation);
-        r["tilt"]              = rg.tilt;
-        r["warp"]              = rg.warp;
-        r["thickness"]         = rg.thickness;
-        r["verticalFalloff"]   = rg.verticalFalloff;
-        r["edgeSoftness"]      = rg.edgeSoftness;
-        r["opacity"]           = rg.opacity;
-        r["banding"]           = rg.banding;
-        r["gapCount"]          = rg.gapCount;
-        r["gapWidth"]          = rg.gapWidth;
-        r["gapDepth"]          = rg.gapDepth;
-        r["zoneContrast"]      = rg.zoneContrast;
-        r["detail"]            = rg.detail;
-        r["seed"]              = rg.seed;
-        r["color"]             = vec3ToJson(rg.color);
-        r["colorOuter"]        = vec3ToJson(rg.colorOuter);
-        r["eccentricity"]      = rg.eccentricity;
-        r["eccentricityAngle"] = rg.eccentricityAngle;
-        r["centerOffset"]      = vec3ToJson(rg.centerOffset);
-        ringsArr.push_back(r);
-      }
-      o["rings"] = ringsArr;
-    }
-    if (obj.shaderType == ObjectType::Nebula) {
-      o["nebula"] = {
-        {"seed", obj.nebula.seed}, {"palette", obj.nebula.palette}, {"emission", obj.nebula.emission},
-        {"excitation", obj.nebula.excitation}, {"dust", obj.nebula.dust}, {"detail", obj.nebula.detail},
-        {"density", obj.nebula.density}, {"lights", obj.nebula.lights}, {"steps", obj.nebula.steps},
-        {"extent", json::array({obj.nebula.extent[0], obj.nebula.extent[1], obj.nebula.extent[2]})},
-        {"volumeRes", obj.nebula.volumeRes}, {"sourceCloud", obj.nebula.sourceCloud}
-      };
-    }
-    o["simulatePhysics"]     = obj.simulatePhysics;
-    o["keyframes"]           = keyframesToJson(obj.keyframes);
-    o["meshPath"]            = obj.meshPath;
-    o["normalMapPath"]       = obj.normalMapPath;
-    o["nightMapPath"]        = obj.nightMapPath;
-    o["normalMapStrength"]   = obj.normalMapStrength;
-    o["nightMapStrength"]    = obj.nightMapStrength;
-    {
-      SurfaceRecipe a = obj.surface, def; a.enabled = false;
-      const bool touched = SurfaceHash(a) != SurfaceHash(def) || a.erosion != def.erosion
-                        || a.sediment != def.sediment || a.rocks != def.rocks || a.plants != def.plants;
-      if (obj.surface.enabled || touched) o["surface"] = surfaceToJson(obj.surface);
-    }
-    objsArr.push_back(o);
+    objsArr.push_back(ObjectToJson(obj));
   }
   root["physicsObjects"] = objsArr;
 
@@ -367,185 +858,7 @@ bool ProjectSerializer::Save(const std::string& path,
 
   // ── Scene settings ──
   {
-    json s;
-    // Camera
-    s["camX"]        = settings.camX;
-    s["camY"]        = settings.camY;
-    s["camZ"]        = settings.camZ;
-    s["camRotation"] = settings.camRotation;
-    s["camPitch"]    = settings.camPitch;
-    s["camRoll"]     = settings.camRoll;
-    s["camZoom"]     = settings.camZoom;
-
-    // Render mode
-    s["raytracerMethod"]  = settings.raytracerMethod;
-    s["cinematicFullscreen"]  = settings.cinematicFullscreen;
-    s["cinematicViewEnabled"] = settings.cinematicViewEnabled;
-    s["cinematicRaster"]      = settings.cinematicRaster;
-
-    // Doppler
-    s["dopplerMode"]         = settings.dopplerMode;
-    s["dopplerVelScale"]     = settings.dopplerVelScale;
-    s["dopplerBrightnessStr"]= settings.dopplerBrightnessStr;
-    s["dopplerColorStr"]     = settings.dopplerColorStr;
-
-    // Spheremap
-    s["backgroundColor"]   = vec3ToJson(settings.backgroundColor);
-    s["backgroundLevel"]   = settings.backgroundLevel;
-    s["spheremapEnabled"]  = settings.spheremapEnabled;
-    s["spheremapExposure"] = settings.spheremapExposure;
-    s["spheremapPath"]     = settings.spheremapPath;
-
-    // Quality
-    s["nebulaDetail"]    = settings.nebulaDetail;
-    s["rtMaxBounces"]    = settings.rtMaxBounces;
-    s["rtMaxSteps"]      = settings.rtMaxSteps;
-    s["rtLiveResPreset"] = settings.rtLiveResPreset;
-    s["rtLiveWidth"]     = settings.rtLiveWidth;
-    s["rtLiveHeight"]    = settings.rtLiveHeight;
-    s["rasterLiveResPreset"] = settings.rasterLiveResPreset;
-    s["rasterLiveWidth"]     = settings.rasterLiveWidth;
-    s["rasterLiveHeight"]    = settings.rasterLiveHeight;
-    s["rtExposure"]        = settings.rtExposure;
-    s["bloomStrength"]     = settings.bloomStrength;
-    s["bloomThreshold"]    = settings.bloomThreshold;
-    s["edgeLightStrength"] = settings.edgeLightStrength;
-    s["edgeBody"]   = settings.edgeBody;
-    s["edgeReach"]  = settings.edgeReach;
-    s["edgeShadow"] = settings.edgeShadow;
-    s["spikeStrength"]     = settings.spikeStrength;
-    s["spikeCount"]        = settings.spikeCount;
-    s["spikeAngle"]        = settings.spikeAngle;
-    s["spikeLength"]       = settings.spikeLength;
-    s["spikeDecay"]        = settings.spikeDecay;
-    s["spikeSecondary"]    = settings.spikeSecondary;
-    s["spikeChroma"]       = settings.spikeChroma;
-    s["unresolvedStrength"] = settings.unresolvedStrength;
-    s["lensingEnabled"]    = settings.lensingEnabled;
-    s["lensMaxStretch"]    = settings.lensMaxStretch;
-    s["lensMaxSprite"]     = settings.lensMaxSprite;
-    s["lensHazeArc"]       = settings.lensHazeArc;
-    s["spriteRefHeight"]   = settings.spriteRefHeight;
-    s["unresolvedSize"]    = settings.unresolvedSize;
-    s["resolvedCut"]       = settings.resolvedCut;
-    s["gasStrength"]       = settings.gasStrength;
-    s["impostorStrength"]  = settings.impostorStrength;
-    s["farFalloff"]        = settings.farFalloff;
-    s["rtCloudPointCap"]   = settings.rtCloudPointCap;
-    s["dustStrength"]      = settings.dustStrength;
-    s["dustReddening"]     = settings.dustReddening;
-    s["dustWeave"]         = settings.dustWeave;
-    s["armLight"]          = settings.armLight;
-    s["laneThin"]          = settings.laneThin;
-    s["laneJoin"]          = settings.laneJoin;
-    s["glowJoin"]          = settings.glowJoin;
-    s["dustFlat"]          = settings.dustFlat;
-    s["dustTear"]          = settings.dustTear;
-    s["pointSharp"]        = settings.pointSharp;
-    s["grain"]             = settings.grain;
-    s["coreGlow"]          = settings.coreGlow;
-    s["knots"]             = settings.knots;
-    s["armBias"]           = settings.armBias;
-    s["starsFront"]        = settings.starsFront;
-    s["dustDarkest"]       = settings.dustDarkest;
-    s["dustSettle"]        = settings.dustSettle;
-    s["popColour"]         = settings.popColour;
-    s["starLumSpread"]     = settings.starLumSpread;
-    s["spikeThreshold"]    = settings.spikeThreshold;
-    s["starFieldStops"]    = settings.starFieldStops;
-    s["pointObjectStops"]  = settings.pointObjectStops;
-    s["farGalaxyStops"]    = settings.farGalaxyStops;
-    s["realStarStops"]     = settings.realStarStops;
-    s["nearGalaxyStops"]   = settings.nearGalaxyStops;
-    s["lightHold"]         = settings.lightHold;
-    s["glareLimit"]        = settings.glareLimit;
-    s["ppGrain"] = settings.ppGrain;
-    s["ppClip"] = settings.ppClip;
-    s["ppColour"] = settings.ppColour;
-    s["ppContrast"] = settings.ppContrast;
-    s["ppShadow"] = settings.ppShadow;
-    s["ppPointSoft"] = settings.ppPointSoft;
-    s["ppFloor"] = settings.ppFloor;
-    s["ppSkyGlow"] = settings.ppSkyGlow;
-    s["ppVignette"] = settings.ppVignette;
-    s["ppAberration"] = settings.ppAberration;
-    s["ppSpikeVary"] = settings.ppSpikeVary;
-    s["ppEdgeSoft"] = settings.ppEdgeSoft;
-    s["ppDeepSky"] = settings.ppDeepSky;
-    s["ppSpikeTexture"] = settings.ppSpikeTexture;
-    s["starStreak"]        = settings.starStreak;
-    s["reflGlareLimit"]    = settings.reflGlareLimit;
-    s["nearStarStops"]     = settings.nearStarStops;
-    if (settings.starDepth != 0.0f) s["starDepth"] = settings.starDepth;
-    s["autoExposure"]      = settings.autoExposure;
-    s["aeLimit"]           = settings.aeLimit;
-    s["aeMaxDarkenStops"]  = settings.aeMaxDarkenStops;
-    s["aeHiLimit"]         = settings.aeHiLimit;
-    s["aeHiSize"]          = settings.aeHiSize;
-    s["aeHiPower"]         = settings.aeHiPower;
-    s["aeSpeedStops"]      = settings.aeSpeedStops;
-    s["dustContrast"]      = settings.dustContrast;
-    s["dustCoverage"]      = settings.dustCoverage;
-    s["dustClumpScale"]    = settings.dustClumpScale;
-    s["starSize"]          = settings.starSize;
-    s["starBudget"]        = settings.starBudget;
-    s["dustGlow"]          = settings.dustGlow;
-    s["dustPhaseG"]        = settings.dustPhaseG;
-    s["dustSkinDepth"]     = settings.dustSkinDepth;
-    s["dustSkinContrast"]  = settings.dustSkinContrast;
-    s["cineSSAA"]          = settings.cineSSAA;
-    s["softMotionMin"]     = settings.softMotionMin;
-    s["softManual"] = settings.softManual;
-    s["softAlways"] = settings.softAlways;
-    s["softFade"] = settings.softFade;
-    s["softDustFresh"] = settings.softDustFresh;
-    s["softDustSize"] = settings.softDustSize;
-    s["softGlowSize"] = settings.softGlowSize;
-    s["softGlowTurns"] = settings.softGlowTurns;
-    s["softPuffMin"] = settings.softPuffMin;
-    s["softEdgeMin"] = settings.softEdgeMin;
-    s["dustDetail"]        = settings.dustDetail;
-
-    // Simulation
-    s["simSpeed"]      = settings.simSpeed;
-    s["playbackSpeed"] = settings.playbackSpeed;
-    s["haloMergeStrength"] = settings.haloMergeStrength;
-    s["exaggeratedSizes"] = settings.exaggeratedSizes;
-    s["sizeExagFactor"]   = settings.sizeExagFactor;
-    s["ramBudgetGB"] = settings.ramBudgetGB;
-
-    // Recording
-    s["recordResPreset"] = settings.recordResPreset;
-    s["recordWidth"]     = settings.recordWidth;
-    s["recordHeight"]    = settings.recordHeight;
-    s["recordFps"]       = settings.recordFps;
-    s["recordPath"]      = settings.recordPath;
-
-    // Timeline markers
-    s["recStartFrame"] = settings.recStartFrame;
-    s["recStopFrame"]  = settings.recStopFrame;
-
-    json kpArr = json::array();
-    for (const auto& kp : settings.keypoints)
-      kpArr.push_back({{"frame", kp.frame}, {"label", kp.label}});
-    s["keypoints"] = kpArr;
-
-    s["cameraKeyframes"] = keyframesToJson(settings.cameraKeyframes);
-
-    // Spawned camera objects (with their own keyframe lanes)
-    json camArr = json::array();
-    for (const auto& cam : settings.sceneCameras) {
-      camArr.push_back({
-        {"name",     cam.name},
-        {"position", json::array({cam.position.x, cam.position.y, cam.position.z})},
-        {"rotation", json::array({cam.rotationDeg.x, cam.rotationDeg.y, cam.rotationDeg.z})},
-        {"fov",      cam.fov},
-        {"keyframes", keyframesToJson(cam.keyframes)}
-      });
-    }
-    s["sceneCameras"] = camArr;
-
-    root["settings"] = s;
+    root["settings"] = SettingsToJson(settings);
   }
 
   std::ofstream f(path);
@@ -588,102 +901,7 @@ ProjectData ProjectSerializer::Load(const std::string& path)
   // ── Physics objects ──
   if (root.contains("physicsObjects")) {
     for (const auto& o : root["physicsObjects"]) {
-      PhysicsObjectData pod;
-      pod.name        = o.value("name",        "Object");
-      pod.description = o.value("description", std::string{});
-      pod.mass        = o.value("mass",         1.0);
-      pod.position    = jsonToDVec3(o["position"]);
-      if (o.contains("localOffset")) pod.localOffset = jsonToDVec3(o["localOffset"]);
-      pod.velocity    = jsonToDVec3(o["velocity"]);
-      pod.shaderType  = o.value("shaderType",   0);
-      pod.temperature = o.value("temperature",  0.0f);
-      pod.rotation    = o.contains("rotation") ? jsonToVec3(o["rotation"]) : vec3{0,0,0};
-      pod.rotationPeriodH = o.value("rotationPeriodH", 0.0f);
-      pod.schwarzschildRadius = o.value("schwarzschildRadius",
-                                         (float)(units::kRsAUPerMsun * pod.mass));
-      // Absent = off, so a project that predates the star surface is unchanged.
-      pod.starContrast = o.value("starContrast", 1.0f);
-      pod.starScale    = o.value("starScale",    55.0f);
-      pod.starEvolve   = o.value("starEvolve",   0.05f);
-      pod.starSpots    = o.value("starSpots",    0.35f);
-      pod.starWarp     = o.value("starWarp",     1.0f);
-      pod.color       = o.contains("color") ? jsonToVec3(o["color"]) : vec3{0.55f, 0.25f, 0.15f};
-      pod.texturePath  = o.value("texturePath", std::string{});
-      pod.visualRadius = o.value("visualRadius", 0.0f);
-      pod.atmosphereEnabled   = o.value("atmosphereEnabled",   false);
-      pod.atmosphereHeight    = o.value("atmosphereHeight",    0.06f);
-      pod.atmosphereFalloff   = o.value("atmosphereFalloff",   4.0f);
-      pod.atmosphereIntensity = o.value("atmosphereIntensity", 1.0f);
-      pod.atmosphereColor     = o.contains("atmosphereColor")
-                                ? jsonToVec3(o["atmosphereColor"])
-                                : vec3{0.175f, 0.41f, 1.0f};
-      pod.cloudsEnabled       = o.value("cloudsEnabled",       false);
-      pod.cloudCoverage       = o.value("cloudCoverage",       0.45f);
-      pod.cloudScale          = o.value("cloudScale",          6.0f);
-      pod.cloudBanded         = o.value("cloudBanded",         0.0f);
-      pod.cloudTurbulence     = o.value("cloudTurbulence",     0.5f);
-      pod.cloudSoftness       = o.value("cloudSoftness",       0.18f);
-      pod.cloudAltitude       = o.value("cloudAltitude",       0.02f);
-      pod.cloudWhiteness      = o.value("cloudWhiteness",      1.0f);
-      pod.cloudDrift          = o.value("cloudDrift",          0.0f);
-      if (o.contains("nebula") && o["nebula"].is_object()) {
-        const json& nb = o["nebula"];
-        pod.nebulaSeed       = nb.value("seed", 7u);
-        pod.nebulaPalette    = nb.value("palette", 1);
-        pod.nebulaEmission   = nb.value("emission", 1.0f);
-        pod.nebulaExcitation = nb.value("excitation", 0.25f);
-        pod.nebulaDust       = nb.value("dust", 0.6f);
-        pod.nebulaDetail     = nb.value("detail", 1.0f);
-        pod.nebulaDensity    = nb.value("density", 1.0f);
-        pod.nebulaLights     = nb.value("lights", 3);
-        pod.nebulaSteps      = nb.value("steps", 40);
-      if (nb.contains("extent") && nb["extent"].is_array() && nb["extent"].size() >= 3)
-        for (int k = 0; k < 3; k++) pod.nebulaExtent[k] = nb["extent"][k].get<float>();
-      pod.nebulaVolumeRes  = nb.value("volumeRes", 96);
-      pod.nebulaSourceCloud= nb.value("sourceCloud", -1);
-      }
-      if (o.contains("rings") && o["rings"].is_array()) {
-        const PlanetRing def{};   // one source of ring defaults (physicsObject.h)
-        for (const auto& r : o["rings"]) {
-          PlanetRing rg;
-          rg.enabled           = r.value("enabled",           def.enabled);
-          rg.name              = r.value("name",              std::string{});
-          rg.innerRadius       = r.value("innerRadius",       def.innerRadius);
-          rg.outerRadius       = r.value("outerRadius",       def.outerRadius);
-          rg.orientation       = r.contains("orientation") ? jsonToVec3(r["orientation"]) : def.orientation;
-          rg.tilt              = r.value("tilt",              def.tilt);
-          rg.warp              = r.value("warp",              def.warp);
-          rg.thickness         = r.value("thickness",         def.thickness);
-          rg.verticalFalloff   = r.value("verticalFalloff",   def.verticalFalloff);
-          rg.edgeSoftness      = r.value("edgeSoftness",      def.edgeSoftness);
-          rg.opacity           = r.value("opacity",           def.opacity);
-          rg.banding           = r.value("banding",           def.banding);
-          rg.gapCount          = r.value("gapCount",          def.gapCount);
-          rg.gapWidth          = r.value("gapWidth",          def.gapWidth);
-          rg.gapDepth          = r.value("gapDepth",          def.gapDepth);
-          rg.zoneContrast      = r.value("zoneContrast",      def.zoneContrast);
-          rg.detail            = r.value("detail",            def.detail);
-          rg.seed              = r.value("seed",              def.seed);
-          rg.color             = r.contains("color") ? jsonToVec3(r["color"]) : def.color;
-          // A file written before the ring gained a second colour only has one.
-          // Defaulting the outer edge to it keeps that ring looking the same.
-          rg.colorOuter        = r.contains("colorOuter") ? jsonToVec3(r["colorOuter"]) : rg.color;
-          rg.eccentricity      = r.value("eccentricity",      def.eccentricity);
-          rg.eccentricityAngle = r.value("eccentricityAngle", def.eccentricityAngle);
-          rg.centerOffset      = r.contains("centerOffset") ? jsonToVec3(r["centerOffset"]) : def.centerOffset;
-          pod.rings.push_back(rg);
-          if ((int)pod.rings.size() >= kMaxPlanetRings) break;
-        }
-      }
-      pod.simulatePhysics     = o.value("simulatePhysics", true);
-      if (o.contains("keyframes")) pod.keyframes = jsonToKeyframes(o["keyframes"]);
-      pod.meshPath            = o.value("meshPath", std::string{});
-      pod.normalMapPath       = o.value("normalMapPath", std::string{});
-      pod.nightMapPath        = o.value("nightMapPath", std::string{});
-      pod.normalMapStrength   = o.value("normalMapStrength", 1.0f);
-      pod.nightMapStrength    = o.value("nightMapStrength", 1.6f);
-      if (o.contains("surface") && o["surface"].is_object()) pod.surface = jsonToSurface(o["surface"]);
-      data.objects.push_back(pod);
+      data.objects.push_back(ObjectFromJson(o));
     }
   }
 
@@ -827,205 +1045,7 @@ ProjectData ProjectSerializer::Load(const std::string& path)
 
   // ── Scene settings ──
   if (root.contains("settings")) {
-    const auto& s = root["settings"];
-    SceneSettings& st = data.settings;
-
-    // Camera
-    st.camX        = s.value("camX",        0.0);
-    st.camY        = s.value("camY",        0.0);
-    st.camZ        = s.value("camZ",        0.0);
-    st.camRotation = s.value("camRotation", 0.0f);
-    st.camPitch    = s.value("camPitch",    0.0f);
-    st.camRoll     = s.value("camRoll",     0.0f);
-    st.camZoom     = s.value("camZoom",    45.0f);
-
-    // Render mode
-    st.raytracerMethod  = s.value("raytracerMethod",  0);
-    // Legacy key names are still read: raytracerIsMain/raytracerEnabled were
-    // this pair before they were named after what they do.
-    st.cinematicFullscreen  = s.value("cinematicFullscreen",
-                                      s.value("raytracerIsMain", false));
-    st.cinematicViewEnabled = s.value("cinematicViewEnabled",
-                                      s.value("raytracerEnabled", false));
-    st.cinematicRaster      = s.value("cinematicRaster", SceneSettings{}.cinematicRaster);
-
-    // Doppler
-    st.dopplerMode         = s.value("dopplerMode",         false);
-    st.dopplerVelScale     = s.value("dopplerVelScale",     1.581e-5f);
-    st.dopplerBrightnessStr= s.value("dopplerBrightnessStr",2.0f);
-    st.dopplerColorStr     = s.value("dopplerColorStr",     1.0f);
-
-    // Spheremap
-    st.backgroundColor   = s.contains("backgroundColor")
-                           ? jsonToVec3(s["backgroundColor"])
-                           : SceneSettings{}.backgroundColor;
-    st.backgroundLevel   = s.value("backgroundLevel",   SceneSettings{}.backgroundLevel);
-    st.spheremapEnabled  = s.value("spheremapEnabled",  false);
-    st.spheremapExposure = s.value("spheremapExposure", 5.0f);
-    st.spheremapPath     = s.value("spheremapPath",     std::string{"assets/default_spheremap.hdr"});
-
-    // Quality
-    st.nebulaDetail    = s.value("nebulaDetail",    0.0f);
-    st.rtMaxBounces    = s.value("rtMaxBounces",    1);
-    st.rtMaxSteps      = s.value("rtMaxSteps",      256);
-    st.rtLiveResPreset = s.value("rtLiveResPreset", 1);
-    st.rtLiveWidth     = s.value("rtLiveWidth",     142);
-    st.rtLiveHeight    = s.value("rtLiveHeight",    80);
-    st.rasterLiveResPreset = s.value("rasterLiveResPreset", SceneSettings{}.rasterLiveResPreset);
-    st.rasterLiveWidth     = s.value("rasterLiveWidth",     SceneSettings{}.rasterLiveWidth);
-    st.rasterLiveHeight    = s.value("rasterLiveHeight",    SceneSettings{}.rasterLiveHeight);
-    st.rtExposure         = s.value("rtExposure",         SceneSettings{}.rtExposure);
-    st.bloomStrength      = s.value("bloomStrength",      SceneSettings{}.bloomStrength);
-    st.bloomThreshold     = s.value("bloomThreshold",     SceneSettings{}.bloomThreshold);
-    st.edgeLightStrength  = s.value("edgeLightStrength",  SceneSettings{}.edgeLightStrength);
-    st.edgeBody   = s.value("edgeBody",   SceneSettings{}.edgeBody);
-    st.edgeReach  = s.value("edgeReach",  SceneSettings{}.edgeReach);
-    st.edgeShadow = s.value("edgeShadow", SceneSettings{}.edgeShadow);
-    st.spikeStrength      = s.value("spikeStrength",      SceneSettings{}.spikeStrength);
-    st.spikeCount         = s.value("spikeCount",         SceneSettings{}.spikeCount);
-    st.spikeAngle         = s.value("spikeAngle",         SceneSettings{}.spikeAngle);
-    st.spikeLength        = s.value("spikeLength",        SceneSettings{}.spikeLength);
-    st.spikeDecay         = s.value("spikeDecay",         SceneSettings{}.spikeDecay);
-    st.spikeSecondary     = s.value("spikeSecondary",     SceneSettings{}.spikeSecondary);
-    st.spikeChroma        = s.value("spikeChroma",        SceneSettings{}.spikeChroma);
-    st.unresolvedStrength = s.value("unresolvedStrength", SceneSettings{}.unresolvedStrength);
-    st.lensingEnabled     = s.value("lensingEnabled",     SceneSettings{}.lensingEnabled);
-    st.lensMaxStretch     = s.value("lensMaxStretch",     SceneSettings{}.lensMaxStretch);
-    st.lensMaxSprite      = s.value("lensMaxSprite",      SceneSettings{}.lensMaxSprite);
-    st.lensHazeArc        = s.value("lensHazeArc",        SceneSettings{}.lensHazeArc);
-    st.spriteRefHeight    = s.value("spriteRefHeight",    SceneSettings{}.spriteRefHeight);
-    st.unresolvedSize     = s.value("unresolvedSize",     SceneSettings{}.unresolvedSize);
-    st.resolvedCut        = s.value("resolvedCut",        SceneSettings{}.resolvedCut);
-    st.gasStrength        = s.value("gasStrength",        0.5f);
-    st.impostorStrength   = s.value("impostorStrength",   SceneSettings{}.impostorStrength);
-    st.farFalloff         = s.value("farFalloff",         SceneSettings{}.farFalloff);
-    st.rtCloudPointCap    = s.value("rtCloudPointCap",    2000);
-    st.dustStrength       = s.value("dustStrength",       1.0f);
-    st.dustReddening      = s.value("dustReddening",      SceneSettings{}.dustReddening);
-    st.dustWeave          = s.value("dustWeave",          SceneSettings{}.dustWeave);
-    st.armLight           = s.value("armLight",           SceneSettings{}.armLight);
-    st.laneThin           = s.value("laneThin",           SceneSettings{}.laneThin);
-    st.laneJoin           = s.value("laneJoin",           SceneSettings{}.laneJoin);
-    st.glowJoin           = s.value("glowJoin",           SceneSettings{}.glowJoin);
-    st.dustFlat           = s.value("dustFlat",           SceneSettings{}.dustFlat);
-    st.dustTear           = s.value("dustTear",           SceneSettings{}.dustTear);
-    st.pointSharp         = s.value("pointSharp",         SceneSettings{}.pointSharp);
-    st.grain              = s.value("grain",              SceneSettings{}.grain);
-    st.coreGlow           = s.value("coreGlow",           SceneSettings{}.coreGlow);
-    st.knots              = s.value("knots",              SceneSettings{}.knots);
-    st.armBias            = s.value("armBias",            SceneSettings{}.armBias);
-    st.starsFront         = s.value("starsFront",         SceneSettings{}.starsFront);
-    st.dustDarkest        = s.value("dustDarkest",        SceneSettings{}.dustDarkest);
-    st.dustSettle         = s.value("dustSettle",         SceneSettings{}.dustSettle);
-    st.popColour          = s.value("popColour",          SceneSettings{}.popColour);
-    st.starLumSpread      = s.value("starLumSpread",      SceneSettings{}.starLumSpread);
-    st.spikeThreshold     = s.value("spikeThreshold",     SceneSettings{}.spikeThreshold);
-    st.starFieldStops     = s.value("starFieldStops",     SceneSettings{}.starFieldStops);
-    st.pointObjectStops   = s.value("pointObjectStops",   SceneSettings{}.pointObjectStops);
-    st.farGalaxyStops     = s.value("farGalaxyStops",     SceneSettings{}.farGalaxyStops);
-    st.realStarStops      = s.value("realStarStops",      SceneSettings{}.realStarStops);
-    st.nearGalaxyStops    = s.value("nearGalaxyStops",    SceneSettings{}.nearGalaxyStops);
-    st.lightHold          = s.value("lightHold",          SceneSettings{}.lightHold);
-    st.glareLimit         = s.value("glareLimit",         SceneSettings{}.glareLimit);
-    st.ppGrain            = s.value("ppGrain",            SceneSettings{}.ppGrain);
-    st.ppClip             = s.value("ppClip",             SceneSettings{}.ppClip);
-    st.ppColour           = s.value("ppColour",           SceneSettings{}.ppColour);
-    st.ppContrast         = s.value("ppContrast",         SceneSettings{}.ppContrast);
-    st.ppShadow           = s.value("ppShadow",           SceneSettings{}.ppShadow);
-    st.ppPointSoft        = s.value("ppPointSoft",        SceneSettings{}.ppPointSoft);
-    st.ppFloor            = s.value("ppFloor",            SceneSettings{}.ppFloor);
-    st.ppSkyGlow          = s.value("ppSkyGlow",          SceneSettings{}.ppSkyGlow);
-    st.ppVignette         = s.value("ppVignette",         SceneSettings{}.ppVignette);
-    st.ppAberration       = s.value("ppAberration",       SceneSettings{}.ppAberration);
-    st.ppSpikeVary        = s.value("ppSpikeVary",        SceneSettings{}.ppSpikeVary);
-    st.ppEdgeSoft         = s.value("ppEdgeSoft",         SceneSettings{}.ppEdgeSoft);
-    st.ppDeepSky          = s.value("ppDeepSky",          SceneSettings{}.ppDeepSky);
-    st.ppSpikeTexture     = s.value("ppSpikeTexture",     SceneSettings{}.ppSpikeTexture);
-    st.starStreak         = s.value("starStreak",         SceneSettings{}.starStreak);
-    st.reflGlareLimit     = s.value("reflGlareLimit",     SceneSettings{}.reflGlareLimit);
-    st.nearStarStops      = s.value("nearStarStops",      SceneSettings{}.nearStarStops);
-    st.starDepth          = s.value("starDepth",          SceneSettings{}.starDepth);
-    st.autoExposure       = s.value("autoExposure",       SceneSettings{}.autoExposure);
-    st.aeLimit            = s.value("aeLimit",            SceneSettings{}.aeLimit);
-    st.aeMaxDarkenStops   = s.value("aeMaxDarkenStops",   SceneSettings{}.aeMaxDarkenStops);
-    st.aeHiLimit          = s.value("aeHiLimit",          SceneSettings{}.aeHiLimit);
-    st.aeHiSize           = s.value("aeHiSize",           SceneSettings{}.aeHiSize);
-    st.aeHiPower          = s.value("aeHiPower",          SceneSettings{}.aeHiPower);
-    st.aeSpeedStops       = s.value("aeSpeedStops",       SceneSettings{}.aeSpeedStops);
-    st.dustContrast       = s.value("dustContrast",       1.0f);
-    st.dustCoverage       = s.value("dustCoverage",       0.30f);
-    st.dustClumpScale     = s.value("dustClumpScale",     0.13f);
-    st.starSize           = s.value("starSize",           1.0f);
-    st.starBudget         = s.value("starBudget",         80000);
-    st.dustGlow           = s.value("dustGlow",           1.4f);
-    st.dustPhaseG         = s.value("dustPhaseG",         0.05f);
-    st.dustSkinDepth      = s.value("dustSkinDepth",      8.0f);
-    st.dustSkinContrast   = s.value("dustSkinContrast",   SceneSettings{}.dustSkinContrast);
-    st.cineSSAA           = s.value("cineSSAA",           SceneSettings{}.cineSSAA);
-    st.softMotionMin      = s.value("softMotionMin",      SceneSettings{}.softMotionMin);
-    st.softManual = s.value("softManual", SceneSettings{}.softManual);
-    st.softAlways = s.value("softAlways", SceneSettings{}.softAlways);
-    st.softFade = s.value("softFade", SceneSettings{}.softFade);
-    st.softDustFresh = s.value("softDustFresh", SceneSettings{}.softDustFresh);
-    st.softDustSize = s.value("softDustSize", SceneSettings{}.softDustSize);
-    st.softGlowSize = s.value("softGlowSize", SceneSettings{}.softGlowSize);
-    st.softGlowTurns = s.value("softGlowTurns", SceneSettings{}.softGlowTurns);
-    st.softPuffMin = s.value("softPuffMin", SceneSettings{}.softPuffMin);
-    st.softEdgeMin = s.value("softEdgeMin", SceneSettings{}.softEdgeMin);
-    st.dustDetail         = s.value("dustDetail",         SceneSettings{}.dustDetail);
-
-    // Simulation
-    st.simSpeed      = s.value("simSpeed",      1.0f);
-    st.playbackSpeed = s.value("playbackSpeed", SceneSettings{}.playbackSpeed);
-    st.haloMergeStrength = s.value("haloMergeStrength", SceneSettings{}.haloMergeStrength);
-    st.exaggeratedSizes = s.value("exaggeratedSizes", false);
-    st.sizeExagFactor   = s.value("sizeExagFactor",   750.0f);
-    st.ramBudgetGB = s.value("ramBudgetGB", 1.0f);
-
-    // Recording
-    st.recordResPreset = s.value("recordResPreset", 6);
-    st.recordWidth     = s.value("recordWidth",  1920);
-    st.recordHeight    = s.value("recordHeight", 1080);
-    st.recordFps       = s.value("recordFps",    30);
-    st.recordPath      = s.value("recordPath",   std::string{"output.mp4"});
-
-    // Timeline markers
-    st.recStartFrame = s.value("recStartFrame", -1);
-    st.recStopFrame  = s.value("recStopFrame",  -1);
-
-    if (s.contains("keypoints") && s["keypoints"].is_array()) {
-      for (const auto& kp : s["keypoints"]) {
-        Keypoint k;
-        k.frame = kp.value("frame", 0u);
-        k.label = kp.value("label", std::string{"Key"});
-        st.keypoints.push_back(k);
-      }
-    }
-
-    if (s.contains("cameraKeyframes"))
-      st.cameraKeyframes = jsonToKeyframes(s["cameraKeyframes"], 45.0f);
-
-    // Spawned camera objects
-    if (s.contains("sceneCameras") && s["sceneCameras"].is_array()) {
-      for (const auto& c : s["sceneCameras"]) {
-        SceneCamera cam;
-        cam.name = c.value("name", std::string{"Camera"});
-        if (c.contains("position") && c["position"].is_array() && c["position"].size() >= 3) {
-          cam.position = dvec3(c["position"][0].get<double>(),
-                               c["position"][1].get<double>(),
-                               c["position"][2].get<double>());
-        }
-        if (c.contains("rotation") && c["rotation"].is_array() && c["rotation"].size() >= 3) {
-          cam.rotationDeg = vec3{ c["rotation"][0].get<float>(),
-                                  c["rotation"][1].get<float>(),
-                                  c["rotation"][2].get<float>() };
-        }
-        cam.fov = c.value("fov", 45.0f);
-        if (c.contains("keyframes"))
-          cam.keyframes = jsonToKeyframes(c["keyframes"], 45.0f);
-        st.sceneCameras.push_back(cam);
-      }
-    }
+    SettingsFromJson(root["settings"], data.settings);
   }
 
   std::cout << "[ProjectSerializer] Loaded " << data.objects.size()

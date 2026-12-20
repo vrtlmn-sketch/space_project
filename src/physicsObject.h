@@ -106,6 +106,7 @@ private:
   bool initialCaptured{false};
 public:
   unsigned int timeframe{};
+  unsigned long long editId{0};   // which body this is to the edit history; 0 = not seen by it yet
   std::string name{"Object"};
   std::string description;   // free text, shown by the Explore search; edited in the inspector
   ObjectType shaderType{ObjectType::Planet};

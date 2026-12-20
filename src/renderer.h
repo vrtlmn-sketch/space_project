@@ -220,7 +220,10 @@ struct SceneCallbacks {
   std::function<void()>                                   clearSimulation;
 };
 
+class EditHistory;
+
 class Renderer{
+  friend class EditHistory;
 private:
   float cameraSpeed{.03f};
   float cameraRotationSpeed{.02f};
@@ -326,6 +329,7 @@ public:
   bool FarKept(const RenderedObject& ro) const;   // in this view's kept batch
   bool FarFrozen(RenderedObject& ro);  // the same, and counts it as met this frame: nothing else to do for it
   void FarFrozenDustTail(RenderedObject& ro);
+  EditHistory* history{nullptr};       // undo and redo; owned by main()
   bool UiPoked();                      // a control is held or was just let go, or a button or key went down or up this frame
   bool FarCacheHolds(int slot) const;  // a pass of this view begun now would reuse its kept field
   // Galaxies main has put to sleep (CloudSleep in main.cpp): all counted as

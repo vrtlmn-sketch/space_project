@@ -1806,7 +1806,11 @@ void CloudObject::virializeMasses() {
   const double q = virialRatio();
   if (q <= 0.0) return;
   // v_circ scales as sqrt(M): to make v_circ == v_median, scale M by q^2.
-  const float f = (float)(q * q);
+  scaleMasses((float)(q * q));
+}
+
+void CloudObject::scaleMasses(float f) {
+  massScale *= f;
   for (auto& p : renderedObject.cloudParticles) p.mass *= f;
   if (computeMethod == CloudComputeMethod::BarnesHutGPU && gpuInitialized) uploadParticlesToGPU();
   dynMass = 0.0;   // force the dynamics cache to refresh next frame

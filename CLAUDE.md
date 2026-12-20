@@ -4738,3 +4738,38 @@ contents, overrides) is the same code for both.
   which real ones mostly are: 3.5 GB, killed for memory. Stand-ins under 6 px
   of radius (at 1080p) no longer get one (`dropDustLight`). This holds for
   generated universes too.
+
+## Undo and redo: the scene is compared, edits do not report themselves (2026-12-20)
+
+`src/history.{h,cpp}`, owned by main(). Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y, the
+Undo / Redo / History buttons in Controls, and a History panel that draws every
+step as a tree. Built and read through; **not run by me.**
+
+- **No edit site knows about it.** On the first sign of input
+  (`Renderer::UiPoked`) the scene is described; once nothing is held and three
+  frames have passed it is described again, and what differs is the step. One
+  slider drag or one text field is one step. So **a new setting or property is
+  covered as soon as it is in the project file**: objects and settings are
+  compared as the JSON the file holds (`ObjectToJson`, `SettingsToJson`,
+  projectJson.h). `EditHistory::Impl::Write` must be able to put a new OBJECT
+  key back; a new CLOUD property needs a line in `CloudState`, `EachField`,
+  `Read` and `Write` (clouds are a plain struct because there are 2000 of them).
+- **What the physics or the playhead did is not an edit**: positions are ignored
+  when a body's recorded frame changed in between, and poses of things with
+  keyframes when the playhead moved.
+- **Whatever removes a body or cloud must hand it to `history.Bury`** (all in
+  main.cpp's callbacks). It is kept whole and put back at its old place.
+  Anything erased without it cannot be brought back.
+- An edit after an undo starts a new branch; redo takes the branch last been on.
+  400 steps are kept. Opening a project starts the history again.
+- A generated body's place and name are undone through `universeBodyEdits`: the
+  edit list is put back and its pool slot freed, so the pool fills it again.
+- Not covered: the camera's own movement, which view is up, recorded simulation
+  frames (changing the time step or Clear drops them for good), the text editor
+  (it has its own undo). Nothing is undone while standing on a world or while
+  recording. While flying in exploration nothing is compared, so it costs
+  nothing there.
+- `Renderer::UiPoked` gives one answer a frame now, whoever asks.
+- The settings are read and written by `readSettingsFromRenderer` and
+  `applyLookToRenderer` (main.cpp), shared with save and load: a new look
+  setting goes in both, as before.

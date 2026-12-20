@@ -1,4 +1,5 @@
 #include "renderer.h"
+#include "history.h"
 #include "landing.h"
 #include "gestureInput.h"
 #include "lensForward.h"
@@ -2022,8 +2023,12 @@ void Renderer::FarCacheBeginPass(int slot) {
 
 bool Renderer::UiPoked() {
   static bool was = false;
+  static int  frame = -1;
+  static bool poke = false;
   if (!ImGui::GetCurrentContext()) return false;
-  bool poke = was;
+  if (frame == ImGui::GetFrameCount()) return poke;   // one answer a frame, whoever asks
+  frame = ImGui::GetFrameCount();
+  poke = was;
   was = ImGui::IsAnyItemActive();
   poke = poke || was;
   for (int b = 0; b < 3 && !poke; ++b) poke = ImGui::IsMouseClicked(b) || ImGui::IsMouseReleased(b);
@@ -4133,7 +4138,7 @@ bool Renderer::UpdateInputs() {
     if (glfwGetKey(window, GLFW_KEY_D)          == GLFW_PRESS) move(vec3{-moveStep, 0, 0});
     // Space = down, Shift = up
     if (glfwGetKey(window, GLFW_KEY_SPACE)      == GLFW_PRESS) move(vec3{0, -moveStep, 0});
-    if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS) move(vec3{0,  moveStep, 0});
+    if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS && !(io.KeyCtrl && !exploring())) move(vec3{0,  moveStep, 0});   // Ctrl+Shift+Z is redo
 
     // Arrow keys + roll = camera-local rotation via matrix.
     // Yaw/pitch scale with zoom (panning a narrow view needs finesse);
@@ -6932,6 +6937,24 @@ void Renderer::DrawControlsPanel(const SceneCallbacks& /*cb*/) {
   ImGui::SameLine();
   if (ImGui::Button("Exploration")) EnterExploration();
   ImGui::SameLine();
+  if (history) {
+    auto step = [&](const char* label, const char* verb, const char* keys, bool can, const std::string& what) {
+      ImGui::BeginDisabled(!can);
+      const bool hit = ImGui::Button(label);
+      ImGui::EndDisabled();
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        if (can) ImGui::SetTooltip("%s: %s\n%s", verb, what.c_str(), keys);
+        else     ImGui::SetTooltip("Nothing to %s\n%s", label, keys);
+      }
+      ImGui::SameLine();
+      return hit;
+    };
+    if (step("Undo", "Undo", "Ctrl+Z", history->CanUndo(), history->UndoLabel())) history->Undo();
+    if (step("Redo", "Redo", "Ctrl+Shift+Z or Ctrl+Y", history->CanRedo(), history->RedoLabel())) history->Redo();
+    if (ImGui::Button("History")) history->TogglePanel();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Every step so far, as a tree: click one to go to it.");
+    ImGui::SameLine();
+  }
   ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
   ImGui::SameLine();
 

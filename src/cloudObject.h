@@ -110,6 +110,7 @@ public:
                                     Renderer& renderer);
 
   unsigned int timeframe{};
+  unsigned long long editId{0};   // which cloud this is to the edit history; 0 = not seen by it yet
   RenderedObject renderedObject;
   // DOUBLE: a cloud may sit anywhere from 1 AU to universe scale (~1e15 AU),
   // where a float resolves to ~1e8 AU — coarser than an entire galaxy.
@@ -270,6 +271,8 @@ public:
   // ratio v_rms/v_circ it reports is 1 when balanced.
   double virialRatio() const;        // v_median / v_circ(G M_total, r_median); 0 = unknown
   void   virializeMasses();
+  void   scaleMasses(float f);
+  float  massScale{1.0f};            // what the masses have been multiplied by since they were loaded
   // Fit the halo (haloVFlat, haloRCore) to the particles' own tangential
   // speeds about their angular-momentum axis: binned medians, least squares on
   // v = vFlat·r/(r+rc). Returns false (halo left at 0) if the cloud does not
