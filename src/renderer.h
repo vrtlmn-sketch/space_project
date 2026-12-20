@@ -1074,8 +1074,8 @@ public:
   // Which SLOT is fullscreen. It does NOT choose a renderer: the Cinematic
   // View's content is cinematicRaster's job. The old name (raytracerIsMain)
   // claimed otherwise and misled for a long time.
-  bool cinematicFullscreen{false};  // false = viewport fullscreen, cinematic in the PiP
-  bool cinematicViewEnabled{false};  // master on/off for the Cinematic View (both modes). RT runs only when on + Realistic
+  bool cinematicFullscreen{true};   // false = viewport fullscreen, cinematic in the PiP
+  bool cinematicViewEnabled{true};   // master on/off for the Cinematic View (both modes). RT runs only when on + Realistic
   int  raytracerMethod{0};       // 0 = Simple, 1 = Geodesic, 2 = Geodesic Acyclic
   // ── Cinematic View content ──
   // The Cinematic View (secondary window) shows one of two things, chosen here.
