@@ -1911,7 +1911,7 @@ public:
   double    aimT{0.0}, aimDur{0.0};
   double    aimRestX{0.0}, aimRestY{0.0};      // where it sat in the view, in pixels from the middle, when the turn ended
   bool      aimRestSet{false};
-  double    aimSince{0.0};                     // when it was picked: it is let go a few seconds later
+  double    aimLookX{0.0}, aimLookY{0.0};      // how far the mouse has turned the view since then, in radians
   double    aimYaw0{0.0}, aimPitch0{0.0};      // on the ground the view is two angles, and the turn is in them
   double    aimFromRot[9]{1,0,0, 0,1,0, 0,0,1};
   void      StartExploreAim(int obj, int cloud, const std::string& name, const UniListed* ghost);

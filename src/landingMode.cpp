@@ -1940,6 +1940,7 @@ void Renderer::StepLanding(std::vector<PhysicsObject>& physicsObjects) {
       // spin the picture), and at space's pace. In between, a share of each.
       const float sens = 0.0026f * std::clamp(zoom / 60.0f, 1e-7f, 1.5f);
       const float w = freeW;
+      aimLookX += dx * sens; aimLookY += dy * sens;
       landYaw   += (float)dx * sens * (1.0f - w);
       landPitch -= (float)dy * sens * (1.0f - w);
       if (w > 0.0f && (dx != 0.0 || dy != 0.0)) {

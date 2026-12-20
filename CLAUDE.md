@@ -3451,9 +3451,9 @@ Asked for by the user. Built and read through, not run.
   matrix is overwritten; and the first version let the pick go as soon as it
   saw `landed`, so from the ground Enter in the search did nothing at all
   (the user: "doesn't work on planets"). Enter then takes off and flies there.
-- **Let go five seconds after it was picked** (`aimSince`), and at once by a
-  right click or Esc, which then do nothing else (no trip back, no menu).
-  Asked for by the user so that other things can be looked at.
+- **There is no time limit** (it was let go after five seconds; the user asked
+  for that to go). A right click or Esc lets it go at once and does nothing
+  else (no trip back, no menu).
 - Also let go when: the view is turned so that it sits 20 pixels from where
   the turn left it (`aimRestX/Y`; it was "out of the view" first, and the
   user asked for 20 px), any trip or trip back starts (the way down to a

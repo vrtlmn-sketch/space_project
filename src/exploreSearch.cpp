@@ -790,7 +790,6 @@ void Renderer::StartExploreAim(int obj, int cloud, const std::string& name, cons
   aimObj = ghost ? -1 : obj; aimCloud = ghost ? -1 : cloud;
   aimName = name;
   aimT = 0.0; aimDur = 0.0;
-  aimSince = ImGui::GetTime();
   aimRestSet = false;
 }
 
@@ -824,12 +823,11 @@ void Renderer::StepExploreAim(std::vector<PhysicsObject>& physicsObjects,
   if (!(rl > 0.0)) { aimActive = false; return; }
   const dvec3 d{ rel.x / rl, rel.y / rl, rel.z / rl };
 
-  // Let go five seconds after it was picked, so that the view is free for
-  // other things again.
-  if (ImGui::GetTime() - aimSince > 5.0) { drop(); return; }
   if (!aimActive) {
-    // Pinned while the view stays on it: look 20 pixels away and it is let
-    // go. Measured from where it sat when the turn ended, which is the middle
+    // Pinned until you look away: 20 pixels, both as the mouse has turned the
+    // view and as it sits in it. So it stays when it only drifts by itself
+    // (time playing, flying past) and when you follow it with the view.
+    // Measured from where it sat when the turn ended, which is the middle
     // unless the turn could not get there (straight down, from the ground).
     const double vx = camMatrix[0] * d.x + camMatrix[1] * d.y + camMatrix[2] * d.z;
     const double vy = camMatrix[3] * d.x + camMatrix[4] * d.y + camMatrix[5] * d.z;
@@ -837,9 +835,10 @@ void Renderer::StepExploreAim(std::vector<PhysicsObject>& physicsObjects,
     if (!(dep > 1e-6)) { drop(); return; }
     const double k = 0.5 * (double)ImGui::GetIO().DisplaySize.y / std::tan((double)zoom * M_PI / 360.0);
     const double px = vx / dep * k, py = vy / dep * k;
-    if (!aimRestSet) { aimRestX = px; aimRestY = py; aimRestSet = true; }
+    if (!aimRestSet) { aimRestX = px; aimRestY = py; aimRestSet = true; aimLookX = aimLookY = 0.0; }
     const double mx = px - aimRestX, my = py - aimRestY;
-    if (mx * mx + my * my > 20.0 * 20.0) drop();
+    const double lx = aimLookX * k, ly = aimLookY * k;
+    if (mx * mx + my * my > 20.0 * 20.0 && lx * lx + ly * ly > 20.0 * 20.0) drop();
     return;
   }
   if (!exploreFlying()) { aimActive = false; return; }

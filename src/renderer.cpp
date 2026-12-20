@@ -4175,6 +4175,7 @@ bool Renderer::UpdateInputs() {
       if ((dx != 0.0 || dy != 0.0) && !exploreTripActive()) {   // a trip steers itself
         float sens = 0.0035f * std::clamp(zoom / 45.0f, 0.00001f / 45.0f, 1.5f);
         rotateCamera((float)dx * sens, (float)dy * sens, 0.0f);
+        aimLookX += dx * sens; aimLookY += dy * sens;
       }
     } else {
       // The scene sits inside the "Viewport" ImGui window in editor mode, so
