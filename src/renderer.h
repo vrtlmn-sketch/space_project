@@ -551,7 +551,7 @@ private:
   // Powers both the shape outline and exact click-picking. CPU-only, ~400 pts.
   std::vector<ImVec2> CloudScreenHull(CloudObject& c);
   void DrawCloudHighlight(CloudObject& c);
-  int  highlightMode{0};  // 0 = selected only, 1 = all objects, 2 = none
+  int  highlightMode{0};  // 0 = what is selected, 2 = nothing (the Hide All button)
 
   // UI internal state
   bool         showSpawnPanel{false};
@@ -2310,7 +2310,9 @@ public:
   int    StepSceneOpen(bool settling);
   float  sceneOpenT = 1.0f, sceneBoxH = 0.0f;                // the Scene list: 0 only its search box .. 1 open; the box's height
   double sceneOpenSeen = -1.0;                               // when there was last a reason for it to be open
-  bool   scenePopup = false, sceneWasShut = true;
+  bool   scenePopup = false, sceneWasShut = true, sceneShutNow = false;
+  float  sceneNeedH = 0.0f, sceneFullH = 0.0f, sceneFitH = 0.0f;    // the open list: what its rows need, the most it gets, what it has
+  void   DrawHideButton();
   bool PanelsFloat() const;
   void LayoutFloatingPanels(unsigned int oldDockspace);
   void RestorePanelTabs();
