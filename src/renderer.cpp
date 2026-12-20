@@ -7329,7 +7329,7 @@ void Renderer::DrawSimulationRow(const SceneCallbacks& cb) {
     ImGui::SetNextItemWidth(std::clamp(avail - Em(430.0f), Em(160.0f), Em(520.0f)));
     // Log slider over eleven orders of magnitude, labelled in real time units.
     const std::string lbl = "Step  " + units::FormatTimeYears(units::kDtYears * (double)pendingSimSpeed);
-    ImGui::SliderFloat("##simstep", &pendingSimSpeed, kSimSpeedMin, kSimSpeedMax,
+    ui::SliderFill("##simstep", &pendingSimSpeed, kSimSpeedMin, kSimSpeedMax,
                        lbl.c_str(), ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_NoRoundToFormat);
     const ImVec2 sMin = ImGui::GetItemRectMin(), sMax = ImGui::GetItemRectMax();
     // No tooltip here: it sat on top of the landmark ruler. The ruler carries
@@ -7389,7 +7389,7 @@ void Renderer::DrawSimulationRow(const SceneCallbacks& cb) {
   }
   gap();
   ImGui::SetNextItemWidth(Em(120));
-  if (ImGui::SliderFloat("##playspeed", &playbackSpeed, minPlaybackSpeed(), 12.8f, "Playback  %.2fx",
+  if (ui::SliderFill("##playspeed", &playbackSpeed, minPlaybackSpeed(), 12.8f, "Playback  %.2fx",
                          ImGuiSliderFlags_Logarithmic))
     playbackSpeed = std::max(playbackSpeed, minPlaybackSpeed());
   if (ImGui::IsItemHovered()) {
@@ -7401,7 +7401,7 @@ void Renderer::DrawSimulationRow(const SceneCallbacks& cb) {
   ImGui::SameLine();
   // Galaxy merge boost: how hard galaxies pull on EACH OTHER (own halo unscaled).
   ImGui::SetNextItemWidth(Em(110));
-  ImGui::SliderFloat("##halomerge", &haloMergeStrength, 1.0f, 1000.0f, "Merge  %.0fx",
+  ui::SliderFill("##halomerge", &haloMergeStrength, 1.0f, 1000.0f, "Merge  %.0fx",
                      ImGuiSliderFlags_Logarithmic);
   if (ImGui::IsItemHovered())
     ImGui::SetTooltip("Boost how hard galaxies pull on EACH OTHER (1 = physical).\n"
@@ -7426,11 +7426,12 @@ void Renderer::DockBesideInspector() {
 }
 
 void Renderer::DrawCameraPanel() {
+  const PropSpacing spacing;
   DockBesideInspector();
   TabBegin("Camera", nullptr, ImGuiWindowFlags_NoCollapse);
   auto row = [](const char* label) { PropLabel(label); };
 
-  ImGui::SeparatorText("Position");
+  PropTitle("Position");
   double camAbs[3] = { cameraTranslate[0] - gCamAnchor[0],
                        cameraTranslate[1] - gCamAnchor[1],
                        cameraTranslate[2] - gCamAnchor[2] };
@@ -7442,18 +7443,18 @@ void Renderer::DrawCameraPanel() {
       cameraTranslate[i] = camAbs[i] + gCamAnchor[i];
   }
 
-  ImGui::SeparatorText("Rotation");
+  PropTitle("Rotation");
   float prevYaw = rotation, prevPit = pitch, prevRol = roll;
-  row("Yaw");   ImGui::DragFloat("##yaw",  &rotation, 0.01f, -6.28f, 6.28f, "%.1f");
-  row("Pitch"); ImGui::DragFloat("##pit",  &pitch,    0.01f, -1.55f, 1.55f, "%.1f");
-  row("Roll");  ImGui::DragFloat("##roll", &roll,     0.01f, -6.28f, 6.28f, "%.1f");
+  row("Yaw");   ui::DragFloat("##yaw",  &rotation, 0.01f, -6.28f, 6.28f, "%.1f");
+  row("Pitch"); ui::DragFloat("##pit",  &pitch,    0.01f, -1.55f, 1.55f, "%.1f");
+  row("Roll");  ui::DragFloat("##roll", &roll,     0.01f, -6.28f, 6.28f, "%.1f");
   if (rotation != prevYaw || pitch != prevPit || roll != prevRol)
     syncMatrixFromEuler();
 
-  ImGui::SeparatorText("Lens");
-  row("FOV");   ImGui::DragFloat("##fov", &zoom, 0.5f, 0.002f, 120.f, "%.3f");
+  PropTitle("Lens");
+  row("FOV");   ui::DragFloat("##fov", &zoom, 0.5f, 0.002f, 120.f, "%.3f");
 
-  ImGui::Spacing();
+  PropEnd();
   if (ImGui::Button("Reset camera##cam", ImVec2(-1, 0))) resetCamera();
   EndPanel(kPanRight);
 }
@@ -7463,6 +7464,7 @@ void Renderer::DrawCameraPanel() {
 // ─────────────────────────────────────────────────────────────────────────────
 void Renderer::DrawSettingsPanel() {
   if (!showSettingsPanel) return;
+  const PropSpacing spacing;
 
   ImGui::SetNextWindowSize(ImVec2(Em(420), Em(320)), ImGuiCond_FirstUseEver);
   // Own id in exploration, same reason as DrawProjectPanel.
@@ -7470,53 +7472,52 @@ void Renderer::DrawSettingsPanel() {
 
   if (ImGui::BeginTabBar("##settingsTabs")) {
     if (ImGui::BeginTabItem("Interface")) {
-      ImGui::Spacing();
-      ImGui::Text("Theme");
+      PropCard();
+      PropLabel("Theme");
       static const char* kThemes[] = { "Space wander (ImGui)", "Unix (Dark)",
                                        "Mercury smooth (Gray)", "Luna (Light)" };
       int cur = 0;
       for (int i = 0; i < (int)IM_ARRAYSIZE(kThemes); ++i)
         if (std::strcmp(appTheme, kThemes[i]) == 0) cur = i;
-      ImGui::SetNextItemWidth(-1);
-      if (ImGui::Combo("##theme", &cur, kThemes, IM_ARRAYSIZE(kThemes))) {
+      if (ui::Combo("##theme", &cur, kThemes, IM_ARRAYSIZE(kThemes))) {
         std::strncpy(appTheme, kThemes[cur], sizeof(appTheme) - 1);
         appTheme[sizeof(appTheme) - 1] = '\0';
         ApplyTheme(appTheme);
       }
+      PropEnd();
       ImGui::EndTabItem();
     }
     if (ImGui::BeginTabItem("Display")) {
-      ImGui::Spacing();
-      ImGui::Text("Exploration resolution");
+      PropCard();
+      PropLabel("Exploration resolution");
       static const int   kHeights[] = { 480, 720, 1080, 1440, 0 };
       static const char* kNames[]   = { "480p", "720p", "1080p", "1440p", "Window size" };
       int cur = 1;
       for (int i = 0; i < (int)IM_ARRAYSIZE(kHeights); ++i)
         if (exploreResolutionH == kHeights[i]) cur = i;
-      ImGui::SetNextItemWidth(-1);
-      if (ImGui::Combo("##exploreres", &cur, kNames, IM_ARRAYSIZE(kNames)))
+      if (ui::Combo("##exploreres", &cur, kNames, IM_ARRAYSIZE(kNames)))
         exploreResolutionH = kHeights[cur];
-      ImGui::TextDisabled("How sharp exploration is drawn. It never draws more than\n"
+      PropNote("How sharp exploration is drawn. It never draws more than\n"
                           "the window can show, so a small window stays cheap.\n"
                           "Creative uses Rendering -> Raster Resolution.");
+      PropEnd();
       ImGui::EndTabItem();
     }
     if (ImGui::BeginTabItem("Editor")) {
-      ImGui::Spacing();
-      if (ImGui::Checkbox("Vim Mode", &vimMode)) {
+      PropCard();
+      if (ui::Checkbox("Vim Mode", &vimMode)) {
         if (vimMode) vimEd.ResetState();
       }
-      ImGui::TextDisabled("Modal editing in the Text Editor:\n"
+      PropNote("Modal editing in the Text Editor:\n"
                           "NORMAL / INSERT / VISUAL, motions, operators,\n"
                           "counts, undo. No \":\" commands yet.");
+      PropEnd();
       ImGui::EndTabItem();
     }
     ImGui::EndTabBar();
   }
 
-  ImGui::Spacing();
-  ImGui::Separator();
-  ImGui::Spacing();
+  PropDivider();
   if (ImGui::Button("Save", ImVec2(Em(120), 0)))
     SaveAppSettings();
   ImGui::SameLine();
@@ -7805,6 +7806,7 @@ void Renderer::DrawCliPanel() {
 // DrawRenderingSettings  (docked right-bottom — rendering method + RT quality)
 // ─────────────────────────────────────────────────────────────────────────────
 void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
+  const PropSpacing spacing;
   ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse;
   DockBesideInspector();
   TabBegin("Rendering", nullptr, flags);
@@ -7815,7 +7817,7 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
     PropLabel(label);
     float n = (hi > lo) ? (*v - lo) / (hi - lo) : 0.0f;
     n = n < 0.0f ? 0.0f : (n > 1.0f ? 1.0f : n);
-    if (ImGui::SliderFloat(id, &n, 0.0f, 1.0f, "%.2f")) {
+    if (ui::SliderFloat(id, &n, 0.0f, 1.0f, "%.2f")) {
       *v = lo + n * (hi - lo);
       if (dirty) rtDirty = true;
     }
@@ -7823,44 +7825,41 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
 
   // ── Camera & Movement ──────────────────────────────────────────────────────
   if (PropSection("Camera & Movement", ImGuiTreeNodeFlags_DefaultOpen)) {
-    ImGui::Text("Camera Speed");
-    ImGui::SetNextItemWidth(Em(-60));
-    ImGui::SliderFloat("##camspeed", &cameraSpeedFactor, 0.05f, 10.0f, "%.2fx",
+    const float resetW = ImGui::CalcTextSize("Reset").x + ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x;
+    PropLabel("Camera Speed");
+    ImGui::SetNextItemWidth(-resetW);
+    ui::SliderFloat("##camspeed", &cameraSpeedFactor, 0.05f, 10.0f, "%.2fx",
                        ImGuiSliderFlags_Logarithmic);
     ImGui::SameLine();
     if (ImGui::Button("Reset##camspeed")) cameraSpeedFactor = 1.0f;
-    ImGui::Text("Travel Speed");
-    ImGui::SetNextItemWidth(Em(-60));
-    ImGui::SliderFloat("##travelsecs", &travelSeconds, 0.5f, 20.0f, "%.1f s",
+    PropLabel("Travel Speed");
+    ImGui::SetNextItemWidth(-resetW);
+    ui::SliderFloat("##travelsecs", &travelSeconds, 0.5f, 20.0f, "%.1f s",
                        ImGuiSliderFlags_Logarithmic);
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("How long a trip takes in exploration (t on the highlighted object).");
     ImGui::SameLine();
     if (ImGui::Button("Reset##travelsecs")) travelSeconds = 3.0f;
     if (focusDistance > 0.0f)
-      ImGui::TextDisabled("Adaptive: scaling with focus distance");
+      PropNote("Adaptive: scaling with focus distance");
     else
-      ImGui::TextDisabled("Constant (nothing selected)");
+      PropNote("Constant (nothing selected)");
 
-    ImGui::Spacing();
     if (PropCheckbox("Exaggerated Sizes##exag", &exaggeratedSizes))
       sizesDirty = true;
     if (exaggeratedSizes) {
-      ImGui::SameLine();
-      ImGui::SetNextItemWidth(Em(60));
-      if (ImGui::DragFloat("##exagf", &sizeExagFactor, 5.0f, 10.0f, 5000.0f, "%.0fx"))
+      PropLabel("Size Factor");
+      if (ui::DragFloat("##exagf", &sizeExagFactor, 5.0f, 10.0f, 5000.0f, "%.0fx"))
         sizesDirty = true;
     }
-    ImGui::TextDisabled(exaggeratedSizes
+    PropNote(exaggeratedSizes
       ? "Visual only - physics uses real sizes"
       : "True-scale sizes (planets are tiny)");
 
-    ImGui::Spacing();
     if (PropCheckbox("Doppler Effect", &dopplerMode))
       rtDirty = true;
-    ImGui::TextDisabled("Colour + brightness shift from motion toward/away.");
+    PropNote("Colour + brightness shift from motion toward/away.");
     if (dopplerMode) {
-      ImGui::Indent(8.0f);
       PropLabel("Velocity Exaggeration");
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("1x = physically real Doppler for AU/yr velocities.\nHigher exaggerates the effect artistically.");
@@ -7870,24 +7869,23 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
         // the whole travel is usable instead of skyrocketing past the first tick.
         const float kPhys = 1.581e-5f;
         float exag = dopplerVelScale / kPhys;
-        if (ImGui::SliderFloat("##dvel", &exag, 0.05f, 200.0f, "%.2fx", ImGuiSliderFlags_Logarithmic)) {
+        if (ui::SliderFloat("##dvel", &exag, 0.05f, 200.0f, "%.2fx", ImGuiSliderFlags_Logarithmic)) {
           dopplerVelScale = exag * kPhys;
           rtDirty = true;
         }
       }
       PropLabel("Brightness Str");
-      if (ImGui::SliderFloat("##dbrightness", &dopplerBrightnessStr, 0.0f, 6.0f, "%.2f"))
+      if (ui::SliderFloat("##dbrightness", &dopplerBrightnessStr, 0.0f, 6.0f, "%.2f"))
         rtDirty = true;
       PropLabel("Color Str");
-      if (ImGui::SliderFloat("##dcolor", &dopplerColorStr, 0.0f, 4.0f, "%.2f"))
+      if (ui::SliderFloat("##dcolor", &dopplerColorStr, 0.0f, 4.0f, "%.2f"))
         rtDirty = true;
-      ImGui::Unindent(8.0f);
     }
   }
 
   // ── Light & Exposure ───────────────────────────────────────────────────────
   if (PropSection("Light & Exposure", ImGuiTreeNodeFlags_DefaultOpen)) {
-    ImGui::TextDisabled("Exposure, glow + ACES tonemap (cinematic views).");
+    PropNote("Exposure, glow + ACES tonemap (cinematic views).");
     norm01("Exposure",       "##rtexposure", &rtExposure,     0.0f, 4.0f,  false);
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("The look of the sky and the star field, and the reference auto\n"
@@ -7895,7 +7893,6 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
     norm01("Glow",           "##bloomstr",   &bloomStrength,  0.0f, 1.5f,  false);
     norm01("Glow Threshold", "##bloomthr",   &bloomThreshold, 0.0f, 2.0f,  false);
 
-    ImGui::Spacing();
     if (PropCheckbox("Auto Exposure##ae", &autoExposure) && autoExposure)
       ResetAutoExposureTransition();   // switched back on: jump to the right exposure, do not fade in
     if (ImGui::IsItemHovered())
@@ -7904,21 +7901,22 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
                         "Off = one fixed exposure, with stars as they look in a star frame.");
 
     // Star-to-planet brightness ratio and the auto exposure dials, tuned by eye.
-    if (ImGui::TreeNodeEx("Advanced##lightadv", ImGuiTreeNodeFlags_SpanAvailWidth)) {
+    if (PropSub("Advanced##lightadv")) {
     PropLabel("Star Field vs Planets");
     {
       const float gain = std::pow(2.0f, starFieldStops);
       char lbl[48];
-      std::snprintf(lbl, sizeof(lbl), "%.1f stops  (x%.4g)", starFieldStops, gain);
-      ImGui::SliderFloat("##starfieldstops", &starFieldStops, -20.0f, 2.0f, lbl,
+      std::snprintf(lbl, sizeof(lbl), "%.1f stops", starFieldStops);
+      ui::SliderFloat("##starfieldstops", &starFieldStops, -20.0f, 2.0f, lbl,
                          ImGuiSliderFlags_NoRoundToFormat);
-    }
-    if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("Dims the star field (galaxy stars, haze, glowing gas) against planets.\n"
+      if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Now x%.4g.\n"
+                        "Dims the star field (galaxy stars, haze, glowing gas) against planets.\n"
                         "Planets are untouched. Each stop halves: -10 is about 1/1000.\n"
-                        "Found by eye: -6.85. Ctrl+click to type a value.");
+                        "Found by eye: -6.85. Ctrl+click to type a value.", gain);
+    }
     PropLabel("Star Depth");
-    ImGui::SliderFloat("##stardepth", &starDepth, 0.0f, 2.0f, "%.2f");
+    ui::SliderFloat("##stardepth", &starDepth, 0.0f, 2.0f, "%.2f");
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("How fast star points shrink with distance from you, for every galaxy\n"
                         "that has no Depth of its own. 0 = off.");
@@ -7926,7 +7924,7 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
     {
       char lbl[48];
       std::snprintf(lbl, sizeof(lbl), "%+.1f stops", pointObjectStops);
-      ImGui::SliderFloat("##pointobjstops", &pointObjectStops, -8.0f, 8.0f, lbl,
+      ui::SliderFloat("##pointobjstops", &pointObjectStops, -8.0f, 8.0f, lbl,
                          ImGuiSliderFlags_NoRoundToFormat);
     }
     if (ImGui::IsItemHovered())
@@ -7937,14 +7935,14 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
     {
       char lbl[48];
       std::snprintf(lbl, sizeof(lbl), "%+.1f stops", farGalaxyStops);
-      ImGui::SliderFloat("##fargalstops", &farGalaxyStops, -4.0f, 10.0f, lbl, ImGuiSliderFlags_NoRoundToFormat);
+      ui::SliderFloat("##fargalstops", &farGalaxyStops, -4.0f, 10.0f, lbl, ImGuiSliderFlags_NoRoundToFormat);
     }
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("Extra light for a universe's galaxies while they are too small to\n"
                         "resolve. Fades out as a galaxy grows on screen, so one you fly up to\n"
                         "is unchanged. Each stop doubles. 0 = as before.");
     PropLabel("Hold Look With Distance");
-    if (ImGui::SliderFloat("##lighthold", &lightHold, 0.0f, 1.0f, "%.2f")) ++galaxyCardEpoch;
+    if (ui::SliderFloat("##lighthold", &lightHold, 0.0f, 1.0f, "%.2f")) ++galaxyCardEpoch;
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("A galaxy seen from further off keeps the look it has close, only\n"
                         "smaller: its glow and star points shrink with it. At 0 their light\n"
@@ -7955,7 +7953,7 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
     {
       char lbl[48];
       std::snprintf(lbl, sizeof(lbl), "%+.1f stops", nearGalaxyStops);
-      ImGui::SliderFloat("##neargalstops", &nearGalaxyStops, -10.0f, 4.0f, lbl, ImGuiSliderFlags_NoRoundToFormat);
+      ui::SliderFloat("##neargalstops", &nearGalaxyStops, -10.0f, 4.0f, lbl, ImGuiSliderFlags_NoRoundToFormat);
     }
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("A universe's galaxies from the size of a small disc until they come\n"
@@ -7966,7 +7964,7 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
     {
       char lbl[48];
       std::snprintf(lbl, sizeof(lbl), "%+.1f stops", realStarStops);
-      ImGui::SliderFloat("##realstarstops", &realStarStops, -4.0f, 10.0f, lbl, ImGuiSliderFlags_NoRoundToFormat);
+      ui::SliderFloat("##realstarstops", &realStarStops, -4.0f, 10.0f, lbl, ImGuiSliderFlags_NoRoundToFormat);
     }
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("How bright real stars look from where you are: brighter means larger\n"
@@ -7977,7 +7975,7 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
       char lbl[48];
       if (reflGlareLimit > 0.0f) std::snprintf(lbl, sizeof(lbl), "%.1fx white", reflGlareLimit);
       else                       std::snprintf(lbl, sizeof(lbl), "Same as Glare Limit");
-      ImGui::SliderFloat("##reflglare", &reflGlareLimit, 0.0f, 16.0f, lbl, ImGuiSliderFlags_NoRoundToFormat);
+      ui::SliderFloat("##reflglare", &reflGlareLimit, 0.0f, 16.0f, lbl, ImGuiSliderFlags_NoRoundToFormat);
     }
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("The glare limit for planets and moons, which only reflect light.\n"
@@ -7988,7 +7986,7 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
       char lbl[48];
       if (starStreak > 0.0f) std::snprintf(lbl, sizeof(lbl), "%.3f s", starStreak);
       else                   std::snprintf(lbl, sizeof(lbl), "Off");
-      ImGui::SliderFloat("##starstreak", &starStreak, 0.0f, 0.5f, lbl, ImGuiSliderFlags_NoRoundToFormat);
+      ui::SliderFloat("##starstreak", &starStreak, 0.0f, 0.5f, lbl, ImGuiSliderFlags_NoRoundToFormat);
     }
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("In exploration, a galaxy's stars are drawn as the line they crossed\n"
@@ -8000,7 +7998,7 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
       char lbl[48];
       if (glareLimit > 0.0f) std::snprintf(lbl, sizeof(lbl), "%.1fx white", glareLimit);
       else                   std::snprintf(lbl, sizeof(lbl), "Off");
-      ImGui::SliderFloat("##glarelimit", &glareLimit, 0.0f, 64.0f, lbl,
+      ui::SliderFloat("##glarelimit", &glareLimit, 0.0f, 64.0f, lbl,
                          ImGuiSliderFlags_NoRoundToFormat);
     }
     if (ImGui::IsItemHovered())
@@ -8010,19 +8008,19 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
                         "ordinary stars are not affected. 0 = off.");
 
     if (autoExposure) {
-      ImGui::SeparatorText("Auto Exposure");
+      PropHeading("Auto Exposure");
       PropLabel("Brightness Limit");
-      ImGui::SliderFloat("##aelimit", &aeLimit, 0.005f, 2.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
+      ui::SliderFloat("##aelimit", &aeLimit, 0.005f, 2.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("How bright the whole screen should come out on average.\n"
                           "Lower it if a planet on screen is still too bright.");
       PropLabel("Max Darkening");
-      ImGui::SliderFloat("##aedarken", &aeMaxDarkenStops, -16.0f, 0.0f, "%.1f stops");
+      ui::SliderFloat("##aedarken", &aeMaxDarkenStops, -16.0f, 0.0f, "%.1f stops");
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("The furthest a bright frame can pull the exposure down.\n"
                           "The Sun in frame may need a lot of room.");
       PropLabel("Highlight Limit");
-      ImGui::SliderFloat("##aehilimit", &aeHiLimit, 0.05f, 20.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+      ui::SliderFloat("##aehilimit", &aeHiLimit, 0.05f, 20.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("How bright the brightest object on screen may come out, even a\n"
                           "small one. Lower = a small bright planet or the Sun darkens the\n"
@@ -8030,7 +8028,7 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
       PropLabel("Highlight Size");
       {
         float pct = aeHiSize * 100.0f;
-        if (ImGui::SliderFloat("##aehisize", &pct, 0.5f, 20.0f, "%.1f%% of frame", ImGuiSliderFlags_Logarithmic))
+        if (ui::SliderFloat("##aehisize", &pct, 0.5f, 20.0f, "%.1f%% of frame", ImGuiSliderFlags_Logarithmic))
           aeHiSize = pct / 100.0f;
       }
       if (ImGui::IsItemHovered())
@@ -8038,28 +8036,26 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
                           "the frame height. Anything smaller (stars, far dots) spreads out\n"
                           "and does not drive the exposure.");
       PropLabel("Highlight Strictness");
-      ImGui::SliderFloat("##aehipower", &aeHiPower, 1.0f, 8.0f, "%.1f");
+      ui::SliderFloat("##aehipower", &aeHiPower, 1.0f, 8.0f, "%.1f");
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("How much a SMALL bright object counts. 1 = only the average light\n"
                           "matters; 8 = nearly just the brightest object, so a planet corner at\n"
                           "the edge darkens everything. Default 3.6.");
       PropLabel("Transition Speed");
-      ImGui::SliderFloat("##aespeed", &aeSpeedStops, 0.25f, 40.0f, "%.2f stops/s", ImGuiSliderFlags_Logarithmic);
+      ui::SliderFloat("##aespeed", &aeSpeedStops, 0.25f, 40.0f, "%.2f stops/s", ImGuiSliderFlags_Logarithmic);
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("How fast the exposure moves toward what the frame needs, whatever\n"
                           "changed. Low = slow, eye-like adaptation; high = nearly instant.\n"
                           "Recordings ease in video time; Snap always takes the exact value.");
     }
-    ImGui::TreePop();
     }
   }
 
   // ── Stars ──────────────────────────────────────────────────────────────────
   if (PropSection("Stars")) {
-    ImGui::TextDisabled("Haze, dynamic range, star size and colour mix belong to each\n"
+    PropNote("Haze, dynamic range, star size and colour mix belong to each\n"
                         "cloud now: select a cloud and see its settings.");
-    ImGui::Spacing();
-    ImGui::SeparatorText("Diffraction Spikes");
+    PropHeading("Diffraction Spikes");
     norm01("Spike Onset","##spiketh", &spikeThreshold,       0.0f, 3.0f,  true);
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("How far over saturation a source must be before it gets diffraction\n"
@@ -8067,12 +8063,12 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
                         "artefact: exposed for a planet only the planet and the Sun spike,\n"
                         "exposed for stars the bright stars do. 0 = every local maximum\n"
                         "spikes (the old look). Pair with Dynamic Range for a few crosses.");
-    ImGui::TextDisabled("Synthetic PSF - telescope star spikes on bright points.");
+    PropNote("Synthetic PSF - telescope star spikes on bright points.");
     norm01("Intensity",  "##spkstr",   &spikeStrength, 0.0f, 2.0f, false);
-    ImGui::SliderInt("Spikes",     &spikeCount, 2, 8);
+    ui::SliderInt("Spikes",     &spikeCount, 2, 8);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("6 = JWST, 4 = Hubble.");
     { float deg = spikeAngle * 57.29578f;
-      if (ImGui::SliderFloat("Rotation", &deg, 0.0f, 180.0f, "%.0f°"))
+      if (ui::SliderFloat("Rotation", &deg, 0.0f, 180.0f, "%.0f°"))
         spikeAngle = deg * 0.01745329f; }
     norm01("Length",     "##spklen",   &spikeLength, 0.05f, 1.0f, false);
     norm01("Sharpness",  "##spkdecay", &spikeDecay,  0.3f,  4.0f, false);
@@ -8089,21 +8085,21 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
       ImGui::SetTooltip("Real-time gravitational lensing in the raster view.\n"
                         "Off = the black hole is an ordinary object.");
     ImGui::BeginDisabled(!lensingEnabled);
-    ImGui::SliderFloat("Stretch", &lensMaxStretch, 1.0f, 12.0f, "%.1fx");
+    ui::SliderFloat("Stretch", &lensMaxStretch, 1.0f, 12.0f, "%.1fx");
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("How far a magnified sprite may stretch into an arc, as a multiple of\n"
                         "its own size. Higher = longer arcs near the ring and more fill cost;\n"
                         "1 moves matter without stretching it.\n"
                         "It is spent by drawing a smaller piece of the source, so the profile\n"
                         "always runs out inside the sprite - never a hard-edged square.");
-    ImGui::SliderFloat("Max arc size", &lensMaxSprite, 0.08f, 0.50f, "%.2f x height");
+    ui::SliderFloat("Max arc size", &lensMaxSprite, 0.08f, 0.50f, "%.2f x height");
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("The strongest SPEED dial. Caps how large a single magnified\n"
                         "sprite may be drawn; cost is dominated by a few very big ones\n"
                         "and their area grows as the square, so lowering this buys a lot.\n"
                         "Measured on a galaxy + hole: 0.35 -> 423 ms/frame, 0.15 -> 244.\n"
                         "Lower truncates the longest arcs; it never changes brightness.");
-    ImGui::SliderFloat("Haze arc", &lensHazeArc, 0.05f, 1.0f, "%.2f x");
+    ui::SliderFloat("Haze arc", &lensHazeArc, 0.05f, 1.0f, "%.2f x");
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("How far the HAZE may stretch, as a share of Max arc size.\n"
                         "A star core is a small crisp sprite: stretched it draws the thin\n"
@@ -8115,16 +8111,15 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
                         "are the big ones. Measured: arc 0.5 costs 4.29 s at 1.0 and 3.20 s\n"
                         "at 0.12, which is what arc 0.08 costs - with much longer arcs.");
     ImGui::EndDisabled();
-    ImGui::TextDisabled("Every source is bent by its own position. There is no\n"
+    PropNote("Every source is bent by its own position. There is no\n"
                         "foreground/background split, so nothing pops as you fly.");
   }
 
   // ── Dust & Gas Clouds ──────────────────────────────────────────────────────
   if (PropSection("Dust & Gas Clouds")) {
-    ImGui::TextDisabled("Dust amount, shape and colour, and gas amount, belong to each\n"
+    PropNote("Dust amount, shape and colour, and gas amount, belong to each\n"
                         "cloud now: select a cloud and see its settings.");
-    ImGui::Spacing();
-    ImGui::SeparatorText("Dust Lighting");
+    PropHeading("Dust Lighting");
     // These four are consumed ONLY by the RT/geodesic compute shaders — grep
     // uDustGlow in cloudFrag/cloudVert/tonemapFrag and you get nothing. In the
     // performant view they did nothing at all while still looking live, so
@@ -8133,46 +8128,44 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
     const bool dustLightLive = !cinematicRaster || rayTracerView;
     if (!dustLightLive) {
       ImGui::BeginDisabled();
-      ImGui::TextDisabled("Realistic view only - no effect in Performant.");
+      PropNote("Realistic view only - no effect in Performant.");
     } else {
-      ImGui::TextDisabled("Starlight scattering off the dust itself (realistic view).");
+      PropNote("Starlight scattering off the dust itself (realistic view).");
     }
     norm01("Glow",          "##dustglow",  &dustGlow,       0.0f,  4.0f,  true);
-    ImGui::TextDisabled("Dust scatters nearby starlight and glows softly (0 = dark lanes only).");
+    PropNote("Dust scatters nearby starlight and glows softly (0 = dark lanes only).");
     norm01("Backlit Bias",  "##dustphase", &dustPhaseG,       0.0f, 0.7f, true);
-    ImGui::TextDisabled("0 = dust glows evenly from any angle; higher = only backlit dust glows.");
+    PropNote("0 = dust glows evenly from any angle; higher = only backlit dust glows.");
     norm01("Shape Contrast", "##dustskink", &dustSkinContrast, 0.0f, 10.0f, true);
-    ImGui::TextDisabled("How hard clumps shadow themselves - exposes each clump's 3D shape.");
+    PropNote("How hard clumps shadow themselves - exposes each clump's 3D shape.");
     norm01("Skin Depth",     "##dustskind", &dustSkinDepth,    0.01f, 8.0f, true);
-    ImGui::TextDisabled("How deep the lit surface layer reaches into a clump.");
+    PropNote("How deep the lit surface layer reaches into a clump.");
     if (!dustLightLive) ImGui::EndDisabled();
     norm01("Edge Light", "##edgelight", &edgeLightStrength, 0.0f, 5.0f, false);
-    ImGui::TextDisabled("Screen-space rim on dust edges facing bright stars (performant view).");
-    PropLabel("Lit As A Body");
-    ImGui::Checkbox("##edgebody", &edgeBody);
-    ImGui::TextDisabled("Dust has a lit side that shades off into it, and clumps shadow\neach other. Off = a thin line along the lit edge only.");
+    PropNote("Screen-space rim on dust edges facing bright stars (performant view).");
+    ui::Checkbox("Lit As A Body##edgebody", &edgeBody);
+    PropNote("Dust has a lit side that shades off into it, and clumps shadow\neach other. Off = a thin line along the lit edge only.");
     if (!edgeBody) ImGui::BeginDisabled();
     norm01("Light Reach",  "##edgereach",  &edgeReach,  0.25f, 4.0f, false);
-    ImGui::TextDisabled("How far toward the light dust in the way is looked for:\nhigher = a wider lit side and longer shadows.");
+    PropNote("How far toward the light dust in the way is looked for:\nhigher = a wider lit side and longer shadows.");
     norm01("Shadow Depth", "##edgeshadow", &edgeShadow, 0.5f, 10.0f, false);
-    ImGui::TextDisabled("How fast light dies inside dust: lower = it reaches deeper.");
+    PropNote("How fast light dies inside dust: lower = it reaches deeper.");
     if (!edgeBody) ImGui::EndDisabled();
 
-    ImGui::Spacing();
-    ImGui::SeparatorText("Nebula Gas");
-    ImGui::TextDisabled("Glowing emission gas near hot young stars.");
+    PropHeading("Nebula Gas");
+    PropNote("Glowing emission gas near hot young stars.");
     PropLabel("Detail");
-    if (ImGui::SliderFloat("##nebuladetail", &nebulaDetail, 0.0f, 1.0f, "%.2f"))
+    if (ui::SliderFloat("##nebuladetail", &nebulaDetail, 0.0f, 1.0f, "%.2f"))
       rtDirty = true;
-    ImGui::TextDisabled("Density + color variation per particle");
+    PropNote("Density + color variation per particle");
   }
 
   // ── Post Processing ────────────────────────────────────────────────────────
   if (PropSection("Post Processing")) {
-    ImGui::TextDisabled("What a real camera adds to the picture. 0 = off.");
+    PropNote("What a real camera adds to the picture. 0 = off.");
     auto ppRow = [&](const char* label, const char* id, float* v, const char* tip) {
       PropLabel(label);
-      if (ImGui::SliderFloat(id, v, 0.0f, 1.0f, "%.2f")) rtDirty = true;
+      if (ui::SliderFloat(id, v, 0.0f, 1.0f, "%.2f")) rtDirty = true;
       if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
     };
     ppRow("Grain",           "##ppgrain", &ppGrain,
@@ -8207,31 +8200,30 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
 
   // ── Background & Grid ──────────────────────────────────────────────────────
   if (PropSection("Background & Grid")) {
-    ImGui::SeparatorText("Empty Sky");
-    ImGui::TextDisabled("Colour where nothing is drawn - both views.");
+    PropHeading("Empty Sky");
+    PropNote("Colour where nothing is drawn - both views.");
     PropLabel("Colour");
     if (ImGui::ColorEdit3("##bgcol", &backgroundColor.x, ImGuiColorEditFlags_Float))
       rtDirty = true;
     PropLabel("Brightness");
-    if (ImGui::SliderFloat("##bglevel", &backgroundLevel, 0.0f, 2.0f, "%.3f"))
+    if (ui::SliderFloat("##bglevel", &backgroundLevel, 0.0f, 2.0f, "%.3f"))
       rtDirty = true;
 
-    ImGui::Spacing();
-    ImGui::SeparatorText("Grid");
+    PropHeading("Grid");
     bool changed = false;
-    changed |= ImGui::Checkbox("Show Grid", &gridForm.visible);
-    changed |= ImGui::Checkbox("Adaptive Scale", &gridForm.adaptive);
+    changed |= ui::Checkbox("Show Grid", &gridForm.visible);
+    changed |= ui::Checkbox("Adaptive Scale", &gridForm.adaptive);
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("Cell size follows the camera's context distance\n"
                         "in powers of 10 (Cell Size = the base cell).");
     PropLabel("Cell Size (AU)");
-    changed |= ImGui::SliderFloat("##gcell", &gridForm.cellSize, 0.1f, 10.f, "%.2f");
+    changed |= ui::SliderFloat("##gcell", &gridForm.cellSize, 0.1f, 10.f, "%.2f");
     PropLabel("Radius (cells)");
-    changed |= ImGui::SliderInt("##gradius", &gridForm.radius, 2, 30);
-    ImGui::Text("Lines");
-    changed |= ImGui::Checkbox("X##gx", &gridForm.showX); ImGui::SameLine();
-    changed |= ImGui::Checkbox("Y##gy", &gridForm.showY); ImGui::SameLine();
-    changed |= ImGui::Checkbox("Z##gz", &gridForm.showZ);
+    changed |= ui::SliderInt("##gradius", &gridForm.radius, 2, 30);
+    PropLabel("Lines");
+    changed |= PropChip("X##gx", &gridForm.showX); ImGui::SameLine();
+    changed |= PropChip("Y##gy", &gridForm.showY); ImGui::SameLine();
+    changed |= PropChip("Z##gz", &gridForm.showZ);
     if (changed && cb.applyGrid) cb.applyGrid(gridForm);
   }
 
@@ -8239,10 +8231,9 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
   if (PropSection("Quality & Speed")) {
     PropLabel("Rendering Method");
     const char* methodItems[] = { "Simple", "Geodesic", "Geodesic Acyclic" };
-    ImGui::Combo("##rtmethod", &raytracerMethod, methodItems, 3);
-    ImGui::TextDisabled("Simple is fastest; geodesic bends light around black holes.");
+    ui::Combo("##rtmethod", &raytracerMethod, methodItems, 3);
+    PropNote("Simple is fastest; geodesic bends light around black holes.");
 
-    ImGui::Spacing();
     static const struct { const char* label; int w; int h; } rtLivePresets[] = {
       { "Native",  0,    0 },
       { "80p",    142,   80 }, { "144p",  256,  144 }, { "240p",  426,  240 },
@@ -8251,7 +8242,7 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
     };
     static const int numRtPresets = (int)(sizeof(rtLivePresets) / sizeof(rtLivePresets[0]));
     PropLabel("RT Resolution");
-    if (ImGui::Combo("##rtres2", &rtLiveResPreset, [](void*, int idx) -> const char* {
+    if (ui::Combo("##rtres2", &rtLiveResPreset, [](void*, int idx) -> const char* {
       static const char* labels[] = { "Native", "80p", "144p", "240p", "360p", "480p", "720p", "1080p" };
       return labels[idx];
     }, nullptr, numRtPresets)) {
@@ -8259,7 +8250,6 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
       rtLiveHeight = rtLivePresets[rtLiveResPreset].h;
     }
 
-    ImGui::Spacing();
     static const struct { const char* label; int w; int h; } rasterPresets[] = {
       { "Viewport", 0, 0 },
       { "480p",   854,  480 }, { "720p",  1280,  720 }, { "1080p", 1920, 1080 },
@@ -8267,18 +8257,17 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
     };
     static const int numRasterPresets = (int)(sizeof(rasterPresets) / sizeof(rasterPresets[0]));
     PropLabel("Raster Resolution");
-    if (ImGui::Combo("##rasterres", &rasterLiveResPreset, [](void*, int idx) -> const char* {
+    if (ui::Combo("##rasterres", &rasterLiveResPreset, [](void*, int idx) -> const char* {
       static const char* labels[] = { "Viewport", "480p", "720p", "1080p", "1440p", "4K" };
       return labels[idx];
     }, nullptr, numRasterPresets)) {
       rasterLiveWidth  = rasterPresets[rasterLiveResPreset].w;
       rasterLiveHeight = rasterPresets[rasterLiveResPreset].h;
     }
-    ImGui::TextDisabled("Resolution the Performant view renders and snaps at.\n"
+    PropNote("Resolution the Performant view renders and snaps at.\n"
                         "Viewport follows the window; a preset sets the height and\n"
                         "takes its width from the view's aspect.");
 
-    ImGui::Spacing();
     PropLabel("Sprite Density");
     {
       // 0 = off, else a reference height. A LOWER reference makes every sprite
@@ -8303,15 +8292,15 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
       // displaying the wrong preset — the stored value is what renders.
       int ri = nPre;
       for (int i = 0; i < nPre; ++i) if (std::abs(spriteRefHeight - rv[i]) < 0.5f) ri = i;
-      if (ImGui::Combo("##spriteref", &ri, rl, (ri == nPre) ? nPre + 1 : nPre)
+      if (ui::Combo("##spriteref", &ri, rl, (ri == nPre) ? nPre + 1 : nPre)
           && ri < nPre)
         spriteRefHeight = rv[ri];
       if (ri == nPre) {
         ImGui::SetNextItemWidth(-1);
-        ImGui::DragFloat("##spriterefc", &spriteRefHeight, 4.0f, 120.0f, 4320.0f, "%.0f px");
+        ui::DragFloat("##spriterefc", &spriteRefHeight, 4.0f, 120.0f, 4320.0f, "%.0f px");
       }
     }
-    ImGui::TextDisabled("How big sprites are drawn, as a fraction of the frame - so a scene\n"
+    PropNote("How big sprites are drawn, as a fraction of the frame - so a scene\n"
                         "looks the same at any resolution. Denser = bigger sprites.");
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("Brightness here comes from sprites OVERLAPPING, so a size fixed in\n"
@@ -8331,29 +8320,26 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
                         "480p ref = 1.5x sprites and 7.70 s / 30 frames; 4K ref = 0.33x and\n"
                         "4.36 s. Standard (720p) is what the bundled projects are tuned at.");
 
-    ImGui::Spacing();
     PropLabel("Nebula Pass");
     {
       const char* nq[] = { "Full resolution", "1/2 resolution", "1/3 resolution", "1/4 resolution" };
       int qi = std::clamp(nebulaQuality, 1, 4) - 1;
-      if (ImGui::Combo("##nebq", &qi, nq, 4)) nebulaQuality = qi + 1;
+      if (ui::Combo("##nebq", &qi, nq, 4)) nebulaQuality = qi + 1;
     }
-    ImGui::TextDisabled("Nebulae march at this fraction of the view and composite up.\n"
+    PropNote("Nebulae march at this fraction of the view and composite up.\n"
                         "Soft gas hides it; a planet in front gets a slightly soft edge.");
 
-    ImGui::Spacing();
     PropLabel("Motion Detail");
-    ImGui::SliderFloat("##softmotion", &softMotionMin, 0.3f, 1.0f, "%.2f");
-    ImGui::TextDisabled("While the camera moves, glow, gas and dust are drawn smaller\n"
+    ui::SliderFloat("##softmotion", &softMotionMin, 0.3f, 1.0f, "%.2f");
+    PropNote("While the camera moves, glow, gas and dust are drawn smaller\n"
                         "when a frame would otherwise take longer than the display's\n"
                         "refresh. This is the least they may be drawn at (1 = always\n"
                         "full size). Star points are not touched, and the moment the\n"
                         "camera is still everything is at full size again.");
 
-    ImGui::Spacing();
-    PropLabel("Moving Picture");
-    ImGui::Checkbox("Set by hand##softmanual", &softManual);
-    ImGui::TextDisabled("On: the values below are used whenever the camera moves and\n"
+    PropHeading("Moving Picture");
+    ui::Checkbox("Set by hand##softmanual", &softManual);
+    PropNote("On: the values below are used whenever the camera moves and\n"
                         "nothing changes them by itself (Motion Detail is not used).\n"
                         "Off: sizes and turns are chosen to hold the frame rate.");
     if (softManual) {
@@ -8362,127 +8348,115 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
         softAlways = true; softFade = true; softDustFresh = false; softDustSize = 0.85f;
         softGlowSize = 0.7f; softGlowTurns = 4; softPuffMin = 3.0f; softEdgeMin = 0.75f;
       }
-      ImGui::SameLine(); ImGui::TextDisabled("puts every value below back to the suggested one");
-      PropLabel("Fade Turns");
-      ImGui::Checkbox("##softfade", &softFade);
-      ImGui::TextDisabled("A share of glow or dust drawn again comes in over the\n"
+      PropNote("puts every value below back to the suggested one");
+      ui::Checkbox("Fade Turns##softfade", &softFade);
+      PropNote("A share of glow or dust drawn again comes in over the\n"
                           "turns while the one before it goes out, so it glides to\n"
                           "its place. Off: it replaces the old one at once.");
-      PropLabel("Same When Still");
-      ImGui::Checkbox("##softalways", &softAlways);
-      ImGui::TextDisabled("The same sizes with the camera still, and nothing kept\n"
+      ui::Checkbox("Same When Still##softalways", &softAlways);
+      PropNote("The same sizes with the camera still, and nothing kept\n"
                           "from earlier frames: one picture, moving or not. Off: at\n"
                           "a stop the clouds go back to full size.");
-      PropLabel("Fresh Dust");
-      ImGui::Checkbox("##softfresh", &softDustFresh);
-      ImGui::TextDisabled("Every dust puff is drawn every frame, at its own place.\n"
+      ui::Checkbox("Fresh Dust##softfresh", &softDustFresh);
+      PropNote("Every dust puff is drawn every frame, at its own place.\n"
                           "Off: dust is spread over the turns like the glow (cheaper,\n"
                           "and kept dust can sit a little out of place).");
       PropLabel("Dust Size");
-      ImGui::SliderFloat("##softdust", &softDustSize, 0.3f, 1.0f, "%.2f");
-      ImGui::TextDisabled("The dust picture's size while moving (1 = as when still).\n"
+      ui::SliderFloat("##softdust", &softDustSize, 0.3f, 1.0f, "%.2f");
+      PropNote("The dust picture's size while moving (1 = as when still).\n"
                           "The cost of dust goes as its square.");
       PropLabel("Smallest Puff");
-      ImGui::SliderFloat("##softpuff", &softPuffMin, 0.0f, 8.0f, "%.1f px");
-      ImGui::TextDisabled("No puff is drawn narrower than this many pixels of the\n"
+      ui::SliderFloat("##softpuff", &softPuffMin, 0.0f, 8.0f, "%.1f px");
+      PropNote("No puff is drawn narrower than this many pixels of the\n"
                           "moving dust picture: narrower ones flicker as they move.\n"
                           "Wider is calmer and softer. 0 = off.");
       PropLabel("Lane Edge");
-      ImGui::SliderFloat("##softedge", &softEdgeMin, 0.0f, 2.0f, "%.2f px");
-      ImGui::TextDisabled("The least width of the step across a dust lane's edge.\n"
+      ui::SliderFloat("##softedge", &softEdgeMin, 0.0f, 2.0f, "%.2f px");
+      PropNote("The least width of the step across a dust lane's edge.\n"
                           "0 = as crisp as when still (it can crawl).");
       PropLabel("Glow Size");
-      ImGui::SliderFloat("##softglow", &softGlowSize, 0.3f, 1.0f, "%.2f");
-      ImGui::TextDisabled("The glow and gas pictures' size while moving.");
+      ui::SliderFloat("##softglow", &softGlowSize, 0.3f, 1.0f, "%.2f");
+      PropNote("The glow and gas pictures' size while moving.");
       PropLabel("Glow Turns");
-      ImGui::SliderInt("##softturns", &softGlowTurns, 1, 6);
-      ImGui::TextDisabled("Frames the glow and gas are spread over (1 = all of them\n"
+      ui::SliderInt("##softturns", &softGlowTurns, 1, 6);
+      PropNote("Frames the glow and gas are spread over (1 = all of them\n"
                           "every frame). With Fresh Dust off, the dust as well.");
     }
 
-    ImGui::Spacing();
-    PropLabel("Ground View");
-    ImGui::Checkbox("Ground##lfground", &gLandFast.ground);
-    ImGui::SameLine(); ImGui::Checkbox("Trees##lftrees", &gLandFast.trees);
-    ImGui::SameLine(); ImGui::Checkbox("Shadows##lfshadows", &gLandFast.shadows);
-    ImGui::Checkbox("Sky##lfsky", &gLandFast.sky);
-    ImGui::SameLine(); ImGui::Checkbox("Hidden Space##lfhidden", &gLandFast.hidden);
-    ImGui::SameLine(); ImGui::Checkbox("Water##lfwater", &gLandFast.water);
-    ImGui::Checkbox("Cloud Light##lfcloudlight", &gLandFast.cloudLight);
-    ImGui::SameLine(); ImGui::Checkbox("Following Ground##lffollow", &gLandFast.follow);
-    ImGui::SliderFloat("Relief From Orbit##lfrelief", &gLandFast.reliefFar, 1.0f, 12.0f, "%.1f x");
-    ImGui::SliderFloat("Ground Size##lfgsize", &gLandFast.groundSize, 0.5f, 1.0f, "%.2f");
+    PropHeading("Ground View");
+    ui::Checkbox("Ground##lfground", &gLandFast.ground);
+    ui::Checkbox("Trees##lftrees", &gLandFast.trees);
+    ui::Checkbox("Shadows##lfshadows", &gLandFast.shadows);
+    ui::Checkbox("Sky##lfsky", &gLandFast.sky);
+    ui::Checkbox("Hidden Space##lfhidden", &gLandFast.hidden);
+    ui::Checkbox("Water##lfwater", &gLandFast.water);
+    ui::Checkbox("Cloud Light##lfcloudlight", &gLandFast.cloudLight);
+    ui::Checkbox("Following Ground##lffollow", &gLandFast.follow);
+    ui::SliderFloat("Relief From Orbit##lfrelief", &gLandFast.reliefFar, 1.0f, 12.0f, "%.1f x");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("How much steeper than true the ground's relief is lit when seen from far off. 1 = true slopes, which read as flat from orbit.");
-    ImGui::TextDisabled("Quicker ways of drawing a world you are on or low over,\n"
+    ui::SliderFloat("Ground Size##lfgsize", &gLandFast.groundSize, 0.5f, 1.0f, "%.2f");
+    PropNote("Quicker ways of drawing a world you are on or low over,\n"
                         "one tick box each. Untick one to see the picture and the\n"
                         "speed without it. Not saved.");
 
-    ImGui::Spacing();
     PropLabel("Max Bounces");
-    ImGui::SliderInt("##bounce2", &rtMaxBounces, 0, 4, "%d");
+    ui::SliderInt("##bounce2", &rtMaxBounces, 0, 4, "%d");
 
     if (raytracerMethod >= 1) {
-      ImGui::Spacing();
       PropLabel("Max Steps");
-      ImGui::SliderInt("##maxsteps", &rtMaxSteps, 32, 1024, "%d");
+      ui::SliderInt("##maxsteps", &rtMaxSteps, 32, 1024, "%d");
     }
 
-    ImGui::Spacing();
-    ImGui::SliderFloat("Anti-alias", &cineSSAA, 1.0f, 2.0f, "%.2fx");
+    ui::SliderFloat("Anti-alias", &cineSSAA, 1.0f, 2.0f, "%.2fx");
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("Supersampling for the Performant view - higher = less star\n"
                         "flicker while moving, but more GPU cost (cost grows with the square).");
 
-    ImGui::Spacing();
-    if (PropSection("Star Catalogue", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (PropSub("Star Catalogue", ImGuiTreeNodeFlags_DefaultOpen)) {
       PropLabel("Star Budget");
-      ImGui::SliderInt("##starbudget", &starBudget, 5000, 400000, "%d", ImGuiSliderFlags_Logarithmic);
-      ImGui::TextDisabled("Max catalogue stars drawn per frame; chunks off screen cost nothing.");
+      ui::SliderInt("##starbudget", &starBudget, 5000, 400000, "%d", ImGuiSliderFlags_Logarithmic);
+      PropNote("Max catalogue stars drawn per frame; chunks off screen cost nothing.");
     }
 
     PropLabel("Star Points");
-    if (ImGui::SliderInt("##rtpoints", &RenderedObject::rtCloudPointCap, 500, 100000, "%d",
+    if (ui::SliderInt("##rtpoints", &RenderedObject::rtCloudPointCap, 500, 100000, "%d",
                          ImGuiSliderFlags_Logarithmic))
       rtDirty = true;
-    ImGui::TextDisabled("How many stars render as individual points. Raise for stills.");
+    PropNote("How many stars render as individual points. Raise for stills.");
 
     PropLabel("Dust Points");
-    if (ImGui::SliderInt("##dustdetail", &dustDetail, 200, 20000))
+    if (ui::SliderInt("##dustdetail", &dustDetail, 200, 20000))
       rtDirty = true;
-    ImGui::TextDisabled("How many points the dust samples - independent of Star Points (fewer = more mottled).");
+    PropNote("How many points the dust samples - independent of Star Points (fewer = more mottled).");
 
-    ImGui::Spacing();
     PropLabel("RAM Budget");
-    ImGui::SliderFloat("##ram2", &ramBudgetGB, 1.0f, 128.0f, "%.0f GB");
+    ui::SliderFloat("##ram2", &ramBudgetGB, 1.0f, 128.0f, "%.0f GB");
   }
 
   // ── Save & Record ──────────────────────────────────────────────────────────
   if (PropSection("Save & Record", ImGuiTreeNodeFlags_DefaultOpen)) {
     PropLabel("Screenshot Path");
-    ImGui::InputText("##imgf2", imagePathBuf, sizeof(imagePathBuf));
+    ui::InputText("##imgf2", imagePathBuf, sizeof(imagePathBuf));
     if (ImGui::Button("Snap", ImVec2(-1, 0))) {
       if (cinematicViewEnabled && cinematicRaster) rasterSnapRequested = true; // main loop renders + saves
       else CaptureImage();                                                     // RT snapshot
     }
 
-    ImGui::Spacing();
-    ImGui::SeparatorText("Video");
+    PropHeading("Video");
     PropLabel("Recording Path");
     if (recording) ImGui::BeginDisabled();
-    ImGui::InputText("##recf2", recordPathBuf, sizeof(recordPathBuf));
+    ui::InputText("##recf2", recordPathBuf, sizeof(recordPathBuf));
     if (recording) ImGui::EndDisabled();
 
-    ImGui::Spacing();
     PropLabel("Recording FPS");
     if (recording) ImGui::BeginDisabled();
     const char* fpsItems[] = { "24", "30", "60" };
     int fpsIdx = (recordFps == 24) ? 0 : (recordFps == 60) ? 2 : 1;
-    if (ImGui::Combo("##fps2", &fpsIdx, fpsItems, 3))
+    if (ui::Combo("##fps2", &fpsIdx, fpsItems, 3))
       recordFps = (fpsIdx == 0) ? 24 : (fpsIdx == 2) ? 60 : 30;
     if (recording) ImGui::EndDisabled();
 
-    ImGui::Spacing();
-    ImGui::Text("Recording Resolution");
+    PropLabel("Recording Resolution");
     static const struct { const char* label; int w; int h; } resPresets[] = {
       { "80p",    142,   80 }, { "144p",  256,  144 }, { "240p",  426,  240 },
       { "360p",   640,  360 }, { "480p",   854,  480 },
@@ -8492,8 +8466,7 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
     };
     static const int numPresets = (int)(sizeof(resPresets) / sizeof(resPresets[0]));
     if (recording) ImGui::BeginDisabled();
-    ImGui::SetNextItemWidth(-1);
-    if (ImGui::Combo("##res2", &recordResPreset, [](void*, int idx) -> const char* {
+    if (ui::Combo("##res2", &recordResPreset, [](void*, int idx) -> const char* {
       return resPresets[idx].label;
     }, nullptr, numPresets)) {
       if (recordResPreset < numPresets - 1) {
@@ -8518,7 +8491,7 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
       }
       if (recording) ImGui::EndDisabled();
     } else {
-      ImGui::TextDisabled("%dx%d", recordWidth, recordHeight);
+      PropNote("%dx%d", recordWidth, recordHeight);
     }
   }
 
@@ -9521,7 +9494,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
     ImGui::SameLine(0.0f, st.ItemInnerSpacing.x);
     float t = (float)(std::log(hi / std::max((double)timelineFrames, lo)) / std::log(hi / lo));
     ImGui::SetNextItemWidth(barW);
-    if (ImGui::SliderFloat("##tlzoom", &t, 0.0f, 1.0f, ""))
+    if (ui::SliderFill("##tlzoom", &t, 0.0f, 1.0f, ""))
       setFrames(hi * std::pow(lo / hi, (double)t));
     ImGui::SameLine(0.0f, st.ItemInnerSpacing.x);
     if (ImGui::Button("+##tlzoomin", ImVec2(h, h))) setFrames(timelineFrames * 0.8);
@@ -9816,7 +9789,7 @@ void Renderer::NotePanelHeight(int id, ImGuiWindow* parent) {
   if (!parent) floatPanels[id].wantW = std::ceil(1.0f + w->DC.CursorMaxPos.x - w->DC.CursorStartPos.x + 2.0f * st.WindowPadding.x);
 }
 
-void Renderer::EndPanel(int id) { NotePanelHeight(id, nullptr); ImGui::End(); }
+void Renderer::EndPanel(int id) { PropEnd(); NotePanelHeight(id, nullptr); ImGui::End(); }
 
 // The grid. Places are kept as shares of the window, counted so that two panels
 // side by side share ONE number whatever the window's size, with the gap between
@@ -10209,6 +10182,7 @@ void Renderer::DrawPanelsLeaving() {
 // in a docked side panel.
 void Renderer::DrawUniversePanel() {
   if (!showUniversePanel) return;
+  const PropSpacing spacing;
   ImGui::SetNextWindowSize(ImVec2(Em(460), Em(760)), ImGuiCond_FirstUseEver);
   if (!ImGui::Begin("Universe Generator", &showUniversePanel)) { ImGui::End(); return; }
   DrawUniverseSettings();
@@ -10219,30 +10193,35 @@ void Renderer::DrawUniversePanel() {
 // Spawn New, and in the inspector when the Universe row is selected.
 void Renderer::DrawUniverseSettings(bool inInspector) {
     auto todo = [&]() {
-      ImGui::SameLine();
-      ImGui::TextColored(ImVec4(0.85f, 0.65f, 0.25f, 1.0f), "(not implemented)");
+      const ImVec4 amber(0.85f, 0.65f, 0.25f, 1.0f);
+      const float room = ImGui::GetCurrentWindow()->WorkRect.Max.x - ImGui::GetItemRectMax().x;
+      ImGui::PushStyleColor(ImGuiCol_TextDisabled, amber);
+      if (room > ImGui::CalcTextSize("(not implemented)").x + Em(12.0f)) { ImGui::SameLine(); ImGui::TextDisabled("(not implemented)"); }
+      else PropNote("(not implemented)");
+      ImGui::PopStyleColor();
     };
     auto& U = universeForm;
 
-    ImGui::InputText("Name##uni", U.name, sizeof(U.name));
+    PropCard();
+    PropLabel("Name");
+    ui::InputText("##uni", U.name, sizeof(U.name));
 
     // The controls that actually build something live at the TOP: the panel is
     // long and mostly mockup, and having to scroll past all of it to reach the
     // button (and back up to change a count) is a chore every single time.
-    ImGui::SetNextItemWidth(-1);
+    PropLabel("Galaxies");
     // Logarithmic: the useful range now spans three decades, and a linear slider
     // over it makes every count under a few hundred impossible to hit.
-    ImGui::SliderInt("##unigalcount", &universeGalaxyCount, 10, 10000, "Galaxies %d",
+    ui::SliderInt("##unigalcount", &universeGalaxyCount, 10, 10000, "%d",
                      ImGuiSliderFlags_Logarithmic);
-    ImGui::SetNextItemWidth(-1);
-    ImGui::SliderInt("##unistars", &universeStarsPerGalaxy, 1000, 200000, "Stars each %d",
+    PropLabel("Stars each"); ui::SliderInt("##unistars", &universeStarsPerGalaxy, 1000, 200000, "%d",
                      ImGuiSliderFlags_Logarithmic);
-    ImGui::TextDisabled("= %.1fM stars total",
+    PropNote("= %.1fM stars total",
                         universeGalaxyCount * (double)universeStarsPerGalaxy / 1e6);
     // Each galaxy is its own object with its own draw, so the per-frame cost is
     // linear in the count regardless of how few stars each one is built at.
     if (universeGalaxyCount > 2000)
-      ImGui::TextDisabled("Every galaxy draws separately — past ~2000 the frame rate drops.");
+      PropNote("Every galaxy draws separately — past ~2000 the frame rate drops.");
     if (!inInspector) {
       if (ImGui::Button("Create Universe", ImVec2(-1, 0))) {
         if (universeCreate) universeCreate(universeForm);
@@ -10269,123 +10248,105 @@ void Renderer::DrawUniverseSettings(bool inInspector) {
         ImGui::EndPopup();
       }
     }
-    ImGui::TextDisabled("Generated objects never simulate physics by default.");
+    PropNote("Generated objects never simulate physics by default.");
     ImGui::Separator();
 
-    ImGui::Spacing();
-    ImGui::Text("Preset");
+    PropLabel("Preset");
     ImGui::SetNextItemWidth(-1);
     const char* presets[] = { "Observable Universe", "Home (familiar start)",
                               "Sandbox", "Deep Field", "Custom" };
-    ImGui::Combo("##unipreset", &U.preset, presets, IM_ARRAYSIZE(presets)); todo();
-    ImGui::TextDisabled("Presets are the main interface — the dials below are for tuning.");
+    ui::Combo("##unipreset", &U.preset, presets, IM_ARRAYSIZE(presets)); todo();
+    PropNote("Presets are the main interface — the dials below are for tuning.");
 
     // ── The one axis that matters ──
-    ImGui::Spacing();
-    ImGui::SeparatorText("Reality Mix");
+    PropHeading("Reality Mix");
     ImGui::Text("%.0f%% empirical", U.empirical * 100.0f);
     ImGui::SetNextItemWidth(-1);
-    ImGui::SliderFloat("##uniempirical", &U.empirical, 0.0f, 1.0f, ""); todo();
-    ImGui::TextDisabled("REAL  <-------------------->  PROCEDURAL");
-    ImGui::TextDisabled("Nothing is partly real: this is how much of the universe is\n"
+    ui::SliderFloat("##uniempirical", &U.empirical, 0.0f, 1.0f, ""); todo();
+    PropNote("REAL  <-------------------->  PROCEDURAL");
+    PropNote("Nothing is partly real: this is how much of the universe is\n"
                         "grounded in measurements rather than generated.");
 
-    ImGui::Spacing();
-    ImGui::Checkbox("Home surroundings", &U.homeSurroundings); todo();
-    ImGui::TextDisabled("Pin the real Milky Way and Solar System so you start\n"
+    ui::Checkbox("Home surroundings", &U.homeSurroundings); todo();
+    PropNote("Pin the real Milky Way and Solar System so you start\n"
                         "somewhere familiar, wherever the slider sits.");
 
     // ── Real source ──
-    ImGui::Spacing();
-    if (ImGui::CollapsingHeader("Configure Real Source")) {
-      ImGui::Text("Dataset preset");
+    if (PropSection("Configure Real Source")) {
+      PropLabel("Dataset preset");
       const char* dsets[] = { "Best available", "Gaia-focused", "Extragalactic",
                               "Nearby universe", "Custom" };
       ImGui::SetNextItemWidth(-1);
-      ImGui::Combo("##unidset", &U.datasetPreset, dsets, IM_ARRAYSIZE(dsets)); todo();
+      ui::Combo("##unidset", &U.datasetPreset, dsets, IM_ARRAYSIZE(dsets)); todo();
 
-      ImGui::Spacing();
-      ImGui::Text("Data sources");
-      ImGui::Checkbox("Stars##us",      &U.srcStars);      ImGui::SameLine(Em(140));
-      ImGui::Checkbox("Galaxies##us",   &U.srcGalaxies);
-      ImGui::Checkbox("Exoplanets##us", &U.srcExoplanets); ImGui::SameLine(Em(140));
-      ImGui::Checkbox("Nebulae##us",    &U.srcNebulae);
-      ImGui::Checkbox("Black holes##us",&U.srcBlackHoles); ImGui::SameLine(Em(140));
-      ImGui::Checkbox("Clusters##us",   &U.srcClusters);
-      ImGui::TextDisabled("Real does not mean complete — catalogues are"); todo();
-      ImGui::TextDisabled("magnitude-limited and full of holes.");
+      PropHeading("Data sources");
+      ui::Checkbox("Stars##us",      &U.srcStars);
+      ui::Checkbox("Galaxies##us",   &U.srcGalaxies);
+      ui::Checkbox("Exoplanets##us", &U.srcExoplanets);
+      ui::Checkbox("Nebulae##us",    &U.srcNebulae);
+      ui::Checkbox("Black holes##us",&U.srcBlackHoles);
+      ui::Checkbox("Clusters##us",   &U.srcClusters);
+      PropNote("Real does not mean complete — catalogues are"); todo();
+      PropNote("magnitude-limited and full of holes.");
 
-      ImGui::Spacing();
-      ImGui::Text("Unknown data");
+      PropHeading("Unknown data");
       ImGui::RadioButton("Leave unknown##uu",        &U.unknownData, 0);
       ImGui::RadioButton("Infer statistically##uu",  &U.unknownData, 1);
       ImGui::RadioButton("Procedurally complete##uu",&U.unknownData, 2); todo();
 
-      ImGui::Spacing();
-      ImGui::Text("Measurement handling");
+      PropHeading("Measurement handling");
       ImGui::RadioButton("Best estimate##um",     &U.measurement, 0);
       ImGui::RadioButton("Sample uncertainty##um",&U.measurement, 1);
       ImGui::RadioButton("Show uncertainty##um",  &U.measurement, 2); todo();
 
-      ImGui::Spacing();
-      ImGui::Text("Epoch");
+      PropLabel("Epoch");
       const char* epochs[] = { "Current observational data" };
       ImGui::SetNextItemWidth(-1);
-      ImGui::Combo("##uniepoch", &U.epoch, epochs, IM_ARRAYSIZE(epochs)); todo();
+      ui::Combo("##uniepoch", &U.epoch, epochs, IM_ARRAYSIZE(epochs)); todo();
     }
 
     // ── Procedural ──
-    ImGui::Spacing();
-    if (ImGui::CollapsingHeader("Configure Generator", ImGuiTreeNodeFlags_DefaultOpen)) {
-      ImGui::Text("Seed");
+    if (PropSection("Configure Generator", ImGuiTreeNodeFlags_DefaultOpen)) {
+      PropLabel("Seed");
       ImGui::SetNextItemWidth(Em(-90));
       int seedi = (int)U.seed;
       if (ImGui::InputInt("##uniseed", &seedi, 0, 0)) U.seed = (unsigned)seedi;
       ImGui::SameLine();
       if (ImGui::Button("Randomize##uni")) U.seed = (unsigned)(U.seed * 1664525u + 1013904223u);
 
-      ImGui::Spacing();
-      ImGui::Text("Generator");
+      PropLabel("Generator");
       const char* gens[] = { "Standard Cosmological", "Artistic", "Uniform",
                              "Clustered", "Custom" };
       ImGui::SetNextItemWidth(-1);
-      ImGui::Combo("##unigen", &U.generator, gens, IM_ARRAYSIZE(gens)); todo();
+      ui::Combo("##unigen", &U.generator, gens, IM_ARRAYSIZE(gens)); todo();
 
-      ImGui::Spacing();
-      ImGui::Text("Scale");
-      ImGui::SetNextItemWidth(-1);
-      ImGui::SliderFloat("##uniradius", &U.radiusGly, 0.1f, 46.0f, "Radius  %.1f Gly"); todo();
+      PropHeading("Scale");
+      PropLabel("Radius"); ui::SliderFloat("##uniradius", &U.radiusGly, 0.1f, 46.0f, "%.1f Gly"); todo();
 
-      ImGui::Spacing();
-      ImGui::Text("Structure");
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##uweb",  &U.cosmicWeb,     0.0f, 2.0f, "Cosmic web    %.2f");
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##uclu",  &U.clustering,    0.0f, 2.0f, "Clustering    %.2f");
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##uvoid", &U.voidSize,      0.0f, 2.0f, "Void size     %.2f");
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##uden",  &U.galaxyDensity, 0.0f, 2.0f, "Galaxy density %.2f"); todo();
+      PropHeading("Structure");
+      PropLabel("Cosmic web"); ui::SliderFloat("##uweb",  &U.cosmicWeb,     0.0f, 2.0f, "%.2f");
+      PropLabel("Clustering"); ui::SliderFloat("##uclu",  &U.clustering,    0.0f, 2.0f, "%.2f");
+      PropLabel("Void size"); ui::SliderFloat("##uvoid", &U.voidSize,      0.0f, 2.0f, "%.2f");
+      PropLabel("Galaxy density"); ui::SliderFloat("##uden",  &U.galaxyDensity, 0.0f, 2.0f, "%.2f"); todo();
 
-      ImGui::Spacing();
-      ImGui::Text("Galaxy population");
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##upsp", &U.popSpiral,     0.0f, 1.0f, "Spiral      %.0f%%");
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##upel", &U.popElliptical, 0.0f, 1.0f, "Elliptical  %.0f%%");
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##upir", &U.popIrregular,  0.0f, 1.0f, "Irregular   %.0f%%"); todo();
+      PropHeading("Galaxy population");
+      PropLabel("Spiral"); ui::SliderFloat("##upsp", &U.popSpiral,     0.0f, 1.0f, "%.0f%%");
+      PropLabel("Elliptical"); ui::SliderFloat("##upel", &U.popElliptical, 0.0f, 1.0f, "%.0f%%");
+      PropLabel("Irregular"); ui::SliderFloat("##upir", &U.popIrregular,  0.0f, 1.0f, "%.0f%%"); todo();
 
-      ImGui::Spacing();
-      ImGui::Text("Physical model");
+      PropHeading("Physical model");
       ImGui::RadioButton("Realistic##up",   &U.physicalModel, 0); ImGui::SameLine();
       ImGui::RadioButton("Relaxed##up",     &U.physicalModel, 1); ImGui::SameLine();
       ImGui::RadioButton("Custom laws##up", &U.physicalModel, 2); todo();
 
-      ImGui::Spacing();
-      ImGui::Text("Galaxy contents");
-      ImGui::Checkbox("Central black holes##uc", &U.centralBlackHoles);
+      PropHeading("Galaxy contents");
+      ui::Checkbox("Central black holes##uc", &U.centralBlackHoles);
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("A supermassive hole at each galaxy's centre, sized from its own\n"
                           "rotation curve (M-sigma). Gives every galaxy something you can\n"
                           "select and fly to.");
-      ImGui::SetNextItemWidth(-1);
-      ImGui::SliderInt("##unneb", &U.nebulaePerGalaxy, 0, 8, "Nebulae per galaxy %d");
-      ImGui::SetNextItemWidth(-1);
-      ImGui::SliderFloat("##uvar", &U.variety, 0.0f, 1.0f, "Variety %.2f");
+      PropLabel("Nebulae per galaxy"); ui::SliderInt("##unneb", &U.nebulaePerGalaxy, 0, 8, "%d");
+      PropLabel("Variety"); ui::SliderFloat("##uvar", &U.variety, 0.0f, 1.0f, "%.2f");
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("How far generation strays from a star and some bare planets.\n"
                           "0    plain systems, as universes used to be\n"
@@ -10393,24 +10354,20 @@ void Renderer::DrawUniverseSettings(bool inInspector) {
                           "     suns, the odd black hole\n"
                           "1    anything goes: monster holes, ringed rocks, potato\n"
                           "     planets, wild colours");
-      ImGui::SetNextItemWidth(-1);
-      ImGui::SliderInt("##uncl",  &U.clustersPerGalaxy, 0, 12, "Clusters per galaxy %d");
+      PropLabel("Clusters per galaxy"); ui::SliderInt("##uncl",  &U.clustersPerGalaxy, 0, 12, "%d");
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Small clouds inside each galaxy, each with its own look: knots of\n"
                           "stars, glowing nebulae, and dark dust that blots out what is behind\n"
                           "it. They appear when you are in or beside the galaxy. (A galaxy\n"
                           "whose black hole is drawn oversized also gets a ring of cloud round\n"
                           "it; Variety decides how many do.)");
-      ImGui::SetNextItemWidth(-1);
-      ImGui::SliderInt("##unpl",  &U.planetsPerSystem, 0, 12, "Planets per system %d");
+      PropLabel("Planets per system"); ui::SliderInt("##unpl",  &U.planetsPerSystem, 0, 12, "%d");
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Every star in a galaxy can have planets - the systems sit on\n"
                           "the galaxy's OWN stars, so the star you fly at is the star you\n"
                           "arrive at. The nearest few become real objects as you approach.");
-      ImGui::SetNextItemWidth(-1);
-      ImGui::SliderInt("##unlive", &U.liveObjectBudget, 0, 512, "Live at once %d");
-      ImGui::SetNextItemWidth(-1);
-      ImGui::SliderInt("##unres", &U.nebulaVolumeRes, 16, 128, "Nebula detail %d");
+      PropLabel("Live at once"); ui::SliderInt("##unlive", &U.liveObjectBudget, 0, 512, "%d");
+      PropLabel("Nebula detail"); ui::SliderInt("##unres", &U.nebulaVolumeRes, 16, 128, "%d");
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Baked volume per generated nebula. Out here they are tens of\n"
                           "pixels across, so this is mostly a VRAM dial: %.1f MB each,\n"
@@ -10424,57 +10381,51 @@ void Renderer::DrawUniverseSettings(bool inInspector) {
                           "About %.0f MB at this setting.", U.liveObjectBudget * 0.192);
       {
         const int per = (U.centralBlackHoles ? 1 : 0) + U.nebulaePerGalaxy;
-        ImGui::TextDisabled("%d galaxies x %d = %.3g bodies described, %d real at once",
+        PropNote("%d galaxies x %d = %.3g bodies described, %d real at once",
                             universeGalaxyCount, per,
                             (double)universeGalaxyCount * per, U.liveObjectBudget);
       }
 
-      ImGui::Spacing();
-      ImGui::Text("Generation depth");
+      PropHeading("Generation depth");
       const char* depth[] = { "Full", "Dynamic", "On demand", "Off" };
-      ImGui::SetNextItemWidth(-1); ImGui::Combo("##udg", &U.depthGalaxies, depth, IM_ARRAYSIZE(depth));
-      ImGui::SetNextItemWidth(-1); ImGui::Combo("##udp", &U.depthPlanets,  depth, IM_ARRAYSIZE(depth));
-      ImGui::SetNextItemWidth(-1); ImGui::Combo("##udu", &U.depthSurfaces, depth, IM_ARRAYSIZE(depth)); todo();
-      ImGui::TextDisabled("Galaxies / Planets / Surfaces");
+      PropLabel("Galaxies"); ui::Combo("##udg", &U.depthGalaxies, depth, IM_ARRAYSIZE(depth));
+      PropLabel("Planets"); ui::Combo("##udp", &U.depthPlanets,  depth, IM_ARRAYSIZE(depth));
+      PropLabel("Surfaces"); ui::Combo("##udu", &U.depthSurfaces, depth, IM_ARRAYSIZE(depth)); todo();
     }
 
     // ── Mixing ──
-    ImGui::Spacing();
-    if (ImGui::CollapsingHeader("Mixing")) {
-      ImGui::Text("Mixing mode");
+    if (PropSection("Mixing")) {
+      PropHeading("Mixing mode");
       ImGui::RadioButton("Preserve observed objects##ux", &U.mixMode, 0);
       ImGui::RadioButton("Spatial blend##ux",             &U.mixMode, 1);
       ImGui::RadioButton("Statistical blend##ux",         &U.mixMode, 2);
       ImGui::RadioButton("Replace progressively##ux",     &U.mixMode, 3); todo();
 
-      ImGui::Spacing();
-      ImGui::SeparatorText("Reality constraints (by scale)");
-      ImGui::TextDisabled("Reality fades with distance — we genuinely know more nearby.");
+      PropHeading("Reality constraints (by scale)");
+      PropNote("Reality fades with distance — we genuinely know more nearby.");
       ImGui::BeginDisabled(true);
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##rc1", &U.scaleSolar,      0,1, "Solar System          LOCKED");
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##rc2", &U.scaleNearby,     0,1, "Nearby stars          %.0f%%");
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##rc3", &U.scaleMilkyWay,   0,1, "Milky Way             %.0f%%");
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##rc4", &U.scaleLocalGroup, 0,1, "Local Group           %.0f%%");
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##rc5", &U.scaleNearbyGal,  0,1, "Nearby galaxies       %.0f%%");
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##rc6", &U.scaleLSS,        0,1, "Large-scale structure %.0f%%");
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##rc7", &U.scaleDistant,    0,1, "Distant universe      %.0f%%");
+      PropLabel("Solar System"); ui::SliderFloat("##rc1", &U.scaleSolar,      0,1, "LOCKED");
+      PropLabel("Nearby stars"); ui::SliderFloat("##rc2", &U.scaleNearby,     0,1, "%.0f%%");
+      PropLabel("Milky Way"); ui::SliderFloat("##rc3", &U.scaleMilkyWay,   0,1, "%.0f%%");
+      PropLabel("Local Group"); ui::SliderFloat("##rc4", &U.scaleLocalGroup, 0,1, "%.0f%%");
+      PropLabel("Nearby galaxies"); ui::SliderFloat("##rc5", &U.scaleNearbyGal,  0,1, "%.0f%%");
+      PropLabel("Large-scale structure"); ui::SliderFloat("##rc6", &U.scaleLSS,        0,1, "%.0f%%");
+      PropLabel("Distant universe"); ui::SliderFloat("##rc7", &U.scaleDistant,    0,1, "%.0f%%");
       ImGui::EndDisabled(); todo();
 
-      ImGui::Spacing();
-      ImGui::SeparatorText("Reality by data type");
+      PropHeading("Reality by data type");
       ImGui::BeginDisabled(true);
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##rt1", &U.typeStars,      0,1, "Stars       %.0f%%");
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##rt2", &U.typeExo,        0,1, "Exoplanets  %.0f%%");
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##rt3", &U.typeGalaxies,   0,1, "Galaxies    %.0f%%");
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##rt4", &U.typeNebulae,    0,1, "Nebulae     %.0f%%");
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##rt5", &U.typeBlackHoles, 0,1, "Black holes %.0f%%");
-      ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##rt6", &U.typeDarkMatter, 0,1, "Dark matter %.0f%%");
+      PropLabel("Stars"); ui::SliderFloat("##rt1", &U.typeStars,      0,1, "%.0f%%");
+      PropLabel("Exoplanets"); ui::SliderFloat("##rt2", &U.typeExo,        0,1, "%.0f%%");
+      PropLabel("Galaxies"); ui::SliderFloat("##rt3", &U.typeGalaxies,   0,1, "%.0f%%");
+      PropLabel("Nebulae"); ui::SliderFloat("##rt4", &U.typeNebulae,    0,1, "%.0f%%");
+      PropLabel("Black holes"); ui::SliderFloat("##rt5", &U.typeBlackHoles, 0,1, "%.0f%%");
+      PropLabel("Dark matter"); ui::SliderFloat("##rt6", &U.typeDarkMatter, 0,1, "%.0f%%");
       ImGui::EndDisabled(); todo();
     }
 
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::TextDisabled("Everything above is still mockup — the live controls are at the top.");
+    PropDivider();
+    PropNote("Everything above is still mockup — the live controls are at the top.");
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -10486,6 +10437,7 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
   // windows; Object and Camera open theirs here, in place of the buttons.
   // Anything that spawns or opens a creator puts it away again.
   if (!showSpawnPopup) return;
+  const PropSpacing spacing;
   {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
@@ -10515,39 +10467,39 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
   } else {
     // ── Object ──
     if (spawnPage == 1) {
+      PropCard();
       PropLabel("Name");
-      ImGui::InputText("##Name##sp", spawnForm.name, sizeof(spawnForm.name));
+      ui::InputText("##Name##sp", spawnForm.name, sizeof(spawnForm.name));
       {
         double mMin = 1e-12, mMax = 1e8;
         PropLabel("Mass");
         ImGui::DragScalar("##Mass##sp", ImGuiDataType_Double, &spawnForm.mass,
                           0.01f, &mMin, &mMax, "%.4g Ms", ImGuiSliderFlags_Logarithmic);
-        ImGui::TextDisabled("= %s", units::FormatMassMsun(spawnForm.mass).c_str());
+        PropNote("= %s", units::FormatMassMsun(spawnForm.mass).c_str());
       }
-      ImGui::Spacing();
 
       PropCheckbox("Spawn in front of camera##sfront", &spawnForm.placeInFront);
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Place it ahead of the camera, framed by its size,\n"
                           "instead of at the position below.");
       ImGui::BeginDisabled(spawnForm.placeInFront);
-      PropLabel("Position (AU)");
+      PropLabelAbove("Position (AU)");
       float pos[3] = { spawnForm.posX, spawnForm.posY, spawnForm.posZ };
-      if (ImGui::DragFloat3("##spos", pos, 0.1f, -50.f, 50.f, "%.2f")) {
+      if (ui::DragFloat3("##spos", pos, 0.1f, -50.f, 50.f, "%.2f")) {
         spawnForm.posX = pos[0]; spawnForm.posY = pos[1]; spawnForm.posZ = pos[2];
       }
       ImGui::EndDisabled();
 
-      PropLabel("Velocity (AU/yr)");
+      PropLabelAbove("Velocity (AU/yr)");
       float vel[3] = { spawnForm.velX, spawnForm.velY, spawnForm.velZ };
-      if (ImGui::DragFloat3("##svel", vel, 0.01f, -10.f, 10.f, "%.3f")) {
+      if (ui::DragFloat3("##svel", vel, 0.01f, -10.f, 10.f, "%.3f")) {
         spawnForm.velX = vel[0]; spawnForm.velY = vel[1]; spawnForm.velZ = vel[2];
       }
 
       ImGui::Spacing();
       const char* shaderItems[] = { "Planet", "Star", "Black Hole", "Free Model", "Nebula", "Small Body" };
       PropLabel("Type");
-      if (ImGui::Combo("##stype", &spawnForm.shaderType, shaderItems, 6)) {
+      if (ui::Combo("##stype", &spawnForm.shaderType, shaderItems, 6)) {
         spawnForm.surfacePreset = (spawnForm.shaderType == 5) ? 7 : -1;
         if (spawnForm.shaderType == 5)      { spawnForm.mass = 1.0e-13; spawnForm.visualRadius = 2.0e-7f; }  // a ~30 km moonlet
         else if (spawnForm.shaderType == 0) spawnForm.mass = 3.0e-6;  // Earth
@@ -10561,17 +10513,17 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
                            "coloured by species, dust lanes carved by absorption. Everything "
                            "comes from the seed; tune it in the inspector after spawning.");
         PropLabel("Radius (ly)");
-        ImGui::DragFloat("##snebr", &spawnForm.nebulaRadiusLy, 0.1f, 0.2f, 300.0f, "%.1f ly", ImGuiSliderFlags_Logarithmic);
+        ui::DragFloat("##snebr", &spawnForm.nebulaRadiusLy, 0.1f, 0.2f, 300.0f, "%.1f ly", ImGuiSliderFlags_Logarithmic);
         PropLabel("Palette");
         const char* pals[] = { "Natural (H-alpha pink, OIII teal)", "Hubble (SII red, H-alpha green, OIII blue)" };
-        ImGui::Combo("##snebp", &spawnForm.nebulaPalette, pals, 2);
+        ui::Combo("##snebp", &spawnForm.nebulaPalette, pals, 2);
         PropLabel("Seed");
         ImGui::InputInt("##snebs", &spawnForm.nebulaSeed);
       }
       if (spawnForm.shaderType == 1) {
         PropLabel("Temperature");
         ImGui::SetNextItemWidth(-(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x));
-        ImGui::SliderFloat("##stemp", &spawnForm.temperature, 1000.f, 50000.f, "%.0f K");
+        ui::SliderFloat("##stemp", &spawnForm.temperature, 1000.f, 50000.f, "%.0f K");
         float r, g, b;
         BlackbodyColor(spawnForm.temperature, r, g, b);
         ImGui::SameLine();
@@ -10584,16 +10536,16 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
         const bool small = (spawnForm.shaderType == 5);
         if (small) {
           PropLabel("Size (AU)");
-          ImGui::DragFloat("##sbsize", &spawnForm.visualRadius, 1e-8f, 1e-9f, 1e-3f, "%.3g AU",
+          ui::DragFloat("##sbsize", &spawnForm.visualRadius, 1e-8f, 1e-9f, 1e-3f, "%.3g AU",
                            ImGuiSliderFlags_Logarithmic);
         }
         PropLabel("Surface");
         const char* cur = (spawnForm.surfacePreset < 0) ? "Plain colour" : SurfacePresetName(spawnForm.surfacePreset);
-        if (ImGui::BeginCombo("##ssurf", cur)) {
-          if (!small && ImGui::Selectable("Plain colour", spawnForm.surfacePreset < 0)) spawnForm.surfacePreset = -1;
+        if (ui::BeginCombo("##ssurf", cur)) {
+          if (!small && ui::Option("Plain colour", spawnForm.surfacePreset < 0)) spawnForm.surfacePreset = -1;
           for (int p = small ? 6 : 0; p < (small ? kSurfacePresetCount : kSurfacePlanetPresets); ++p)
-            if (ImGui::Selectable(SurfacePresetName(p), spawnForm.surfacePreset == p)) spawnForm.surfacePreset = p;
-          ImGui::EndCombo();
+            if (ui::Option(SurfacePresetName(p), spawnForm.surfacePreset == p)) spawnForm.surfacePreset = p;
+          ui::EndCombo();
         }
         if (spawnForm.surfacePreset >= 0) {
           PropLabel("Seed");
@@ -10605,9 +10557,9 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
       bool freeModel = (spawnForm.shaderType == 3);
       if (freeModel) {
         PropLabel("Size (AU)");
-        ImGui::DragFloat("##ssize", &spawnForm.visualRadius, 0.001f, 1e-5f, 5.0f, "%.4g AU",
+        ui::DragFloat("##ssize", &spawnForm.visualRadius, 0.001f, 1e-5f, 5.0f, "%.4g AU",
                          ImGuiSliderFlags_Logarithmic);
-        ImGui::SeparatorText("Mesh (.obj)");
+        PropHeading("Mesh (.obj)");
         static std::vector<std::string> modelFiles;
         static bool modelsScanned = false;
         if (!modelsScanned) { modelFiles = ScanModelFiles(); modelsScanned = true; }
@@ -10615,20 +10567,19 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
         ImGui::SameLine();
         ImGui::TextDisabled("%zu in models/", modelFiles.size());
         std::string curName = std::filesystem::path(spawnForm.meshPath).filename().string();
-        if (ImGui::BeginCombo("##sfomodel", curName.empty() ? "(pick a model)" : curName.c_str())) {
+        ImGui::SetNextItemWidth(-1);
+        if (ui::BeginCombo("##sfomodel", curName.empty() ? "(pick a model)" : curName.c_str(), true)) {
           for (const auto& f : modelFiles)
-            if (ImGui::Selectable(f.c_str(), curName == f))
+            if (ui::Option(f.c_str(), curName == f))
               std::snprintf(spawnForm.meshPath, sizeof(spawnForm.meshPath), "models/%s", f.c_str());
-          ImGui::EndCombo();
+          ui::EndCombo();
         }
         ImGui::SetNextItemWidth(-1);
-        ImGui::InputTextWithHint("##sfopath", "models/your_model.obj",
+        ui::InputTextWithHint("##sfopath", "models/your_model.obj",
                                  spawnForm.meshPath, sizeof(spawnForm.meshPath));
       }
 
-      ImGui::Spacing();
-      ImGui::Separator();
-      ImGui::Spacing();
+      PropDivider();
       bool canSpawn = !freeModel || spawnForm.meshPath[0] != '\0';
       if (!canSpawn) ImGui::BeginDisabled();
       if (ImGui::Button("Spawn", ImVec2(-1, 0))) {
@@ -10638,7 +10589,7 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
       }
       if (!canSpawn) {
         ImGui::EndDisabled();
-        ImGui::TextDisabled("Pick or type an .obj path first.");
+        PropNote("Pick or type an .obj path first.");
       }
       if (ImGui::Button(ghostDragActive ? "Cancel Drag" : "Place (Drag)", ImVec2(-1, 0))) {
         ghostDragActive = !ghostDragActive;
@@ -10653,18 +10604,16 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
 
     // ── Camera ──
     if (spawnPage == 2) {
+      PropCard();
       static float camSpawnPos[3] = { 0.0f, 0.0f, -3.0f };
       static float camSpawnFov    = 45.0f;
       ImGui::TextWrapped("A viewpoint you can frame, keyframe and view in the "
                          "secondary window. Shown as a frustum in the scene.");
-      ImGui::Spacing();
-      PropLabel("Position (AU)");
-      ImGui::DragFloat3("##camspawnpos", camSpawnPos, 0.1f, -50.f, 50.f, "%.2f");
+      PropLabelAbove("Position (AU)");
+      ui::DragFloat3("##camspawnpos", camSpawnPos, 0.1f, -50.f, 50.f, "%.2f");
       PropLabel("Field of View");
-      ImGui::SliderFloat("##camspawnfov", &camSpawnFov, 1.0f, 120.0f, "%.1f deg");
-      ImGui::Spacing();
-      ImGui::Separator();
-      ImGui::Spacing();
+      ui::SliderFloat("##camspawnfov", &camSpawnFov, 1.0f, 120.0f, "%.1f deg");
+      PropDivider();
       if (ImGui::Button("Spawn Camera", ImVec2(-1, 0))) {
         SceneCamera cam;
         cam.name     = "Camera " + std::to_string(sceneCameras.size() + 1);
@@ -10688,7 +10637,7 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
         sceneCameras.push_back(cam);
         selectedIdx    = CameraSentinel((int)sceneCameras.size() - 1);
       }
-      ImGui::TextDisabled("%zu camera(s) in scene", sceneCameras.size());
+      PropNote("%zu camera(s) in scene", sceneCameras.size());
     }
   }
   ImGui::End();
@@ -11050,8 +10999,8 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
                      ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_TextDisabled));
         return;
       }
-      for (int i = 0; i < n; ++i) if (ImGui::Selectable(names[i], mode == i)) mode = i;
-      ImGui::EndCombo();
+      for (int i = 0; i < n; ++i) if (ui::Option(names[i], mode == i)) mode = i;
+      ui::EndCombo();
     };
     uniFilterMode = std::clamp(uniFilterMode, 0, IM_ARRAYSIZE(kFilter) - 1);
     uniSortMode   = std::clamp(uniSortMode, 0, IM_ARRAYSIZE(kSort) - 1);
@@ -11833,10 +11782,10 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
 static void DrawSurfaceEditor(SurfaceRecipe& r, bool small) {
   ImGui::PushID(small ? "sfsmall" : "sfplanet");
   PropLabel("Preset");
-  if (ImGui::BeginCombo("##preset", "Start from...")) {
+  if (ui::BeginCombo("##preset", "Start from...")) {
     for (int p = small ? 6 : 0; p < (small ? kSurfacePresetCount : kSurfacePlanetPresets); ++p)
-      if (ImGui::Selectable(SurfacePresetName(p))) ApplySurfacePreset(r, p);
-    ImGui::EndCombo();
+      if (ui::Option(SurfacePresetName(p))) ApplySurfacePreset(r, p);
+    ui::EndCombo();
   }
   PropLabel("Seed");
   {
@@ -11848,31 +11797,31 @@ static void DrawSurfaceEditor(SurfaceRecipe& r, bool small) {
   }
   // What you find standing on it (press l while exploring). Not part of the globe.
   PropLabel("Ground: Erosion");
-  ImGui::SliderFloat("##gerosion", &r.erosion, 0.0f, 1.0f, "%.2f");
+  ui::SliderFloat("##gerosion", &r.erosion, 0.0f, 1.0f, "%.2f");
   PropLabel("Ground: Sediment");
-  ImGui::SliderFloat("##gsediment", &r.sediment, 0.0f, 1.0f, "%.2f");
+  ui::SliderFloat("##gsediment", &r.sediment, 0.0f, 1.0f, "%.2f");
   PropLabel("Ground: Rocks");
-  ImGui::SliderFloat("##grocks", &r.rocks, 0.0f, 1.0f, "%.2f");
+  ui::SliderFloat("##grocks", &r.rocks, 0.0f, 1.0f, "%.2f");
   PropLabel("Ground: Plants");
-  ImGui::SliderFloat("##gplants", &r.plants, 0.0f, 1.0f, "%.2f");
+  ui::SliderFloat("##gplants", &r.plants, 0.0f, 1.0f, "%.2f");
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("0 = nothing grows. Needs an atmosphere.\nGrass grows where the planet is green in its picture,\nor where the climate allows on a generated one.");
   auto slider = [](const char* label, const char* id, float* v, float lo, float hi) {
     PropLabel(label);
-    ImGui::SliderFloat(id, v, lo, hi, "%.2f");
+    ui::SliderFloat(id, v, lo, hi, "%.2f");
   };
   auto colour = [](const char* label, const char* id, vec3& c) {
     PropLabel(label);
     ImGui::ColorEdit3(id, &c.x, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
   };
 
-  if (small && PropSection("Shape", ImGuiTreeNodeFlags_DefaultOpen)) {
+  if (small && PropSub("Shape", ImGuiTreeNodeFlags_DefaultOpen)) {
     slider("Height", "##axy", &r.axes.y, 0.25f, 1.0f);
     slider("Depth", "##axz", &r.axes.z, 0.25f, 1.0f);
     slider("Lumpiness", "##lumps", &r.lumps, 0.0f, 1.0f);
     slider("Lump size", "##lumpscale", &r.lumpScale, 0.5f, 4.0f);
     slider("Equator ridge", "##ridge", &r.ridge, 0.0f, 1.5f);
   }
-  if (PropSection("Terrain", ImGuiTreeNodeFlags_DefaultOpen)) {
+  if (PropSub("Terrain", ImGuiTreeNodeFlags_DefaultOpen)) {
     slider(small ? "Large features" : "Continents", "##cont", &r.continents, 0.0f, 1.0f);
     slider(small ? "Feature count" : "Islands", "##contscale", &r.continentScale, 0.5f, 6.0f);
     slider("Mountains", "##mnt", &r.mountains, 0.0f, 1.0f);
@@ -11880,12 +11829,12 @@ static void DrawSurfaceEditor(SurfaceRecipe& r, bool small) {
     slider("Roughness", "##rough", &r.roughness, 0.0f, 1.0f);
     slider("Bump strength", "##relief", &r.relief, 0.0f, 3.0f);
   }
-  if (PropSection("Craters", ImGuiTreeNodeFlags_DefaultOpen)) {
+  if (PropSub("Craters", ImGuiTreeNodeFlags_DefaultOpen)) {
     slider("Amount", "##cr", &r.craters, 0.0f, 1.0f);
     slider("Size", "##crsize", &r.craterSize, 0.0f, 1.0f);
     slider("Depth", "##crdepth", &r.craterDepth, 0.0f, 2.0f);
   }
-  if (!small && PropSection("Liquid and ice", ImGuiTreeNodeFlags_DefaultOpen)) {
+  if (!small && PropSub("Liquid and ice", ImGuiTreeNodeFlags_DefaultOpen)) {
     PropCheckbox("Liquid##liq", &r.liquid);
     if (r.liquid) {
       slider("Level", "##sea", &r.seaLevel, 0.0f, 1.0f);
@@ -11895,12 +11844,12 @@ static void DrawSurfaceEditor(SurfaceRecipe& r, bool small) {
     slider("Ice caps", "##ice", &r.ice, 0.0f, 0.8f);
     if (r.ice > 0.001f) colour("Ice colour", "##colice", r.colIce);
   }
-  if (!small && PropSection("Gas giant")) {
+  if (!small && PropSub("Gas giant")) {
     slider("Banding", "##bands", &r.bands, 0.0f, 1.0f);
     slider("Band count", "##bandcount", &r.bandCount, 2.0f, 24.0f);
     slider("Storms", "##storms", &r.storms, 0.0f, 1.0f);
   }
-  if (PropSection("Colours", ImGuiTreeNodeFlags_DefaultOpen)) {
+  if (PropSub("Colours", ImGuiTreeNodeFlags_DefaultOpen)) {
     colour("Low ground", "##collow", r.colLow);
     colour("Middle", "##colmid", r.colMid);
     colour("High ground", "##colhigh", r.colHigh);
@@ -11916,6 +11865,7 @@ static void DrawSurfaceEditor(SurfaceRecipe& r, bool small) {
 }
 
 void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, const SceneCallbacks& cb) {
+  const PropSpacing spacing;
   ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse;
   PanelTabClass();
   TabBegin("Inspector", nullptr, flags);
@@ -11928,9 +11878,8 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
     for (const auto& o : physicsObjects) if (o.isUniverseSlot() && o.uniActive) ++bodies;
     if (galaxies == 0) universeSelected = false;
     else {
-      ImGui::TextColored(ImVec4(0.20f, 0.70f, 1.00f, 1.00f), "Universe");
-      ImGui::Separator();
-      ImGui::TextDisabled("%d galaxies, %d bodies loaded", galaxies, bodies);
+      PropName("Universe", ImVec4(0.20f, 0.70f, 1.00f, 1.00f));
+      PropNote("%d galaxies, %d bodies loaded", galaxies, bodies);
       ImGui::Spacing();
       DrawUniverseSettings(true);
       EndPanel(kPanRight);
@@ -11953,15 +11902,13 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
   }
   if (ghostSelActive) {
     static const char* kKind[] = { "Body", "Black hole", "Star", "Planet", "Nebula" };
-    ImGui::TextColored(ImVec4(0.20f, 0.70f, 1.00f, 1.00f), "%s", ghostSel.name.c_str());
-    ImGui::Separator();
+    PropName(ghostSel.name.c_str(), ImVec4(0.20f, 0.70f, 1.00f, 1.00f));
     const dvec3 rel = CameraRelative(ghostSel.origin, ghostSel.offset);
-    ImGui::TextDisabled("%s  -  %s away", kKind[std::clamp(ghostSel.kind, 0, 4)],
+    PropNote("%s  -  %s away", kKind[std::clamp(ghostSel.kind, 0, 4)],
                         units::FormatDistanceAU(std::sqrt(rel.x * rel.x + rel.y * rel.y + rel.z * rel.z)).c_str());
     ImGui::Spacing();
     ImGui::TextWrapped("This is not loaded. A universe only makes real the bodies near you; go to it or bring it here and it loads, and then it can be edited.");
-    ImGui::Spacing();
-    ImGui::TextDisabled("Description");
+    PropLabelAbove("Description");
     ImGui::TextWrapped("%s", ghostSel.description.empty() ? "Unknown" : ghostSel.description.c_str());
     ImGui::Spacing();
     if (ImGui::Button("Locate", ImVec2(-1, 0))) GhostLocate(ghostSel);
@@ -11982,31 +11929,30 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
     auto& obj = physicsObjects[selectedIdx];
 
     if (IsFrame(selectedIdx)) FrameDotInline();
-    ImGui::TextColored(ImVec4(0.20f, 0.70f, 1.00f, 1.00f), "%s", obj.name.c_str());
-    ImGui::Separator();
+    PropName(obj.name.c_str(), ImVec4(0.20f, 0.70f, 1.00f, 1.00f));
+    PropCard();
 
     // Name
     char nameBuf[64];
     strncpy(nameBuf, obj.name.c_str(), sizeof(nameBuf) - 1);
     nameBuf[sizeof(nameBuf) - 1] = '\0';
     PropLabel("Name");
-    if (ImGui::InputText("##iname", nameBuf, sizeof(nameBuf))) {
+    if (ui::InputText("##iname", nameBuf, sizeof(nameBuf))) {
       RenameKeyTies(physicsObjects, clouds, selectedIdx, nameBuf);
       obj.name = nameBuf;
       if (IsFrame(selectedIdx)) exploreLockName = obj.name;
     }
 
     // Description — what the Explore search shows for it.
-    ImGui::TextDisabled("Description");
+    PropLabelAbove("Description");
     {
       char descBuf[2048];
       std::strncpy(descBuf, obj.description.c_str(), sizeof(descBuf) - 1);
       descBuf[sizeof(descBuf) - 1] = '\0';
-      if (ImGui::InputTextMultiline("##idesc", descBuf, sizeof(descBuf), ImVec2(-1, Em(72))))
+      if (ui::InputTextMultiline("##idesc", descBuf, sizeof(descBuf), ImVec2(-1, Em(72))))
         obj.description = descBuf;
     }
 
-    ImGui::Spacing();
 
     // Type — Planet / Star / Black Hole / Free Model / Nebula
     const ObjectType typeOrder[6] =
@@ -12016,7 +11962,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
     for (int k = 0; k < 6; ++k) if (obj.shaderType == typeOrder[k]) typeIdx = k;
     const char* typeItems[] = { "Planet", "Star", "Black Hole", "Free Model", "Nebula", "Small Body" };
     PropLabel("Type");
-    if (ImGui::Combo("##itype", &typeIdx, typeItems, 6)) {
+    if (ui::Combo("##itype", &typeIdx, typeItems, 6)) {
       ObjectType newType = typeOrder[typeIdx];
       bool wasFree = (obj.shaderType == ObjectType::FreeModel || obj.shaderType == ObjectType::SmallBody);
       if (newType == ObjectType::SmallBody && !obj.surface.enabled) ApplySurfacePreset(obj.surface, 7);
@@ -12039,13 +11985,13 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       PropLabel("Mass");
       ImGui::DragScalar("##Mass##i", ImGuiDataType_Double, &obj.data.mass,
                         0.01f, &mMin, &mMax, "%.4g Ms", ImGuiSliderFlags_Logarithmic);
-      ImGui::TextDisabled("= %s", units::FormatMassMsun(obj.data.mass).c_str());
+      PropNote("= %s", units::FormatMassMsun(obj.data.mass).c_str());
     }
 
     // Size — visual radius in AU (real, before exaggeration)
     PropLabel("Size");
     ImGui::PushID(gizmoDragging ? ImGui::GetFrameCount() : 0);   // never holds a stale value
-    const bool sized = ImGui::DragFloat("##Size##i", &obj.visualRadius, 0.01f, 1e-9f, 2.0f, "%.4g AU",
+    const bool sized = ui::DragFloat("##Size##i", &obj.visualRadius, 0.01f, 1e-9f, 2.0f, "%.4g AU",
                          ImGuiSliderFlags_Logarithmic);
     ImGui::PopID();
     if (sized) {
@@ -12055,8 +12001,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
         obj.renderedObject.GenerateMeshSphere(obj.visualRadius * activeSizeExag(), 32, 32);
     }
 
-    ImGui::Spacing();
-    ImGui::SeparatorText("Transform");
+    PropTitle("Transform");
 
     // Simulate physics: when off, the object is driven by timeline keyframes
     // (capture with C) instead of gravity. Toggling clears its recorded frames.
@@ -12064,7 +12009,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       obj.clearRecording();
     }
     if (!obj.simulatePhysics)
-      ImGui::TextDisabled("Keyframed — press C to capture at the playhead");
+      PropNote("Keyframed — press C to capture at the playhead");
     {
       bool asFrame = IsFrame(selectedIdx);
       if (PropCheckbox("Reference frame##iframe", &asFrame)) SetReferenceFrame(physicsObjects, clouds, selectedIdx, asFrame);
@@ -12073,11 +12018,10 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
 
     // Gizmo handles shown in the scene — Move (arrows) and Rotate (rings)
     // are independent; both on by default, either can be toggled off.
-    ImGui::TextUnformatted("Gizmo");
+    PropLabel("Gizmo");
+    PropChip("Move##giz", &showMoveGizmo);
     ImGui::SameLine();
-    ImGui::Checkbox("Move##giz", &showMoveGizmo);
-    ImGui::SameLine();
-    ImGui::Checkbox("Rotate##giz", &showRotateGizmo);
+    PropChip("Rotate##giz", &showRotateGizmo);
 
     // Locate: teleport the camera in front of the object, facing it
     if (ImGui::Button("Locate##iloc", ImVec2(-1, 0))) {
@@ -12091,7 +12035,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
     }
 
     // Position (AU)
-    PropLabel("Position (AU)");
+    PropLabelAbove("Position (AU)");
     const dvec3 tp_ = obj.truePosition();
     double p[3] = { tp_.x, tp_.y, tp_.z };
     // While the gizmo drags, give the widget a fresh ID each frame so it can
@@ -12111,7 +12055,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
     obj.renderedObject.localOffset = obj.localOffset;
 
     // Velocity (AU/yr)
-    PropLabel("Velocity (AU/yr)");
+    PropLabelAbove("Velocity (AU/yr)");
     double v[3] = { obj.data.velocity.x, obj.data.velocity.y, obj.data.velocity.z };
     if (ImGui::DragScalarN("##ivel", ImGuiDataType_Double, v, 3, 0.01f,
                            nullptr, nullptr, "%.4g")) {
@@ -12119,10 +12063,10 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
     }
 
     // Rotation (Euler X/Y/Z degrees)
-    PropLabel("Rotation (deg)");
+    PropLabelAbove("Rotation (deg)");
     float rot[3] = { obj.rotationDeg.x, obj.rotationDeg.y, obj.rotationDeg.z };
     if (gizmoDragging && gizmoDragKind == 1) ImGui::PushID(ImGui::GetFrameCount());
-    if (ImGui::DragFloat3("##irot", rot, 0.5f, 0.0f, 0.0f, "%.1f")) {
+    if (ui::DragFloat3("##irot", rot, 0.5f, 0.0f, 0.0f, "%.1f")) {
       obj.rotationDeg = { std::fmod(rot[0], 360.0f),
                           std::fmod(rot[1], 360.0f),
                           std::fmod(rot[2], 360.0f) };
@@ -12130,15 +12074,14 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
     if (gizmoDragging && gizmoDragKind == 1) ImGui::PopID();
 
     PropLabel("Day length (h)");
-    ImGui::DragFloat("##iday", &obj.rotationPeriodH, 0.1f, 0.0f, 0.0f, "%.2f");
+    ui::DragFloat("##iday", &obj.rotationPeriodH, 0.1f, 0.0f, 0.0f, "%.2f");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Hours for one turn about its own pole, in simulated time.\n0 = does not turn, negative = turns backwards.\nRotation above is then the tilt of the axis.");
 
-    ImGui::Spacing();
-    ImGui::SeparatorText("Appearance");
+    PropTitle("Appearance");
 
     // Colour editor shared by Planet and Free Model.
     auto colorEditor = [&]() {
-      PropLabel("Color");
+      PropLabelAbove("Color");
       float col[3] = { obj.data.color.x, obj.data.color.y, obj.data.color.z };
       if (ImGui::ColorEdit3("##icolor", col, ImGuiColorEditFlags_Float)) {
         obj.data.color.x = col[0]; obj.data.color.y = col[1]; obj.data.color.z = col[2];
@@ -12155,8 +12098,9 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
     };
     // Temperature + blackbody swatch, shared by Planet and Star.
     auto temperatureEditor = [&]() {
-      ImGui::SetNextItemWidth(Em(-30));
-      ImGui::SliderFloat("##itemp", &obj.temperature, 0.f, 50000.f, "%.0f K");
+      PropLabel("Temperature");
+      ImGui::SetNextItemWidth(-(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x));
+      ui::SliderFloat("##itemp", &obj.temperature, 0.f, 50000.f, "%.0f K");
       float r, g, b;
       BlackbodyColor(obj.temperature, r, g, b);
       ImGui::SameLine();
@@ -12196,40 +12140,40 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
 
     if (obj.shaderType == ObjectType::BlackHole) {
       PropLabel("Rs");
-      ImGui::DragFloat("##Rs##irs", &obj.schwarzschildRadius, 0.001f, 0.001f, 10.0f, "%.4f");
-      ImGui::TextDisabled("Photon sphere: %.4f", 1.5f * obj.schwarzschildRadius);
+      ui::DragFloat("##Rs##irs", &obj.schwarzschildRadius, 0.001f, 0.001f, 10.0f, "%.4f");
+      PropNote("Photon sphere: %.4f", 1.5f * obj.schwarzschildRadius);
     }
     else if (obj.shaderType == ObjectType::Nebula) {
       // ── Nebula: a ray-marched volume driven by one seed and a few knobs ──
       auto& nb = obj.nebula;
       bool changed = false;
-      ImGui::SeparatorText("Nebula");
+      PropTitle("Nebula");
       PropLabel("Radius (ly)");
       float rly = obj.visualRadius / 63241.077f;
-      if (ImGui::DragFloat("##nb_r", &rly, 0.1f, 0.2f, 300.0f, "%.1f ly", ImGuiSliderFlags_Logarithmic)) {
+      if (ui::DragFloat("##nb_r", &rly, 0.1f, 0.2f, 300.0f, "%.1f ly", ImGuiSliderFlags_Logarithmic)) {
         obj.visualRadius = rly * 63241.077f;
         obj.renderedObject.GenerateMeshSphere(obj.visualRadius * activeSizeExag(), 32, 32);
         sizesDirty = true;
       }
       PropLabel("Palette");
       const char* pals[] = { "Natural", "Hubble" };
-      changed |= ImGui::Combo("##nb_pal", &nb.palette, pals, 2);
+      changed |= ui::Combo("##nb_pal", &nb.palette, pals, 2);
       PropLabel("Emission");
-      changed |= ImGui::SliderFloat("##nb_em", &nb.emission, 0.05f, 6.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+      changed |= ui::SliderFloat("##nb_em", &nb.emission, 0.05f, 6.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
       PropLabel("Ionisation reach");
-      changed |= ImGui::SliderFloat("##nb_exc", &nb.excitation, 0.03f, 1.5f, "%.2f R", ImGuiSliderFlags_Logarithmic);
+      changed |= ui::SliderFloat("##nb_exc", &nb.excitation, 0.03f, 1.5f, "%.2f R", ImGuiSliderFlags_Logarithmic);
       if (ImGui::IsItemHovered()) ImGui::SetTooltip("How far the embedded stars' light reaches (x radius).\nSmall: high-excitation colours only at the core, low at the rim. Large: teal throughout.");
       PropLabel("Gas density");
-      changed |= ImGui::SliderFloat("##nb_den", &nb.density, 0.1f, 4.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+      changed |= ui::SliderFloat("##nb_den", &nb.density, 0.1f, 4.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
       PropLabel("Dust");
-      changed |= ImGui::SliderFloat("##nb_dust", &nb.dust, 0.0f, 3.0f, "%.2f");
+      changed |= ui::SliderFloat("##nb_dust", &nb.dust, 0.0f, 3.0f, "%.2f");
       if (ImGui::IsItemHovered()) ImGui::SetTooltip("Absorption in the dense, unlit gas: dark lanes and bays.");
       PropLabel("Detail");
-      changed |= ImGui::SliderFloat("##nb_det", &nb.detail, 0.2f, 4.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+      changed |= ui::SliderFloat("##nb_det", &nb.detail, 0.2f, 4.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
       PropLabel("Illuminating stars");
-      changed |= ImGui::SliderInt("##nb_l", &nb.lights, 1, 4);
-      PropLabel("Shape extent (x, y, z)");
-      changed |= ImGui::SliderFloat3("##nb_ext", nb.extent, 0.1f, 1.0f, "%.2f");
+      changed |= ui::SliderInt("##nb_l", &nb.lights, 1, 4);
+      PropLabelAbove("Shape extent (x, y, z)");
+      changed |= ui::SliderFloat3("##nb_ext", nb.extent, 0.1f, 1.0f, "%.2f");
       if (ImGui::IsItemHovered()) ImGui::SetTooltip("Box half-size along each local axis, as a fraction of the radius.\nRotate the object to orient it. Squash one axis for a disc, two for a bar.");
       PropLabel("Shape source");
       {
@@ -12237,14 +12181,14 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
                         : (nb.sourceCloud < (int)clouds.size() && clouds[nb.sourceCloud])
                           ? (clouds[nb.sourceCloud]->name.empty() ? "Cloud " + std::to_string(nb.sourceCloud) : clouds[nb.sourceCloud]->name)
                           : "(missing cloud)";
-        if (ImGui::BeginCombo("##nb_src", cur.c_str())) {
-          if (ImGui::Selectable("Recipe (bubble + filaments)", nb.sourceCloud < 0)) { nb.sourceCloud = -1; changed = true; }
+        if (ui::BeginCombo("##nb_src", cur.c_str())) {
+          if (ui::Option("Recipe (bubble + filaments)", nb.sourceCloud < 0)) { nb.sourceCloud = -1; changed = true; }
           for (int ci = 0; ci < (int)clouds.size(); ci++) {
             if (!clouds[ci]) continue;
             std::string lbl = clouds[ci]->name.empty() ? "Cloud " + std::to_string(ci) : clouds[ci]->name;
-            if (ImGui::Selectable(lbl.c_str(), nb.sourceCloud == ci)) { nb.sourceCloud = ci; changed = true; }
+            if (ui::Option(lbl.c_str(), nb.sourceCloud == ci)) { nb.sourceCloud = ci; changed = true; }
           }
-          ImGui::EndCombo();
+          ui::EndCombo();
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Recipe: the built-in HII bubble. A cloud: its particles become the gas — any\nformation or procedural shape, with the fine turbulence multiplied on top.");
         if (nb.sourceCloud >= 0 && nb.sourceCloud < (int)clouds.size() && clouds[nb.sourceCloud]) {
@@ -12268,10 +12212,10 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
         const int resOpts[4] = { 48, 64, 96, 128 };
         int ri = 2; for (int k = 0; k < 4; k++) if (nb.volumeRes == resOpts[k]) ri = k;
         const char* resItems[] = { "48 (1 MB)", "64 (2 MB)", "96 (7 MB)", "128 (16 MB)" };
-        if (ImGui::Combo("##nb_res", &ri, resItems, 4)) { nb.volumeRes = resOpts[ri]; changed = true; }
+        if (ui::Combo("##nb_res", &ri, resItems, 4)) { nb.volumeRes = resOpts[ri]; changed = true; }
       }
       PropLabel("Quality (steps)");
-      changed |= ImGui::SliderInt("##nb_st", &nb.steps, 12, 128);
+      changed |= ui::SliderInt("##nb_st", &nb.steps, 12, 128);
       if (ImGui::IsItemHovered()) ImGui::SetTooltip("Ray-march steps per pixel in the Cinematic view (the nav view uses half).\nOne texture fetch each. Cost = steps x covered pixels / pass quality^2.");
       PropLabel("Seed");
       int sd = (int)nb.seed;
@@ -12280,10 +12224,8 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
     }
     else if (obj.shaderType == ObjectType::FreeModel) {
       colorEditor();
-      ImGui::Spacing();
       previewImage();
 
-      ImGui::Spacing();
       if (PropSection("Mesh (.obj)", ImGuiTreeNodeFlags_DefaultOpen)) {
       static std::vector<std::string> modelFiles;
       static bool modelsScanned = false;
@@ -12293,44 +12235,43 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       ImGui::TextDisabled("%zu in models/", modelFiles.size());
 
       std::string cur = std::filesystem::path(obj.meshPath).filename().string();
-      if (ImGui::BeginCombo("##imeshsel", cur.empty() ? "(pick a model)" : cur.c_str())) {
+      ImGui::SetNextItemWidth(-1);
+      if (ui::BeginCombo("##imeshsel", cur.empty() ? "(pick a model)" : cur.c_str(), true)) {
         for (const auto& f : modelFiles) {
-          if (ImGui::Selectable(f.c_str(), cur == f)) {
+          if (ui::Option(f.c_str(), cur == f)) {
             std::string p = "models/" + f;
             if (obj.renderedObject.LoadMeshFromOBJ(p, obj.visualRadius * activeSizeExag()))
               obj.meshPath = p;
           }
         }
-        ImGui::EndCombo();
+        ui::EndCombo();
       }
       static char imeshBuf[256];
       std::snprintf(imeshBuf, sizeof(imeshBuf), "%s", obj.meshPath.c_str());
       ImGui::SetNextItemWidth(-1);
-      ImGui::InputTextWithHint("##imeshpath", "models/your_model.obj", imeshBuf, sizeof(imeshBuf));
+      ui::InputTextWithHint("##imeshpath", "models/your_model.obj", imeshBuf, sizeof(imeshBuf));
       if (ImGui::Button("Load##imeshload", ImVec2(-1, 0)) && imeshBuf[0]) {
         if (obj.renderedObject.LoadMeshFromOBJ(imeshBuf, obj.visualRadius * activeSizeExag()))
           obj.meshPath = imeshBuf;
       }
       if (obj.meshPath.empty())
-        ImGui::TextDisabled("No mesh loaded — showing a placeholder sphere.");
+        PropNote("No mesh loaded — showing a placeholder sphere.");
       }
 
-      ImGui::Spacing();
       if (PropSection("Surface", ImGuiTreeNodeFlags_DefaultOpen)) {
-      ImGui::Text("Texture");
+      PropLabelAbove("Texture");
       imagePicker("ftex", obj.texturePath, 0);
-      ImGui::Text("Normal Map");
+      PropLabelAbove("Normal Map");
       imagePicker("fnrm", obj.normalMapPath, 1);
       if (!obj.normalMapPath.empty()) {
         PropLabel("Strength");
-        ImGui::SliderFloat("##fnormstr", &obj.normalMapStrength, 0.0f, 5.0f, "%.2f");
+        ui::SliderFloat("##fnormstr", &obj.normalMapStrength, 0.0f, 5.0f, "%.2f");
       }
-      ImGui::TextDisabled("Uses the model's UVs (needs vt in the .obj).");
+      PropNote("Uses the model's UVs (needs vt in the .obj).");
       }
     }
     else if (obj.shaderType == ObjectType::Star) {
       temperatureEditor();
-      ImGui::Spacing();
       if (PropSection("Surface", ImGuiTreeNodeFlags_DefaultOpen)) {
         auto& ss = obj.starSurface;
         bool on = ss.contrast > 0.0f;
@@ -12343,36 +12284,33 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
                             "pixels across, and each layer fades in as you approach.");
         if (on) {
           PropLabel("Strength");
-          ImGui::SliderFloat("##ssamt", &ss.contrast, 0.05f, 2.0f, "%.2f");
+          ui::SliderFloat("##ssamt", &ss.contrast, 0.05f, 2.0f, "%.2f");
           PropLabel("Granules");
-          ImGui::SliderFloat("##sssc", &ss.scale, 8.0f, 160.0f, "%.0f");
+          ui::SliderFloat("##sssc", &ss.scale, 8.0f, 160.0f, "%.0f");
           PropLabel("Evolve");
-          ImGui::SliderFloat("##ssev", &ss.evolve, 0.0f, 0.5f, "%.3f");
+          ui::SliderFloat("##ssev", &ss.evolve, 0.0f, 0.5f, "%.3f");
           if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Each layer drifts along its own direction, so the pattern\n"
                               "churns instead of scrolling as a sheet. 0 freezes it.");
           PropLabel("Spots");
-          ImGui::SliderFloat("##ssspot", &ss.spots, 0.0f, 1.0f, "%.2f");
+          ui::SliderFloat("##ssspot", &ss.spots, 0.0f, 1.0f, "%.2f");
           PropLabel("Warp");
-          ImGui::SliderFloat("##sswarp", &ss.warp, 0.0f, 3.0f, "%.2f");
+          ui::SliderFloat("##sswarp", &ss.warp, 0.0f, 3.0f, "%.2f");
         }
       }
     }
     else if (obj.shaderType == ObjectType::SmallBody) {
-      ImGui::Spacing();
       if (PropSection("Surface", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::TextDisabled("Generated shape and surface. Edits show on the body itself.");
+        PropNote("Generated shape and surface. Edits show on the body itself.");
         DrawSurfaceEditor(obj.surface, true);
         PropLabel("Relief");
-        ImGui::SliderFloat("##sbnormstr", &obj.normalMapStrength, 0.0f, 5.0f, "%.2f");
+        ui::SliderFloat("##sbnormstr", &obj.normalMapStrength, 0.0f, 5.0f, "%.2f");
       }
     }
     else { // Planet
       temperatureEditor();
-      ImGui::Spacing();
       colorEditor();
 
-      ImGui::Spacing();
       if (PropSection("Surface", ImGuiTreeNodeFlags_DefaultOpen)) {
       previewImage();
       if (PropCheckbox("Procedural##psurf", &obj.surface.enabled) && obj.surface.enabled) {
@@ -12382,44 +12320,42 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       if (obj.surface.enabled) {
         DrawSurfaceEditor(obj.surface, false);
         PropLabel("Relief");
-        ImGui::SliderFloat("##pprocnorm", &obj.normalMapStrength, 0.0f, 5.0f, "%.2f");
+        ui::SliderFloat("##pprocnorm", &obj.normalMapStrength, 0.0f, 5.0f, "%.2f");
       } else {
       // A pictured planet still has ground to land on; these shape it and
       // leave the globe alone.
-      if (ImGui::TreeNode("Ground when landed##pland")) {
-        ImGui::TextDisabled("Used only when you land. The globe keeps its texture.");
+      if (PropSub("Ground when landed##pland")) {
+        PropNote("Used only when you land. The globe keeps its texture.");
         DrawSurfaceEditor(obj.surface, false);
-        ImGui::TreePop();
       }
-      ImGui::Text("Texture");
+      PropLabelAbove("Texture");
       imagePicker("ptex", obj.texturePath, 0);
-      ImGui::Text("Normal Map");
+      PropLabelAbove("Normal Map");
       imagePicker("pnrm", obj.normalMapPath, 1);
       if (!obj.normalMapPath.empty()) {
         PropLabel("Strength");
-        ImGui::SliderFloat("##pnormstr", &obj.normalMapStrength, 0.0f, 5.0f, "%.2f");
+        ui::SliderFloat("##pnormstr", &obj.normalMapStrength, 0.0f, 5.0f, "%.2f");
       }
       }
-      ImGui::Text("Night Lights");
+      PropLabelAbove("Night Lights");
       imagePicker("pnight", obj.nightMapPath, 2);
       if (!obj.nightMapPath.empty()) {
         PropLabel("Brightness");
-        ImGui::SliderFloat("##pnightstr", &obj.nightMapStrength, 0.0f, 6.0f, "%.2f");
+        ui::SliderFloat("##pnightstr", &obj.nightMapStrength, 0.0f, 6.0f, "%.2f");
       }
-      ImGui::TextDisabled("City lights on the night side (Cinematic view).");
+      PropNote("City lights on the night side (Cinematic view).");
       }
 
-      ImGui::Spacing();
       if (PropSection("Atmosphere")) {
       PropCheckbox("Enabled##iatm", &obj.atmosphereEnabled);
       if (obj.atmosphereEnabled) {
         PropLabel("Height");
-        ImGui::SliderFloat("##iatmh", &obj.atmosphereHeight, 0.05f, 1.0f, "%.2f");
+        ui::SliderFloat("##iatmh", &obj.atmosphereHeight, 0.05f, 1.0f, "%.2f");
         PropLabel("Density Falloff");
-        ImGui::SliderFloat("##iatmf", &obj.atmosphereFalloff, 0.5f, 15.0f, "%.1f");
+        ui::SliderFloat("##iatmf", &obj.atmosphereFalloff, 0.5f, 15.0f, "%.1f");
         PropLabel("Intensity");
-        ImGui::SliderFloat("##iatmi", &obj.atmosphereIntensity, 0.05f, 10.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
-        PropLabel("Scatter Color");
+        ui::SliderFloat("##iatmi", &obj.atmosphereIntensity, 0.05f, 10.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+        PropLabelAbove("Scatter Color");
         float atmCol[3] = { obj.atmosphereScatter.x, obj.atmosphereScatter.y, obj.atmosphereScatter.z };
         if (ImGui::ColorEdit3("##iatmc", atmCol, ImGuiColorEditFlags_Float)) {
           obj.atmosphereScatter.x = atmCol[0];
@@ -12433,24 +12369,24 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       PropCheckbox("Enabled##icld", &obj.cloudsEnabled);
       if (obj.cloudsEnabled) {
         PropLabel("Coverage");
-        ImGui::SliderFloat("##icldcov", &obj.cloudCoverage, 0.0f, 1.0f, "%.2f");
+        ui::SliderFloat("##icldcov", &obj.cloudCoverage, 0.0f, 1.0f, "%.2f");
         PropLabel("Scale");
-        ImGui::SliderFloat("##icldsc", &obj.cloudScale, 1.0f, 24.0f, "%.1f");
+        ui::SliderFloat("##icldsc", &obj.cloudScale, 1.0f, 24.0f, "%.1f");
         PropLabel("Bandedness");
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("0 = cumulus fields (Earth), 1 = gas-giant bands (Jupiter).");
-        ImGui::SliderFloat("##icldband", &obj.cloudBanded, 0.0f, 1.0f, "%.2f");
+        ui::SliderFloat("##icldband", &obj.cloudBanded, 0.0f, 1.0f, "%.2f");
         PropLabel("Turbulence");
-        ImGui::SliderFloat("##icldturb", &obj.cloudTurbulence, 0.0f, 2.0f, "%.2f");
+        ui::SliderFloat("##icldturb", &obj.cloudTurbulence, 0.0f, 2.0f, "%.2f");
         PropLabel("Softness");
-        ImGui::SliderFloat("##icldsoft", &obj.cloudSoftness, 0.02f, 0.5f, "%.2f");
+        ui::SliderFloat("##icldsoft", &obj.cloudSoftness, 0.02f, 0.5f, "%.2f");
         PropLabel("Altitude");
-        ImGui::SliderFloat("##icldalt", &obj.cloudAltitude, 0.0f, 0.10f, "%.3f");
+        ui::SliderFloat("##icldalt", &obj.cloudAltitude, 0.0f, 0.10f, "%.3f");
         PropLabel("Whiteness");
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("1 = white clouds; 0 = tinted by the planet colour (banded palettes).");
-        ImGui::SliderFloat("##icldwhite", &obj.cloudWhiteness, 0.0f, 1.0f, "%.2f");
+        ui::SliderFloat("##icldwhite", &obj.cloudWhiteness, 0.0f, 1.0f, "%.2f");
         PropLabel("Drift Speed");
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("0 = static (RT stays cached); >0 animates (RT re-renders per frame).");
-        ImGui::SliderFloat("##iclddrift", &obj.cloudDrift, 0.0f, 0.2f, "%.3f");
+        ui::SliderFloat("##iclddrift", &obj.cloudDrift, 0.0f, 0.2f, "%.3f");
         if (ImGui::IsItemHovered())
           ImGui::SetTooltip("How fast the clouds circle the planet while the simulation plays.\n"
                             "0.01 = once every 10 days; 0.1 = once a day. 0 = still.");
@@ -12465,14 +12401,14 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
                       ImGuiSliderFlags flags = 0) {
         PropLabel(label);
         if (tip && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
-        ImGui::SliderFloat(id, v, lo, hi, fmt, flags);
+        ui::SliderFloat(id, v, lo, hi, fmt, flags);
       };
 
-      ImGui::TextDisabled("Rendered in the viewport and Cinematic Performant.");
+      PropNote("Rendered in the viewport and Cinematic Performant.");
       if ((int)obj.rings.size() < kMaxPlanetRings) {
         if (ImGui::Button("Add Ring", ImVec2(-1, 0))) obj.rings.push_back(PlanetRing{});
       } else {
-        ImGui::TextDisabled("Ring limit reached (%d).", kMaxPlanetRings);
+        PropNote("Ring limit reached (%d).", kMaxPlanetRings);
       }
 
       int removeRing = -1;
@@ -12482,10 +12418,10 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
         char header[96];
         std::snprintf(header, sizeof(header), "%s###ringhdr",
                       rg.name.empty() ? "Ring" : rg.name.c_str());
-        if (PropSection(header, ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (PropSub(header, ImGuiTreeNodeFlags_DefaultOpen)) {
           PropCheckbox("Enabled", &rg.enabled);
 
-          ImGui::SeparatorText("Extent");
+          PropHeading("Extent");
           ringF("Inner Radius", "##rin", &rg.innerRadius, 1.0f, 10.0f, "%.2f",
                 "Planet radii. Saturn's rings run 1.24 to 2.27.");
           ringF("Outer Radius", "##rout", &rg.outerRadius, 1.0f, 12.0f, "%.2f",
@@ -12496,7 +12432,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
                 "How far the ring fades in at each edge. Real ring edges are "
                 "razor sharp - keep this low or it looks airbrushed.");
 
-          ImGui::SeparatorText("Structure");
+          PropHeading("Structure");
           ringF("Divisions", "##rgapn", &rg.gapCount, 0.0f, 12.0f, "%.0f",
                 "Hard-edged gaps, Cassini-style. This is what makes ONE ring a "
                 "whole ring system - you no longer need a second ring to get a gap.");
@@ -12515,16 +12451,16 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
           ringF("Seed", "##rseed", &rg.seed, 0.0f, 64.0f, "%.0f",
                 "Dials a different ring system. Everything above is regenerated.");
 
-          ImGui::SeparatorText("Plane");
-          PropLabel("Orientation");
+          PropHeading("Plane");
+          PropLabelAbove("Orientation");
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mean plane, Euler X/Y/Z degrees.");
-          ImGui::SliderFloat3("##rorient", &rg.orientation.x, -180.0f, 180.0f, "%.1f");
+          ui::SliderFloat3("##rorient", &rg.orientation.x, -180.0f, 180.0f, "%.1f");
           ringF("Tilt", "##rtilt", &rg.tilt, -90.0f, 90.0f, "%.1f",
                 "Extra tilt about the ring's own axis, on top of the orientation.");
           ringF("Warp", "##rwarp", &rg.warp, -0.5f, 0.5f, "%.3f",
                 "Bends the disc out of its plane, growing toward the outer edge.");
 
-          ImGui::SeparatorText("Body");
+          PropHeading("Body");
           ringF("Thickness", "##rthick", &rg.thickness, 0.0005f, 0.5f, "%.4f",
                 "Sets how near edge-on the ring goes opaque. Thinner = a harder line.",
                 ImGuiSliderFlags_Logarithmic);
@@ -12538,23 +12474,23 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
           if (rg.opacity > 1.8f)
             ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f),
                                "High: structure is washing out.");
-          PropLabel("Colour (inner)");
+          PropLabelAbove("Colour (inner)");
           ImGui::ColorEdit3("##rcol", &rg.color.x, ImGuiColorEditFlags_Float);
-          PropLabel("Colour (outer)");
+          PropLabelAbove("Colour (outer)");
           if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Colour is mixed across the ring, and thin regions "
                               "desaturate toward grey on their own.");
           ImGui::ColorEdit3("##rcolo", &rg.colorOuter.x, ImGuiColorEditFlags_Float);
 
-          ImGui::SeparatorText("Offset");
+          PropHeading("Offset");
           ringF("Eccentricity", "##recc", &rg.eccentricity, 0.0f, 0.6f, "%.3f",
                 "Stretches the ring into an ellipse.");
           ringF("Ecc. Direction", "##reccd", &rg.eccentricityAngle, 0.0f, 360.0f, "%.1f",
                 "Which way the ellipse points.");
-          PropLabel("Centre Offset");
+          PropLabelAbove("Centre Offset");
           if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Shifts the ring off the planet centre, in planet radii.");
-          ImGui::SliderFloat3("##rcen", &rg.centerOffset.x, -2.0f, 2.0f, "%.3f");
+          ui::SliderFloat3("##rcen", &rg.centerOffset.x, -2.0f, 2.0f, "%.3f");
 
           ImGui::Spacing();
           if (ImGui::Button("Remove Ring", ImVec2(-1, 0))) removeRing = ri;
@@ -12565,12 +12501,9 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       }
     }
 
-    ImGui::Spacing();
-    ImGui::TextDisabled("Frame: %u / %u", obj.getTimeframe(), obj.getBufferSize());
+    PropNote("Frame: %u / %u", obj.getTimeframe(), obj.getBufferSize());
 
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
+    PropDivider();
     ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.55f, 0.10f, 0.10f, 1.00f)));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(0.75f, 0.20f, 0.20f, 1.00f)));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive,  SemBtn(ImVec4(0.90f, 0.15f, 0.15f, 1.00f)));
@@ -12587,23 +12520,22 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
     SceneCamera* cam = (camIdx >= 0 && camIdx < (int)sceneCameras.size())
                        ? &sceneCameras[camIdx] : nullptr;
     if (cam) {
-      ImGui::TextColored(ImVec4(1.0f, 0.86f, 0.5f, 1.0f), "%s", cam->name.c_str());
-      ImGui::Separator();
+      PropName(cam->name.c_str(), ImVec4(1.0f, 0.86f, 0.5f, 1.0f));
+      PropCard();
 
       char nameBuf[64];
       std::strncpy(nameBuf, cam->name.c_str(), sizeof(nameBuf) - 1);
       nameBuf[sizeof(nameBuf) - 1] = '\0';
       PropLabel("Name");
-      if (ImGui::InputText("##camname", nameBuf, sizeof(nameBuf))) cam->name = nameBuf;
+      if (ui::InputText("##camname", nameBuf, sizeof(nameBuf))) cam->name = nameBuf;
 
-      ImGui::SeparatorText("Transform");
+      PropTitle("Transform");
 
       // Gizmo mode toggles (shared with objects)
-      ImGui::TextUnformatted("Gizmo");
+      PropLabel("Gizmo");
+      PropChip("Move##cgz", &showMoveGizmo);
       ImGui::SameLine();
-      ImGui::Checkbox("Move##cgz", &showMoveGizmo);
-      ImGui::SameLine();
-      ImGui::Checkbox("Rotate##cgz", &showRotateGizmo);
+      PropChip("Rotate##cgz", &showRotateGizmo);
 
       if (ImGui::Button("Locate##camloc", ImVec2(-1, 0))) {
         // Frame the camera object like any other object (freecam flies to it)
@@ -12623,7 +12555,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Snap this camera to the current freecam view");
 
-      PropLabel("Position (AU)");
+      PropLabelAbove("Position (AU)");
       double cpp[3] = { cam->position.x, cam->position.y, cam->position.z };
       if (gizmoDragging && gizmoDragKind == 0) ImGui::PushID(ImGui::GetFrameCount());
       if (ImGui::DragScalarN("##campos", ImGuiDataType_Double, cpp, 3, 0.01f,
@@ -12632,21 +12564,19 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       }
       if (gizmoDragging && gizmoDragKind == 0) ImGui::PopID();
 
-      PropLabel("Rotation (deg)");
+      PropLabelAbove("Rotation (deg)");
       float crr[3] = { cam->rotationDeg.x, cam->rotationDeg.y, cam->rotationDeg.z };
       if (gizmoDragging && gizmoDragKind == 1) ImGui::PushID(ImGui::GetFrameCount());
-      if (ImGui::DragFloat3("##camrot", crr, 0.5f, 0.0f, 0.0f, "%.1f")) {
+      if (ui::DragFloat3("##camrot", crr, 0.5f, 0.0f, 0.0f, "%.1f")) {
         cam->rotationDeg = { std::fmod(crr[0], 360.0f), std::fmod(crr[1], 360.0f),
                              std::fmod(crr[2], 360.0f) };
       }
       if (gizmoDragging && gizmoDragKind == 1) ImGui::PopID();
 
       PropLabel("Field of View");
-      ImGui::SliderFloat("##camfov", &cam->fov, 1.0f, 120.0f, "%.1f deg");
+      ui::SliderFloat("##camfov", &cam->fov, 1.0f, 120.0f, "%.1f deg");
 
-      ImGui::Spacing();
-      ImGui::Separator();
-      ImGui::Spacing();
+      PropDivider();
       ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.55f, 0.10f, 0.10f, 1.00f)));
       ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(0.75f, 0.20f, 0.20f, 1.00f)));
       if (ImGui::Button("Delete", ImVec2(-1, 0))) {
@@ -12681,12 +12611,11 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       // Show WHICH cloud is being edited — with hundreds of near-identical
       // galaxies, "Cloud 12" alone can hide an inspector/selection mismatch.
       if (IsFrame(selectedIdx)) FrameDotInline();
-      if (!cloud->name.empty())
-        ImGui::TextColored(ImVec4(0.90f, 0.75f, 0.40f, 1.00f), "%s  (Cloud %d)",
-                           cloud->name.c_str(), cloudIdx);
-      else
-        ImGui::TextColored(ImVec4(0.90f, 0.75f, 0.40f, 1.00f), "Cloud %d", cloudIdx);
-      ImGui::Separator();
+      char title[160];
+      if (!cloud->name.empty()) std::snprintf(title, sizeof(title), "%s  (Cloud %d)", cloud->name.c_str(), cloudIdx);
+      else                      std::snprintf(title, sizeof(title), "Cloud %d", cloudIdx);
+      PropName(title, ImVec4(0.90f, 0.75f, 0.40f, 1.00f));
+      PropCard();
 
       // Name and description — the same two fields an object has.
       {
@@ -12694,16 +12623,16 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
         std::strncpy(nameBuf, cloud->name.c_str(), sizeof(nameBuf) - 1);
         nameBuf[sizeof(nameBuf) - 1] = '\0';
         PropLabel("Name");
-        if (ImGui::InputTextWithHint("##cloudname", "Name", nameBuf, sizeof(nameBuf))) {
+        if (ui::InputTextWithHint("##cloudname", "Name", nameBuf, sizeof(nameBuf))) {
           RenameKeyTies(physicsObjects, clouds, selectedIdx, nameBuf);
           cloud->name = nameBuf;
           if (IsFrame(selectedIdx)) explorePlayCloudName = cloud->name;
         }
-        ImGui::TextDisabled("Description");
+        PropLabelAbove("Description");
         char descBuf[2048];
         std::strncpy(descBuf, cloud->description.c_str(), sizeof(descBuf) - 1);
         descBuf[sizeof(descBuf) - 1] = '\0';
-        if (ImGui::InputTextMultiline("##clouddesc", descBuf, sizeof(descBuf), ImVec2(-1, Em(72))))
+        if (ui::InputTextMultiline("##clouddesc", descBuf, sizeof(descBuf), ImVec2(-1, Em(72))))
           cloud->description = descBuf;
         bool asFrame = IsFrame(selectedIdx);
         if (PropCheckbox("Reference frame##cframe", &asFrame)) SetReferenceFrame(physicsObjects, clouds, selectedIdx, asFrame);
@@ -12723,12 +12652,12 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
           ImGui::TextColored(ImVec4(0.55f, 0.75f, 0.95f, 1.0f),
                              "Simulated data, rendered as LOD chunks");
         else
-          ImGui::TextDisabled("Detail: %d built at this distance",
+          PropNote("Detail: %d built at this distance",
                               cloud->renderedObject.galaxyStarCount);
       } else {
         ImGui::Text("Active: %d particles", cloud->particleCount());
       }
-      ImGui::TextDisabled("Frame: %u / %u", cloud->getTimeframe(), cloud->getBufferSize());
+      PropNote("Frame: %u / %u", cloud->getTimeframe(), cloud->getBufferSize());
       ImGui::Spacing();
 
       if (ImGui::Button("Locate##ciloc", ImVec2(-1, 0))) {
@@ -12755,13 +12684,13 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       if (catalogueSf && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("Star catalogues carry no velocities - physics needs a\ngenerated galaxy or a procedural cloud.");
       if (!catalogueSf && !cloud->simulatePhysics)
-        ImGui::TextDisabled("Keyframed — press C to capture at the playhead");
+        PropNote("Keyframed — press C to capture at the playhead");
 
       // ── Dynamics: what the current step can do with this cloud ──
       if (cloud->simulatePhysics && cloud->renderedObject.simulatableParticleCount() > 0) {
         const double dt = units::kDtYears * (double)simSpeed;
         const double T  = cloud->dynT;
-        ImGui::TextDisabled("Dynamics");
+        PropNote("Dynamics");
         if (T > 0.0) {
           const double steps = T / dt;
           ImGui::Text("Dynamical time %s   %.0f steps per orbit", units::FormatTimeYears(T).c_str(), steps);
@@ -12769,20 +12698,21 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
             ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f),
                                "Rigid at this step: particles frozen, moves as one body");
           else
-            ImGui::TextDisabled("Integrated (particles simulate)");
+            PropNote("Integrated (particles simulate)");
         }
         // Halo: the declared field that holds the galaxy together.
         {
           RenderedObject& hro = cloud->renderedObject;
           float vf = hro.haloVFlat, rc = hro.haloRCore;
+          ImGui::AlignTextToFramePadding();
           ImGui::Text("Halo");
           ImGui::SameLine();
           ImGui::SetNextItemWidth(Em(70));
-          if (ImGui::DragFloat("##halov", &vf, 0.1f, 0.0f, 1.0e4f, "v %.3g", ImGuiSliderFlags_Logarithmic)) hro.haloVFlat = std::max(vf, 0.0f);
+          if (ui::DragFloat("##halov", &vf, 0.1f, 0.0f, 1.0e4f, "v %.3g", ImGuiSliderFlags_Logarithmic)) hro.haloVFlat = std::max(vf, 0.0f);
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Flat rotation speed the halo enforces (AU/yr). 0 = no halo.");
           ImGui::SameLine();
           ImGui::SetNextItemWidth(Em(84));
-          if (ImGui::DragFloat("##halor", &rc, 0.1f, 0.0f, 1.0e12f, "rc %.3g", ImGuiSliderFlags_Logarithmic)) hro.haloRCore = std::max(rc, 0.0f);
+          if (ui::DragFloat("##halor", &rc, 0.1f, 0.0f, 1.0e12f, "rc %.3g", ImGuiSliderFlags_Logarithmic)) hro.haloRCore = std::max(rc, 0.0f);
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Core radius the curve rises over (AU).");
           ImGui::SameLine();
           if (ImGui::Button("Fit##halofit")) { cloud->fitHaloFromVelocities(); cloud->clearRecording(); }
@@ -12810,7 +12740,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
 
       // Position (AU) — cloud centre. Numeric field always works even when the
       // centre is at galactic distance (gizmo would be unreachable there).
-      PropLabel("Position (AU)");
+      PropLabelAbove("Position (AU)");
       double cp[3] = { cloud->position.x, cloud->position.y, cloud->position.z };
       if (gizmoDragging && gizmoDragKind == 0) ImGui::PushID(ImGui::GetFrameCount());
       if (ImGui::DragScalarN("##cipos", ImGuiDataType_Double, cp, 3, 0.05f,
@@ -12820,19 +12750,18 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       if (gizmoDragging && gizmoDragKind == 0) ImGui::PopID();
 
       // Rotation (Euler X/Y/Z degrees) — spins the whole particle cloud
-      PropLabel("Rotation (deg)");
+      PropLabelAbove("Rotation (deg)");
       float crot[3] = { cloud->rotationDeg.x, cloud->rotationDeg.y, cloud->rotationDeg.z };
       if (gizmoDragging && gizmoDragKind == 1) ImGui::PushID(ImGui::GetFrameCount());
-      if (ImGui::DragFloat3("##cirot", crot, 0.5f, 0.0f, 0.0f, "%.1f")) {
+      if (ui::DragFloat3("##cirot", crot, 0.5f, 0.0f, 0.0f, "%.1f")) {
         cloud->rotationDeg = { std::fmod(crot[0], 360.0f),
                                std::fmod(crot[1], 360.0f),
                                std::fmod(crot[2], 360.0f) };
       }
       if (gizmoDragging && gizmoDragKind == 1) ImGui::PopID();
-      ImGui::Spacing();
 
       // ── Formation file selector ──
-      ImGui::SeparatorText("Formation");
+      PropTitle("Formation");
 
       static std::vector<std::string> inspFormFiles;
       static bool inspScanned = false;
@@ -12847,55 +12776,53 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       }
       const char* previewStr = (formIdx >= 0) ? inspFormFiles[formIdx].c_str() : "Procedural";
       PropLabel("File");
-      if (ImGui::BeginCombo("##ci_form", previewStr)) {
-        if (ImGui::Selectable("Procedural", formIdx < 0)) {
+      if (ui::BeginCombo("##ci_form", previewStr, true)) {
+        if (ui::Option("Procedural", formIdx < 0)) {
           cloudForm.formationFile.clear();
           formIdx = -1;
         }
         for (int i = 0; i < (int)inspFormFiles.size(); i++) {
           bool sel = (formIdx == i);
-          if (ImGui::Selectable(inspFormFiles[i].c_str(), sel)) {
+          if (ui::Option(inspFormFiles[i].c_str(), sel)) {
             cloudForm.formationFile = inspFormFiles[i];
             formIdx = i;
           }
         }
-        ImGui::EndCombo();
+        ui::EndCombo();
       }
 
-      ImGui::Spacing();
 
       // ── Procedural-only controls ──
       if (cloudForm.formationFile.empty()) {
-        ImGui::SliderInt("Count##ci", &cloudForm.count, 100, 5000);
-        ImGui::Spacing();
-        PropLabel("Spawn Radius");
+        ui::SliderInt("Count##ci", &cloudForm.count, 100, 5000);
+        PropLabelAbove("Spawn Radius");
         float cs[3] = { cloudForm.sizeX, cloudForm.sizeY, cloudForm.sizeZ };
-        if (ImGui::DragFloat3("##cisz", cs, 0.1f, 0.5f, 10.f, "%.1f")) {
+        if (ui::DragFloat3("##cisz", cs, 0.1f, 0.5f, 10.f, "%.1f")) {
           cloudForm.sizeX = cs[0]; cloudForm.sizeY = cs[1]; cloudForm.sizeZ = cs[2];
         }
         ImGui::Spacing();
       } else {
         PropLabel("Scale");
-        ImGui::DragFloat("##ci_scale", &cloudForm.scale, 0.05f, 0.1f, 20.f, "%.2fx");
-        ImGui::TextDisabled("Velocities adjusted for correct orbits");
-        ImGui::TextDisabled("(Needs Respawn to apply)");
+        ui::DragFloat("##ci_scale", &cloudForm.scale, 0.05f, 0.1f, 20.f, "%.2fx");
+        PropNote("Velocities adjusted for correct orbits");
+        PropNote("(Needs Respawn to apply)");
         ImGui::Spacing();
       }
 
       // ── Compute method ──
-      ImGui::SeparatorText("Physics");
+      PropTitle("Physics");
       const char* methodItems[] = { "CPU", "Barnes-Hut GPU" };
       PropLabel("Method");
-      if (ImGui::Combo("##ci_method", &cloudForm.computeMethod, methodItems, 2)) {
+      if (ui::Combo("##ci_method", &cloudForm.computeMethod, methodItems, 2)) {
         cloud->computeMethod = static_cast<CloudComputeMethod>(cloudForm.computeMethod);
       }
 
       if (cloudForm.computeMethod == 1) {
         PropLabel("Theta");
-        if (ImGui::SliderFloat("##Theta##ci", &cloudForm.theta, 0.1f, 1.0f, "%.2f")) {
+        if (ui::SliderFloat("##Theta##ci", &cloudForm.theta, 0.1f, 1.0f, "%.2f")) {
           cloud->barnesHutTheta = cloudForm.theta;
         }
-        ImGui::TextDisabled("Lower = more accurate, slower. >1 clusters stars on a grid.");
+        PropNote("Lower = more accurate, slower. >1 clusters stars on a grid.");
       }
 
       if (PropCheckbox("Dark matter halo##ci", &cloudForm.useDarkMatterHalo))
@@ -12908,28 +12835,29 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
 
 
       // ── Appearance ──
-      ImGui::SeparatorText("Appearance");
+      PropTitle("Appearance");
 
       const char* renderModeItems[] = { "Points", "Nebula" };
       PropLabel("Render as");
-      if (ImGui::Combo("##ci_rendermode", &cloudForm.renderMode, renderModeItems, 2)) {
+      if (ui::Combo("##ci_rendermode", &cloudForm.renderMode, renderModeItems, 2)) {
         cloud->renderMode = cloudForm.renderMode;
       }
 
       if (cloudForm.renderMode == 1) {
         PropLabel("Density");
-        if (ImGui::SliderFloat("##ci_nebula", &cloudForm.nebulaScatterScale, 0.001f, 2.0f, "%.3f")) {
+        if (ui::SliderFloat("##ci_nebula", &cloudForm.nebulaScatterScale, 0.001f, 2.0f, "%.3f")) {
           cloud->nebulaScatterScale = cloudForm.nebulaScatterScale;
         }
         PropLabel("Clumpiness");
-        if (ImGui::SliderFloat("##ci_spread", &cloudForm.particleSizeSpread, 0.0f, 1.0f, "%.2f")) {
+        if (ui::SliderFloat("##ci_spread", &cloudForm.particleSizeSpread, 0.0f, 1.0f, "%.2f")) {
           cloud->particleSizeSpread = cloudForm.particleSizeSpread;
           rtDirty = true;
         }
       }
 
-      ImGui::SetNextItemWidth(Em(-30));
-      if (ImGui::SliderFloat("##ci_temp", &cloudForm.temperature, 1000.f, 30000.f, "%.0f K")) {
+      PropLabel("Temperature");
+      ImGui::SetNextItemWidth(-(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x));
+      if (ui::SliderFloat("##ci_temp", &cloudForm.temperature, 1000.f, 30000.f, "%.0f K")) {
         cloud->temperature = cloudForm.temperature;
       }
       float cr, cg, cb_;
@@ -12948,16 +12876,16 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
         const CloudLookRow* rowsL = CloudLookRows(nRows);
         for (int ri = 0; ri < nRows; ++ri) {
           const CloudLookRow& r = rowsL[ri];
-          if (r.head) { ImGui::Spacing(); ImGui::SeparatorText(r.head); }
+          if (r.head) PropHeading(r.head);
           ImGui::PushID(r.key);
           PropLabel(r.label);
           float val = LookValue(cloud->renderedObject, r.key);
           bool changed = false;
           if (r.fmt == 0) {
             float n = std::clamp((val - r.lo) / (r.hi - r.lo), 0.0f, 1.0f);
-            if (ImGui::SliderFloat("##v", &n, 0.0f, 1.0f, "%.2f")) { val = r.lo + n * (r.hi - r.lo); changed = true; }
+            if (ui::SliderFloat("##v", &n, 0.0f, 1.0f, "%.2f")) { val = r.lo + n * (r.hi - r.lo); changed = true; }
           } else {
-            changed = ImGui::SliderFloat("##v", &val, r.lo, r.hi, r.key == CloudLook::StarFieldOffset ? "%+.1f stops" : "%.1f stops");
+            changed = ui::SliderFloat("##v", &val, r.lo, r.hi, r.key == CloudLook::StarFieldOffset ? "%+.1f stops" : "%.1f stops");
           }
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", r.tip);
           if (changed) { lk.set(r.key, std::clamp(val, r.lo, r.hi)); rtDirty = true; }
@@ -12965,9 +12893,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
         }
       }
 
-      ImGui::Spacing();
-      ImGui::Separator();
-      ImGui::Spacing();
+      PropDivider();
 
       if (ImGui::Button("Respawn", ImVec2(-1, 0))) {
         cloudForm.enabled = true;
@@ -12988,7 +12914,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
 
   // ── Nothing selected ──
   else {
-    ImGui::TextDisabled("Select an object to inspect.");
+    PropNote("Select an object to inspect.");
   }
 
   EndPanel(kPanRight);
@@ -13995,13 +13921,13 @@ void Renderer::DrawPipWindow() {
                   - ImGui::GetStyle().ItemSpacing.x * 2.0f;
   if (srcComboW < 60.0f) srcComboW = 60.0f;
   ImGui::SetNextItemWidth(srcComboW);
-  if (ImGui::BeginCombo("##pipsrc", srcName)) {
-    if (ImGui::Selectable("Freecam", secondaryCameraSource < 0)) secondaryCameraSource = -1;
+  if (ui::BeginCombo("##pipsrc", srcName)) {
+    if (ui::Option("Freecam", secondaryCameraSource < 0)) secondaryCameraSource = -1;
     for (int i = 0; i < (int)sceneCameras.size(); ++i) {
       bool sel = (secondaryCameraSource == i);
-      if (ImGui::Selectable(sceneCameras[i].name.c_str(), sel)) secondaryCameraSource = i;
+      if (ui::Option(sceneCameras[i].name.c_str(), sel)) secondaryCameraSource = i;
     }
-    ImGui::EndCombo();
+    ui::EndCombo();
   }
 
   // Realistic = raytracer (cinematicRaster false); Performant = HDR rasterizer (true).

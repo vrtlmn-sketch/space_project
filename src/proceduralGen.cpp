@@ -1,5 +1,6 @@
 #include "proceduralGen.h"
 #include "uiScale.h"
+#include "uiRows.h"
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -723,6 +724,7 @@ void ProceduralGenWindow::draw() {
 
   renderToFBO();
 
+  const PropSpacing spacing;
   ImGui::SetNextWindowSize(ImVec2(Em(1060.0f), Em(620.0f)), ImGuiCond_Once);
   if (!ImGui::Begin("Create Cloud###ProceduralCloudGenerator", &open,
                     ImGuiWindowFlags_NoCollapse)) {
@@ -731,8 +733,11 @@ void ProceduralGenWindow::draw() {
   }
 
   // ── Left scrollable panel ────────────────────────────────────────────────────
-  ImGui::BeginChild("##params", ImVec2(Em(420.0f), 0.0f),
-                    false, ImGuiWindowFlags_None);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(Em(6.0f), Em(2.0f)));   // clear of the scroll bar
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+  ImGui::BeginChild("##params", ImVec2(Em(420.0f), 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding);
+  ImGui::PopStyleColor();
+  ImGui::PopStyleVar();
   ImGui::PushItemWidth(Em(200.0f));
 
   bool changed = false;
@@ -742,6 +747,13 @@ void ProceduralGenWindow::draw() {
   // universe galaxies use (its defaults ARE the milky_way sample formation);
   // Sculpt is the free-form density toolkit; File takes a saved formation.
   {
+    if (gUiFlatSections) {
+    const char* names[] = {"Galaxy", "Sculpt", "File"};
+    const int modes[] = {1, 0, 2};
+    int tab = mode == 1 ? 0 : mode == 0 ? 1 : 2;
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ui::Combo("##mode", &tab, names, 3)) { mode = modes[tab]; changed = true; }
+    } else {
     const struct { const char* name; int m; } tabs[] = { {"Galaxy", 1}, {"Sculpt", 0}, {"File", 2} };
     const float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2.0f) / 3.0f;
     for (int t = 0; t < 3; ++t) {
@@ -750,6 +762,7 @@ void ProceduralGenWindow::draw() {
       if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
       if (ImGui::Button(tabs[t].name, ImVec2(bw, 0)) && !on) { mode = tabs[t].m; changed = true; }
       if (on) ImGui::PopStyleColor();
+    }
     }
     if (ImGui::Button("Random", ImVec2(-1.0f, 0))) {
       if (mode == 2 && !formationsScanned) {
@@ -761,7 +774,6 @@ void ProceduralGenWindow::draw() {
     }
     ImGui::SetItemTooltip(mode == 2 ? "Pick a random formation file and a random look for it."
                                     : "Roll a random shape and a random look. Press again for another.");
-    ImGui::Spacing();
   }
 
   // ── FILE ─────────────────────────────────────────────────────────────────────
@@ -771,211 +783,184 @@ void ProceduralGenWindow::draw() {
       formationsScanned = true;
       if (fileName.empty() && !formations.empty()) { fileName = formations.front(); changed = true; }
     }
-    if (ImGui::CollapsingHeader("File", ImGuiTreeNodeFlags_DefaultOpen)) {
-      if (ImGui::BeginCombo("Formation", fileName.empty() ? "(none)" : fileName.c_str())) {
+    if (PropSection("File", ImGuiTreeNodeFlags_DefaultOpen)) {
+      if (ui::BeginCombo("Formation", fileName.empty() ? "(none)" : fileName.c_str(), true)) {
         for (const auto& f : formations)
-          if (ImGui::Selectable(f.c_str(), f == fileName) && f != fileName) { fileName = f; changed = true; }
-        ImGui::EndCombo();
+          if (ui::Option(f.c_str(), f == fileName) && f != fileName) { fileName = f; changed = true; }
+        ui::EndCombo();
       }
       if (ImGui::Button("Rescan")) { if (listFormations) formations = listFormations(); }
       ImGui::SameLine();
       ImGui::TextDisabled("%zu formations", formations.size());
-      ImGui::DragFloat("Scale", &fileScale, 0.05f, 0.1f, 20.0f, "%.2fx");
+      ui::DragFloat("Scale", &fileScale, 0.05f, 0.1f, 20.0f, "%.2fx");
       ImGui::SetItemTooltip("Size of the spawned cloud against the file's own.\nVelocities are adjusted so orbits stay correct.");
       const char* methods[] = {"CPU", "Barnes-Hut GPU"};
-      ImGui::Combo("Compute Method##file", &computeMethod, methods, 2);
-      ImGui::Spacing();
+      ui::Combo("Compute Method##file", &computeMethod, methods, 2);
     }
   }
 
   // ── GENERATION ──────────────────────────────────────────────────────────────
-  if (mode != 2 && ImGui::CollapsingHeader("Generation", ImGuiTreeNodeFlags_DefaultOpen)) {
-    changed |= ImGui::DragInt("Particle Count", &count, 100.0f, 1, 1000000);
+  if (mode != 2 && PropSection("Generation", ImGuiTreeNodeFlags_DefaultOpen)) {
+    changed |= ui::DragInt("Particle Count", &count, 100.0f, 1, 1000000);
     count = std::clamp(count, 1, 1000000);
-    changed |= ImGui::DragInt("Seed", &seed, 1.0f);
+    changed |= ui::DragInt("Seed", &seed, 1.0f);
     if (mode == 0) {
-      changed |= ImGui::DragFloat("Bounds Size", &boundsSize, 0.01f, 0.01f, 10.0f, "%.2f");
-      changed |= ImGui::DragFloat("Sampling Bias", &samplingBias, 0.01f, 0.0f, 1.0f, "%.2f");
+      changed |= ui::DragFloat("Bounds Size", &boundsSize, 0.01f, 0.01f, 10.0f, "%.2f");
+      changed |= ui::DragFloat("Sampling Bias", &samplingBias, 0.01f, 0.0f, 1.0f, "%.2f");
       ImGui::SetItemTooltip("0 = uniform, 1 = concentrated at centre");
     }
-    ImGui::Spacing();
   }
 
   // ── GALAXY ───────────────────────────────────────────────────────────────────
   if (mode == 1) {
-    if (ImGui::CollapsingHeader("Galaxy", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (PropSection("Galaxy", ImGuiTreeNodeFlags_DefaultOpen)) {
       const char* types[] = {"Spiral", "Elliptical", "Irregular"};
-      changed |= ImGui::Combo("Type", &galType, types, 3);
-      changed |= ImGui::DragFloat("Radius (ly)", &galRadiusLy, 100.0f, 500.0f, 200000.0f, "%.0f");
+      changed |= ui::Combo("Type", &galType, types, 3);
+      changed |= ui::DragFloat("Radius (ly)", &galRadiusLy, 100.0f, 500.0f, 200000.0f, "%.0f");
       if (galType == 0) {
-        changed |= ImGui::DragInt("Arms", &galArms, 0.1f, 1, 8);
-        if (ImGui::TreeNodeEx("Arms##galarm", ImGuiTreeNodeFlags_DefaultOpen)) {
-          changed |= ImGui::DragFloat("Strength##ga", &galShape.armStrength, 0.01f, 0.0f, 1.0f, "%.2f");
-          changed |= ImGui::DragFloat("Spread##ga",   &galShape.armSpread,   0.01f, 0.05f, 1.5f, "%.2f");
-          changed |= ImGui::DragFloat("Winding##ga",  &galShape.armWinding,  0.02f, 0.5f, 6.0f, "%.2f");
-          changed |= ImGui::DragInt("Minor Arms##ga", &galShape.armMinor, 0.1f, 0, 7);
+        changed |= ui::DragInt("Arms", &galArms, 0.1f, 1, 8);
+        if (PropSub("Arms##galarm", ImGuiTreeNodeFlags_DefaultOpen)) {
+          changed |= ui::DragFloat("Strength##ga", &galShape.armStrength, 0.01f, 0.0f, 1.0f, "%.2f");
+          changed |= ui::DragFloat("Spread##ga",   &galShape.armSpread,   0.01f, 0.05f, 1.5f, "%.2f");
+          changed |= ui::DragFloat("Winding##ga",  &galShape.armWinding,  0.02f, 0.5f, 6.0f, "%.2f");
+          changed |= ui::DragInt("Minor Arms##ga", &galShape.armMinor, 0.1f, 0, 7);
           ImGui::SetItemTooltip("How many of the arms are weaker ones.\nThe Milky Way: 4 arms, 2 of them minor.");
-          changed |= ImGui::DragFloat("Minor Strength##ga", &galShape.armMinorStrength, 0.01f, 0.0f, 1.0f, "%.2f");
-          changed |= ImGui::DragFloat("Spurs##ga", &galShape.spurFrac, 0.005f, 0.0f, 0.6f, "%.2f");
+          changed |= ui::DragFloat("Minor Strength##ga", &galShape.armMinorStrength, 0.01f, 0.0f, 1.0f, "%.2f");
+          changed |= ui::DragFloat("Spurs##ga", &galShape.spurFrac, 0.005f, 0.0f, 0.6f, "%.2f");
           ImGui::SetItemTooltip("Share of the disc's stars in short arm pieces between the arms.");
-          changed |= ImGui::DragInt("Spur Count##ga", &galShape.spurCount, 0.3f, 0, 80);
-          ImGui::TreePop();
+          changed |= ui::DragInt("Spur Count##ga", &galShape.spurCount, 0.3f, 0, 80);
         }
-        if (ImGui::TreeNodeEx("Disc##galdisc", ImGuiTreeNodeFlags_DefaultOpen)) {
-          changed |= ImGui::DragFloat("Core Concentration", &galShape.discScale, 0.002f, 0.02f, 0.4f, "%.3f");
+        if (PropSub("Disc##galdisc", ImGuiTreeNodeFlags_DefaultOpen)) {
+          changed |= ui::DragFloat("Core Concentration", &galShape.discScale, 0.002f, 0.02f, 0.4f, "%.3f");
           ImGui::SetItemTooltip("Exponential scale length as a fraction of the radius.\nSmaller = brighter, tighter core.");
-          changed |= ImGui::DragFloat("Outer Disc Fraction", &galShape.extendedFrac, 0.005f, 0.0f, 0.5f, "%.2f");
-          changed |= ImGui::DragFloat("Thickness", &galShape.thickness, 0.002f, 0.005f, 0.15f, "%.3f");
-          changed |= ImGui::DragFloat("Flare",     &galShape.flare,     0.02f, 0.0f, 2.0f, "%.2f");
-          ImGui::TreePop();
+          changed |= ui::DragFloat("Outer Disc Fraction", &galShape.extendedFrac, 0.005f, 0.0f, 0.5f, "%.2f");
+          changed |= ui::DragFloat("Thickness", &galShape.thickness, 0.002f, 0.005f, 0.15f, "%.3f");
+          changed |= ui::DragFloat("Flare",     &galShape.flare,     0.02f, 0.0f, 2.0f, "%.2f");
         }
-        if (ImGui::TreeNodeEx("Star Clusters##galknot", ImGuiTreeNodeFlags_DefaultOpen)) {
-          changed |= ImGui::DragFloat("Fraction##gc", &galShape.clusterFrac, 0.005f, 0.0f, 0.6f, "%.2f");
-          changed |= ImGui::DragInt("Count##gc",      &galShape.clusterCount, 0.5f, 0, 300);
-          changed |= ImGui::DragFloat("Spread##gc",   &galShape.clusterSpread, 0.005f, 0.02f, 1.0f, "%.2f");
-          ImGui::TreePop();
+        if (PropSub("Star Clusters##galknot", ImGuiTreeNodeFlags_DefaultOpen)) {
+          changed |= ui::DragFloat("Fraction##gc", &galShape.clusterFrac, 0.005f, 0.0f, 0.6f, "%.2f");
+          changed |= ui::DragInt("Count##gc",      &galShape.clusterCount, 0.5f, 0, 300);
+          changed |= ui::DragFloat("Spread##gc",   &galShape.clusterSpread, 0.005f, 0.02f, 1.0f, "%.2f");
         }
       }
-      ImGui::Spacing();
     }
-    if (ImGui::CollapsingHeader("Physics##gal", ImGuiTreeNodeFlags_DefaultOpen)) {
-      changed |= ImGui::DragFloat("Rotation Speed", &galShape.vFlat, 0.5f, 0.0f, 500.0f, "%.1f AU/yr");
-      changed |= ImGui::DragFloat("Velocity Scatter", &galShape.velScatter, 0.02f, 0.0f, 20.0f, "%.2f");
-      changed |= ImGui::DragFloat("Particle Mass##gal", &galMass, 0.01f, 0.0001f, 10.0f, "%.4f");
+    if (PropSection("Physics##gal", ImGuiTreeNodeFlags_DefaultOpen)) {
+      changed |= ui::DragFloat("Rotation Speed", &galShape.vFlat, 0.5f, 0.0f, 500.0f, "%.1f AU/yr");
+      changed |= ui::DragFloat("Velocity Scatter", &galShape.velScatter, 0.02f, 0.0f, 20.0f, "%.2f");
+      changed |= ui::DragFloat("Particle Mass##gal", &galMass, 0.01f, 0.0001f, 10.0f, "%.4f");
       const char* methods[] = {"CPU", "Barnes-Hut GPU"};
-      ImGui::Combo("Compute Method##gal", &computeMethod, methods, 2);
-      ImGui::Spacing();
+      ui::Combo("Compute Method##gal", &computeMethod, methods, 2);
     }
   }
 
   // ── BASE SHAPE ───────────────────────────────────────────────────────────────
-  if (mode == 0 && ImGui::CollapsingHeader("Base Shape", ImGuiTreeNodeFlags_DefaultOpen)) {
-    changed |= ImGui::DragFloat("Radius", &radius, 0.05f, 0.1f, 50.0f, "%.2f");
-    changed |= ImGui::DragFloat3("Scale",    scaleXYZ,    0.01f, 0.01f, 20.0f, "%.2f");
-    changed |= ImGui::DragFloat3("Rotation", rotationXYZ, 0.5f, -360.0f, 360.0f, "%.1f°");
-    if (ImGui::TreeNode("Shear")) {
-      changed |= ImGui::DragFloat("XY", &shearXY, 0.01f, -5.0f, 5.0f, "%.2f");
-      changed |= ImGui::DragFloat("XZ", &shearXZ, 0.01f, -5.0f, 5.0f, "%.2f");
-      changed |= ImGui::DragFloat("YZ", &shearYZ, 0.01f, -5.0f, 5.0f, "%.2f");
-      ImGui::TreePop();
+  if (mode == 0 && PropSection("Base Shape", ImGuiTreeNodeFlags_DefaultOpen)) {
+    changed |= ui::DragFloat("Radius", &radius, 0.05f, 0.1f, 50.0f, "%.2f");
+    changed |= ui::DragFloat3("Scale",    scaleXYZ,    0.01f, 0.01f, 20.0f, "%.2f");
+    changed |= ui::DragFloat3("Rotation", rotationXYZ, 0.5f, -360.0f, 360.0f, "%.1f°");
+    if (PropSub("Shear")) {
+      changed |= ui::DragFloat("XY", &shearXY, 0.01f, -5.0f, 5.0f, "%.2f");
+      changed |= ui::DragFloat("XZ", &shearXZ, 0.01f, -5.0f, 5.0f, "%.2f");
+      changed |= ui::DragFloat("YZ", &shearYZ, 0.01f, -5.0f, 5.0f, "%.2f");
     }
-    ImGui::Spacing();
   }
 
   // ── DEFORMATION ──────────────────────────────────────────────────────────────
-  if (mode == 0 && ImGui::CollapsingHeader("Deformation")) {
+  if (mode == 0 && PropSection("Deformation")) {
     const char* axisNames[] = {"X", "Y", "Z"};
 
-    if (ImGui::TreeNodeEx("Twist", ImGuiTreeNodeFlags_DefaultOpen)) {
-      changed |= ImGui::DragFloat("Amount##tw",  &twistAmount,  0.02f, -10.0f, 10.0f, "%.2f");
-      changed |= ImGui::Combo("Axis##tw",        &twistAxis,    axisNames, 3);
-      changed |= ImGui::DragFloat("Falloff##tw", &twistFalloff, 0.02f, 0.0f,  10.0f, "%.2f");
-      ImGui::TreePop();
+    if (PropSub("Twist", ImGuiTreeNodeFlags_DefaultOpen)) {
+      changed |= ui::DragFloat("Amount##tw",  &twistAmount,  0.02f, -10.0f, 10.0f, "%.2f");
+      changed |= ui::Combo("Axis##tw",        &twistAxis,    axisNames, 3);
+      changed |= ui::DragFloat("Falloff##tw", &twistFalloff, 0.02f, 0.0f,  10.0f, "%.2f");
     }
-    if (ImGui::TreeNodeEx("Bend", ImGuiTreeNodeFlags_DefaultOpen)) {
-      changed |= ImGui::DragFloat("Amount##bn",  &bendAmount,   0.02f, -10.0f, 10.0f, "%.2f");
-      changed |= ImGui::Combo("Axis##bn",        &bendAxis,     axisNames, 3);
-      changed |= ImGui::DragFloat("Offset##bn",  &bendOffset,   0.05f, -10.0f, 10.0f, "%.2f");
-      ImGui::TreePop();
+    if (PropSub("Bend", ImGuiTreeNodeFlags_DefaultOpen)) {
+      changed |= ui::DragFloat("Amount##bn",  &bendAmount,   0.02f, -10.0f, 10.0f, "%.2f");
+      changed |= ui::Combo("Axis##bn",        &bendAxis,     axisNames, 3);
+      changed |= ui::DragFloat("Offset##bn",  &bendOffset,   0.05f, -10.0f, 10.0f, "%.2f");
     }
-    if (ImGui::TreeNodeEx("Taper", ImGuiTreeNodeFlags_DefaultOpen)) {
-      changed |= ImGui::DragFloat("Amount##tp",  &taperAmount,  0.02f, -5.0f, 5.0f, "%.2f");
-      changed |= ImGui::Combo("Axis##tp",        &taperAxis,    axisNames, 3);
-      ImGui::TreePop();
+    if (PropSub("Taper", ImGuiTreeNodeFlags_DefaultOpen)) {
+      changed |= ui::DragFloat("Amount##tp",  &taperAmount,  0.02f, -5.0f, 5.0f, "%.2f");
+      changed |= ui::Combo("Axis##tp",        &taperAxis,    axisNames, 3);
     }
-    changed |= ImGui::DragFloat3("Stretch", stretchXYZ, 0.01f, 0.01f, 10.0f, "%.2f");
-    ImGui::Spacing();
+    changed |= ui::DragFloat3("Stretch", stretchXYZ, 0.01f, 0.01f, 10.0f, "%.2f");
   }
 
   // ── NOISE / WARP ─────────────────────────────────────────────────────────────
-  if (mode == 0 && ImGui::CollapsingHeader("Noise / Warp")) {
-    if (ImGui::TreeNodeEx("Noise", ImGuiTreeNodeFlags_DefaultOpen)) {
-      changed |= ImGui::DragFloat("Strength##ns", &noiseStrength, 0.01f, 0.0f, 5.0f, "%.2f");
-      changed |= ImGui::DragFloat("Scale##ns",    &noiseScale,    0.05f, 0.01f,20.0f, "%.2f");
-      changed |= ImGui::DragInt("Detail",         &noiseDetail,   0.1f,  1,    8);
-      changed |= ImGui::DragFloat("Contrast##ns", &noiseContrast, 0.05f, 0.1f, 5.0f, "%.2f");
-      ImGui::TreePop();
+  if (mode == 0 && PropSection("Noise / Warp")) {
+    if (PropSub("Noise", ImGuiTreeNodeFlags_DefaultOpen)) {
+      changed |= ui::DragFloat("Strength##ns", &noiseStrength, 0.01f, 0.0f, 5.0f, "%.2f");
+      changed |= ui::DragFloat("Scale##ns",    &noiseScale,    0.05f, 0.01f,20.0f, "%.2f");
+      changed |= ui::DragInt("Detail",         &noiseDetail,   0.1f,  1,    8);
+      changed |= ui::DragFloat("Contrast##ns", &noiseContrast, 0.05f, 0.1f, 5.0f, "%.2f");
     }
-    if (ImGui::TreeNodeEx("Warp", ImGuiTreeNodeFlags_DefaultOpen)) {
-      changed |= ImGui::DragFloat("Strength##wp", &warpStrength,  0.01f, 0.0f, 5.0f, "%.2f");
-      changed |= ImGui::DragFloat("Scale##wp",    &warpScale,     0.05f, 0.01f,20.0f, "%.2f");
-      ImGui::TreePop();
+    if (PropSub("Warp", ImGuiTreeNodeFlags_DefaultOpen)) {
+      changed |= ui::DragFloat("Strength##wp", &warpStrength,  0.01f, 0.0f, 5.0f, "%.2f");
+      changed |= ui::DragFloat("Scale##wp",    &warpScale,     0.05f, 0.01f,20.0f, "%.2f");
     }
-    ImGui::Spacing();
   }
 
   // ── DENSITY ──────────────────────────────────────────────────────────────────
-  if (mode == 0 && ImGui::CollapsingHeader("Density")) {
-    changed |= ImGui::DragFloat("Strength##dn",   &densityStrength, 0.01f, 0.0f, 5.0f,  "%.2f");
-    changed |= ImGui::DragFloat("Falloff##dn",    &densityFalloff,  0.05f, 0.0f, 10.0f, "%.2f");
-    changed |= ImGui::DragFloat("Edge Softness",  &densityEdgeSoft, 0.01f, 0.0f, 1.0f,  "%.3f");
-    changed |= ImGui::DragFloat("Inner Radius",   &innerRadius,     0.01f, 0.0f, 1.0f,  "%.2f");
-    changed |= ImGui::DragFloat("Inner Softness", &innerSoftness,   0.005f,0.0f, 1.0f,  "%.3f");
-    changed |= ImGui::DragFloat("Outer Cutoff",   &outerCutoff,     0.01f, 0.1f, 2.0f,  "%.2f");
-    if (ImGui::TreeNodeEx("Clumping", ImGuiTreeNodeFlags_DefaultOpen)) {
-      changed |= ImGui::DragFloat("Strength##cl", &clumpStrength,  0.01f, 0.0f, 3.0f,  "%.2f");
-      changed |= ImGui::DragFloat("Scale##cl",    &clumpScale,     0.02f, 0.01f,10.0f, "%.2f");
-      changed |= ImGui::DragFloat("Contrast##cl", &clumpContrast,  0.05f, 0.1f, 5.0f,  "%.2f");
-      ImGui::TreePop();
+  if (mode == 0 && PropSection("Density")) {
+    changed |= ui::DragFloat("Strength##dn",   &densityStrength, 0.01f, 0.0f, 5.0f,  "%.2f");
+    changed |= ui::DragFloat("Falloff##dn",    &densityFalloff,  0.05f, 0.0f, 10.0f, "%.2f");
+    changed |= ui::DragFloat("Edge Softness",  &densityEdgeSoft, 0.01f, 0.0f, 1.0f,  "%.3f");
+    changed |= ui::DragFloat("Inner Radius",   &innerRadius,     0.01f, 0.0f, 1.0f,  "%.2f");
+    changed |= ui::DragFloat("Inner Softness", &innerSoftness,   0.005f,0.0f, 1.0f,  "%.3f");
+    changed |= ui::DragFloat("Outer Cutoff",   &outerCutoff,     0.01f, 0.1f, 2.0f,  "%.2f");
+    if (PropSub("Clumping", ImGuiTreeNodeFlags_DefaultOpen)) {
+      changed |= ui::DragFloat("Strength##cl", &clumpStrength,  0.01f, 0.0f, 3.0f,  "%.2f");
+      changed |= ui::DragFloat("Scale##cl",    &clumpScale,     0.02f, 0.01f,10.0f, "%.2f");
+      changed |= ui::DragFloat("Contrast##cl", &clumpContrast,  0.05f, 0.1f, 5.0f,  "%.2f");
     }
-    ImGui::Spacing();
   }
 
   // ── PATTERNS ─────────────────────────────────────────────────────────────────
-  if (mode == 0 && ImGui::CollapsingHeader("Patterns")) {
-    if (ImGui::TreeNodeEx("Spiral Arms", ImGuiTreeNodeFlags_DefaultOpen)) {
-      changed |= ImGui::DragInt("Arm Count",       &armCount,    0.1f, 0, 12);
-      changed |= ImGui::DragFloat("Twist##ar",     &armTwist,    0.05f,-10.0f,10.0f,"%.2f");
-      changed |= ImGui::DragFloat("Width##ar",     &armWidth,    0.01f, 0.01f,2.0f, "%.2f");
-      changed |= ImGui::DragFloat("Strength##ar",  &armStrength, 0.02f, 0.0f, 5.0f, "%.2f");
-      ImGui::TreePop();
+  if (mode == 0 && PropSection("Patterns")) {
+    if (PropSub("Spiral Arms", ImGuiTreeNodeFlags_DefaultOpen)) {
+      changed |= ui::DragInt("Arm Count",       &armCount,    0.1f, 0, 12);
+      changed |= ui::DragFloat("Twist##ar",     &armTwist,    0.05f,-10.0f,10.0f,"%.2f");
+      changed |= ui::DragFloat("Width##ar",     &armWidth,    0.01f, 0.01f,2.0f, "%.2f");
+      changed |= ui::DragFloat("Strength##ar",  &armStrength, 0.02f, 0.0f, 5.0f, "%.2f");
     }
-    if (ImGui::TreeNodeEx("Rings", ImGuiTreeNodeFlags_DefaultOpen)) {
-      changed |= ImGui::DragFloat("Frequency##ri", &ringFrequency, 0.1f, 0.1f,20.0f,"%.1f");
-      changed |= ImGui::DragFloat("Width##ri",     &ringWidth,     0.01f,0.01f,1.0f,"%.2f");
-      changed |= ImGui::DragFloat("Strength##ri",  &ringStrength,  0.02f,0.0f, 5.0f,"%.2f");
-      ImGui::TreePop();
+    if (PropSub("Rings", ImGuiTreeNodeFlags_DefaultOpen)) {
+      changed |= ui::DragFloat("Frequency##ri", &ringFrequency, 0.1f, 0.1f,20.0f,"%.1f");
+      changed |= ui::DragFloat("Width##ri",     &ringWidth,     0.01f,0.01f,1.0f,"%.2f");
+      changed |= ui::DragFloat("Strength##ri",  &ringStrength,  0.02f,0.0f, 5.0f,"%.2f");
     }
-    if (ImGui::TreeNodeEx("Disk", ImGuiTreeNodeFlags_DefaultOpen)) {
-      changed |= ImGui::DragFloat("Height Falloff", &heightFalloff,  0.05f, 0.0f,10.0f,"%.2f");
-      changed |= ImGui::DragFloat("Disk Thickness", &diskThickness,  0.02f, 0.01f,5.0f,"%.2f");
-      ImGui::TreePop();
+    if (PropSub("Disk", ImGuiTreeNodeFlags_DefaultOpen)) {
+      changed |= ui::DragFloat("Height Falloff", &heightFalloff,  0.05f, 0.0f,10.0f,"%.2f");
+      changed |= ui::DragFloat("Disk Thickness", &diskThickness,  0.02f, 0.01f,5.0f,"%.2f");
     }
-    ImGui::Spacing();
   }
 
   // ── COMPOSITION ──────────────────────────────────────────────────────────────
-  if (mode == 0 && ImGui::CollapsingHeader("Composition")) {
-    changed |= ImGui::DragFloat("Add",      &compAdd,      0.01f, 0.0f, 2.0f, "%.2f");
-    changed |= ImGui::DragFloat("Multiply", &compMultiply, 0.01f, 0.0f, 5.0f, "%.2f");
-    changed |= ImGui::DragFloat("Subtract", &compSubtract, 0.01f, 0.0f, 2.0f, "%.2f");
-    changed |= ImGui::DragFloat("Blend",    &blendFactor,  0.01f, 0.0f, 1.0f, "%.2f");
-    ImGui::Spacing();
+  if (mode == 0 && PropSection("Composition")) {
+    changed |= ui::DragFloat("Add",      &compAdd,      0.01f, 0.0f, 2.0f, "%.2f");
+    changed |= ui::DragFloat("Multiply", &compMultiply, 0.01f, 0.0f, 5.0f, "%.2f");
+    changed |= ui::DragFloat("Subtract", &compSubtract, 0.01f, 0.0f, 2.0f, "%.2f");
+    changed |= ui::DragFloat("Blend",    &blendFactor,  0.01f, 0.0f, 1.0f, "%.2f");
   }
 
   // ── VELOCITY ─────────────────────────────────────────────────────────────────
-  if (mode == 0 && ImGui::CollapsingHeader("Velocity", ImGuiTreeNodeFlags_DefaultOpen)) {
-    if (ImGui::TreeNodeEx("Spin", ImGuiTreeNodeFlags_DefaultOpen)) {
-      changed |= ImGui::DragFloat("Strength##sp", &spinStrength, 0.01f, 0.0f, 5.0f, "%.3f");
-      changed |= ImGui::DragFloat("Falloff##sp",  &spinFalloff,  0.02f, 0.0f,10.0f, "%.2f");
-      changed |= ImGui::DragFloat3("Axis##sp",     spinAxis,     0.01f,-1.0f, 1.0f, "%.2f");
-      ImGui::TreePop();
+  if (mode == 0 && PropSection("Velocity", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (PropSub("Spin", ImGuiTreeNodeFlags_DefaultOpen)) {
+      changed |= ui::DragFloat("Strength##sp", &spinStrength, 0.01f, 0.0f, 5.0f, "%.3f");
+      changed |= ui::DragFloat("Falloff##sp",  &spinFalloff,  0.02f, 0.0f,10.0f, "%.2f");
+      changed |= ui::DragFloat3("Axis##sp",     spinAxis,     0.01f,-1.0f, 1.0f, "%.2f");
     }
-    if (ImGui::TreeNodeEx("Turbulence", ImGuiTreeNodeFlags_DefaultOpen)) {
-      changed |= ImGui::DragFloat("Strength##tb", &turbulenceStrength, 0.01f,0.0f,5.0f,"%.3f");
-      changed |= ImGui::DragFloat("Scale##tb",    &turbulenceScale,    0.05f,0.01f,20.0f,"%.2f");
-      ImGui::TreePop();
+    if (PropSub("Turbulence", ImGuiTreeNodeFlags_DefaultOpen)) {
+      changed |= ui::DragFloat("Strength##tb", &turbulenceStrength, 0.01f,0.0f,5.0f,"%.3f");
+      changed |= ui::DragFloat("Scale##tb",    &turbulenceScale,    0.05f,0.01f,20.0f,"%.2f");
     }
-    changed |= ImGui::DragFloat("Radial Velocity", &radialVelocity, 0.01f,-5.0f,5.0f,"%.3f");
-    ImGui::Spacing();
+    changed |= ui::DragFloat("Radial Velocity", &radialVelocity, 0.01f,-5.0f,5.0f,"%.3f");
   }
 
   // ── PHYSICS ──────────────────────────────────────────────────────────────────
-  if (mode == 0 && ImGui::CollapsingHeader("Physics", ImGuiTreeNodeFlags_DefaultOpen)) {
-    changed |= ImGui::DragFloat("Particle Mass", &particleMass, 0.001f, 0.0001f, 1.0f, "%.4f");
+  if (mode == 0 && PropSection("Physics", ImGuiTreeNodeFlags_DefaultOpen)) {
+    changed |= ui::DragFloat("Particle Mass", &particleMass, 0.001f, 0.0001f, 1.0f, "%.4f");
     const char* methods[] = {"CPU", "Barnes-Hut GPU"};
-    ImGui::Combo("Compute Method", &computeMethod, methods, 2);
-    ImGui::Spacing();
+    ui::Combo("Compute Method", &computeMethod, methods, 2);
   }
 
   // ── APPEARANCE ───────────────────────────────────────────────────────────────
@@ -983,51 +968,50 @@ void ProceduralGenWindow::draw() {
   // cloud that already exists. None of it changes the particles, so it only
   // asks the cinematic view to redraw.
   bool lookChanged = false;
-  if (ImGui::CollapsingHeader("Appearance", ImGuiTreeNodeFlags_DefaultOpen)) {
-    lookChanged |= ImGui::SliderFloat("Temperature", &curTemperature(), 1000.0f, 30000.0f, "%.0f K");
+  if (PropSection("Appearance", ImGuiTreeNodeFlags_DefaultOpen)) {
+    lookChanged |= ui::SliderFloat("Temperature", &curTemperature(), 1000.0f, 30000.0f, "%.0f K");
     const char* rm[] = {"Points", "Nebula"};
-    lookChanged |= ImGui::Combo("Render as", &renderMode, rm, 2);
-    ImGui::Checkbox("Dark matter halo", &darkMatterHalo);
+    lookChanged |= ui::Combo("Render as", &renderMode, rm, 2);
+    ui::Checkbox("Dark matter halo", &darkMatterHalo);
     ImGui::SetItemTooltip("A halo that holds the cloud together when it is simulated,\nso it keeps its shape and two galaxies can merge.");
     int nRows = 0;
     const CloudLookRow* rows = CloudLookRows(nRows);
     for (int ri = 0; ri < nRows; ++ri) {
       const CloudLookRow& r = rows[ri];
-      if (r.head) { ImGui::Spacing(); ImGui::SeparatorText(r.head); }
+      if (r.head) PropHeading(r.head);
       ImGui::PushID(1000 + r.key);
       float val = look.has(r.key) ? look.v[r.key] : (projectLookValue ? projectLookValue(r.key) : r.lo);
       bool ch = false;
       if (r.fmt == 0) {
         float n01 = std::clamp((val - r.lo) / (r.hi - r.lo), 0.0f, 1.0f);
-        if (ImGui::SliderFloat(r.label, &n01, 0.0f, 1.0f, "%.2f")) { val = r.lo + n01 * (r.hi - r.lo); ch = true; }
+        if (ui::SliderFloat(r.label, &n01, 0.0f, 1.0f, "%.2f")) { val = r.lo + n01 * (r.hi - r.lo); ch = true; }
       } else {
-        ch = ImGui::SliderFloat(r.label, &val, r.lo, r.hi, r.key == CloudLook::StarFieldOffset ? "%+.1f stops" : "%.1f stops");
+        ch = ui::SliderFloat(r.label, &val, r.lo, r.hi, r.key == CloudLook::StarFieldOffset ? "%+.1f stops" : "%.1f stops");
       }
       ImGui::SetItemTooltip("%s", r.tip);
       if (ch) { look.set(r.key, std::clamp(val, r.lo, r.hi)); lookChanged = true; }
       ImGui::PopID();
     }
-    ImGui::Spacing();
   }
+  PropEnd();
   if (lookChanged) cineFrames = 8;
 
   if (changed) dirty = true;
 
   ImGui::Separator();
-  ImGui::Spacing();
 
   // Info line
   if (mode == 2) {
-    if (fileParticles.empty()) ImGui::TextDisabled(fileName.empty() ? "No file chosen" : "No preview for this file");
+    if (fileParticles.empty()) PropNote(fileName.empty() ? "No file chosen" : "No preview for this file");
     else if ((int)fileParticles.size() > PREVIEW_CAP)
-      ImGui::TextDisabled("Preview: %d / %zu  (capped)", PREVIEW_CAP, fileParticles.size());
-    else ImGui::TextDisabled("%zu particles", fileParticles.size());
+      PropNote("Preview: %d / %zu  (capped)", PREVIEW_CAP, fileParticles.size());
+    else PropNote("%zu particles", fileParticles.size());
   } else {
     int previewCount = std::min(count, PREVIEW_CAP);
     if (count > PREVIEW_CAP)
-      ImGui::TextDisabled("Preview: %d / %d  (capped)", previewCount, count);
+      PropNote("Preview: %d / %d  (capped)", previewCount, count);
     else
-      ImGui::TextDisabled("%d particles", count);
+      PropNote("%d particles", count);
   }
 
   ImGui::Spacing();
@@ -1071,12 +1055,17 @@ void ProceduralGenWindow::draw() {
   // and colour can be judged before it is spawned.
   {
     const char* views[] = {"Viewport", "Cinematic"};
+    if (gUiFlatSections) {
+    ImGui::SetNextItemWidth(Em(230.0f));
+    if (ui::Combo("##view", &previewMode, views, 2)) cineFrames = 8;
+    } else {
     for (int vI = 0; vI < 2; ++vI) {
       if (vI) ImGui::SameLine();
       const bool on = (previewMode == vI);
       if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
       if (ImGui::Button(views[vI], ImVec2(Em(110.0f), 0)) && !on) { previewMode = vI; cineFrames = 8; }
       if (on) ImGui::PopStyleColor();
+    }
     }
   }
 
