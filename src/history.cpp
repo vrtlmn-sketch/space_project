@@ -962,7 +962,7 @@ void EditHistory::Draw() {
     if (panelFocus) { ImGui::SetNextWindowFocus(); m.scrollToCur = true; }
     panelFocus = false;
     ImGui::SetNextWindowSize(ImVec2(Em(320), Em(420)), ImGuiCond_FirstUseEver);
-    if (ImGui::Begin("History", &panelOpen, ImGuiWindowFlags_NoCollapse)) {
+    if (TabBegin("History", &panelOpen, ImGuiWindowFlags_NoCollapse)) {
       ImGui::BeginDisabled(!CanUndo());
       if (ImGui::Button("Undo##hist")) Undo();
       ImGui::EndDisabled();

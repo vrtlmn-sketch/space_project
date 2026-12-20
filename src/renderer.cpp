@@ -148,6 +148,44 @@ bool Renderer::InitWindow(
 
 float Em(float px) { return px * ImGui::GetFontSize() / 14.0f; }
 
+// What is round a tab's name in the floating panels, which makes the strip of
+// tabs its height; 0 = ImGui's own tabs (the terminal themes, the harness).
+static ImVec2 gTabPad(0.0f, 0.0f);
+static float  gTabPadFit = 14.0f;                            // as wide as the fullest panel has room for
+bool TabBegin(const char* name, bool* open, int flags) {
+  const bool tall = gTabPad.y > 0.0f;
+  if (tall) ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, gTabPad);      // the title's height is worked out in Begin
+  const bool shown = ImGui::Begin(name, open, flags);
+  if (tall) ImGui::PopStyleVar();
+  return shown;
+}
+// A row of the little menu beside a body: as wide as the menu. tick: -1 = none,
+// else its box, at the right end.
+static bool MenuRow(const char* label, float w, int tick = -1) {
+  ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(Em(11.0f), Em(7.0f)));
+  const bool hit = ImGui::Button(label, ImVec2(w, 0.0f));
+  ImGui::PopStyleVar(2);
+  if (tick >= 0) {
+    const ImVec2 r0 = ImGui::GetItemRectMin(), r1 = ImGui::GetItemRectMax();
+    const float b = std::floor(Em(16.0f)), in = std::floor((r1.y - r0.y - b) * 0.5f);
+    const ImVec2 a(std::floor(r1.x - in - b), std::floor(r0.y + in));
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float round = std::min(ImGui::GetStyle().FrameRounding, Em(4.0f));
+    dl->AddRectFilled(a, ImVec2(a.x + b, a.y + b), ImGui::GetColorU32(ImGuiCol_Text, 0.10f), round);
+    if (tick) ImGui::RenderCheckMark(dl, ImVec2(a.x + Em(3.0f), a.y + Em(3.0f)), ImGui::GetColorU32(ImGuiCol_CheckMark), b - Em(6.0f));
+  }
+  return hit;
+}
+static float MenuW(const char* name, float before = 0.0f) {
+  return std::ceil(std::clamp(before + ImGui::CalcTextSize(name).x + Em(6.0f), Em(160.0f), Em(280.0f)));
+}
+static void MenuTitle(const char* name) {
+  ImGui::Dummy(ImVec2(0.0f, 0.0f)); ImGui::SameLine(0.0f, Em(3.0f));
+  ImGui::TextUnformatted(name);
+}
+static float TabStripH() { return gTabPad.y > 0.0f ? ImGui::GetFontSize() + gTabPad.y * 2.0f : ImGui::GetFrameHeight(); }
+
 // ─────────────────────────────────────────────────────────────────────────────
 // App settings (settings.json) + themes
 // ─────────────────────────────────────────────────────────────────────────────
@@ -617,7 +655,14 @@ bool Renderer::BeginFrame() {
   ImGui_ImplGlfw_NewFrame();
   if (ExploreRecording() && !exploring()) StopExploreRecording();
   if (ExploreRecording() && xrecMode != 0) ImGui::GetIO().DeltaTime = 1.0f / (float)ExploreRecordFps();     // video time, not render time
-  ImGui::NewFrame();
+  {
+    gTabPad = themeModern && PanelsFloat() ? ImVec2(std::floor(gTabPadFit), 10.0f) : ImVec2(0.0f, 0.0f);
+    ImGuiStyle& st = ImGui::GetStyle();
+    const ImVec2 pad = st.FramePadding;
+    if (gTabPad.y > 0.0f) st.FramePadding = gTabPad;         // the panels' tabs are laid out in NewFrame
+    ImGui::NewFrame();
+    st.FramePadding = pad;
+  }
 
   return true;
 }
@@ -6685,13 +6730,13 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
                               ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                               ImGuiWindowFlags_NoFocusOnAppearing;
         if (ImGui::Begin("##hoverQuickMenu", nullptr, mf)) {
+          const std::string title = hObj ? hObj->name : !hCloud->name.empty() ? hCloud->name : "Cloud " + std::to_string(hci);
+          const float mw = MenuW(title.c_str(), IsFrame(menuIdx) ? Em(16.0f) : 0.0f);
           if (IsFrame(menuIdx)) FrameDotInline();
-          if (hObj)                        ImGui::TextUnformatted(hObj->name.c_str());
-          else if (!hCloud->name.empty())  ImGui::TextUnformatted(hCloud->name.c_str());
-          else                             ImGui::Text("Cloud %d", hci);
-          ImGui::Separator();
+          MenuTitle(title.c_str());
+          ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, Em(4.0f)));
 
-          if (ImGui::Button("Locate", ImVec2(Em(96), 0))) {
+          if (MenuRow("Locate", mw)) {
             selectedIdx = menuIdx;
             highlightMode = 0;
             focusInspectorNext = true;
@@ -6708,7 +6753,7 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
             }
           }
           // Reverse of Locate: move the OBJECT to the camera instead.
-          if (ImGui::Button("Bring to me", ImVec2(Em(96), 0))) {
+          if (MenuRow("Bring to me", mw)) {
             BringToCamera(hObj, hCloud);
             selectedIdx = menuIdx;
             highlightMode = 0;
@@ -6722,12 +6767,12 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
                                    !hCloud->renderedObject.isGalaxy &&
                                    hCloud->renderedObject.simulatableParticleCount() == 0;
           ImGui::BeginDisabled(catalogueSf);
-          ImGui::Checkbox("Physics", phys);
+          if (MenuRow("Physics", mw, *phys)) *phys = !*phys;
           ImGui::EndDisabled();
-          bool asFrame = IsFrame(menuIdx);
-          if (ImGui::Checkbox("Reference frame", &asFrame)) SetReferenceFrame(physicsObjects, clouds, menuIdx, asFrame);
+          const bool asFrame = IsFrame(menuIdx);
+          if (MenuRow("Reference frame", mw, asFrame)) SetReferenceFrame(physicsObjects, clouds, menuIdx, !asFrame);
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kFrameTip);
-          if (ImGui::Button("Inspector", ImVec2(Em(96), 0))) {
+          if (MenuRow("Inspector", mw)) {
             selectedIdx = menuIdx;
             highlightMode = 0;
             focusInspectorNext = true;
@@ -6736,12 +6781,13 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
           ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.55f, 0.10f, 0.10f, 1.00f)));
           ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(0.75f, 0.20f, 0.20f, 1.00f)));
           ImGui::PushStyleColor(ImGuiCol_ButtonActive,  SemBtn(ImVec4(0.90f, 0.15f, 0.15f, 1.00f)));
-          if (ImGui::Button("Delete", ImVec2(Em(96), 0))) {
+          if (MenuRow("Delete", mw)) {
             quickDeleteIdx     = menuIdx;
             quickDeletePending = true;
             ctxMenuIdx = -1;
           }
           ImGui::PopStyleColor(3);
+          ImGui::PopStyleVar();
           menuWasHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
         }
         ImGui::End();
@@ -7383,7 +7429,7 @@ void Renderer::DockBesideInspector() {
 
 void Renderer::DrawCameraPanel() {
   DockBesideInspector();
-  ImGui::Begin("Camera", nullptr, ImGuiWindowFlags_NoCollapse);
+  TabBegin("Camera", nullptr, ImGuiWindowFlags_NoCollapse);
   auto row = [](const char* label) { PropLabel(label); };
 
   ImGui::SeparatorText("Position");
@@ -7503,7 +7549,7 @@ void Renderer::DrawTextEditor() {
 
   ImGui::SetNextWindowSize(ImVec2(Em(700), Em(500)), ImGuiCond_FirstUseEver);
   PanelTabClass();
-  if (!ImGui::Begin("Text Editor", nullptr, ImGuiWindowFlags_NoCollapse)) {
+  if (!TabBegin("Text Editor", nullptr, ImGuiWindowFlags_NoCollapse)) {
     ImGui::End();
     return;
   }
@@ -7729,7 +7775,7 @@ void Renderer::DrawTextEditor() {
 // ─────────────────────────────────────────────────────────────────────────────
 void Renderer::DrawCliPanel() {
   PanelTabClass();
-  ImGui::Begin("CLI", nullptr, ImGuiWindowFlags_NoCollapse);
+  TabBegin("CLI", nullptr, ImGuiWindowFlags_NoCollapse);
 
   // Scrollback log
   float inputRowH = ImGui::GetFrameHeightWithSpacing();
@@ -7763,7 +7809,7 @@ void Renderer::DrawCliPanel() {
 void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
   ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse;
   DockBesideInspector();
-  ImGui::Begin("Rendering", nullptr, flags);
+  TabBegin("Rendering", nullptr, flags);
 
   // 0..1 slider that maps to a real [lo,hi] range. dirty=true for compute-side
   // params (need a re-dispatch); false for post-process params (live every frame).
@@ -8841,7 +8887,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
                             const SceneCallbacks& cb) {
   ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
   PanelTabClass();
-  const bool shown = ImGui::Begin("Timeline", nullptr, flags);
+  const bool shown = TabBegin("Timeline", nullptr, flags);
 
 
   const PlayheadState ph = StepPlayhead(physicsObjects, clouds);
@@ -9523,8 +9569,7 @@ bool Renderer::BeginPanel(int id, const char* name, int flags) {
       flags |= ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings;
     }
   }
-  const bool shown = ImGui::Begin(name, nullptr, flags);
-  return shown;
+  return id != kPanControls && id != kPanViewport ? TabBegin(name, nullptr, flags) : ImGui::Begin(name, nullptr, flags);
 }
 
 // Before the Begin of a window that is a tab: it always has a tab, alone in its
@@ -9557,12 +9602,59 @@ ImVec2 Renderer::SlideOffset(const FloatPanel& f) const {
   return ImVec2(std::floor(l <= r ? -a : a), 0.0f);
 }
 
+// The strip of a panel's tabs, drawn over ImGui's own (which go on taking the
+// mouse): it runs from border to border, and the open tab has the colour of the
+// panel and flows into it. One tab alone stands in the same strip.
+static void DrawTabStrip(const ImGuiDockNode* n) {
+  const ImGuiTabBar* tb = n->TabBar;
+  ImGuiWindow* w = ImGui::GetCurrentWindow();
+  if (gTabPad.y <= 0.0f || !tb || tb->ScrollButtonEnabled || w->SkipItems) return;
+  ImDrawList* dl = w->DrawList;
+  const ImGuiStyle& st = ImGui::GetStyle();
+  const float L = n->Pos.x + 1.0f, R = n->Pos.x + n->Size.x - 1.0f, T = n->Pos.y + 1.0f, B = n->Pos.y + TabStripH();
+  const float rim = std::max(st.WindowRounding - 1.0f, 0.0f), r = Em(9.0f), half = st.ItemInnerSpacing.x * 0.5f;
+  const float px = std::floor(ImGui::GetFontSize() * 15.0f / 14.0f);
+  const bool  front = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+  const ImVec2 mouse = ImGui::GetIO().MousePos;
+  dl->PushClipRect(n->Pos, ImVec2(n->Pos.x + n->Size.x, B + 1.0f), false);
+  dl->AddRectFilled(ImVec2(L, T), ImVec2(R, B), ImGui::GetColorU32(ImGuiCol_FrameBg), rim, ImDrawFlags_RoundCornersTop);
+  bool wasOpen = true;
+  for (int i = 0; i < tb->Tabs.Size; ++i) {
+    const ImGuiTabItem& t = tb->Tabs[i];
+    if (!t.Window || t.Width <= 1.0f) continue;
+    const bool first = i == 0, open = t.ID == tb->VisibleTabId;
+    const float at = tb->BarRect.Min.x + t.Offset - tb->ScrollingAnim;
+    const float x0 = first ? L : std::floor(at - half), x1 = std::floor(at + t.Width + half);
+    const bool  hov = front && mouse.x >= x0 && mouse.x < x1 && mouse.y >= T && mouse.y < B;
+    if (open) {
+      const float a = first ? rim : r;
+      if (first) dl->PathLineTo(ImVec2(x0, B));
+      else       dl->PathArcTo(ImVec2(x0 - r, B - r), r, IM_PI * 0.5f, 0.0f);
+      dl->PathArcTo(ImVec2(x0 + a, T + a), a, IM_PI, IM_PI * 1.5f);
+      dl->PathArcTo(ImVec2(x1 - r, T + r), r, IM_PI * 1.5f, IM_PI * 2.0f);
+      dl->PathArcTo(ImVec2(x1 + r, B - r), r, IM_PI, IM_PI * 0.5f);
+      dl->PathFillConcave(ImGui::GetColorU32(ImGuiCol_WindowBg));
+    } else {
+      if (hov) dl->AddRectFilled(ImVec2(x0 + Em(4.0f), T + Em(4.0f)), ImVec2(x1 - Em(4.0f), B - Em(4.0f)), ImGui::GetColorU32(ImGuiCol_Text, 0.07f), Em(7.0f));
+      if (!wasOpen) dl->AddRectFilled(ImVec2(x0, T + Em(10.0f)), ImVec2(x0 + 1.0f, B - Em(10.0f)), ImGui::GetColorU32(ImGuiCol_Text, 0.12f));
+    }
+    wasOpen = open;
+    const char* name = t.Window->Name;
+    const char* end = ImGui::FindRenderedTextEnd(name);
+    const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(px, FLT_MAX, 0.0f, name, end);
+    const ImVec4 clip(x0 + 2.0f, T, x1 - 2.0f, B);
+    dl->AddText(ImGui::GetFont(), px, ImVec2(std::floor((x0 + x1 - ts.x) * 0.5f), std::floor((T + B - ts.y) * 0.5f)),
+                ImGui::GetColorU32(open || hov ? ImGuiCol_Text : ImGuiCol_TextDisabled), name, end, 0.0f, &clip);
+  }
+  dl->PopClipRect();
+}
+
 // A minus in a little circle, at the right end of the current window's title.
 void Renderer::MinimiseButton(int id) {
   ImGuiWindow* w = ImGui::GetCurrentWindow();
   if (w->SkipItems || floatPanels[id].fold > 0.0f) return;
-  const float h = ImGui::GetFrameHeight(), r = Em(7.0f);
-  const ImVec2 c(w->Pos.x + w->Size.x - Em(8.0f) - r, w->Pos.y + h * 0.5f);
+  const float h = TabStripH(), r = Em(7.0f);
+  const ImVec2 c(w->Pos.x + w->Size.x - Em(10.0f) - r, w->Pos.y + h * 0.5f);
   const ImRect bb(c.x - r - Em(2.0f), w->Pos.y + 1.0f, c.x + r + Em(2.0f), w->Pos.y + h);
   const ImGuiLastItemData last = ImGui::GetCurrentContext()->LastItemData;
   ImGui::PushClipRect(w->Pos, ImVec2(w->Pos.x + w->Size.x, w->Pos.y + w->Size.y), false);
@@ -10055,14 +10147,33 @@ void Renderer::RestorePanelTabs() {
   if (const FloatPanel& f = floatPanels[tabPanel[0]]; f.node && f.sw > 0.0f)
     if (const ImGuiDockNode* n = ImGui::DockBuilderGetNode(f.node); n && (std::fabs(n->Size.x - f.sw) > 0.5f || std::fabs(n->Size.y - f.sh) > 0.5f))
       ImGui::DockBuilderSetNodeSize(f.node, ImVec2(f.sw, f.sh));
+  float fit = 14.0f;
   for (int i = kPanScene; i < kPanMax; ++i) {                // a panel's title bar belongs to its host window
     if (i == kPanViewport || !floatPanels[i].live) continue;
     const ImGuiDockNode* n = ImGui::DockBuilderGetNode(floatPanels[i].node);
     if (!n || !n->HostWindow || !n->HostWindow->Active) continue;
     ImGui::Begin(n->HostWindow->Name);
+    // The first tab's clear end, left of where ImGui's own begins, opens it too.
+    if (ImGuiTabBar* tb = n->TabBar; tb && tb->Tabs.Size && gTabPad.y > 0.0f) {
+      const ImVec2 m = ImGui::GetIO().MousePos;
+      const bool on = m.x >= n->Pos.x && m.x < tb->BarRect.Min.x && m.y >= n->Pos.y && m.y < n->Pos.y + TabStripH();
+      // (On release: held, it is the panel's title, which keeps the focus where it was.)
+      static int pressed = -1;
+      if (ImGui::IsMouseClicked(0)) {
+        if (on && ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) pressed = i;
+        else if (pressed == i) pressed = -1;
+      }
+      if (on && pressed == i && ImGui::IsMouseReleased(0) && ImGui::GetIO().MouseDragMaxDistanceSqr[0] < 16.0f)
+        ImGui::FocusWindow(tb->Tabs[0].Window);              // (a panel shows the tab that has the focus)
+      float names = Em(30.0f);
+      for (const ImGuiTabItem& t : tb->Tabs) if (t.Window) names += ImGui::CalcTextSize(t.Window->Name, nullptr, true).x + 1.0f + ImGui::GetStyle().ItemInnerSpacing.x;
+      fit = std::min(fit, (n->Size.x - names) / (float)(2 * tb->Tabs.Size + 1));
+    }
+    DrawTabStrip(n);
     MinimiseButton(i);
     ImGui::End();
   }
+  gTabPadFit = std::max(fit, 6.0f);
   if (!panelTabsRestore) return;
   for (const FloatPanel& f : floatPanels)
     if (const ImGuiWindow* w = f.tab ? ImGui::FindWindowByName(f.tab) : nullptr; w && w->DockNode) {
@@ -11616,21 +11727,24 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
         ImGui::SetNextWindowBgAlpha(0.88f);
         if (ImGui::Begin("##ghostQuickMenu", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize |
                          ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing)) {
-          ImGui::TextUnformatted(ghostHover.name.c_str());
+          const float mw = MenuW(ghostHover.name.c_str());
+          MenuTitle(ghostHover.name.c_str());
+          ImGui::Dummy(ImVec2(0.0f, 0.0f)); ImGui::SameLine(0.0f, Em(3.0f));
           ImGui::TextDisabled("not loaded");
-          ImGui::Separator();
+          ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, Em(4.0f)));
           bool done = false;
-          if (ImGui::Button("Locate", ImVec2(Em(96), 0)))      { GhostLocate(ghostHover); done = true; }
-          if (ImGui::Button("Bring to me", ImVec2(Em(96), 0))) { GhostBring(ghostHover);  done = true; }
+          if (MenuRow("Locate", mw))      { GhostLocate(ghostHover); done = true; }
+          if (MenuRow("Bring to me", mw)) { GhostBring(ghostHover);  done = true; }
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Move it in front of the camera. It loads here.");
-          if (ImGui::Button("Inspector", ImVec2(Em(96), 0))) {
+          if (MenuRow("Inspector", mw)) {
             ghostSel = ghostHover; ghostSelActive = true; selectedIdx = -1; highlightMode = 0; focusInspectorNext = true; done = true;
           }
           ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.55f, 0.10f, 0.10f, 1.00f)));
           ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(0.75f, 0.20f, 0.20f, 1.00f)));
           ImGui::PushStyleColor(ImGuiCol_ButtonActive,  SemBtn(ImVec4(0.90f, 0.15f, 0.15f, 1.00f)));
-          if (ImGui::Button("Delete", ImVec2(Em(96), 0)))      { GhostDelete(ghostHover); done = true; }
+          if (MenuRow("Delete", mw))      { GhostDelete(ghostHover); done = true; }
           ImGui::PopStyleColor(3);
+          ImGui::PopStyleVar();
           menuHot = !done && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
           if (done) ghostHoverSeen = -1.0;
         }
@@ -11806,7 +11920,7 @@ static void DrawSurfaceEditor(SurfaceRecipe& r, bool small) {
 void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, const SceneCallbacks& cb) {
   ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse;
   PanelTabClass();
-  ImGui::Begin("Inspector", nullptr, flags);
+  TabBegin("Inspector", nullptr, flags);
 
   // ── The universe itself ──
   if (selectedIdx != -1 || ghostSelActive) universeSelected = false;
