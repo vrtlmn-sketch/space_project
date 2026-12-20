@@ -4,6 +4,8 @@ out vec4 FragColor;
 in vec3  vPos;
 in vec3  vNormal;
 in float vU;
+in float vThin;
+in float vFlat;
 
 uniform vec3  uCamera;
 uniform vec3  uPointCoordinates;   // planet centre (camera-relative world)
@@ -42,14 +44,14 @@ void main()
     // this is filtered out rather than aliased into a crawling moire.
     float filt = fwidth(vU);
 
-    float dens = ringDensity(vU, uRingEdgeSoft, uRingProf0, uRingProf1, filt);
+    float dens = ringDensity(vU, uRingEdgeSoft, uRingProf0, uRingProf1, filt) * vThin;
     if (dens <= 0.0005) discard;
 
     vec3 camPos = -uCamera;                    // spheres render camera-relative
     vec3 V      = normalize(camPos - vPos);
     vec3 N      = normalize(vNormal);
 
-    float tau   = ringOpticalDepth(dens * uRingOpacity, dot(V, N), uRingMaxPath, uRingFalloff);
+    float tau   = ringOpticalDepth(dens * uRingOpacity, dot(V, N), mix(1.0, uRingMaxPath, clamp(vFlat, 0.0, 1.0)), uRingFalloff);
     float alpha = 1.0 - exp(-tau);
     if (alpha <= 0.001) discard;
 

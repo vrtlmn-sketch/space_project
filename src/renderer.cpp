@@ -2507,22 +2507,54 @@ bool Renderer::BodyOutOfView(const RenderedObject& ro, double radius, float minP
 void Renderer::DrawAtmosphere(PhysicsObject& obj) {
   if (obj.inertSlot()) return;
   if (rayTracerView) return;
-  if (!obj.atmosphereEnabled || obj.shaderType != ObjectType::Planet || InPieces(obj.renderedObject)) return;
+  if (!obj.atmosphereEnabled || obj.shaderType != ObjectType::Planet) return;
+  collision::Air air;
+  const bool torn = InPieces(obj.renderedObject);
+  if (torn && !collision::AirOf(obj, exploreLockObj, air)) return;
+  // Coming apart, the air goes as the planet loses its shape: the haze round
+  // the matter is what is left of it.
+  float keep = 1.0f;
+  if (torn) {
+    // As the planet loses its shape, and once the blast in it has run round
+    // and cooled: a sphere of air over matter that is no longer a sphere only
+    // dims the fire behind it. The haze round the matter is what is left of it.
+    const float u = std::clamp((air.torn - 0.30f) / 0.40f, 0.0f, 1.0f), w = std::clamp((air.since - 1.5f) / 2.5f, 0.0f, 1.0f);
+    keep = (1.0f - u * u * (3.0f - 2.0f * u)) * (1.0f - w * w * (3.0f - 2.0f * w));
+  }
+  if (keep <= 0.0f) return;
   if (obj.renderedObject.landedHide || LandHides(obj.renderedObject)) return;     // from the ground the air is drawn with the site
   float r = obj.renderRadius() * activeSizeExag();
   // Off screen, or a shell under half a pixel: every generated planet with
   // air was drawing its shell every frame, wherever it was.
-  if (BodyOutOfView(obj.renderedObject, (double)r * (1.0 + (double)obj.atmosphereHeight), 0.5f)) return;
+  if (!torn && BodyOutOfView(obj.renderedObject, (double)r * (1.0 + (double)obj.atmosphereHeight), 0.5f)) return;
   obj.EnsureAtmosphere(activeSizeExag());
   obj.atmosphereObject.coordinates = obj.data.position;
-  obj.atmosphereObject.localOffset = obj.localOffset;
+  obj.atmosphereObject.localOffset = obj.localOffset + (torn ? air.centre : dvec3{});
   // High over a world its air is drawn with the ground view's own sky: the shell goes out as that comes in.
   const float shell = 1.0f - LandSkyShare(obj.renderedObject);
   if (shell <= 0.0f) return;
+  // The shock in the air (atmosphereFrag): where the other planet is, from
+  // this one's middle, in the same camera-relative world units.
+  RenderedObject::AirShock sh;
+  if (torn) {
+    sh.on = 1.0f;
+    sh.other = vec3(air.other - air.centre);
+    sh.otherR = air.otherR * activeSizeExag();
+    sh.hit = air.hit; sh.since = air.since; sh.rate = air.rate; sh.hard = air.hard;
+    sh.hotGain = std::exp2(hotMatterStops);
+  } else if (obj.impactAir.on) {
+    // A small body striking it (impact.cpp): the same shock, kept near the crater.
+    const auto& a = obj.impactAir;
+    const float ex = activeSizeExag();
+    sh.on = 1.0f; sh.other = a.other * ex; sh.otherR = a.otherR * ex; sh.hit = a.hit;
+    sh.since = a.since; sh.rate = a.rate; sh.hard = a.hard;
+    sh.band = a.band * ex; sh.plasma = a.plasma; sh.scale = a.scale;
+    sh.hotGain = std::exp2(hotMatterStops);
+  }
   obj.atmosphereObject.renderAtmosphere(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight,
                                         r, r * (1.0f + obj.atmosphereHeight),
                                         obj.atmosphereFalloff, obj.atmosphereIntensity,
-                                        obj.atmosphereScatter, shell);
+                                        obj.atmosphereScatter, shell * keep, &sh);
 }
 
 // Convert this object's already-resolved rings into the raytracer's ring
@@ -2802,7 +2834,7 @@ static GLuint makeFgBuf(int w, int h) {
 }
 
 void Renderer::DrawRings(PhysicsObject& obj) {
-  if (InPieces(obj.renderedObject)) return;
+  if (InPieces(obj.renderedObject)) { if (!obj.inertSlot() && obj.hasVisibleRings()) DrawCollisionRings(obj); return; }
   if (obj.inertSlot()) return;
   if (rayTracerView) return;
   if (obj.shaderType != ObjectType::Planet || !obj.hasVisibleRings()) return;

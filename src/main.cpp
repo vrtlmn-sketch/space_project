@@ -132,6 +132,7 @@ static void buildScene(
   const std::string&                        baseDir = {})
 {
   collision::Cancel();
+  collision::ForgetImpacts(physicsObjects);
   physicsObjects.clear();
   lineObjects.clear();
   clouds.clear();
@@ -2104,6 +2105,7 @@ int main(int argc, char** argv) {
 
   cb.clearSimulation = [&]() {
     collision::Cancel();
+    collision::ForgetImpacts(physicsObjects);
     if (renderer.stepBeforeCollision > 0.0f && renderer.simSpeed == renderer.stepForCollision)
       renderer.simSpeed = renderer.pendingSimSpeed = renderer.stepBeforeCollision;
     renderer.stepBeforeCollision = 0.0f;
@@ -2137,6 +2139,7 @@ int main(int argc, char** argv) {
       return;
     }
     if (physicsObjects[(size_t)index].renderedObject.collisionPart >= 0) collision::Cancel();
+    collision::ForgetImpacts(physicsObjects);         // they hold indices
     history.Bury(std::move(physicsObjects[(size_t)index]));
     physicsObjects.erase(physicsObjects.begin() + index);
     renderer.FrameListErased(false, index);
@@ -3253,6 +3256,7 @@ int main(int argc, char** argv) {
       cb.spawnPhysicsObject(renderer.spawnForm);
     }
 
+    collision::Dress(physicsObjects, renderer.simClockYears, std::exp2(renderer.hotMatterStops));
     // Collect star positions + blackbody colours for planet lighting
     std::vector<vec3> starPositions;
     std::vector<vec3> starColors;
@@ -3320,6 +3324,17 @@ int main(int argc, char** argv) {
         (float)((obj.data.position.z - gCamAnchor[2]) + renderer.cameraTranslate[2] + off.z)});
       col = col * std::exp2(renderer.hotMatterStops);
       starColors.push_back(col);
+    }
+    // An impact's fireball lights the planet it is on too, and everything round it.
+    for (auto& obj : physicsObjects) {
+      const vec3 c = obj.impactLightCol;
+      if (obj.inertSlot() || !(c.x + c.y + c.z > 0.0f)) continue;
+      const dvec3 off = obj.impactLightOff;
+      starPositions.push_back(vec3{
+        (float)((obj.data.position.x - gCamAnchor[0]) + renderer.cameraTranslate[0] + obj.localOffset.x + off.x),
+        (float)((obj.data.position.y - gCamAnchor[1]) + renderer.cameraTranslate[1] + obj.localOffset.y + off.y),
+        (float)((obj.data.position.z - gCamAnchor[2]) + renderer.cameraTranslate[2] + obj.localOffset.z + off.z)});
+      starColors.push_back(c * std::exp2(renderer.hotMatterStops));
     }
     PerfMark("d1: star list");
     // Upload to all lit surfaces (planets AND free models use the same shader)
@@ -3676,6 +3691,7 @@ int main(int argc, char** argv) {
       renderer.DrawAtmosphere(obj);
       renderer.DrawRings(obj);
     }
+    renderer.DrawImpacts(physicsObjects);
     PerfMark("k: atmospheres + rings");
     if (const std::vector<int> nebOrder = NebulaDrawOrder(physicsObjects, renderer); !nebOrder.empty()) {
     renderer.BeginNebulaPass();
@@ -3801,6 +3817,7 @@ int main(int argc, char** argv) {
           renderer.DrawAtmosphere(obj);
           renderer.DrawRings(obj);
         }
+        renderer.DrawImpacts(physicsObjects);
         renderer.BeginNebulaPass();
         for (int ni : NebulaDrawOrder(physicsObjects, renderer)) {
           PhysicsObject& obj = physicsObjects[ni];
@@ -3864,6 +3881,7 @@ int main(int argc, char** argv) {
         renderer.DrawAtmosphere(obj);
         renderer.DrawRings(obj);
       }
+      renderer.DrawImpacts(physicsObjects);
       renderer.BeginNebulaPass();
       for (int ni : NebulaDrawOrder(physicsObjects, renderer)) {
         PhysicsObject& obj = physicsObjects[ni];
@@ -4287,6 +4305,7 @@ int main(int argc, char** argv) {
           renderer.DrawAtmosphere(obj);
           renderer.DrawRings(obj);
         }
+        renderer.DrawImpacts(physicsObjects);
         renderer.BeginNebulaPass();
         for (int ni : NebulaDrawOrder(physicsObjects, renderer)) {
           PhysicsObject& obj = physicsObjects[ni];
@@ -4498,6 +4517,7 @@ cp.planetsPerSystem = 4;
       renderer.DrawAtmosphere(obj);
       renderer.DrawRings(obj);
     }
+    renderer.DrawImpacts(physicsObjects);
     }
     if (const std::vector<int> nebOrder = NebulaDrawOrder(physicsObjects, renderer); !nebOrder.empty()) {
     renderer.BeginNebulaPass();
@@ -4554,6 +4574,7 @@ cp.planetsPerSystem = 4;
         renderer.DrawAtmosphere(obj);
         renderer.DrawRings(obj);
       }
+      renderer.DrawImpacts(physicsObjects);
       renderer.BeginNebulaPass();
       for (int ni : NebulaDrawOrder(physicsObjects, renderer)) {
         PhysicsObject& obj = physicsObjects[ni];

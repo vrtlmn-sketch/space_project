@@ -6,6 +6,8 @@ layout (location = 2) in vec2 aTexCoord;  // x = radial 0..1 (inner..outer), y =
 out vec3 vPos;
 out vec3 vNormal;
 out float vU;
+out float vThin;         // 1: a whole ring (ringSheetVert thins a torn one)
+out float vFlat;
 
 uniform mat4 uProj;
 uniform mat4 uWorld;
@@ -54,4 +56,6 @@ void main()
     vPos    = (uWorld * vec4(p, 1.0)).xyz;
     vNormal = normalize(mat3(uWorld) * n);
     vU      = u;
+    vThin   = 1.0;
+    vFlat   = 1.0;
 }

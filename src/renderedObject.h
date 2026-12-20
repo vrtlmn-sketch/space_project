@@ -510,6 +510,12 @@ public:
     vec3  colorOuter{1.0f, 1.0f, 1.0f};
   };
   std::vector<ResolvedRing> resolvedRings;
+  // Craters left by impacts (collision::Dress fills them each frame, the planet
+  // shader draws them: impact_crater.glsl). A: centre in the body's own axes,
+  // its angular radius so far; B: depth / diameter, rim height, melt and
+  // ejecta heat (K); C: complex, seed, unused, unused.
+  int   craterN{0};
+  float craterA[16]{}, craterB[16]{}, craterC[16]{};
 
   // Atmosphere params forwarded to the RT object structs (radius 0 = none)
   float rtAtmoRadius{0.0f};
@@ -613,8 +619,15 @@ public:
                               float fovDeg, int fbWidth, int fbHeight, float sizeK = 1.0f);
   void renderGrid(const double cameraTranslate[3], const float viewRot[9], float fovDeg = 45.f, int fbWidth = 800, int fbHeight = 600);
   void renderSkybox(const double cameraTranslate[3], const float viewRot[9], float fovDeg, int fbWidth, int fbHeight, float exposure);
+  // Air of a planet coming apart (collision.cpp): `other` is the other planet's
+  // middle from this one's, `hit` where they touched, `since` sim time since.
+  struct AirShock { float on{0}; vec3 other{}; float otherR{0}; vec3 hit{}; float since{-1}, rate{1}, hard{1}, hotGain{1};
+                    // An impact of a small body, where 0 / -1 mean a planet: how thick the plasma
+                    // round it is, how hot (in place of `hard`), how far from the crater the blast stays hot (radians)
+                    float band{0}, plasma{-1}, scale{0}; };
   void renderAtmosphere(const double cameraTranslate[3], const float viewRot[9], float fovDeg, int fbWidth, int fbHeight,
-                        float planetRadius, float atmoRadius, float falloff, float intensity, vec3 scatter, float show = 1.0f);
+                        float planetRadius, float atmoRadius, float falloff, float intensity, vec3 scatter, float show = 1.0f,
+                        const AirShock* shock = nullptr);
   void renderMeshRaytraced(const double cameraTranslate[3], std::vector<RayTracerObject>& raytracerObjectList,
                            float mass = 1.0f, float temperature = 0.0f, float objectType = 0.0f,
                            vec3 color = {0.55f, 0.25f, 0.15f},

@@ -118,6 +118,13 @@ public:
   bool  simulateCollision{false};   // comes apart when it meets another that has it (collision.h)
   float innerHeat{-1.0f};           // how molten under its crust, 0..1; -1 = by its size and density (collision::InnerHeat)
   dvec3 collCom{}, collComVel{};    // in a collision: the pair's centre of mass, at the newest step
+  int   absorbedInto{-1};           // a small body that struck this one (index), from step absorbedStep on
+  unsigned int absorbedStep{0};
+  // What an impact on this body looks like this frame (collision::Dress): its
+  // air, and the light of its fireball (AU from the body, colour x light
+  // against the Sun's).
+  struct ImpactAirState { bool on{false}; vec3 other{}; float otherR{0}; vec3 hit{}; float since{-1}, rate{1}, hard{1}, band{0}, plasma{-1}, scale{0}; } impactAir;
+  dvec3 impactLightOff{}; vec3 impactLightCol{};
   unsigned long long editId{0};   // which body this is to the edit history; 0 = not seen by it yet
   std::string name{"Object"};
   std::string description;   // free text, shown by the Explore search; edited in the inspector
@@ -204,7 +211,9 @@ public:
   bool   playHold{false};     // not stepped this frame: play is about a galaxy this body is not in
   double uniPaceYears{0.0};   // a generated body's own time scale (its orbit), for the pace of play; 0 = none
   bool  isUniverseSlot() const { return uniRecord >= 0; }
-  bool  inertSlot()      const { return uniRecord >= 0 && !uniActive; }
+  // A free universe slot, or a small body that has hit a larger one and is part
+  // of it from the recorded step `absorbedStep` on (collision.cpp, Impact).
+  bool  inertSlot()      const { return (uniRecord >= 0 && !uniActive) || (absorbedInto >= 0 && shownSteps >= absorbedStep); }
 
   // When false, the body is not gravity-simulated; its transform is driven by
   // timeline keyframes instead (position + rotationDeg animated on playback).

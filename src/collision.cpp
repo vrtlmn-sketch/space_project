@@ -260,6 +260,9 @@ struct Sph {
   std::vector<vec3> pos; std::vector<float> mass;
   std::array<std::vector<float>, 14> s;         // the same in tree order: X Y Z VX VY VZ M A C D B, and heat, damage and shock as seen
   std::vector<std::vector<int>> near;           // per leaf: what its particles can touch, in tree order
+  // Ring matter: points that orbit under the planets' gravity and weigh
+  // nothing. One that runs into the planets' matter is gone (`live` 0).
+  std::vector<vec3> rp, rv, ra; std::vector<uint8_t> live;
 
   static void calibrate(float spacing, float& h, float& cal) {
     h = kSpacingH * spacing;
@@ -461,7 +464,49 @@ struct Sph {
       float cur = dtMin.load();
       while (dtL < cur && !dtMin.compare_exchange_weak(cur, dtL)) {}
     });
+    ringForces(pool);
     return std::max(dtMin.load(), 2e-4f);
+  }
+  // Gravity on the ring points from the same tree, opened less far: they are
+  // mostly well away from the matter. Closer to any matter than most of a
+  // particle's spacing, a point has run into it.
+  void ringForces(Pool& pool) {
+    const int R = (int)rp.size();
+    if (!R) return;
+    ra.resize(R);
+    const auto& nd = tree.nodes();
+    const float e2 = 0.25f * spacing * spacing, hit2 = 0.49f * spacing * spacing, th2 = 0.8f * 0.8f;
+    pool.run((R + 255) / 256, [&](int c) {
+      for (int i = c * 256; i < std::min(R, c * 256 + 256); ++i) {
+        if (!live[i]) { ra[i] = vec3{0, 0, 0}; continue; }
+        const vec3 q = rp[i];
+        float gx = 0, gy = 0, gz = 0, near2 = 1e30f;
+        int st[256], top = 0; st[top++] = 0;
+        while (top > 0) {
+          const OctreeNodeGPU& n = nd[st[--top]];
+          if (n.totalMass <= 0.0f) continue;
+          const float dx = n.comX - q.x, dy = n.comY - q.y, dz = n.comZ - q.z, d2 = dx*dx + dy*dy + dz*dz;
+          const float size = 2.0f * n.halfSize;
+          bool leaf = true;
+          for (int ch : n.children) if (ch >= 0) { leaf = false; break; }
+          if (!leaf && size * size < th2 * d2) {
+            const float k = n.totalMass / ((d2 + e2) * std::sqrt(d2 + e2));
+            gx += k * dx; gy += k * dy; gz += k * dz;
+            continue;
+          }
+          if (leaf) {
+            for (int k = n.pad[0]; k < n.pad[0] + n.particleCount; ++k) {
+              const float ex = s[0][k] - q.x, ey = s[1][k] - q.y, ez = s[2][k] - q.z, e = ex*ex + ey*ey + ez*ez;
+              near2 = std::min(near2, e);
+              const float w = s[6][k] / ((e + e2) * std::sqrt(e + e2));
+              gx += w * ex; gy += w * ey; gz += w * ez;
+            }
+          } else for (int ch : n.children) if (ch >= 0 && top < 256) st[top++] = ch;
+        }
+        if (near2 < hit2) { live[i] = 0; ra[i] = vec3{0, 0, 0}; continue; }
+        ra[i] = vec3{gx, gy, gz};
+      }
+    });
   }
 
   // One step of at most `left`; returns what it took.
@@ -482,6 +527,7 @@ struct Sph {
       p.u = std::clamp(p.u, 0.0f, 50.0f);
       p.p += p.v * dt;
     }
+    for (size_t i = 0; i < rp.size(); ++i) if (live[i]) { rv[i] += ra[i] * kick; rp[i] += rv[i] * dt; }
     lastDt = dt;
     return dt;
   }
@@ -629,15 +675,13 @@ void unpackQ(const uint16_t* o, float* q) {
 }
 constexpr float kVMax = 24.0f, kUMax = 16.0f, kXMax = 8.0f;
 
-struct Meta { dvec3 off[2], vel[2]; double t{0}; };        // each planet's matter, from the common centre of mass, and the time (sim units)
-// The light the hot matter gives off, as a star would: where its middle is
-// (sim units, from the common centre of mass), and its colour times its
-// visible light against the Sun's.
+struct Meta { dvec3 off[2], vel[2]; double t{0}; float torn[2]{0, 0}; };   // each planet's matter, from the common centre of mass, the time (sim units), and how much of it is torn
 // The hot matter's light as a few lamps, each where a patch of it is and as
 // wide as that patch, so ground beside a burning edge is lit by it.
 constexpr int kLamps = 8;
 struct Shine { vec3 at[kLamps]{}; vec3 col[kLamps]{}; float s2[kLamps]{}; };
-struct Frame { std::vector<Rec> rec; Meta meta; Shine shine; };
+struct Frame { std::vector<Rec> rec; Meta meta; Shine shine; std::vector<int16_t> ring; };
+constexpr float kRingBox = 12.0f;              // ring points are kept within this many radii of the centre of mass
 
 Frame record(const Sph& s, vec3 at[2], const float R[2]) {
   Frame f; f.rec.resize(s.pt.size());
@@ -661,6 +705,15 @@ Frame record(const Sph& s, vec3 at[2], const float R[2]) {
     r.x = (uint16_t)(std::clamp(a.x / kXMax, 0.0f, 1.0f) * 65535.0f);
     const int b = a.body;
     m[b] += a.m; v[b] += dvec3(a.v) * a.m;
+    if (a.bs > 0.5f) f.meta.torn[b] += a.m;
+  }
+  for (int b = 0; b < 2; ++b) if (m[b] > 0) f.meta.torn[b] /= (float)m[b];
+  f.ring.resize(s.rp.size() * 4);
+  for (size_t i = 0; i < s.rp.size(); ++i) {
+    const float c[3] = {s.rp[i].x, s.rp[i].y, s.rp[i].z};
+    bool in = s.live[i] != 0;
+    for (int a = 0; a < 3; ++a) { in = in && std::abs(c[a]) < kRingBox; f.ring[i*4+a] = (int16_t)std::lround(std::clamp(c[a] / kRingBox, -1.0f, 1.0f) * 32767.0f); }
+    f.ring[i*4+3] = in ? 32767 : 0;
   }
   // A planet is where the bulk of its matter is: the mean of what lies within a
   // radius or so of where it was last, not of everything thrown out.
@@ -701,7 +754,13 @@ struct Pair {
   std::vector<Origin> from;
   std::vector<uint8_t> body;
   std::vector<float>   mass, rho0, K;
-  std::unique_ptr<FrameStore> recs;
+  std::unique_ptr<FrameStore> recs, ringRecs;
+  // Rings as sheets of points (see Sph::rp): one per ring, nr across by nt
+  // round, from `first` in the list; `from` (x y z of the point at the start,
+  // sim units, and u across the ring) is what the drawing measures the sheet
+  // against.
+  struct Sheet { int body, nr, nt, first; PlanetRing ring; };
+  std::vector<Sheet> sheets; std::vector<float> ringFrom;
   std::vector<Meta> metas;
   std::vector<Shine> shines;
   mutable vec3 lampWas[kLamps]{}; mutable bool lampWarm{false};
@@ -754,6 +813,7 @@ struct Pair {
   bool   met{false};
   double metT{0};
   vec3   metAt[2]{};                           // in each planet's own axes, radius 1
+  vec3   hitDir[2]{};                          // from each planet's middle toward where they touched, as they met
   float  hard{1};
   float  front(int k) const { const float m = k == 0 ? massOf[0] : massOf[1]; return 2.1f * std::sqrt(std::max(m / R[k], 0.3f)) / R[k]; }
   float  massOf[2]{1, 1};
@@ -768,6 +828,7 @@ struct Pair {
       metT = m.t - (was > S ? (S - now) / (was - now) * (m.t - metas.back().t) : 0.0);
       hard = std::clamp((float)getLength(m.vel[1] - m.vel[0]) / 1.2f, 0.15f, 1.0f);
       const vec3 touch = m.off[0] + (m.off[1] - m.off[0]) * (R[0] / S);
+      for (int k = 0; k < 2; ++k) hitDir[k] = normalize(touch - vec3(m.off[k]) + vec3{0, 1e-7f, 0});
       for (int k = 0; k < 2; ++k) {
         std::vector<std::pair<float, size_t>> close;
         for (size_t i = 0; i < from.size(); ++i) if (body[i] == k) { const vec3 d = vec3{f.rec[i].p[0], f.rec[i].p[1], f.rec[i].p[2]} - touch; close.push_back({getLength(d), i}); }
@@ -779,6 +840,7 @@ struct Pair {
       }
     }
     recs->push(f.rec.data()); metas.push_back(m); shines.push_back(f.shine);
+    if (ringRecs) ringRecs->push(f.ring.data());
   }
   // Every bit of matter that faces space shines by its heat: its area times what
   // a black body at that heat gives in visible light (the Sun's surface = 1).
@@ -993,6 +1055,61 @@ void begin(std::vector<PhysicsObject>& objs, Ready&& r, const Units& u, double f
     g.innerOf[k] = collision::InnerHeat(*o[k]);
   }
   g.met = false; g.massOf[0] = u.b[0].M; g.massOf[1] = u.b[1].M;
+  // Rings: each a sheet of points where the ring is, on circular orbits round
+  // its planet, the way the drawn ring turns (it shows no turning, being the
+  // same all round). A few thousand points across all of them, shared by area.
+  g.sheets.clear(); g.ringFrom.clear();
+  {
+    double area = 0;
+    for (int k = 0; k < 2; ++k) if (o[k]->hasVisibleRings())
+      for (const auto& rg : o[k]->rings) if (rg.enabled && rg.outerRadius > rg.innerRadius)
+        area += (double)g.R[k] * g.R[k] * (rg.outerRadius * rg.outerRadius - rg.innerRadius * rg.innerRadius);
+    int count = 0;
+    for (int k = 0; k < 2 && area > 0; ++k) {
+      if (!o[k]->hasVisibleRings()) continue;
+      for (const auto& rg : o[k]->rings) {
+        if (!rg.enabled || rg.outerRadius <= rg.innerRadius || (int)g.sheets.size() >= kMaxPlanetRings) continue;
+        const double a = rg.innerRadius, b = rg.outerRadius;
+        const int want = (int)(12000.0 * g.R[k] * g.R[k] * (b * b - a * a) / area);
+        const double aspect = 3.14159265 * (a + b) / (b - a);
+        const int nr = std::clamp((int)std::lround(std::sqrt(want / aspect)), 6, 64);
+        const int nt = std::clamp((int)std::lround(want / (double)nr), 64, 2048);
+        Pair::Sheet sh{k, nr, nt, count, rg};
+        double Rm[9]; EulerDegToMat3d(rg.orientation, Rm);
+        const double d2r = 0.017453292519943295, ct = std::cos(rg.tilt * d2r), st = std::sin(rg.tilt * d2r);
+        const double T[9] = {1, 0, 0, 0, ct, -st, 0, st, ct};
+        double M[9];
+        for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) M[r*3+c] = Rm[r*3]*T[c] + Rm[r*3+1]*T[3+c] + Rm[r*3+2]*T[6+c];
+        const double Rk = g.R[k];
+        auto local = [&](double uu, double th) {           // as ringVert's ringPoint, in planet radii
+          const double kk = 1.0 - rg.eccentricity * std::cos(th - rg.eccentricityAngle * d2r);
+          const double r = (a + (b - a) * uu) * kk;
+          return dvec3{r * std::cos(th), rg.warp * b * uu * uu * std::sin(th), r * std::sin(th)} + dvec3(rg.centerOffset);
+        };
+        for (int i = 0; i < nr; ++i) for (int j = 0; j < nt; ++j) {
+          const double uu = (double)i / (nr - 1), th = 6.283185307179586 * j / nt;
+          const dvec3 l = local(uu, th), l2 = local(uu, th + 1e-3);
+          const dvec3 w{M[0]*l.x + M[1]*l.y + M[2]*l.z, M[3]*l.x + M[4]*l.y + M[5]*l.z, M[6]*l.x + M[7]*l.y + M[8]*l.z};
+          const dvec3 w2{M[0]*l2.x + M[1]*l2.y + M[2]*l2.z, M[3]*l2.x + M[4]*l2.y + M[5]*l2.z, M[6]*l2.x + M[7]*l2.y + M[8]*l2.z};
+          const double r = std::max(getLength(w), 1e-6) * Rk;
+          const dvec3 along = normalize(w2 - w);
+          const vec3 pos = g.at[k] + vec3(w * Rk);
+          const vec3 vel = g.sim.pt.empty() ? vec3{} : vec3(along * std::sqrt(g.massOf[k] / r));
+          g.sim.rp.push_back(pos); g.sim.rv.push_back(vel); g.sim.live.push_back(1);
+          g.ringFrom.insert(g.ringFrom.end(), {pos.x, pos.y, pos.z, (float)uu});
+        }
+        count += nr * nt;
+        g.sheets.push_back(sh);
+      }
+    }
+    // Each starts with the speed of its planet's matter.
+    for (const Pair::Sheet& sh : g.sheets) {
+      dvec3 v{}; double m = 0;
+      for (size_t i = 0; i < g.sim.pt.size(); ++i) if (g.body[i] == sh.body) { v += dvec3(g.sim.pt[i].v) * g.sim.pt[i].m; m += g.sim.pt[i].m; }
+      if (m > 0) for (int i = sh.first; i < sh.first + sh.nr * sh.nt; ++i) g.sim.rv[(size_t)i] += vec3(v * (1.0 / m));
+    }
+  }
+  g.ringRecs = g.sim.rp.empty() ? nullptr : std::make_unique<FrameStore>(g.sim.rp.size() * 4 * sizeof(int16_t));
   g.recs = std::make_unique<FrameStore>(sizeof(Rec) * g.from.size());
   { Frame f = record(g.sim, g.at, g.R); g.shine(f); g.keep(std::move(f)); }
   g.frameT = frameYears / g.T;
@@ -1034,6 +1151,31 @@ bool MatterAt(const PhysicsObject& o, unsigned int steps, dvec3& off, dvec3& vel
   return true;
 }
 
+bool AirOf(const PhysicsObject& o, int lockObj, Air& a) {
+  Pair& g = gPair;
+  const int held = lockObj >= 0 ? (lockObj == g.obj[0] ? 0 : lockObj == g.obj[1] ? 1 : -1) : -1;
+  const int k = o.renderedObject.collisionPart;
+  if (!g.active || k < 0 || g.metas.empty() || o.renderedObject.collisionSteps < g.start[k]) return false;
+  const size_t at = std::min((size_t)(o.renderedObject.collisionSteps - g.start[k]), g.metas.size() - 1);
+  const double shownAt = g.shown(at);
+  const size_t was = (size_t)shownAt, next = std::min(was + 1, g.metas.size() - 1);
+  const double mixT = shownAt - (double)was;
+  dvec3 now[2];
+  for (int b = 0; b < 2; ++b) now[b] = g.metas[was].off[b] + (g.metas[next].off[b] - g.metas[was].off[b]) * mixT;
+  // Where the body is drawn is the common centre of mass plus its matter at
+  // `at` (and, with the camera going along with one of the two, that one held).
+  const dvec3 com = g.metas[at].off[k] + (held >= 0 ? now[held] - g.metas[at].off[held] : dvec3{});
+  a.centre = (now[k] - com) * g.L;
+  a.other  = (now[1 - k] - com) * g.L;
+  a.otherR = (float)(g.R[1 - k] * g.L);
+  a.hit = g.met ? g.hitDir[k] : vec3(normalize(now[1 - k] - now[k]));
+  a.since = g.met ? (float)(g.metas[was].t + (g.metas[next].t - g.metas[was].t) * mixT - g.metT) : -1.0f;
+  a.rate = 1.6f * g.front(k) * g.R[k];           // radians a unit of time: faster than the shock in the ground
+  a.hard = g.met ? g.hard : std::clamp((float)getLength(g.metas[next].vel[1] - g.metas[next].vel[0]) / 1.2f, 0.15f, 1.0f);
+  a.torn = g.metas[was].torn[k] + (g.metas[next].torn[k] - g.metas[was].torn[k]) * (float)mixT;
+  return true;
+}
+
 bool Glow(const PhysicsObject& o, dvec3& off, vec3& col) {
   Pair& g = gPair;
   const int k = o.renderedObject.collisionPart;
@@ -1047,6 +1189,7 @@ bool Glow(const PhysicsObject& o, dvec3& off, vec3& col) {
 }
 
 void CarryOn(std::vector<PhysicsObject>& objs) {
+  ImpactsCarryOn(objs);
   Pair& g = gPair;
   if (!g.active) return;
   if (!holds(objs, 0) || !holds(objs, 1) || objs[(size_t)g.obj[0]].shownSteps < g.start[0]) {
@@ -1070,6 +1213,20 @@ void CarryOn(std::vector<PhysicsObject>& objs) {
     std::memcpy(p.b, nb, sizeof nb);
   }
   f.rec = std::move(now);
+  if (g.ringRecs && !g.sim.rp.empty()) {
+    // Places as shown; speeds from the step before (they are not recorded).
+    const int16_t* a = (const int16_t*)g.ringRecs->get(at);
+    const int16_t* b = (const int16_t*)g.ringRecs->get(at > 0 ? at - 1 : at);
+    const float dt = at > 0 ? (float)(g.metas[at].t - g.metas[at - 1].t) : 1.0f;
+    for (size_t i = 0; i < g.sim.rp.size(); ++i) {
+      const vec3 p{a[i*4] / 32767.0f * kRingBox, a[i*4+1] / 32767.0f * kRingBox, a[i*4+2] / 32767.0f * kRingBox};
+      const vec3 q{b[i*4] / 32767.0f * kRingBox, b[i*4+1] / 32767.0f * kRingBox, b[i*4+2] / 32767.0f * kRingBox};
+      g.sim.rp[i] = p; g.sim.rv[i] = at > 0 ? (p - q) * (1.0f / std::max(dt, 1e-6f)) : g.sim.rv[i];
+      g.sim.live[i] = a[i*4+3] > 0;
+    }
+    f.ring.assign(a, a + g.sim.rp.size() * 4);
+    g.ringRecs->clear();
+  }
   if (f.meta.t < g.metT) g.met = false;
   g.recs->clear(); g.metas.clear(); g.shines.clear(); g.lampWarm = false;
   g.keep(f, f.meta.t);
@@ -1157,6 +1314,7 @@ int Pace(std::vector<PhysicsObject>& objs, std::vector<std::unique_ptr<CloudObje
     }
   }
   if (at[0] < 0) return wanted;
+  if (ImpactSized(objs[(size_t)at[0]], objs[(size_t)at[1]])) return ImpactPace(objs, clouds, r, wanted, at[0], at[1]);
   if (objs[(size_t)at[0]].data.mass < objs[(size_t)at[1]].data.mass) std::swap(at[0], at[1]);
   const Units u = unitsFor(objs[(size_t)at[0]], objs[(size_t)at[1]]);
   if (gJobOn && (gJobObj[0] != at[0] || gJobObj[1] != at[1] || gJobCount != r.collisionParticles)) { gJob.wait(); gJobOn = false; }
@@ -1626,4 +1784,124 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
 
 bool Renderer::InPieces(const RenderedObject& ro) const {
   return gPair.active && ro.collisionPart >= 0 && ro.collisionSteps >= gPair.start[ro.collisionPart];
+}
+
+// Rings of a planet coming apart: each a sheet of the points the simulation
+// moved (Sph::rp), drawn with the ring's own look (ringSheetVert + ringFrag).
+bool Renderer::DrawCollisionRings(PhysicsObject& obj) {
+  Pair& g = gPair;
+  const RenderedObject& ro = obj.renderedObject;
+  const int k = ro.collisionPart;
+  if (!g.active || k < 0 || g.metas.empty() || ro.collisionSteps < g.start[k]) return false;
+  if (rayTracerView) return true;
+  if (!g.ringRecs || g.sheets.empty()) return true;
+  static GLuint prog = 0, bufFrom = 0, bufWas = 0, bufNow = 0, bufIdx = 0, vao = 0;
+  static bool failed = false;
+  static unsigned gen = ~0u; static long upWas = -1, upNow = -1;
+  static std::vector<size_t> idxAt;
+  if (failed) return true;
+  if (!prog) {
+    GLuint vs = compileShaderFromFile("src/shaders/ringSheetVert.glsl", GL_VERTEX_SHADER);
+    GLuint fs = compileShaderFromFile("src/shaders/ringFrag.glsl", GL_FRAGMENT_SHADER);
+    GLint ok = 0;
+    if (vs && fs) {
+      prog = glCreateProgram();
+      glAttachShader(prog, vs); glAttachShader(prog, fs); glLinkProgram(prog);
+      glGetProgramiv(prog, GL_LINK_STATUS, &ok);
+      if (!ok) { char log[2048]; glGetProgramInfoLog(prog, sizeof log, nullptr, log); std::cerr << "[collision rings] " << log << "\n"; glDeleteProgram(prog); prog = 0; }
+    }
+    if (vs) glDeleteShader(vs);
+    if (fs) glDeleteShader(fs);
+    if (!prog) { failed = true; return true; }
+    glGenVertexArrays(1, &vao); glGenBuffers(1, &bufFrom); glGenBuffers(1, &bufWas); glGenBuffers(1, &bufNow); glGenBuffers(1, &bufIdx);
+  }
+  const size_t P = g.ringFrom.size() / 4;
+  if (gen != g.gen) {
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, bufFrom);
+    glBufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)(g.ringFrom.size() * 4), g.ringFrom.data(), GL_STATIC_DRAW);
+    std::vector<uint32_t> idx; idxAt.clear();
+    for (const Pair::Sheet& sh : g.sheets) {
+      idxAt.push_back(idx.size());
+      for (int i = 0; i + 1 < sh.nr; ++i) for (int j = 0; j < sh.nt; ++j) {
+        const uint32_t a = (uint32_t)(sh.first + i * sh.nt + j), b = (uint32_t)(sh.first + i * sh.nt + (j + 1) % sh.nt);
+        idx.insert(idx.end(), {a, b, a + (uint32_t)sh.nt, b, b + (uint32_t)sh.nt, a + (uint32_t)sh.nt});
+      }
+    }
+    idxAt.push_back(idx.size());
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, bufIdx);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(idx.size() * 4), idx.data(), GL_STATIC_DRAW);
+    glBindVertexArray(0);
+    gen = g.gen; upWas = upNow = -1;
+  }
+  const size_t at = std::min((size_t)(ro.collisionSteps - g.start[k]), g.metas.size() - 1);
+  const double shownAt = g.shown(at);
+  const size_t was = (size_t)shownAt, next = std::min(was + 1, g.metas.size() - 1);
+  const double mixT = shownAt - (double)was;
+  const GLsizeiptr bytes = (GLsizeiptr)(P * 4 * sizeof(int16_t));
+  if (upWas != (long)was) {
+    if (upNow == (long)was) { std::swap(bufWas, bufNow); std::swap(upWas, upNow); }
+    else { glBindBuffer(GL_SHADER_STORAGE_BUFFER, bufWas); glBufferData(GL_SHADER_STORAGE_BUFFER, bytes, g.ringRecs->get(was), GL_STREAM_DRAW); upWas = (long)was; }
+  }
+  if (upNow != (long)next) { glBindBuffer(GL_SHADER_STORAGE_BUFFER, bufNow); glBufferData(GL_SHADER_STORAGE_BUFFER, bytes, g.ringRecs->get(next), GL_STREAM_DRAW); upNow = (long)next; }
+  glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+
+  // The common centre of mass from the camera, as DrawCollision has it.
+  dvec3 now[2];
+  for (int b = 0; b < 2; ++b) now[b] = g.metas[was].off[b] + (g.metas[next].off[b] - g.metas[was].off[b]) * mixT;
+  const int held = exploreLockObj >= 0 ? (exploreLockObj == g.obj[0] ? 0 : exploreLockObj == g.obj[1] ? 1 : -1) : -1;
+  const dvec3 off = (g.metas[at].off[k] + (held >= 0 ? now[held] - g.metas[at].off[held] : dvec3{})) * g.L;
+  const dvec3 com{(ro.coordinates.x - gCamAnchor[0]) + cameraTranslate[0] + ro.localOffset.x - off.x,
+                  (ro.coordinates.y - gCamAnchor[1]) + cameraTranslate[1] + ro.localOffset.y - off.y,
+                  (ro.coordinates.z - gCamAnchor[2]) + cameraTranslate[2] + ro.localOffset.z - off.z};
+  const dvec3 mid = com + now[k] * g.L;
+  const float torn = g.metas[was].torn[k] + (g.metas[next].torn[k] - g.metas[was].torn[k]) * (float)mixT;
+  float proj[16];
+  obj.renderedObject.perspective((float)(zoom * M_PI / 180.0), fbHeight > 0 ? (float)fbWidth / (float)fbHeight : 1.0f,
+                                 RenderedObject::sZNear, RenderedObject::sZFar, proj);
+
+  glUseProgram(prog);
+  auto U = [&](const char* n) { return glGetUniformLocation(prog, n); };
+  glUniformMatrix4fv(U("uProj"), 1, GL_FALSE, proj);
+  glUniformMatrix3fv(U("uViewRot"), 1, GL_TRUE, camMatrix);
+  glUniform3f(U("uCom"), (float)com.x, (float)com.y, (float)com.z);
+  glUniform1f(U("uUnit"), (float)g.L);
+  glUniform1f(U("uBox"), kRingBox);
+  glUniform1f(U("uMixT"), (float)mixT);
+  glUniform3f(U("uCamera"), 0.0f, 0.0f, 0.0f);
+  // The planet's shadow on its ring: round its matter while it is still round.
+  glUniform3f(U("uPointCoordinates"), (float)mid.x, (float)mid.y, (float)mid.z);
+  glUniform1f(U("uPlanetRadius"), (float)(g.R[k] * g.L) * std::clamp(1.0f - 2.0f * torn, 0.0f, 1.0f));
+  const int nl = (int)std::min({ro.litPositions.size(), ro.litColors.size(), (size_t)8});
+  glUniform1i(U("uLightCount"), nl);
+  if (nl > 0) { glUniform3fv(U("uLightPositions"), nl, &ro.litPositions[0].x); glUniform3fv(U("uLightColors"), nl, &ro.litColors[0].x); }
+  glUniform1i(U("uRealistic"), realisticRasterView ? 1 : 0);
+  glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 14, bufWas);
+  glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 15, bufNow);
+  glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 16, bufFrom);
+  glBindVertexArray(vao);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  glDisable(GL_CULL_FACE);
+  glDepthMask(GL_FALSE);
+  for (size_t s = 0; s < g.sheets.size(); ++s) {
+    const Pair::Sheet& sh = g.sheets[s];
+    if (sh.body != k) continue;
+    const PlanetRing& rg = sh.ring;
+    glUniform1i(U("uFirst"), sh.first); glUniform1i(U("uNR"), sh.nr); glUniform1i(U("uNT"), sh.nt);
+    glUniform3f(U("uRingColorInner"), rg.color.x, rg.color.y, rg.color.z);
+    glUniform3f(U("uRingColorOuter"), rg.colorOuter.x, rg.colorOuter.y, rg.colorOuter.z);
+    glUniform1f(U("uRingOpacity"), rg.opacity);
+    glUniform1f(U("uRingEdgeSoft"), rg.edgeSoftness);
+    glUniform4f(U("uRingProf0"), rg.banding, rg.gapCount, rg.gapWidth, rg.gapDepth);
+    glUniform4f(U("uRingProf1"), rg.zoneContrast, rg.detail, rg.seed, 0.0f);
+    glUniform1f(U("uRingFalloff"), rg.verticalFalloff);
+    glUniform1f(U("uRingMaxPath"), rg.outerRadius / std::max(rg.thickness, 1e-6f));
+    glDrawElements(GL_TRIANGLES, (GLsizei)(idxAt[s + 1] - idxAt[s]), GL_UNSIGNED_INT, (const void*)(idxAt[s] * 4));
+  }
+  glBindVertexArray(0);
+  glDepthMask(GL_TRUE);
+  glDisable(GL_BLEND);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  return true;
 }

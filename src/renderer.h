@@ -1274,6 +1274,8 @@ public:
   float  stepBeforeCollision{0.0f}, stepForCollision{0.0f};  // the step a collision brought down, put back by a reset
   bool   DrawCollision(RenderedObject& ro);                  // false: still whole at the frame shown
   bool   InPieces(const RenderedObject& ro) const;
+  bool   DrawCollisionRings(PhysicsObject& obj);
+  void   DrawImpacts(std::vector<PhysicsObject>& objs);   // rock and vapour thrown out by impacts (impact.cpp)   // a torn planet's rings (collision.cpp); true = handled
   int   framesThisTick{1};
   // Slowest useful playback: every recorded frame is displayed
   // (framesThisTick == 1).

@@ -77,7 +77,7 @@
         0.4099999964237213,
         1.0
       ],
-      "atmosphereEnabled": false,
+      "atmosphereEnabled": true,
       "atmosphereFalloff": 4.0,
       "atmosphereHeight": 0.05999999865889549,
       "atmosphereIntensity": 1.5,

@@ -2332,6 +2332,30 @@ void RenderedObject::renderMesh(const double cameraTranslate[3], const float vie
     }
   }
 
+  {
+    // Craters. The count goes up on every draw, as the ring count does.
+    GLint cn = ulocCached(program, "uCraterN");
+    if (cn >= 0) {
+      const int n = std::min(craterN, 4);
+      glUniform1i(cn, n);
+      if (n > 0) {
+        double R[9]; EulerDegToMat3d(rotationDeg, R);
+        float a[16];
+        for (int i = 0; i < n; ++i) {
+          const float* d = &craterA[i * 4];
+          a[i*4+0] = (float)(R[0]*d[0] + R[1]*d[1] + R[2]*d[2]);
+          a[i*4+1] = (float)(R[3]*d[0] + R[4]*d[1] + R[5]*d[2]);
+          a[i*4+2] = (float)(R[6]*d[0] + R[7]*d[1] + R[8]*d[2]);
+          a[i*4+3] = d[3];
+        }
+        GLint l;
+        if ((l = ulocCached(program, "uCraterA")) >= 0) glUniform4fv(l, n, a);
+        if ((l = ulocCached(program, "uCraterB")) >= 0) glUniform4fv(l, n, craterB);
+        if ((l = ulocCached(program, "uCraterC")) >= 0) glUniform4fv(l, n, craterC);
+      }
+    }
+  }
+
   // Star surface params. The apparent radius in pixels rides in p0.w, and every
   // layer of the surface is gated on it, so a distant star costs nothing. Only
   // uploaded when the surface is actually on, so a plain star is untouched.
@@ -2589,7 +2613,8 @@ void RenderedObject::renderRing(const double cameraTranslate[3], const float vie
 void RenderedObject::renderAtmosphere(const double cameraTranslate[3], const float viewRot[9], float fovDeg,
                                       int fbWidth, int fbHeight,
                                       float planetRadius, float atmoRadius,
-                                      float falloff, float intensity, vec3 scatter, float show)
+                                      float falloff, float intensity, vec3 scatter, float show,
+                                      const AirShock* shock)
 {
   if (!hasBeenRendered) {
     setupRender();
@@ -2609,6 +2634,16 @@ void RenderedObject::renderAtmosphere(const double cameraTranslate[3], const flo
   glUniform1f(ulocCached(program, "uIntensity"),        intensity);
   glUniform1f(ulocCached(program, "uShow"),             show);
   glUniform3f(ulocCached(program, "uScatterColor"),     scatter.x, scatter.y, scatter.z);
+  const AirShock none;
+  const AirShock& sh = shock ? *shock : none;
+  glUniform1f(ulocCached(program, "uColl"), sh.on);       // every draw: the program is shared
+  if (sh.on > 0.0f) {
+    glUniform3f(ulocCached(program, "uCollOther"), sh.other.x, sh.other.y, sh.other.z);
+    glUniform1f(ulocCached(program, "uCollOtherR"), sh.otherR);
+    glUniform3f(ulocCached(program, "uCollHit"), sh.hit.x, sh.hit.y, sh.hit.z);
+    glUniform4f(ulocCached(program, "uCollT"), sh.since, sh.rate, sh.hard, sh.hotGain);
+    glUniform3f(ulocCached(program, "uCollP"), sh.band, sh.plasma, sh.scale);
+  }
 
   // Back faces only so the shell renders from inside the atmosphere too.
   // Its own planet is handled analytically in the shader. Other bodies hide it

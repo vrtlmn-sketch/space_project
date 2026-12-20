@@ -33,6 +33,7 @@ const float PI = 3.14159265359;
 
 #include "clouds_common.glsl"
 #include "rings_common.glsl"
+#include "impact_crater.glsl"
 
 // ── Ring shadows ──
 // Keep MAX_RINGS in step with kMaxPlanetRings (physicsObject.h). uRingCount is
@@ -150,6 +151,7 @@ void main() {
   vec3 baseColor = (uHasTexture != 0)
     ? texture(uTexture, vTexCoord).rgb
     : uPlanetColor;
+  vec3 craterEmit = uCraterN > 0 ? craterApply(normalize(vPos - uPointCoordinates), baseColor, norm) : vec3(0.0);
 
   // ── Realistic HDR PBR path (Cinematic Performant) — photoreal planet ──
   // Outputs linear HDR radiance; the cinematic pass tonemaps + blooms it.
@@ -283,7 +285,7 @@ void main() {
       }
     }
 
-    FragColor = vec4(color, 1.0);
+    FragColor = vec4(color + craterEmit, 1.0);
     return;
   }
 
@@ -315,6 +317,6 @@ void main() {
 
   vec3 ambient = baseColor * 0.05;
 
-  vec3 color = baseColor * totalLight + ambient;
+  vec3 color = baseColor * totalLight + ambient + craterEmit;
   FragColor = vec4(color, 1.0);
 }

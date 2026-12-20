@@ -1,4 +1,5 @@
 #include "renderer.h"
+#include "collision.h"
 #include "landing.h"
 #include "physicsObject.h"
 #include "units.h"
@@ -513,7 +514,8 @@ bool CanLandOn(const PhysicsObject& o) {
 }  // namespace
 
 bool Renderer::CanLand(const PhysicsObject& o) const {
-  return CanLandOn(o) && o.surface.bands <= 0.5f && (double)o.renderRadius() * units::kKmPerAU * 1000.0 <= 1.5e7;
+  // A planet in pieces has no ground, and no sky round the sphere it was.
+  return CanLandOn(o) && !InPieces(o.renderedObject) && o.surface.bands <= 0.5f && (double)o.renderRadius() * units::kKmPerAU * 1000.0 <= 1.5e7;
 }
 
 // The site's frame in space this frame: up, east and south as world vectors.
@@ -1953,6 +1955,11 @@ void Renderer::StepLanding(std::vector<PhysicsObject>& physicsObjects) {
   if (!landed) LandFreeNoteCam();          // the lock on a moving world has just moved the camera with it
   if (!landed || landObj < 0 || landObj >= (int)physicsObjects.size()) return;
   PhysicsObject& o = physicsObjects[(size_t)landObj];
+  // The world under you is coming apart: you stay on the ground until the
+  // shock running out from where it was struck reaches you, then you are
+  // thrown off it, into space where you were.
+  // A planet coming apart has no ground: you are thrown back to where you came down from.
+  if (InPieces(o.renderedObject)) { LeaveLanding(physicsObjects, false, false); return; }
   o.renderedObject.landedHide = !std::getenv("LAND_NODRAW");
   ImGuiIO& io = ImGui::GetIO();
   const float dt = std::clamp(io.DeltaTime, 0.0f, 0.1f);

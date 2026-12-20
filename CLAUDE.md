@@ -5075,7 +5075,38 @@ ticked become particles when they meet. Test scene: `projects/collision.json`.
   particles say. Frames are recorded, so scrubbing and reset work as for any body.
 - The time step comes down by itself when two ticked planets are about to meet,
   and a reset puts it back.
-- Not there yet: air, rings, more than two bodies, landing, the raytracer.
+- Not there yet: more than two bodies, the raytracer.
+- **A planet in pieces cannot be landed on** (`CanLand`), so it has no ground
+  sky either (`skyBand` goes by `CanLand`). Standing on one when it starts to
+  come apart puts you back where you came down from at once (`StepLanding`).
+- **Its air shell dims nothing behind it** while it is in pieces (alpha 0 in
+  atmosphereFrag): the fire is in and past the air, and a sphere's limb, where
+  the path through it is longest, drew a dark ring across the fire.
+- **Rings** (`Sph::rp`, `Pair::sheets`, `DrawCollisionRings`, ringSheetVert.glsl):
+  each ring is a sheet of about 12 000 points shared by area, on circular
+  orbits round its planet, pulled by the same tree as the matter and weighing
+  nothing. Closer to matter than 0.7 of a particle's spacing, a point has run
+  into it and is gone. Recorded per frame as int16 within 12 radii of the
+  centre of mass. Drawn with the ring's own fragment shader: each point keeps
+  how far across the ring it began (`u`), so gaps and ringlets ride with the
+  matter; stretched, it is thinner (`vThin`), and stretched or turned out of
+  its plane it stops thickening edge on (`vFlat`, else torn scraps read as
+  blades). A dead point is drawn where its living neighbours are, or the
+  sheet stretched out to where it died. Before contact it is the ordinary ring.
+- **At true brightness the rings are invisible during the fire**: lit by the
+  Sun they are millions of times dimmer than the glow, and the exposure
+  follows the glow. Hot Matter turned far down shows them.
+- **The air** (`collision::AirOf`, `airShock` in atmosphereFrag; the shell is
+  drawn round the planet's matter as it moves): a thin layer of plasma at
+  about 11 000 K in front of the incoming planet (from before the rocks
+  touch), the air blown off over where they met, and a blast running round
+  the planet faster than the ground's shock, hot behind it and cooling. Glow
+  by the same black-body law as rock, times an emissivity (cool air hardly
+  shines), violet-white past 5 500 K. Hot Matter scales it too. **The shell
+  fades out** as the planet tears and once the blast has passed (`since`
+  1.5 to 4): a sphere of air over matter that is no longer a sphere drew as a
+  black circle in the fire. The plasma must be a thin band round the other
+  planet's surface; filling its inside drew faceted blocks.
 - **Outlines are enlarged along a curve** (cubic B-spline over 4 x 4 texels of the
   small picture: the coverage at the edge against the sky, and colour and facing
   where a near piece lies over matter further back). Enlarged texel by texel the
@@ -5116,3 +5147,43 @@ ticked become particles when they meet. Test scene: `projects/collision.json`.
   of times brighter than ground it lights. The meter shows the brightest thing
   and lets the rest fade, as for stars, planets and galaxies (the user's call,
   2026-12-20: keep the highlight meter as it is for self-lit matter).
+
+## A small body striking a planet: a crater, not particles (impact.cpp, 2026-12-20)
+
+Under `kImpactRatio` (0.15) of the other's radius a ticked body does not come
+apart with it: with 10 000 particles shared by volume an asteroid got a handful
+or none. `collision::Pace` hands such a pair to `ImpactPace`. Test scene:
+`/tmp/claude-1000/s/053531018786/scratchpad/impact.json` (not kept: Earth and a
+50 km asteroid at 20 km/s; 720 km crater, 3e26 J).
+
+- **Scaling laws** (Collins, Melosh and Marcus 2005): transient and final
+  crater from size, speed, angle, both densities and the planet's gravity;
+  simple or complex past 3.2 km x 9.81/g; time to open 0.8 sqrt(D/g). The step
+  comes down to a fortieth of that, as for a planet collision.
+- **At contact** the impactor's momentum goes into the planet and it is part of
+  it from that recorded step (`absorbedInto`, `absorbedStep`; `inertSlot()` is
+  true from there, so it is not drawn, felt or stepped, and scrubbing back
+  before it shows it again). `CarryOn` drops impacts not yet reached; a reset,
+  a project load and a delete forget them all (`ForgetImpacts`: they hold
+  indices). Not saved in a project.
+- **Thrown-out rock and vapour** (14 000 + 2 500 points) are on Kepler orbits
+  round the planet's middle, worked out once in double (Housen and Holsapple:
+  faster and earlier near the middle, about 45 degrees, more downrange when
+  oblique) and solved in the vertex shader (impactVert.glsl), so a frame is a
+  function of the clock alone. Lit by the planet's lights with its shadow,
+  glowing by heat, heated again coming down through the air.
+- **The crater** is drawn by the planet shader (impact_crater.glsl, up to four:
+  `craterN/A/B/C` on RenderedObject, uploaded every draw like the ring count):
+  bowl, rim, flat floor and peak when complex, blanket and rays, slope into
+  the normal, the melt floor and blanket glowing as they cool. It grows over
+  the time to open.
+- **The fireball is a light** at the true black-body brightness, on the planet
+  struck too (main.cpp, after the collision glow), and the air gets the
+  collision's shock kept near the crater (`uCollP`: plasma band, heat, reach;
+  -1 plasma = a planet collision, which is unchanged).
+- `collision::Dress` sets all of this up once a frame, before the light list.
+- Seen in two runs (far, and zoomed on the site): flash, the exposure pulled
+  down, the spray, then a glowing crater cooling. 60 to 78 fps. Not looked at:
+  the ground view over a crater (no hollow in the landing ground yet), an
+  airless world, a grazing hit.
+

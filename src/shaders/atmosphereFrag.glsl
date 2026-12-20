@@ -19,6 +19,16 @@ uniform int   uLightCount;
 uniform vec3  uLightPositions[8];
 uniform vec3  uLightColors[8];
 
+// Planets coming apart (collision.cpp): the other one's middle from this one's,
+// its radius, the way to where they touched, and (since, how many radians the
+// blast runs a unit of time, how hard they met, Hot Matter).
+uniform float uColl;
+uniform vec3  uCollOther;
+uniform float uCollOtherR;
+uniform vec3  uCollHit;
+uniform vec4  uCollT;
+uniform vec3  uCollP;       // a small body's impact: plasma band, plasma heat, how far the blast stays hot (0 / -1 / 0 = a planet)
+
 const int VIEW_SAMPLES  = 24;
 const int LIGHT_SAMPLES = 8;
 
@@ -55,6 +65,56 @@ float opticalDepth(vec3 ro, vec3 rd, float len, float thickness)
         p  += rd * stepLen;
     }
     return od / thickness;
+}
+
+// The air at p as the planets meet: x how hot, y how much of it is left, z the
+// plasma pushed up in front of the other planet.
+vec3 airShock(vec3 p)
+{
+    vec3  r     = p - uPointCoordinates;
+    float since = uCollT.x, rate = uCollT.y, hard = uCollT.z;
+    float thick = uAtmosphereRadius - uPlanetRadius;
+    // The other planet runs into this air at kilometres a second: in front of
+    // it the air is squeezed and heated past the glow of a returning capsule.
+    vec3  q      = p - (uPointCoordinates + uCollOther);
+    float dO     = length(q) - uCollOtherR;
+    float facing = max(dot(q, -uCollOther) * inversesqrt(max(dot(q, q) * dot(uCollOther, uCollOther), 1e-30)), 0.0);
+    float band   = uCollP.x > 0.0 ? uCollP.x : 0.4 * thick;
+    float plasma = exp(-dO * dO / (band * band)) * facing * (uCollP.y >= 0.0 ? uCollP.y : hard) * (since < 0.0 ? 1.0 : exp(-since / 0.6));
+    float T = 11000.0 * plasma;
+    float left = 1.0;
+    if (since > 0.0) {
+        float ang   = acos(clamp(dot(r, uCollHit) * inversesqrt(max(dot(r, r), 1e-30)), -1.0, 1.0));
+        float reach = since * rate;
+        // A blast runs round the planet through the air, faster than the
+        // ground's; behind it the air is hot, hottest near where they met, and
+        // cools: fast from a white heat, then slowly from red.
+        if (ang < reach) {
+            float age  = since - ang / rate;
+            float peak = mix(9000.0, 2400.0, smoothstep(0.0, 2.4, ang)) * (0.45 + 0.55 * hard);
+            float t    = peak * (0.35 + 0.65 * exp(-age / 0.8)) * exp(-age / 10.0);
+            if (uCollP.z > 0.0) t *= exp(-ang / uCollP.z);
+            T = max(T, t * (1.0 + 0.25 * exp(-age / 0.12)));
+        }
+        // Over where they met the air is thrown off into space.
+        float strip = min(reach, (0.35 + 0.6 * hard) * (uCollP.z > 0.0 ? min(3.0 * uCollP.z, 1.0) : 1.0));
+        left = 1.0 - hard * smoothstep(strip, strip * 0.4, ang) * smoothstep(0.0, 0.4, since);
+    }
+    return vec3(T, left, plasma);
+}
+
+// Hot air gives off light: cool air hardly any, as it is thin; past a few
+// thousand degrees it is a plasma, glowing violet-white with the lines of
+// nitrogen and oxygen. Against sunlit white ground = 1, as hot rock is.
+vec3 airGlow(float T)
+{
+    if (T < 900.0) return vec3(0.0);
+    float t  = clamp(T, 1000.0, 6600.0) / 100.0;
+    vec3  bb = vec3(1.0, clamp(0.39008 * log(t) - 0.63184, 0.0, 1.0), t <= 19.0 ? 0.0 : clamp(0.54321 * log(t - 10.0) - 1.19625, 0.0, 1.0));
+    vec3  c  = mix(bb, vec3(0.95, 0.78, 1.0), smoothstep(5500.0, 10000.0, T));
+    float L  = min(4.8e6 * exp(-25924.0 / T), 2.0e4);
+    float e  = 0.04 + 0.5 * smoothstep(3500.0, 9000.0, T);
+    return c / max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-3) * (L * e * uCollT.w);
 }
 
 void main()
@@ -94,11 +154,19 @@ void main()
 
     vec3  coeffs    = uScatterColor * 3.0;   // stronger extinction → sharper, redder terminator
     vec3  inScatter = vec3(0.0);
+    vec3  emit      = vec3(0.0);
     float viewOD    = 0.0;
 
     for (int i = 0; i < VIEW_SAMPLES; i++)
     {
         float dens = densityAt(p);
+        if (uColl > 0.0) {
+            vec3 sh = airShock(p);
+            dens *= sh.y;
+            float hot = dens + sh.z * 0.3;
+            if (sh.x > 900.0) emit += airGlow(sh.x) * hot * (stepLen / thickness) * exp(-viewOD * coeffs);
+            viewOD += sh.z * 0.3 * stepLen / thickness;
+        }
         viewOD += dens * stepLen / thickness;
 
         int nl = min(uLightCount, 8);
@@ -134,10 +202,13 @@ void main()
         p += rd * stepLen;
     }
 
-    vec3 color = inScatter * coeffs * uIntensity;
+    vec3 color = inScatter * coeffs * uIntensity + emit;
 
     // Scalar view transmittance for compositing (blend: ONE, ONE_MINUS_SRC_ALPHA)
     float alpha = 1.0 - exp(-viewOD * dot(coeffs, vec3(0.299, 0.587, 0.114)));
+    // A planet coming apart: the fire is not behind its air but in it and past
+    // it, and a sphere that dims what is behind it drew a dark ring round the fire.
+    if (uColl > 0.0 && uCollP.y < 0.0) alpha = 0.0;
 
     FragColor = vec4(color, clamp(alpha, 0.0, 1.0)) * uShow;
 }
