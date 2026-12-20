@@ -4979,3 +4979,25 @@ in space too (`kFlyBoost`, shared with the ground view's flying).
   is never given a place while the mouse holds it.
 - **The harness still has the docked layout** (`PanelsFloat()`, off without an ini
   file): its viewport height feeds the star budget.
+
+## Planets come apart: Simulate collision (2026-12-20)
+
+`src/collision.{h,cpp}`, `collisionVert/Frag.glsl`. Two planets with the box
+ticked become particles when they meet. Test scene: `projects/collision.json`.
+
+- **Smoothed particles on CPU threads**, a few recorded frames ahead of the one
+  shown, so a frame never waits; time goes slower when they cannot keep up
+  (`collision::Pace`). Gravity and neighbours both come from `Octree::buildBuckets`.
+- **Units are the larger planet's** (radius, mass, G = 1), about the pair's centre
+  of mass, so floats are enough anywhere.
+- The three inner loops are written for AVX2 by hand. Left to the compiler the
+  gravity one was not vectorised at all, and a step took 22 ms in place of 8.
+- **A particle is a ball cut by its planet's original sphere**, reading the
+  planet's own picture where it came from, so a planet that is not torn looks as
+  it did. Its turn needs 15 bits a part: at 8 the edge had specks.
+- Outside the pair, the centre of mass goes by everything else's gravity
+  (`PhysicsObject::Update`, `collCom`); where each planet is from there, its
+  particles say. Frames are recorded, so scrubbing and reset work as for any body.
+- The time step comes down by itself when two ticked planets are about to meet,
+  and a reset puts it back.
+- Not there yet: air, rings, more than two bodies, landing, the raytracer.
