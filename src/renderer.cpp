@@ -189,6 +189,7 @@ void Renderer::LoadAppSettings() {
         FloatPanel& f = floatPanels[i];
         f.cx = j.contains("x"); if (f.cx) { f.u[0] = j["x"].at(0).get<float>(); f.u[1] = j["x"].at(1).get<float>(); }
         f.cy = j.contains("y"); if (f.cy) { f.u[2] = j["y"].at(0).get<float>(); f.u[3] = j["y"].at(1).get<float>(); }
+        if (f.cy && i == kPanScene && lay.value("v", 1) < 2) f.u[3] = std::min(f.u[3], f.u[2] + 0.41f);      // sized before the list opened and shut
         f.tab = TabNamed(j.value("open", std::string{}));
         if (j.contains("tag")) {
           f.min = true; f.fold = 1.0f;
@@ -224,7 +225,7 @@ void Renderer::SaveAppSettings() {
       if (f.min) j["tag"] = { (int)f.tagRight, (int)f.tagBottom, f.tagX, f.tagY };
       list.push_back(j);
     }
-    root["layout"] = { {"tabs", tabs}, {"panels", list} };
+    root["layout"] = { {"v", 2}, {"tabs", tabs}, {"panels", list} };
   }
   {
     nlohmann::json rec = nlohmann::json::object();
@@ -9742,6 +9743,27 @@ void Renderer::MovePanelLine(int i, int axis, bool startEdge, float from, float 
   }
 }
 
+// Opens and shuts the Scene list. Returns the panel it has to itself, or -1
+// when it shares one: a panel keeps its size whichever tab is open.
+int Renderer::StepSceneOpen(bool settling) {
+  const ImGuiContext& g = *ImGui::GetCurrentContext();
+  const int pan = tabPanel[0];
+  if (std::count(std::begin(tabPanel), std::end(tabPanel), pan) > 1) { sceneOpenT = 1.0f; return -1; }
+  const ImGuiDockNode* n = ImGui::DockBuilderGetNode(floatPanels[pan].node);
+  const ImGuiWindow* host = n ? n->HostWindow : nullptr;
+  auto mine = [&](const ImGuiWindow* w) { return w && host && w->RootWindowDockTree == host; };
+  bool want = mine(g.HoveredWindow) || sceneSearchActive || sceneSearchFocus || sceneQuery[0] != '\0';
+  // What belongs to an open list: its menus, a row being dragged.
+  if (!want && sceneOpenT > 0.0f && g.HoveredWindow)
+    want = !std::strcmp(g.HoveredWindow->Name, "##hoverQuickMenu") || !std::strcmp(g.HoveredWindow->Name, "##ghostQuickMenu");
+  if (!want && sceneOpenT > 0.0f) want = scenePopup || (g.ActiveId && mine(g.ActiveIdWindow)) || g.DragDropActive;
+  if (want) sceneOpenSeen = ImGui::GetTime();
+  const bool open = !settling && sceneOpenSeen >= 0.0 && ImGui::GetTime() - sceneOpenSeen < 0.3;
+  const float dt = std::min(g.IO.DeltaTime, 0.034f) / 0.16f;
+  sceneOpenT = settling ? 0.0f : std::clamp(sceneOpenT + (open ? dt : -dt), 0.0f, 1.0f);
+  return pan;
+}
+
 void Renderer::LayoutFloatingPanels(unsigned int oldDockspace) {
   ImGuiContext& g = *ImGui::GetCurrentContext();
   ImGuiIO& io = ImGui::GetIO();
@@ -9850,6 +9872,7 @@ void Renderer::LayoutFloatingPanels(unsigned int oldDockspace) {
       f.drag = false;
       const ImVec2 d = SnapPanel(i);
       f.x += d.x; f.y += d.y;
+      if (i == tabPanel[0]) f.sh = std::max(f.sh, std::floor(f.cy ? (f.u[3] - f.u[2]) * (D.y - gap) - gap : D.y * 0.4f));
       KeepPanelShares(f, 0); KeepPanelShares(f, 1);
       panelsDirty = true;
       continue;
@@ -9871,6 +9894,10 @@ void Renderer::LayoutFloatingPanels(unsigned int oldDockspace) {
   }
   if (panelsDirty && !ImGui::IsMouseDown(0)) { panelsDirty = false; SaveAppSettings(); }
 
+  // Alone in its panel, the Scene list is only its search box until the mouse is
+  // over it or something is being searched for (StepSceneOpen).
+  const int scenePan = StepSceneOpen(settling);
+
   // Their places when left alone: a column down each side, the timeline
   // between them. In a narrow window the timeline gets the whole width and the
   // columns end above it. A panel is the same size whichever tab is open.
@@ -9882,6 +9909,13 @@ void Renderer::LayoutFloatingPanels(unsigned int oldDockspace) {
     if (f.cy) { y0 = gap + f.u[2] * (D.y - gap); if (i != kPanControls) h = f.u[3] * (D.y - gap) - y0; }
     w = std::floor(std::clamp(w, std::min(Em(120.0f), D.x), std::max(D.x - 2.0f * gap, 1.0f)) + 0.5f);
     h = std::floor(std::clamp(h, std::min(Em(34.0f), D.y), std::max(D.y - 2.0f * gap, 1.0f)) + 0.5f);
+    if (i == scenePan) {                                     // it opens downwards, or upwards at the bottom border
+      const float box = std::min(sceneBoxH > 0.0f ? sceneBoxH : Em(72.0f), h), k = sceneOpenT * sceneOpenT * (3.0f - 2.0f * sceneOpenT);
+      const bool  low = y0 + h > D.y - 2.0f * gap && y0 > D.y * 0.25f;
+      const float now = std::floor(box + (h - box) * k + 0.5f);
+      if (low) y0 += h - now;
+      h = now;
+    }
     f.x = std::floor(O.x + std::clamp(x0, 0.0f, std::max(D.x - w, 0.0f)) + 0.5f);
     f.y = std::floor(O.y + std::clamp(y0, 0.0f, std::max(D.y - h, 0.0f)) + 0.5f);
     f.sw = w; f.sh = h;
@@ -9895,12 +9929,14 @@ void Renderer::LayoutFloatingPanels(unsigned int oldDockspace) {
 
   const FloatPanel& ctl = floatPanels[kPanControls];
   const float ctlW = ctl.wantW > 0.0f ? std::min(ctl.wantW, D.x - 2.0f * gap) : D.x - 2.0f * gap, ctlH = ctl.wantH > 0.0f ? ctl.wantH : Em(38.0f);
-  const float ctlX = std::floor((D.x - ctlW) * 0.5f);
+  // Each column goes up to the very top where the row of buttons leaves it room.
+  // The row keeps clear of the left one; while it records it is longer, and the
+  // right one may have to go under it.
+  const bool  besideL = ctl.cy || midX + ctlW <= D.x - gap;
+  const float ctlX = std::max(std::floor((D.x - ctlW) * 0.5f), besideL ? midX : gap);
   place(kPanControls, ctlX, gap, ctlX + ctlW, gap + ctlH);
-  // The columns go up to the top beside the row of buttons where it leaves them
-  // room, also for what the row says while it records (half of it on each side).
-  const bool  beside = ctl.cy || (D.x - ctlW - Em(230.0f)) * 0.5f > std::max(leftW, rightW) + 2.0f * gap;
-  const float under = ctl.cy ? gap : gap + ctlH + gap, sideY = beside ? gap : under;
+  const bool  besideR = ctl.cy || ctlX + ctlW + gap <= rightX;
+  const float under = ctl.cy ? gap : gap + ctlH + gap, leftY = besideL ? gap : under, rightY = besideR ? gap : under;
 
   const float tagH = Em(28.0f);
   const FloatPanel& bot = floatPanels[kPanBottom];
@@ -9917,8 +9953,8 @@ void Renderer::LayoutFloatingPanels(unsigned int oldDockspace) {
   place(kPanCinematic, gap, sideFloor - fit(kPanCinematic, third), gap + leftW, sideFloor);
   const bool cineUnder = cine.x - O.x < gap + leftW;         // still in the left column
   const float sceneFloor = cineUnder ? above(cine, sideFloor) : sideFloor;
-  place(kPanScene, gap, sideY, gap + leftW, sideY + fit(kPanScene, std::max(sceneFloor - sideY, Em(120.0f))));
-  place(kPanRight, rightX, sideY, D.x - gap, sideY + std::min(std::floor(D.y * 0.5f), std::max(sideFloor - sideY, Em(120.0f))));
+  place(kPanScene, gap, leftY, gap + leftW, leftY + std::min(std::floor(D.y * 0.4f), std::max(sceneFloor - leftY, Em(120.0f))));
+  place(kPanRight, rightX, rightY, D.x - gap, rightY + std::min(std::floor(D.y * 0.5f), std::max(sideFloor - rightY, Em(120.0f))));
   place(kPanViewport, midX, under, rightX - gap, above(bot, floorY));
   for (int i = kPanCount; i < kPanMax; ++i)
     if (floatPanels[i].live) place(i, gap, under, gap + leftW, under + third);
@@ -9931,6 +9967,7 @@ void Renderer::LayoutFloatingPanels(unsigned int oldDockspace) {
     if (f.fold > 0.0f) { ImGui::DockBuilderSetNodePos(f.node, kOffScreen); continue; }
     const ImVec2 o = SlideOffset(f);
     if (build || std::fabs(n->Pos.x - f.x - o.x) > 0.5f || std::fabs(n->Pos.y - f.y - o.y) > 0.5f) ImGui::DockBuilderSetNodePos(f.node, ImVec2(f.x + o.x, f.y + o.y));
+    if (i == scenePan && !build) continue;                   // its size moves: given once the frame is drawn, or the border trails the list
     if (build || std::fabs(n->Size.x - f.sw) > 0.5f || std::fabs(n->Size.y - f.sh) > 0.5f)         ImGui::DockBuilderSetNodeSize(f.node, ImVec2(f.sw, f.sh));
   }
 
@@ -9951,6 +9988,9 @@ void Renderer::LayoutFloatingPanels(unsigned int oldDockspace) {
 // The panels are made anew when the editor comes up: open the tab that was
 // open in each. Called once their windows have been submitted.
 void Renderer::RestorePanelTabs() {
+  if (const FloatPanel& f = floatPanels[tabPanel[0]]; f.node && f.sw > 0.0f)
+    if (const ImGuiDockNode* n = ImGui::DockBuilderGetNode(f.node); n && (std::fabs(n->Size.x - f.sw) > 0.5f || std::fabs(n->Size.y - f.sh) > 0.5f))
+      ImGui::DockBuilderSetNodeSize(f.node, ImVec2(f.sw, f.sh));
   for (int i = kPanScene; i < kPanMax; ++i) {                // a panel's title bar belongs to its host window
     if (i == kPanViewport || !floatPanels[i].live) continue;
     const ImGuiDockNode* n = ImGui::DockBuilderGetNode(floatPanels[i].node);
@@ -10508,6 +10548,10 @@ const char* const kFrameTip = "The camera goes along with it as time plays, here
                                "and turns with it when you are low over its ground.\n"
                                "One thing at a time.";
 
+// A row is two lines tall, its name a little larger than the rest of the UI.
+static float SceneRowH()    { return std::floor(ImGui::GetTextLineHeight() * 2.0f + ImGui::GetStyle().ItemSpacing.y); }
+static float SceneRowFont() { return std::floor(ImGui::GetFontSize() * 1.15f); }
+
 static bool SceneRow(const char* id, bool selected, KindRGBf dot, const char* name, const char* detail, bool frame = false) {
   const bool gray = selected && gSceneRowGray;
   if (gray) {
@@ -10515,27 +10559,28 @@ static bool SceneRow(const char* id, bool selected, KindRGBf dot, const char* na
     ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.62f, 0.64f, 0.68f, 0.50f));
     ImGui::PushStyleColor(ImGuiCol_HeaderActive,  ImVec4(0.62f, 0.64f, 0.68f, 0.60f));
   }
-  const bool clicked = ImGui::Selectable(id, selected, ImGuiSelectableFlags_SpanAvailWidth);
+  const bool clicked = ImGui::Selectable(id, selected, ImGuiSelectableFlags_SpanAvailWidth, ImVec2(0.0f, SceneRowH()));
   if (gray) ImGui::PopStyleColor(3);
   if (selected && SceneScrollWanted()) ImGui::SetScrollHereY(0.5f);
   const ImVec2 r0 = ImGui::GetItemRectMin(), r1 = ImGui::GetItemRectMax();
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const float h = r1.y - r0.y, cy = (r0.y + r1.y) * 0.5f;
-  const float dotR = std::max(2.5f, h * 0.18f);
-  dl->AddCircleFilled(ImVec2(r0.x + dotR + 2.0f, cy), dotR,
-                      IM_COL32((int)(dot.r * 255), (int)(dot.g * 255), (int)(dot.b * 255), 255), 16);
-  float textX = r0.x + dotR * 2.0f + Em(8);
+  const float dotR = std::max(2.5f, h * 0.12f), nameF = SceneRowFont();
+  const float in = Em(5.0f);
+  dl->AddCircleFilled(ImVec2(r0.x + in + dotR, cy), dotR,
+                      ImGui::GetColorU32(IM_COL32((int)(dot.r * 255), (int)(dot.g * 255), (int)(dot.b * 255), 255)), 16);
+  float textX = r0.x + in + dotR * 2.0f + Em(8);
   if (frame) { FrameDot(dl, ImVec2(textX + dotR, cy), dotR); textX += dotR * 2.0f + Em(6); }
   const float textY = cy - ImGui::GetTextLineHeight() * 0.5f;
   float nameEnd = r1.x - 4.0f;
   if (detail && *detail) {
     const float dw = ImGui::CalcTextSize(detail).x;
-    const float dx = r1.x - dw - 4.0f;
+    const float dx = r1.x - dw - Em(8);
     dl->AddText(ImVec2(dx, textY), ImGui::GetColorU32(ImGuiCol_TextDisabled), detail);
     nameEnd = dx - Em(10);
   }
   dl->PushClipRect(ImVec2(textX, r0.y), ImVec2(std::max(textX, nameEnd), r1.y), true);
-  dl->AddText(ImVec2(textX, textY), ImGui::GetColorU32(ImGuiCol_Text), name);
+  dl->AddText(ImGui::GetFont(), nameF, ImVec2(textX, std::floor(cy - nameF * 0.5f)), ImGui::GetColorU32(ImGuiCol_Text), name);
   dl->PopClipRect();
   return clicked;
 }
@@ -10607,26 +10652,54 @@ void Renderer::GhostDelete(const UniListed& u) {
 }
 
 void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, const SceneCallbacks& /*cb*/) {
-  ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse;
+  ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
   BeginPanel(kPanScene, "Scene", flags);
   // Anchor rect for the hover quick-menu ("right next to the hierarchy list").
   { ImVec2 sp = ImGui::GetWindowPos(), ss = ImGui::GetWindowSize();
     scenePanelPos[0] = sp.x; scenePanelPos[1] = sp.y;
     scenePanelSize[0] = ss.x; scenePanelSize[1] = ss.y; }
 
-  if (ImGui::Button("Spawn New", ImVec2(-1.0f, ImGui::GetFrameHeight() * 1.5f))) { showSpawnPopup = !showSpawnPopup; spawnPage = 0; }
-  if (ImGui::IsItemHovered()) ImGui::SetTooltip("Add a universe, an object, a cloud or a camera");
-  ImGui::TextDisabled("%s (%zu objects)", projectNameBuf, physicsObjects.size());
-
-  // Search: type and the list below narrows to the names that contain it.
-  // k puts the cursor here; Esc clears it.
+  // One large search box, and a plus to add things. Type and the list narrows to
+  // the names that contain it; k puts the cursor here, Esc clears it.
+  const float pad = Em(11.0f), lens = Em(5.0f), gapX = Em(6.0f), big = ImGui::GetStyle().FontSizeBase * 1.15f;
+  char hint[96]; snprintf(hint, sizeof(hint), "Search %s  [k]", projectNameBuf);
+  ImGui::PushFont(nullptr, big);
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, themeModern ? pad : ImGui::GetStyle().FrameRounding);
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(pad * 2.0f + lens * 2.0f, pad));
+  const float boxH = ImGui::GetFrameHeight();
   if (sceneSearchFocus) { ImGui::SetKeyboardFocusHere(); sceneSearchFocus = false; }
-  ImGui::SetNextItemWidth(-1.0f);
-  ImGui::InputTextWithHint("##scenesearch", "Search [k]", sceneQuery, sizeof(sceneQuery));
+  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - boxH - gapX);
+  ImGui::InputTextWithHint("##scenesearch", hint, sceneQuery, sizeof(sceneQuery));
   sceneSearchActive = ImGui::IsItemActive();
+  const bool searchLeft = ImGui::IsItemDeactivated();
+  {
+    const ImVec2 a = ImGui::GetItemRectMin(), c(a.x + pad + lens, a.y + boxH * 0.5f - 1.0f);
+    const ImU32 col = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+    ImGui::GetWindowDrawList()->AddCircle(c, lens, col, 20, 1.5f);
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(c.x + lens * 0.72f, c.y + lens * 0.72f), ImVec2(c.x + lens * 1.6f, c.y + lens * 1.6f), col, 1.5f);
+  }
+  ImGui::SameLine(0.0f, gapX);
+  if (ImGui::Button("##spawnnew", ImVec2(boxH, boxH))) { showSpawnPopup = !showSpawnPopup; spawnPage = 0; }
+  {
+    const ImVec2 a = ImGui::GetItemRectMin(), c(std::floor(a.x + boxH * 0.5f), std::floor(a.y + boxH * 0.5f));
+    const ImU32 col = ImGui::GetColorU32(ImGuiCol_Text);
+    ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(c.x - lens, c.y - 1.0f), ImVec2(c.x + lens, c.y + 1.0f), col);
+    ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(c.x - 1.0f, c.y - lens), ImVec2(c.x + 1.0f, c.y + lens), col);
+  }
+  ImGui::PopStyleVar(2);
+  ImGui::PopFont();
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("Spawn new: a universe, an object, a cloud or a camera");
+  if (const ImGuiWindow* w = ImGui::GetCurrentWindow(); !w->SkipItems)
+    sceneBoxH = std::ceil(ImGui::GetItemRectMax().y + ImGui::GetStyle().WindowPadding.y + 1.0f - w->RootWindowDockTree->Pos.y);
+
+  // Left alone it is only that box. The rest comes out under it.
+  scenePopup = false;
+  if (sceneOpenT <= 0.0f) { sceneWasShut = true; ImGui::End(); return; }
+  const float shown = sceneOpenT * sceneOpenT;
+  ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * shown);
   // As in exploration's search: the arrows move a cursor through what is
   // listed, the list follows it, and Enter selects it.
-  const bool searchKeys  = sceneSearchActive || ImGui::IsItemDeactivated();
+  const bool searchKeys  = sceneSearchActive || searchLeft;
   const bool searchEnter = searchKeys && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter));
   static std::vector<int> rowIds; rowIds.clear();          // every row drawn this frame, top to bottom
   const int selAtStart = selectedIdx;
@@ -10659,13 +10732,24 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
   static const char* kFilter[] = { "everything", "galaxies", "black holes",
                                    "stars", "planets", "nebulae" };
   static const char* kSort[]   = { "nearest", "kind", "name", "size" };
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextDisabled("show"); ImGui::SameLine();
-  ImGui::SetNextItemWidth(Em(104.0f));
-  ImGui::Combo("##unifilter", &uniFilterMode, kFilter, IM_ARRAYSIZE(kFilter));
-  ImGui::SameLine(); ImGui::TextDisabled("sort"); ImGui::SameLine();
-  ImGui::SetNextItemWidth(Em(86.0f));
-  ImGui::Combo("##unisort", &uniSortMode, kSort, IM_ARRAYSIZE(kSort));
+  {
+    const float half = std::floor((ImGui::GetContentRegionAvail().x - gapX) * 0.5f);
+    auto pick = [&](const char* id, const char* what, int& mode, const char* const* names, int n) {
+      char now[48]; snprintf(now, sizeof(now), "%s %s", what, names[mode]);
+      ImGui::SetNextItemWidth(half);
+      ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(Em(10.0f), Em(8.0f)));
+      const bool open = ImGui::BeginCombo(id, now);
+      ImGui::PopStyleVar();
+      if (!open) return;
+      for (int i = 0; i < n; ++i) if (ImGui::Selectable(names[i], mode == i)) mode = i;
+      ImGui::EndCombo();
+    };
+    uniFilterMode = std::clamp(uniFilterMode, 0, IM_ARRAYSIZE(kFilter) - 1);
+    uniSortMode   = std::clamp(uniSortMode, 0, IM_ARRAYSIZE(kSort) - 1);
+    pick("##unifilter", "Show", uniFilterMode, kFilter, IM_ARRAYSIZE(kFilter));
+    ImGui::SameLine(0.0f, gapX);
+    pick("##unisort", "Sort", uniSortMode, kSort, IM_ARRAYSIZE(kSort));
+  }
 
   auto camDist2 = [&](const dvec3& p, const dvec3& off) {
     const double x = (p.x - gCamAnchor[0]) + cameraTranslate[0] + off.x;
@@ -10682,8 +10766,8 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     }
   };
   auto passes = [&](int kind) { return uniFilterMode == 0 || (uniFilterMode - 1) == kind; };
-  ImGui::Separator();
-  ImGui::BeginChild("##scenelist", ImVec2(0.0f, 0.0f));
+  ImGui::BeginChild("##scenelist", ImVec2(0.0f, 0.0f), 0, ImGuiWindowFlags_NoScrollbar);      // the wheel still scrolls it
+  if (sceneWasShut) { sceneWasShut = false; ImGui::SetScrollY(0.0f); }     // it opens at the top
 
   // ── Universe node ──────────────────────────────────────────────────────────
   // Galaxies generated by a universe are its CHILDREN, not loose top-level
@@ -10704,10 +10788,12 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       ImGui::SetNextItemOpen(true);                       // what was clicked is in here
     if (searching) ImGui::SetNextItemOpen(true);          // a search looks inside it too
     if (selectedIdx != -1 || ghostSelActive) universeSelected = false;
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, std::floor((SceneRowH() - ImGui::GetTextLineHeight()) * 0.5f)));
     universeOpen = ImGui::TreeNodeEx("##universeNode",
-                       ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow |
+                       ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow |
                        (universeSelected ? ImGuiTreeNodeFlags_Selected : 0),
                        "Universe   %d galaxies, %d bodies", universeCount, universeBodies);
+    ImGui::PopStyleVar();
     // The arrow folds it; the row itself selects it, and its settings are in the inspector.
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
       universeSelected = true; selectedIdx = -1; ghostSelActive = false; highlightMode = 0; focusInspectorNext = true;
@@ -10731,7 +10817,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
   // never reordered (selection sentinels -(2+i) index into it).
   auto drawCloudRow = [&](int i) {
     const bool inUniverse = clouds[i]->universeMember;
-    if (inUniverse) ImGui::Indent(14.0f);
+    if (inUniverse) ImGui::Indent(Em(20.0f));      // past its fold arrow
     int sentinel = -(2 + i);
     bool cloudSel = (selectedIdx == sentinel);
     // A galaxy reports the stars it HAS, not the LOD stand-in currently built.
@@ -10780,7 +10866,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       }
       ImGui::EndPopup();
     }
-    if (inUniverse) ImGui::Unindent(14.0f);
+    if (inUniverse) ImGui::Unindent(Em(20.0f));
   };
   if (universeOpen) {
     // ── Universe > galaxy > bodies ────────────────────────────────────────────
@@ -10826,7 +10912,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
 
     auto bodyRow = [&](int i) {
       const PhysicsObject& o = physicsObjects[i];
-      ImGui::Indent(28.0f);
+      ImGui::Indent(Em(36.0f));
       char lbl[32];
       snprintf(lbl, sizeof(lbl), "##ub%d", i);
       if (SceneRow(lbl, rowLit(i, selectedIdx == i), BodyRGB(o), o.name.c_str(), BodyDetail(o).c_str(), IsFrame(i))) {
@@ -10840,7 +10926,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
         ImGui::SetTooltip("%s\n%s away", o.name.c_str(),
             units::FormatDistanceAU(std::sqrt(camDist2(o.data.position, o.localOffset))).c_str());
       }
-      ImGui::Unindent(28.0f);
+      ImGui::Unindent(Em(36.0f));
     };
 
     // Bodies that are not loaded: a galaxy's notable contents when it is
@@ -10865,7 +10951,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       const int id = ghostId(u);
       const bool sel = ghostSelActive && selectedIdx == -1 &&
                        ghostSel.rec == u.rec && ghostSel.gal == u.gal && ghostSel.key == u.key;
-      ImGui::Indent(28.0f);
+      ImGui::Indent(Em(36.0f));
       char lbl[64];
       snprintf(lbl, sizeof(lbl), "##gh%d_%d_%d", u.rec, u.gal, u.key);
       ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
@@ -10878,7 +10964,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
         if (!(ghostHover.rec == u.rec && ghostHover.gal == u.gal && ghostHover.key == u.key)) ghostHoverStart = ImGui::GetTime();
         ghostHover = u; ghostHoverSeen = ImGui::GetTime(); ghostHoverY = ImGui::GetItemRectMin().y;
       }
-      ImGui::Unindent(28.0f);
+      ImGui::Unindent(Em(36.0f));
     };
 
     int shownGal = 0;
@@ -10927,15 +11013,15 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       const float rowY0 = ImGui::GetCursorPosY();
       {
         const ImVec2 ap = ImGui::GetCursorScreenPos();
-        const float  ah = ImGui::GetTextLineHeight();
+        const float  ah = SceneRowH(), fs = ImGui::GetFontSize(), aw = Em(18.0f);
         ImGui::PushID(r.cloud);
-        if (ImGui::InvisibleButton("##galfold", ImVec2(14.0f, ah))) {
+        if (ImGui::InvisibleButton("##galfold", ImVec2(aw, ah))) {
           if (galOpen) openGal.erase(r.cloud); else openGal.insert(r.cloud);
         }
         ImGui::PopID();
-        ImGui::RenderArrow(ImGui::GetWindowDrawList(), ImVec2(ap.x + 1.0f, ap.y + ah * 0.15f),
+        ImGui::RenderArrow(ImGui::GetWindowDrawList(), ImVec2(ap.x + (aw - fs) * 0.5f, ap.y + (ah - fs * 0.85f) * 0.5f),
                            ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_TextDisabled),
-                           (galOpen || (searching && (showGhosts || !r.bodies.empty()))) ? ImGuiDir_Down : ImGuiDir_Right, 0.7f);
+                           (galOpen || (searching && (showGhosts || !r.bodies.empty()))) ? ImGuiDir_Down : ImGuiDir_Right, 0.85f);
         ImGui::SameLine(0.0f, 0.0f);
       }
       drawCloudRow(r.cloud);
@@ -11096,8 +11182,9 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     if (ImGui::Button("Hide All##hl", ImVec2(-1, 0)))   highlightMode = 2;
   }
 
-  NotePanelHeight(kPanScene, ImGui::GetCurrentWindow()->ParentWindow);
+  scenePopup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
   ImGui::EndChild();
+  ImGui::PopStyleVar();
 
   // The search cursor, from the rows just listed. Typing puts it on the first
   // match; the arrows move it; Enter selects what it is on and ends the search.

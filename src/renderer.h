@@ -2307,6 +2307,10 @@ public:
   ImVec2 SnapPanel(int i) const;
   void   MovePanelLine(int i, int axis, bool startEdge, float from, float by);
   void   DrawPanelsLeaving();
+  int    StepSceneOpen(bool settling);
+  float  sceneOpenT = 1.0f, sceneBoxH = 0.0f;                // the Scene list: 0 only its search box .. 1 open; the box's height
+  double sceneOpenSeen = -1.0;                               // when there was last a reason for it to be open
+  bool   scenePopup = false, sceneWasShut = true;
   bool PanelsFloat() const;
   void LayoutFloatingPanels(unsigned int oldDockspace);
   void RestorePanelTabs();

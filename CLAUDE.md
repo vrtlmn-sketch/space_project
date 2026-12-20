@@ -4955,6 +4955,10 @@ in space too (`kFlyBoost`, shared with the ground view's flying).
 - **A panel is the same size whichever tab is open.** Only its default height asks
   its home window (`wantH`: Timeline, Scene, Cinematic View); a tab must not set it.
 - Saved in settings.json (`layout`). Reset Layout forgets it.
+- **The Scene list is only its search box** until the mouse is over it or something
+  is searched for (`StepSceneOpen`, `sceneOpenT`), and only while it has its panel
+  to itself. Shut, the list is not made at all. A menu that belongs to the list
+  must be named there, or the list shuts under it.
 - **Coming in**, the panels are laid out for 5 frames out of sight (`panelSettle`),
   until each knows its height, then slide in. Leaving, plain boxes slide out
   (`DrawPanelsLeaving`).
