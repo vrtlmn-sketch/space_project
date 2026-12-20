@@ -49,9 +49,9 @@ inline std::string FormatDistanceAU(double au) {
 inline std::string FormatMassMsun(double m) {
   char buf[64];
   double a = std::fabs(m);
-  if (a < 0.01)      snprintf(buf, sizeof(buf), "%.3g M#", m / kEarthMass);   // Earth masses
-  else if (a < 1e5)  snprintf(buf, sizeof(buf), "%.4g Ms", m);                // solar masses
-  else               snprintf(buf, sizeof(buf), "%.3gM Ms", m / 1.0e6);       // millions
+  if (a < 0.01)      snprintf(buf, sizeof(buf), "%.3g Earths", m / kEarthMass);   // Earth masses
+  else if (a < 1e5)  snprintf(buf, sizeof(buf), "%.4g Suns", m);                // solar masses
+  else               snprintf(buf, sizeof(buf), "%.3g million Suns", m / 1.0e6);       // millions
   return buf;
 }
 

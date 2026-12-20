@@ -10202,6 +10202,10 @@ void Renderer::DrawUniverseSettings(bool inInspector) {
       ImGui::PopStyleColor();
     };
     auto& U = universeForm;
+    auto percent = [](const char* id, float* share) {           // kept as 0..1, shown as 0..100
+      float p = *share * 100.0f;
+      if (ui::SliderFloat(id, &p, 0.0f, 100.0f, "%.0f%%")) *share = p / 100.0f;
+    };
 
     PropCard();
     PropLabel("Name");
@@ -10331,9 +10335,9 @@ void Renderer::DrawUniverseSettings(bool inInspector) {
       PropLabel("Galaxy density"); ui::SliderFloat("##uden",  &U.galaxyDensity, 0.0f, 2.0f, "%.2f"); todo();
 
       PropHeading("Galaxy population");
-      PropLabel("Spiral"); ui::SliderFloat("##upsp", &U.popSpiral,     0.0f, 1.0f, "%.0f%%");
-      PropLabel("Elliptical"); ui::SliderFloat("##upel", &U.popElliptical, 0.0f, 1.0f, "%.0f%%");
-      PropLabel("Irregular"); ui::SliderFloat("##upir", &U.popIrregular,  0.0f, 1.0f, "%.0f%%"); todo();
+      PropLabel("Spiral"); percent("##upsp", &U.popSpiral);
+      PropLabel("Elliptical"); percent("##upel", &U.popElliptical);
+      PropLabel("Irregular"); percent("##upir", &U.popIrregular); todo();
 
       PropHeading("Physical model");
       ImGui::RadioButton("Realistic##up",   &U.physicalModel, 0); ImGui::SameLine();
@@ -10406,22 +10410,22 @@ void Renderer::DrawUniverseSettings(bool inInspector) {
       PropNote("Reality fades with distance — we genuinely know more nearby.");
       ImGui::BeginDisabled(true);
       PropLabel("Solar System"); ui::SliderFloat("##rc1", &U.scaleSolar,      0,1, "LOCKED");
-      PropLabel("Nearby stars"); ui::SliderFloat("##rc2", &U.scaleNearby,     0,1, "%.0f%%");
-      PropLabel("Milky Way"); ui::SliderFloat("##rc3", &U.scaleMilkyWay,   0,1, "%.0f%%");
-      PropLabel("Local Group"); ui::SliderFloat("##rc4", &U.scaleLocalGroup, 0,1, "%.0f%%");
-      PropLabel("Nearby galaxies"); ui::SliderFloat("##rc5", &U.scaleNearbyGal,  0,1, "%.0f%%");
-      PropLabel("Large-scale structure"); ui::SliderFloat("##rc6", &U.scaleLSS,        0,1, "%.0f%%");
-      PropLabel("Distant universe"); ui::SliderFloat("##rc7", &U.scaleDistant,    0,1, "%.0f%%");
+      PropLabel("Nearby stars"); percent("##rc2", &U.scaleNearby);
+      PropLabel("Milky Way"); percent("##rc3", &U.scaleMilkyWay);
+      PropLabel("Local Group"); percent("##rc4", &U.scaleLocalGroup);
+      PropLabel("Nearby galaxies"); percent("##rc5", &U.scaleNearbyGal);
+      PropLabel("Large-scale structure"); percent("##rc6", &U.scaleLSS);
+      PropLabel("Distant universe"); percent("##rc7", &U.scaleDistant);
       ImGui::EndDisabled(); todo();
 
       PropHeading("Reality by data type");
       ImGui::BeginDisabled(true);
-      PropLabel("Stars"); ui::SliderFloat("##rt1", &U.typeStars,      0,1, "%.0f%%");
-      PropLabel("Exoplanets"); ui::SliderFloat("##rt2", &U.typeExo,        0,1, "%.0f%%");
-      PropLabel("Galaxies"); ui::SliderFloat("##rt3", &U.typeGalaxies,   0,1, "%.0f%%");
-      PropLabel("Nebulae"); ui::SliderFloat("##rt4", &U.typeNebulae,    0,1, "%.0f%%");
-      PropLabel("Black holes"); ui::SliderFloat("##rt5", &U.typeBlackHoles, 0,1, "%.0f%%");
-      PropLabel("Dark matter"); ui::SliderFloat("##rt6", &U.typeDarkMatter, 0,1, "%.0f%%");
+      PropLabel("Stars"); percent("##rt1", &U.typeStars);
+      PropLabel("Exoplanets"); percent("##rt2", &U.typeExo);
+      PropLabel("Galaxies"); percent("##rt3", &U.typeGalaxies);
+      PropLabel("Nebulae"); percent("##rt4", &U.typeNebulae);
+      PropLabel("Black holes"); percent("##rt5", &U.typeBlackHoles);
+      PropLabel("Dark matter"); percent("##rt6", &U.typeDarkMatter);
       ImGui::EndDisabled(); todo();
     }
 
@@ -10475,7 +10479,7 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
         double mMin = 1e-12, mMax = 1e8;
         PropLabel("Mass");
         ImGui::DragScalar("##Mass##sp", ImGuiDataType_Double, &spawnForm.mass,
-                          0.01f, &mMin, &mMax, "%.4g Ms", ImGuiSliderFlags_Logarithmic);
+                          0.01f, &mMin, &mMax, "%.4g Suns", ImGuiSliderFlags_Logarithmic);
         PropNote("= %s", units::FormatMassMsun(spawnForm.mass).c_str());
       }
 
@@ -11985,7 +11989,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       double mMin = 1e-12, mMax = 1e8;
       PropLabel("Mass");
       ImGui::DragScalar("##Mass##i", ImGuiDataType_Double, &obj.data.mass,
-                        0.01f, &mMin, &mMax, "%.4g Ms", ImGuiSliderFlags_Logarithmic);
+                        0.01f, &mMin, &mMax, "%.4g Suns", ImGuiSliderFlags_Logarithmic);
       PropNote("= %s", units::FormatMassMsun(obj.data.mass).c_str());
     }
 
