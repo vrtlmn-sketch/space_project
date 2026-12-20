@@ -5,6 +5,7 @@
 #include "frameStore.h"
 #include "units.h"
 #include "cloudObject.h"
+#include <map>
 #include <immintrin.h>
 #include <algorithm>
 #include <array>
@@ -707,6 +708,7 @@ struct Pair {
   // what is shown
   struct Skin { GLuint tex{0}, normal{0}; float strength{1}; vec3 color{}; } skin[2];
   long   uploaded{-1};
+  bool   fresh{false}; std::vector<uint32_t> wholeList;          // a new frame has been sent since the last picture
   int    haze{0}, whole{0}, loose{0}, hazeOf{1};
   float  bits{0};
   unsigned gen{0}, uploadedGen{~0u};
@@ -1054,7 +1056,7 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
     const Rec* rc = (const Rec*)g.recs->get(at);
     static std::vector<uint32_t> list, loose; list.clear(); loose.clear();
     auto shown = [&](const Rec& q) { const int n2 = q.n[0]*q.n[0] + q.n[1]*q.n[1] + q.n[2]*q.n[2]; return n2 > 230 || q.x < (uint16_t)(0.8f / kXMax * 65535.0f); };
-    for (size_t i = 0; i < N; ++i) if (rc[i].broken > 31 && (rc[i].x < (uint16_t)(0.62f / kXMax * 65535.0f) || rc[i].n[0]*rc[i].n[0] + rc[i].n[1]*rc[i].n[1] + rc[i].n[2]*rc[i].n[2] > 420)) loose.push_back((uint32_t)i);
+    for (size_t i = 0; i < N; ++i) if (rc[i].broken > 31 && (rc[i].x < (uint16_t)(0.62f / kXMax * 65535.0f) || rc[i].n[0]*rc[i].n[0] + rc[i].n[1]*rc[i].n[1] + rc[i].n[2]*rc[i].n[2] > 165)) loose.push_back((uint32_t)i);
     static std::vector<uint32_t> raised; raised = loose;
     const double since = g.met ? g.metas[at].t - g.metT : -1.0;
     if (since > 0.0 && since < 6.0)
@@ -1065,17 +1067,21 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
         const double age = since - getLength(g.from[i].p - g.metAt[b]) / g.front(b);
         if (age > 0.0 && age < 2.5) raised.push_back((uint32_t)i);
       }
-    g.hazeOf = std::max(1, (int)(raised.size() / 4000) + 1);
+    g.hazeOf = std::max(1, (int)(N / 5000));            // the same ones all the way through
     for (uint32_t i : raised) if ((int)(i % (uint32_t)g.hazeOf) == 0) list.push_back(i * 32u);
     g.haze = (int)list.size();
     for (size_t i = 0; i < N; ++i) if (shown(rc[i])) list.push_back((uint32_t)i * 32u);
+    // Then the inside, so that a gap in the surface shows the rock under it and
+    // not the far side. Last, so that nearly all of it is thrown out by depth.
+    for (size_t i = 0; i < N; ++i) if (!shown(rc[i]) && rc[i].n[0]*rc[i].n[0] + rc[i].n[1]*rc[i].n[1] + rc[i].n[2]*rc[i].n[2] > 25) list.push_back((uint32_t)i * 32u + 31u);
     g.whole = (int)list.size() - g.haze;
+    g.wholeList.assign(list.begin() + g.haze, list.end());
     g.loose = (int)loose.size();
     g.bits = std::clamp(130000.0f / (float)std::max(g.loose, 1), 5.0f, 30.0f);
     for (int q = 1; q <= (int)std::ceil(g.bits); ++q) for (uint32_t i : loose) list.push_back(i * 32u + (uint32_t)q);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, bufList);
     glBufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)(std::max<size_t>(list.size(), 1) * 4), list.data(), GL_STREAM_DRAW);
-    g.uploaded = (long)at;
+    g.uploaded = (long)at; g.fresh = true;
   }
   glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
 
@@ -1157,18 +1163,59 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   // Into pictures of their own: first the front surface, set back a little;
   // then everything that lies in front of that is added up by weight, so
   // neighbours melt into each other; then lit and laid into the scene.
-  struct Target { int w{0}, h{0}; GLuint fbo{0}, tex[4]{}; };
+  struct Target { int w{0}, h{0}; GLuint fbo{0}, tex[4]{}, mistFbo{0}, mist{0}; };
   static Target targets[2];
   const int tw = std::max(vp[2] * 2 / 3, 1), thh = std::max(vp[3] * 2 / 3, 1);      // soft matter: drawn smaller, laid on smoothly
+  // Close up each piece covers much of the view and is smooth over it, so the
+  // sum is drawn smaller still: what is fine is put on when it is laid in.
+  float share = 1.0f;
+  {
+    const Rec* rc = (const Rec*)g.recs->get(at);
+    const float r = 1.5f * g.spacing, sx = 1.0f / proj[0], sy = 1.0f / proj[5];
+    double fill = 0, across = 0; int seen = 0;
+    for (size_t i = 0; i < N; i += 2) {
+      const Rec& q = rc[i];
+      if (q.n[0]*q.n[0] + q.n[1]*q.n[1] + q.n[2]*q.n[2] <= 230 && q.x >= (uint16_t)(0.8f / kXMax * 65535.0f)) continue;
+      float C[3];
+      for (int a = 0; a < 3; ++a) C[a] = vc[a] + (float)(gViewRotD[a*3]*q.p[0] + gViewRotD[a*3+1]*q.p[1] + gViewRotD[a*3+2]*q.p[2]);
+      const float d = -C[2];
+      if (d < 0.2f * r || std::abs(C[0]) > d * sx + r || std::abs(C[1]) > d * sy + r) continue;
+      const float pr = r / (d * pix);
+      across += pr; ++seen;
+      fill += 2.0 * std::min(3.1416 * pr * pr, (double)vp[2] * vp[3]);
+    }
+    share = std::clamp((float)std::sqrt(2.0e6 / std::max(fill * 4.0 / 9.0, 1.0)), 0.27f, 1.0f);
+    // Never so small that a piece is only a few pixels wide: spray would go blocky.
+    if (seen) share = std::max(share, std::min(1.0f, 20.0f / (float)(across / seen)));
+  }
+  {                                                    // in steps: a size that crept would make everything shimmer
+    static std::map<int, float> held;
+    float& h = held[tw];
+    if (h <= 0.0f || share < h * 0.80f || share > h * 1.30f || share == 1.0f) h = share;
+    share = h;
+  }
+  // The small second view mostly shows what the main one just did: one picture does for both.
+  struct Seen { long at{-1}; float m[16 + 9 + 3]{}; int ti{-1}, sw{0}, sh{0}; const void* of{nullptr}; };
+  static Seen seen;
+  Seen now; now.at = (long)at; now.of = (const void*)g.recs.get();
+  for (int a = 0; a < 16; ++a) now.m[a] = proj[a];
+  for (int a = 0; a < 9; ++a)  now.m[16 + a] = camMatrix[a];
+  for (int a = 0; a < 3; ++a)  now.m[25 + a] = vc[a];
+  const int wantW = std::max((int)(tw * share), 1);
+  bool again = seen.ti >= 0 && seen.at == now.at && seen.of == now.of && seen.sw >= wantW * 3 / 4 && !g.fresh;
+  for (int a = 0; a < 28 && again; ++a) again = std::abs(seen.m[a] - now.m[a]) <= (a < 16 ? 4e-3f : 1e-6f) * std::abs(now.m[a]);      // the views differ by a pixel in shape
+  g.fresh = false;
+  const int sw = again ? seen.sw : std::max((int)(tw * share), 1), sh = again ? seen.sh : std::max((int)(thh * share), 1);
   static int lastT = 0;
   int ti = -1;
-  for (int i = 0; i < 2; ++i) if (targets[i].w == tw && targets[i].h == thh) ti = i;
+  if (again) ti = seen.ti;
+  else for (int i = 0; i < 2; ++i) if (targets[i].w == tw && targets[i].h == thh) ti = i;
   GLint sceneFbo = 0; glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &sceneFbo);
   GLint readFbo = 0;  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
   if (ti < 0) {
     ti = 1 - lastT;
     Target& t = targets[ti];
-    if (t.fbo) { glDeleteFramebuffers(1, &t.fbo); glDeleteTextures(4, t.tex); }
+    if (t.fbo) { glDeleteFramebuffers(1, &t.fbo); glDeleteTextures(4, t.tex); glDeleteFramebuffers(1, &t.mistFbo); glDeleteTextures(1, &t.mist); }
     t.w = tw; t.h = thh;
     glGenFramebuffers(1, &t.fbo); glGenTextures(4, t.tex);
     glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
@@ -1182,6 +1229,13 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
     }
     const GLenum all[3] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2};
     glDrawBuffers(3, all);
+    glGenFramebuffers(1, &t.mistFbo); glGenTextures(1, &t.mist);
+    glBindTexture(GL_TEXTURE_2D, t.mist);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA16F, std::max(t.w / 2, 1), std::max(t.h / 2, 1));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindFramebuffer(GL_FRAMEBUFFER, t.mistFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.mist, 0);
     glBindTexture(GL_TEXTURE_2D, g.skin[0].tex);       // back on unit 0
   }
   lastT = ti;
@@ -1191,12 +1245,30 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   const GLboolean cut = glIsEnabled(GL_SCISSOR_TEST);
   if (cut) glDisable(GL_SCISSOR_TEST);
 
+  const float none4[4] = {0, 0, 0, 0};
+  now.ti = ti; now.sw = sw; now.sh = sh; seen = now;
+  if (!again) {
   glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
-  glViewport(0, 0, t.w, t.h);
+  glUniform1f(U("uPix"), pix * (float)vp[3] / (float)sh * (share < 0.999f ? 1.0f : 0.667f));
+  glViewport(0, 0, sw, sh);
   glDepthMask(GL_TRUE);
-  const float none4[4] = {0, 0, 0, 0}, far1 = 0.0f;
+  const float far1 = 0.0f;
   glClearBufferfv(GL_COLOR, 0, none4); glClearBufferfv(GL_COLOR, 1, none4); glClearBufferfv(GL_COLOR, 2, none4); glClearBufferfv(GL_DEPTH, 0, &far1);
-  const GLsizei count = (GLsizei)(g.whole + g.loose * (int)std::ceil(std::max(bits, 0.0f))) * 6;
+  const GLsizei count = (GLsizei)g.whole * 6;
+  {                                                    // nearest first, so what is hidden is thrown out before it is worked out
+    const Rec* rc = (const Rec*)g.recs->get(at);
+    static std::vector<std::pair<float, uint32_t>> order; order.clear();
+    static std::vector<uint32_t> sorted; sorted.clear();
+    for (uint32_t code : g.wholeList) {
+      const Rec& q = rc[code >> 5];
+      order.push_back({-(float)(gViewRotD[6]*q.p[0] + gViewRotD[7]*q.p[1] + gViewRotD[8]*q.p[2]) + ((code & 31u) ? 4.5f * g.spacing : 0.0f), code});
+    }
+    std::sort(order.begin(), order.end());
+    for (const auto& o : order) sorted.push_back(o.second);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, bufList);
+    glBufferSubData(GL_SHADER_STORAGE_BUFFER, (GLintptr)g.haze * 4, (GLsizeiptr)(sorted.size() * 4), sorted.data());
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+  }
   glDisable(GL_BLEND);
   glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
   glUniform1i(U("uMode"), 0);
@@ -1205,7 +1277,11 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   glDepthMask(GL_FALSE);
   glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE);
   glUniform1i(U("uMode"), 1);
+  glActiveTexture(GL_TEXTURE8); glBindTexture(GL_TEXTURE_2D, t.tex[3]); glActiveTexture(GL_TEXTURE0);
+  glUniform1i(U("uSurface"), 8);
+  glTextureBarrier();                                  // read only, while it is also what is tested against
   glDrawArrays(GL_TRIANGLES, g.haze * 6, count);
+  }
 
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)sceneFbo);
   glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)readFbo);
@@ -1224,28 +1300,67 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   glUseProgram(progLay);
   lit(progLay);
   auto V = [&](const char* n) { return glGetUniformLocation(progLay, n); };
-  for (int a = 0; a < 4; ++a) { glActiveTexture(GL_TEXTURE0 + a); glBindTexture(GL_TEXTURE_2D, t.tex[a]); }
+  const int unit[4] = {0, 1, 2, 3};
+  for (int a = 0; a < 4; ++a) { glActiveTexture(GL_TEXTURE0 + unit[a]); glBindTexture(GL_TEXTURE_2D, t.tex[a]); }
   glActiveTexture(GL_TEXTURE0);
-  glUniform1i(V("uAlbedo"), 0); glUniform1i(V("uNormal"), 1); glUniform1i(V("uPlace"), 2); glUniform1i(V("uDepth"), 3);
+  glUniform1i(V("uAlbedo"), 0); glUniform1i(V("uNormal"), 1); glUniform1i(V("uPlace"), 2); glUniform1f(V("uSpacing"), g.spacing); glUniform1i(V("uDepth"), 3);
   shock(progLay);
   glUniform3f(V("uBack"), proj[10], proj[14], 1.0f / (float)g.L);
   glUniform1f(V("uPix"), pix);
   glUniform3fv(V("uFlash"), 1, flash);
   glUniform3fv(V("uMid"), 2, mid);
+  glUniform2f(V("uShare"), (float)sw / (float)t.w, (float)sh / (float)t.h);
+  for (int b = 0; b < 2; ++b) { glActiveTexture(GL_TEXTURE4 + b); glBindTexture(GL_TEXTURE_2D, g.skin[b].tex); }
+  glActiveTexture(GL_TEXTURE0);
+  glUniform1i(V("uTex0"), 4); glUniform1i(V("uTex1"), 5);
+  glUniform2f(V("uHasTex"), g.skin[0].tex ? 1.f : 0.f, g.skin[1].tex ? 1.f : 0.f);
   glUniform2f(V("uRadius"), g.R[0], g.R[1]);
   glUniform2i(V("uOrigin"), vp[0], vp[1]);
   glUniform4f(V("uView"), (float)vp[2], (float)vp[3], proj[0], proj[5]);
-  glUniform1i(V("uMode"), 3);
+  glUniform1i(V("uMode"), 3); glUniform1i(V("uStage"), 0); glUniform1i(V("uMist"), 6);
+  glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
   glDrawArrays(GL_TRIANGLES, 0, 3);
 
-  if (g.haze > 0) {
+  // Bits: each is small, so at the view's own size, once, and over the surface.
+  if (const GLsizei nb = (GLsizei)(g.loose * (int)std::ceil(std::max(bits, 0.0f))) * 6; nb > 0) {
     glUseProgram(prog);
     lit(prog);
+    glUniform1f(U("uPix"), pix);
+    glUniform1i(U("uMode"), 4);
+    glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glDrawArrays(GL_TRIANGLES, (g.haze + g.whole) * 6, nb);
+  }
+
+  // The mist, soft enough to be drawn at half the size again.
+  if (g.haze > 0) {
+    const int mw = std::max(sw / 2, 1), mh = std::max(sh / 2, 1);
+    glUseProgram(prog);
+    lit(prog);
+    glUniform1f(U("uPix"), pix * (float)vp[3] / (float)mh);
     glUniform1i(U("uMode"), 2);
     glUniform1f(U("uHazeOf"), (float)g.hazeOf);
-    glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glUniform1i(U("uSurface"), 3);                       // still bound from the pass above
+    glUniform2f(U("uFrontScale"), (float)sw / (float)mw, (float)sh / (float)mh);
+    glUniform2f(U("uFrontMax"), (float)(sw - 1), (float)(sh - 1));
+    if (cut) glDisable(GL_SCISSOR_TEST);
+    const GLboolean deep = glIsEnabled(GL_DEPTH_TEST);
+    glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, t.mistFbo);
+    glViewport(0, 0, mw, mh);
+    glClearBufferfv(GL_COLOR, 0, none4);
+    glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glDrawArrays(GL_TRIANGLES, 0, g.haze * 6);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)sceneFbo);
+    glViewport(vp[0], vp[1], vp[2], vp[3]);
+    if (cut) glEnable(GL_SCISSOR_TEST);
+    glUseProgram(progLay);
+    glActiveTexture(GL_TEXTURE6); glBindTexture(GL_TEXTURE_2D, t.mist); glActiveTexture(GL_TEXTURE0);
+    glUniform1i(V("uMist"), 6);
+    glUniform2f(V("uMistShare"), (float)mw / (float)std::max(t.w / 2, 1), (float)mh / (float)std::max(t.h / 2, 1));
+    glUniform1i(V("uStage"), 1);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    if (deep) glEnable(GL_DEPTH_TEST);
   }
   if (blend) { glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE); } else glDisable(GL_BLEND);
   glDepthMask(depthMask);

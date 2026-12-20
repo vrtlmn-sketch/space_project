@@ -24,6 +24,8 @@ uniform float uSpacing;
 uniform float uPix;          // a pixel at distance 1
 uniform int   uMode;
 uniform float uHazeOf;
+uniform sampler2D uSurface;    // the surface, for the mist
+uniform vec2  uFrontScale, uFrontMax;
 uniform sampler2D uTex0, uTex1, uNorm0, uNorm1;
 uniform vec4  uHas;          // has a picture (2), strength of its relief (2)
 uniform vec3  uColor[2];
@@ -48,18 +50,50 @@ void main() {
   if (uMode == 2) {                                    // dust between the pieces
     float r2 = dot(vE, vE) / (vR * vR);
     if (r2 > 1.0) discard;
-    float a = (exp(-3.0 * r2) - 0.0498) * vBroken;
-    gl_FragDepth = gl_FragCoord.z;
+    gl_FragDepth = 0.5;
+    // Behind the surface it is hidden, and it fades into it without an edge.
+    float z0 = texelFetch(uSurface, min(ivec2(gl_FragCoord.xy * uFrontScale), ivec2(uFrontMax)), 0).r;
+    float gone = z0 > 0.0 ? smoothstep(-0.5, 0.5, (uProj[3][2] / (z0 + uProj[2][2]) / uUnit + vC.z) / vR + 0.5) : 1.0;
+    float a = (exp(-3.0 * r2) - 0.0498) * vBroken * gone;
+    if (a < 0.002) discard;
+    // Wisps: folds of a field fixed in the matter, so they are carried along with it.
+    float Rb = vBody == 0 ? uRadius.x : uRadius.y;
+    vec3  q = vP0 + turnBack(vQ, transpose(uViewRot) * vec3(vE, 0.0)) / Rb;
+    vec4  n0 = noiseD(q * 5.0 + 3.0);
+    vec4  n1 = noiseD(q * 11.0 + n0.yzw * 0.9);
+    float wisp = 1.0 - abs(2.0 * n1.x - 1.0); wisp *= wisp;
+    a *= mix(0.25 + 1.9 * wisp * (0.5 + n0.x), 0.6 + 0.8 * n1.x, vSparse);
     vec3 c = vec3(0.0);
     for (int i = 0; i < min(uLightCount, 8); ++i) c += uLightCol[i] * 0.30;
     if (uLightCount == 0) c = vec3(0.30);
-    c = c * mix(vec3(0.30, 0.19, 0.12), vec3(0.62, 0.55, 0.48), vSparse) + glow(vT) * 1.6 * (1.0 - vSparse);
-    a = 1.0 - pow(1.0 - mix(0.045, 0.085, max(smoothstep(2200.0, 5500.0, vT), vSparse)) * a, uHazeOf);
+    float hot = smoothstep(1500.0, 5000.0, vT);
+    c = c * mix(mix(vec3(0.36, 0.25, 0.18), vec3(0.85, 0.70, 0.58), hot), vec3(0.62, 0.55, 0.48), vSparse)
+      + (glow(vT) * 1.5 + vec3(1.0, 0.72, 0.48) * 0.30 * hot * wisp) * (1.0 - vSparse);
+    a = 1.0 - pow(1.0 - min(mix(0.11, 0.20, max(hot, vSparse)) * a, 0.7), uHazeOf);
     outAlbedo = vec4((uRealistic != 0 ? c : min(c, vec3(1.0))) * a, a);
     outNormal = outPlace = vec4(0.0);
     return;
   }
 
+  if (uMode == 4) {                                    // a bit of rock or melt, straight into the scene
+    float px = uPix * -vC.z, r = length(vE) / vR, edge = 1.0;
+    vec3  m = turnBack(vQ, transpose(uViewRot) * vec3(vE, 0.0)) / vR;
+    if (vR > 2.0 * px) edge = 0.45 + 0.75 * noiseD(m * 1.9 + vP0 * 91.0).x;
+    float a = vR < 1.5 * px ? 1.0 - 0.5 * r * r : 1.0 - smoothstep(edge - 1.5 * px / vR, edge, r);
+    if (r > 1.0 || a < 0.08) discard;
+    float z = vC.z * uUnit;
+    gl_FragDepth = clamp((uProj[2][2] * z + uProj[3][2]) / -z, 0.0, 1.0);
+    vec3 N = normalize(vec3(vE / vR, sqrt(max(1.0 - r * r, 0.05))) + (vR > 4.0 * px ? (noiseD(m * 4.0 + vP0 * 91.0).yzw) * 0.35 : vec3(0.0)));
+    vec3 rock = mix(vec3(0.27, 0.185, 0.135), vec3(0.17, 0.155, 0.145), h31(vP0 * 731.0)), c = vec3(0.0);
+    for (int i = 0; i < min(uLightCount, 8); ++i) c += rock * uLightCol[i] * (max(dot(N, uViewRot * uLightDir[i]), 0.0) * 0.95 + 0.02);
+    if (uLightCount == 0) c = rock * max(dot(N, normalize(uViewRot * vec3(0.0, 1.0, 1.0))), 0.05);
+    c += glow(vT * (0.90 + 0.20 * N.z));
+    outAlbedo = vec4((uRealistic != 0 ? c : min(c, vec3(1.0))) * a, a);
+    outNormal = outPlace = vec4(0.0);
+    return;
+  }
+
+  if (uMode == 1 && gl_FragCoord.z < texelFetch(uSurface, ivec2(gl_FragCoord.xy), 0).r) discard;      // its nearest point is hidden: before any work
   float Rb = (vBody == 0) ? uRadius.x : uRadius.y;
   mat3 back = transpose(uViewRot);
   vec3 e = vec3(vE, 0.0), d = normalize(vC + e);
@@ -92,17 +126,22 @@ void main() {
   float edge = 1.0;
   if (loose > 0.0 && vR > 2.0 * px) {
     bool  bit = vR < 0.5 * uSpacing;
-    float f0 = bit ? Rb / vR * 1.7 : 0.75 * Rb / uSpacing;
+    float f0 = bit ? Rb / vR * 2.1 : 0.75 * Rb / uSpacing;
     float rag = noiseD(at * f0 + 7.0).x * (bit ? 1.0 : 0.46);
-    if (!bit) rag += noiseD(at * f0 * 2.7 + 17.0).x * 0.31 + noiseD(at * f0 * 6.5 + 29.0).x * 0.23;
+    if (!bit) rag += noiseD(at * f0 * 2.7 + 17.0).x * 0.31 + (f0 * 6.5 * px < 0.6 * Rb ? noiseD(at * f0 * 6.5 + 29.0).x : 0.5) * 0.23;
     rag = clamp((rag - 0.5) * (bit ? 1.0 : 1.9) + 0.5, 0.0, 1.0);
-    edge = bit ? mix(1.0, 0.30 + 1.15 * rag, loose) : mix(1.0, 0.36 + 1.05 * rag, loose) * (1.0 - vSparse * clamp(1.95 - 1.75 * rag, 0.0, 1.0));
+    edge = bit ? mix(1.0, 0.12 + 1.45 * rag, loose) : mix(1.0, 0.36 + 1.05 * rag, loose) * (1.0 - vSparse * clamp(1.95 - 1.75 * rag, 0.0, 1.0));
   }
   if (edge < 0.05) discard;
   float w = 1.0 - rho2 / (edge * edge);
   if (vR < 1.2 * px) w = 1.0 - 0.5 * rho2;             // a speck
-  if (w < (uMode == 0 ? 0.16 : 0.004)) discard;
+  if (w < (uMode == 0 ? 0.16 : 0.02)) discard;
   w *= w;
+  if (uMode == 1 && loose > 0.0) {                                    // comes in and goes out by degrees, as it nears the front
+    float z0 = texelFetch(uSurface, ivec2(gl_FragCoord.xy), 0).r;
+    w *= smoothstep(0.0, 0.35 * loose * vR, hit.z - (z0 > 0.0 ? -uProj[3][2] / (z0 + uProj[2][2]) / uUnit : -1e9));
+    if (w < 1e-4) discard;
+  }
 
   float z = (hit.z - (uMode == 0 ? mix(1.2, 1.9, loose * (1.0 - vSparse)) * vR : 0.0)) * uUnit;
   gl_FragDepth = clamp((uProj[2][2] * z + uProj[3][2]) / -z, 0.0, 1.0);
@@ -148,7 +187,7 @@ void main() {
   // Seas and forests are a film: what has been torn up is rock and dust.
   float whole = 1.0 - smoothstep(0.04, 0.45, vBroken + 0.5 * (lump - 0.5) * loose);
   vec3 dust = mix(vec3(0.27, 0.165, 0.105), vec3(0.19, 0.16, 0.145), n1.x);
-  dust = mix(dust, uColor[vBody] * 0.0 + crust, 0.22);
+  dust = mix(dust, mix(vec3(dot(crust, vec3(0.299, 0.587, 0.114))), crust, 0.35), 0.22);      // a little of its colour, or it reads as green slime
   dust = mix(dust, vec3(0.25, 0.235, 0.23), smoothstep(0.46, 0.52, 1.0 - length(at)) * 0.7);      // the iron
   dust *= 0.72 + 0.56 * lump;
   float top = 1.0 - smoothstep(0.25, 0.60, deep + 0.35 * (lump - 0.5));
@@ -156,7 +195,7 @@ void main() {
   vec3 sk = shockAt(dir, vBody);
   float bare = sk.x > 0.0 ? smoothstep(0.05, 0.40, sk.y) * smoothstep(0.0, 0.15, sk.x) : 0.0;
   vec3 torn = mix(dust, mix(crust, dust, 0.92 * bare) * (0.8 + 0.4 * lump), top * (1.0 - smoothstep(0.15, 0.75, vBroken)));
-  vec3 albedo = mix(torn, mix(crust, dust, 0.92 * bare * smoothstep(0.3, 2.2, sk.x)), whole);
+  vec3 albedo = mix(torn, mix(crust, dust, 0.92 * bare * smoothstep(0.05, 0.9, sk.x)), whole);
   float burnt = smoothstep(1500.0, 4500.0, vT);
   albedo = mix(albedo, dust * vec3(0.75, 0.55, 0.45), burnt * (1.0 - whole) * 0.6);
 
@@ -167,12 +206,14 @@ void main() {
   if (dot(N, -d) < -0.2) N = ball;
   vec3 g = uViewRot * turn(vQ, bump);
   g -= N * dot(g, N);
-  N = normalize(N - g * 0.22 * loose);
+  N = normalize(N - g * mix(0.07, 0.16, smoothstep(14.0, 50.0, vR / px)) * loose);
   N = normalize(mix(N, uViewRot * turn(vQ, skinN), whole));
 
   // Molten matter: hotter along the folds it has been stirred into.
   float fold = 1.0 - abs(2.0 * n1.x - 1.0) * 1.6; fold = max(fold, 0.0) * max(1.0 - abs(2.0 * n2.x - 1.0) * 1.2, 0.0);
-  float T = vT * (0.86 + 0.28 * lump);
+  // Close up the folds are seen for what they are: dark skin, bright between.
+  float close = smoothstep(14.0, 50.0, vR / px) * loose;
+  float T = vT * (0.86 + 0.28 * lump) * (1.0 - close * 0.50 * (smoothstep(0.35, 0.70, n2.x * 0.6 + n1.x * 0.4) - 0.35));
   // Solid ground glows only with what it has been heated by, and through its cracks.
   float ground = 300.0 + max(vT - 1250.0, 0.0) * (0.95 + 0.5 * (lump - 0.5));
   T = mix(T, ground, max(top, whole));

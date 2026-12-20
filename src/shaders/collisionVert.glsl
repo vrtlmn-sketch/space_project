@@ -5,7 +5,7 @@
 struct From { vec4 p; vec4 pad; };                 // where in its planet (radius 1) it came from, seed; which planet
 layout(std430, binding = 10) readonly buffer FromBuf { From from[]; };
 layout(std430, binding = 11) readonly buffer NowBuf  { uint now[]; };         // 10 a particle: Rec in collision.cpp
-layout(std430, binding = 12) readonly buffer ListBuf { uint list[]; };        // what to draw: particle * 32 + piece
+layout(std430, binding = 12) readonly buffer ListBuf { uint list[]; };        // what to draw: particle * 32 + piece (31: the particle itself, of the inside)
 
 uniform mat4  uProj;
 uniform mat3  uViewRot;
@@ -16,7 +16,7 @@ uniform vec2  uRadius;
 uniform float uHeat;         // kelvin per unit of heat
 uniform float uBits;         // bits drawn of each loose particle
 uniform float uPix;
-uniform int   uMode;         // 0 front surface, 1 added up, 2 dust between, 3 whole view
+uniform int   uMode;         // 0 front surface, 1 added up, 2 dust between, 3 whole view, 4 bits
 
 out vec2 vE;                 // from the centre of the piece, across the view
 flat out vec3  vC;
@@ -93,10 +93,9 @@ void main() {
     if (up > vBroken) { r = uSpacing * 2.4; p += turn(q, normalize(p0 + 1e-6)) * uSpacing * (0.2 + 1.1 * min(wave.x, 1.0)); }
     vBroken = max(vBroken, up);
     vec3 C = uViewRot * p + uCentre;
-    float px = r / max(-C.z, 1e-3) / uPix;           // close up they would fill the view many times over
-    vBroken *= 1.0 - smoothstep(45.0, 130.0, px);
+    vBroken *= smoothstep(0.6, 2.0, -C.z / r);       // not while the camera is in it
     if (vBroken <= 0.01 || C.z > -r) { none(); return; }
-  } else if (part == 0) {
+  } else if (part == 0 || part == 31) {
     r = uSpacing * mix(1.15, 1.50, loose) * mix(1.0, wide, 0.5) * mix(1.0, 0.42, sparse * sparse);
     // Drawn out by the flow, so that a thin stream is a thread and not beads.
     float L = mix(1.0, clamp(along * 1.25, 1.0, 2.8), loose * (1.0 - 0.6 * sparse));
@@ -113,12 +112,20 @@ void main() {
     d = (d - axis * da) * inversesqrt(along) + axis * da * along;
     p += d * wide;
     float h = h11(k + 11.3);
-    r = uSpacing * (mix(0.026, 0.12, h * h * h) + 0.14 * pow(h, 18.0)) * spray * clamp(uBits - float(part) + 1.0, 0.0, 1.0);
+    r = uSpacing * (mix(0.020, 0.070, h * h * h) + 0.06 * pow(h, 18.0)) * spray * clamp(uBits - float(part) + 1.0, 0.0, 1.0);
     if (r < uSpacing * 0.004) { none(); return; }
     vBroken = broken;
+    T *= 0.62 + 0.80 * h11(k + 17.9);                  // no two alike: the grain of molten matter
   }
 
+  if (part == 31 && uMode != 2) p -= outN / max(expo, 0.3) * 0.7 * uSpacing;      // inward, or it shows past the outline
   vec3 C = uViewRot * p + uCentre;
+  if (part == 31 && uMode != 2) {                     // behind the surface, whatever lies there
+    float back = 1.0 + 4.5 * uSpacing / max(-C.z, 0.3 * uSpacing);
+    C *= back; r *= back;
+    outN = turn(q, normalize(f.p.xyz + 1e-6)); expo = 1.0;
+    if (loose < 0.5 && dot(uViewRot * outN, normalize(C)) > 0.25) { none(); return; }        // the far half: never seen through a gap
+  }
   if (C.z > -0.2 * r * vLong.w) { none(); return; }
   r = max(r, uMode == 2 ? 0.0 : 0.7 * uPix * -C.z);
   float reach = r * vLong.w;
@@ -135,7 +142,8 @@ void main() {
   vec4 clip = uProj * vec4((C + vec3(vE, 0.0)) * uUnit, 1.0);
   // The depth of its nearest point: a pixel only lies further, so what is
   // hidden can be thrown out before it is worked out.
-  float nz = min(C.z + (uMode == 2 ? 0.0 : reach), C.z * 0.02) * uUnit;
+  // In the front pass everything is set back by at least 1.2 radii.
+  float nz = min(C.z + (uMode == 2 ? 0.0 : reach) - (uMode == 0 ? 1.2 * r : 0.0), C.z * 0.02) * uUnit;
   clip.z = clamp((uProj[2][2] * nz + uProj[3][2]) / -nz, 0.0, 1.0) * clip.w;
   gl_Position = clip;
 }

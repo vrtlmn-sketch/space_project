@@ -5017,12 +5017,30 @@ ticked become particles when they meet. Test scene: `projects/collision.json`.
   radius. The glowing cracks tried first were contour lines of smooth noise and
   read as neon worms. Now: white contact line and glare, the front as a lifted
   wall with spray over sea and dust over land, bare shattered ground behind it
-  (fine blocks, seen close up only), then molten. Cracks and chunks would suit
+  (grainy close up), then molten. Cracks and chunks would suit
   small bodies; not built.
 - **Detail of the ground is drawn once, in the lay pass**, from a third picture
   that holds where in its planet each pixel came from (`outPlace`: +4 in x and a
-  minus on the unbroken share for the second planet, so a mix of the two is told
-  by the share falling toward 0). Per piece it broke up where pieces had slid.
+  minus on the unbroken share for the second planet). Unbroken ground reads the
+  planet's own picture there, as sharp as the view.
+- **Nothing is drawn on torn matter by that place.** It stretches, and noise on
+  it smeared into worms and "cracks that move like liquid" (tried three ways).
+  Its grain is the BITS: specks that ride on particles, each with its own heat,
+  drawn once at full size straight into the scene (`uMode` 4). Between them
+  torn matter is blurred together in the lay pass, and the mist (`uMode` 2) has
+  wisps in it.
+- **Anything chosen by a count or a threshold pops.** Which particles carry mist
+  is fixed for a run (`hazeOf`), bits start from nothing, a piece nearing the
+  front fades in, and the small picture's size moves in steps.
+- **The summed picture shrinks when pieces are large in the view** (`share`),
+  never so far that a piece is under about 20 pixels (spray went blocky), and
+  the small second view uses the main one's when it has the same camera (to
+  within a pixel of shape: an exact test never matched at full size).
+- **The inside is drawn too**, pulled inward and set back behind the surface (piece
+  31). Pieces go nearest first, so hidden ones are thrown out before their shader. With the surface alone, a gap in stretched ground showed the glowing far
+  side of the planet as blocks of bright pixels.
+- A gap with matter on both sides is closed in the lay pass. Widening the pieces
+  instead made the whole planet pebbly.
 - The particle count is read when a collision is prepared: changed before contact
   it is prepared again, changed during one it waits for the next.
 - Outside the pair, the centre of mass goes by everything else's gravity
