@@ -1115,6 +1115,9 @@ public:
   // dimming plus this many stops. 0 = exactly star scale. Applied only to the dot,
   // fading out by the mesh handover so resolving into a disc never pops. Not saved.
   float pointObjectStops{1.7f};
+  // Hot matter (planets coming apart) shines by its heat as a black body does;
+  // 0 = as in life, in stops from that. Saved in projects.
+  float hotMatterStops{0.0f};
   float farGalaxyStops{5.8f};    // Distant Galaxies, stops
   float realStarStops{3.0f};     // Real Stars, stops
   float nearGalaxyStops{-2.0f};  // Nearby Galaxies, stops

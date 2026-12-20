@@ -7937,6 +7937,16 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
       ImGui::SetTooltip("How bright a far planet or star that is only a dot comes out, against\n"
                         "the star field. 0 = exactly star brightness; a little above 0 = barely\n"
                         "brighter than the stars. Resolved planets are unaffected.");
+    PropLabel("Hot Matter");
+    {
+      char lbl[48];
+      std::snprintf(lbl, sizeof(lbl), "%+.1f stops", hotMatterStops);
+      ui::SliderFloat("##hotmatterstops", &hotMatterStops, -12.0f, 4.0f, lbl, ImGuiSliderFlags_NoRoundToFormat);
+    }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("How bright glowing matter is when planets come apart. 0 = as in life:\n"
+                        "molten rock outshines sunlit ground ten to tens of thousands of times\n"
+                        "over, by its heat. Below 0 is dimmer than that.");
     PropLabel("Distant Galaxies");
     {
       char lbl[48];

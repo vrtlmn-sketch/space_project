@@ -243,16 +243,16 @@ void main() {
     level += max(uLightCol[i].r, max(uLightCol[i].g, uLightCol[i].b));
     Lo += albedo * uLightCol[i] * (max(nl, 0.0) * 0.97);
   }
-  vec3 c = (Lo + albedo * 0.015 * smoothstep(-0.10, 0.12, day) * level) * mix(0.5, 1.0, smoothstep(0.0, 0.35, NdV));
+  vec3 c = (Lo + albedo * glowOn(P, N) + albedo * 0.015 * smoothstep(-0.10, 0.12, day) * level) * mix(0.5, 1.0, smoothstep(0.0, 0.35, NdV));
   // The glare of the contact on everything round it.
   if (fresh > 0.01) {
     vec3  L = uFlash - P;
     float d2 = dot(L, L);
     float f = max(dot(N, L) / sqrt(d2 + 1e-4) * 0.8 + 0.2, 0.0) / (0.25 + d2 * 3.0);
-    c += albedo * vec3(1.0, 0.62, 0.28) * f * 0.55 * fresh * smoothstep(0.0, 0.06, uSince);
+    c += albedo * vec3(1.0, 0.62, 0.28) * f * 0.55 * fresh * smoothstep(0.0, 0.06, uSince) * glowLight(5900.0) * 0.04 * uHotGain;      // a patch at the heat of the Sun, seen from close by
   }
   // Liquid: thin at its edge, where it is seen through to the heat behind.
   float rim = pow(1.0 - NdV, 4.0) * torn * smoothstep(1250.0, 2800.0, T);
-  c += glow(T) + vec3(1.0, 0.70, 0.42) * 0.55 * rim;
+  c += glow(T) + vec3(1.0, 0.70, 0.42) * 0.3 * rim * glowLight(T) * uHotGain;
   FragColor = vec4((uRealistic != 0 ? c : min(c, vec3(1.0))) * cover, cover);
 }

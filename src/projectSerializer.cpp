@@ -343,6 +343,7 @@ json SettingsToJson(const SceneSettings& settings)
   s["spikeThreshold"]    = settings.spikeThreshold;
   s["starFieldStops"]    = settings.starFieldStops;
   s["pointObjectStops"]  = settings.pointObjectStops;
+  s["hotMatterStops"]    = settings.hotMatterStops;
   s["farGalaxyStops"]    = settings.farGalaxyStops;
   s["realStarStops"]     = settings.realStarStops;
   s["nearGalaxyStops"]   = settings.nearGalaxyStops;
@@ -637,6 +638,7 @@ void SettingsFromJson(const json& s, SceneSettings& st)
   st.spikeThreshold     = s.value("spikeThreshold",     SceneSettings{}.spikeThreshold);
   st.starFieldStops     = s.value("starFieldStops",     SceneSettings{}.starFieldStops);
   st.pointObjectStops   = s.value("pointObjectStops",   SceneSettings{}.pointObjectStops);
+  st.hotMatterStops     = s.value("hotMatterStops",     SceneSettings{}.hotMatterStops);
   st.farGalaxyStops     = s.value("farGalaxyStops",     SceneSettings{}.farGalaxyStops);
   st.realStarStops      = s.value("realStarStops",      SceneSettings{}.realStarStops);
   st.nearGalaxyStops    = s.value("nearGalaxyStops",    SceneSettings{}.nearGalaxyStops);

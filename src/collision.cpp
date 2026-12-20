@@ -630,7 +630,14 @@ void unpackQ(const uint16_t* o, float* q) {
 constexpr float kVMax = 24.0f, kUMax = 16.0f, kXMax = 8.0f;
 
 struct Meta { dvec3 off[2], vel[2]; double t{0}; };        // each planet's matter, from the common centre of mass, and the time (sim units)
-struct Frame { std::vector<Rec> rec; Meta meta; };
+// The light the hot matter gives off, as a star would: where its middle is
+// (sim units, from the common centre of mass), and its colour times its
+// visible light against the Sun's.
+// The hot matter's light as a few lamps, each where a patch of it is and as
+// wide as that patch, so ground beside a burning edge is lit by it.
+constexpr int kLamps = 8;
+struct Shine { vec3 at[kLamps]{}; vec3 col[kLamps]{}; float s2[kLamps]{}; };
+struct Frame { std::vector<Rec> rec; Meta meta; Shine shine; };
 
 Frame record(const Sph& s, vec3 at[2], const float R[2]) {
   Frame f; f.rec.resize(s.pt.size());
@@ -696,6 +703,9 @@ struct Pair {
   std::vector<float>   mass, rho0, K;
   std::unique_ptr<FrameStore> recs;
   std::vector<Meta> metas;
+  std::vector<Shine> shines;
+  mutable vec3 lampWas[kLamps]{}; mutable bool lampWarm{false};
+  float  innerOf[2]{0, 0};
   // the worker's
   Sph    sim;
   vec3   at[2]{};
@@ -735,6 +745,7 @@ struct Pair {
           if (quit) return;
         }
         Frame f = record(sim, at, R);
+        shine(f);
         { std::lock_guard<std::mutex> l(mx); queue.push_back(std::move(f)); }
       }
     });
@@ -767,7 +778,129 @@ struct Pair {
         metAt[k] = normalize(c);
       }
     }
-    recs->push(f.rec.data()); metas.push_back(m);
+    recs->push(f.rec.data()); metas.push_back(m); shines.push_back(f.shine);
+  }
+  // Every bit of matter that faces space shines by its heat: its area times what
+  // a black body at that heat gives in visible light (the Sun's surface = 1).
+  void shine(Frame& f) const {
+    const double A = std::pow((double)spacing * L * 1.495978707e11, 2.0), sunA = 4.0 * M_PI * 6.957e8 * 6.957e8;
+    double w = 0; dvec3 at{}, col{};
+    for (size_t i = 0; i < sim.pt.size(); ++i) {
+      const Particle& a = sim.pt[i];
+      float T = std::max(a.us, 0.0f) * volt / kHeatCap;
+      T = T / (1.0f + T / 9000.0f);
+      const float m = innerOf[a.body];
+      if (m > 0.0f && a.bs > 0.3f) {
+        const float deep = 1.0f - getLength(from[i].p), s0 = std::clamp((deep - 0.05f) / 0.12f, 0.0f, 1.0f), s1 = std::clamp((deep - 0.1f) / 0.7f, 0.0f, 1.0f);
+        T = std::max(T, 0.7f * s0 * s0 * (3 - 2 * s0) * (4300.0f + 1500.0f * s1 * s1 * (3 - 2 * s1)) * (0.55f + 0.45f * m));
+      }
+      if (T < 700.0f) continue;
+      const double face = std::clamp(std::max(1.5 * getLength(a.n), (double)a.bs), 0.0, 1.0);
+      const double e = face * std::exp(4.491 - 25924.0 / T);
+      if (e <= 0) continue;
+      const float t = std::min(T, 6600.0f) / 100.0f;
+      const dvec3 c{1.0, std::clamp(0.39008 * std::log(t) - 0.63184, 0.0, 1.0), t <= 19.0f ? 0.0 : std::clamp(0.54321 * std::log(t - 10.0) - 1.19625, 0.0, 1.0)};
+      w += e; at += dvec3(a.p) * e; col += c * e;
+    }
+    if (w <= 0) return;
+    const double peak = std::max({col.x, col.y, col.z, 1e-30}), k = A / sunA / peak;
+    // Lamps: a few rounds of k-means over the glowing matter, each starting from
+    // where the last frame's lamps were, so they move smoothly with it.
+    struct H { vec3 p; float e; vec3 c; };
+    std::vector<H> hot; hot.reserve(4096);
+    for (size_t i = 0; i < sim.pt.size(); ++i) {
+      const Particle& a = sim.pt[i];
+      float T = std::max(a.us, 0.0f) * volt / kHeatCap;
+      T = T / (1.0f + T / 9000.0f);
+      const float m = innerOf[a.body];
+      if (m > 0.0f && a.bs > 0.3f) {
+        const float deep = 1.0f - getLength(from[i].p), s0 = std::clamp((deep - 0.05f) / 0.12f, 0.0f, 1.0f), s1 = std::clamp((deep - 0.1f) / 0.7f, 0.0f, 1.0f);
+        T = std::max(T, 0.7f * s0 * s0 * (3 - 2 * s0) * (4300.0f + 1500.0f * s1 * s1 * (3 - 2 * s1)) * (0.55f + 0.45f * m));
+      }
+      if (T < 700.0f) continue;
+      const double e = std::clamp(std::max(1.5 * getLength(a.n), (double)a.bs), 0.0, 1.0) * std::exp(4.491 - 25924.0 / T);
+      if (e <= 0) continue;
+      const float t = std::min(T, 6600.0f) / 100.0f;
+      hot.push_back({a.p, (float)e, vec3{1.0f, (float)std::clamp(0.39008 * std::log(t) - 0.63184, 0.0, 1.0), t <= 19.0f ? 0.0f : (float)std::clamp(0.54321 * std::log(t - 10.0) - 1.19625, 0.0, 1.0)}});
+    }
+    vec3 cen[kLamps];
+    if (lampWarm) for (int q = 0; q < kLamps; ++q) cen[q] = lampWas[q];
+    else {
+      // Along the longest spread of the glow, at even shares of its light.
+      const dvec3 mu = at * (1.0 / w);
+      double C[9]{};
+      for (const H& h : hot) { const dvec3 d = dvec3(h.p) - mu; const double v[3]{d.x, d.y, d.z}; for (int a = 0; a < 3; ++a) for (int b = 0; b < 3; ++b) C[a*3+b] += h.e * v[a] * v[b]; }
+      double ax[3]{1, 0.3, 0.1};
+      for (int it = 0; it < 12; ++it) { double n[3]{}; for (int a = 0; a < 3; ++a) for (int b = 0; b < 3; ++b) n[a] += C[a*3+b] * ax[b]; const double l = std::sqrt(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]) + 1e-30; for (int a = 0; a < 3; ++a) ax[a] = n[a] / l; }
+      std::vector<std::pair<double, int>> ord(hot.size());
+      for (size_t i = 0; i < hot.size(); ++i) { const dvec3 d = dvec3(hot[i].p) - mu; ord[i] = {d.x*ax[0] + d.y*ax[1] + d.z*ax[2], (int)i}; }
+      std::sort(ord.begin(), ord.end());
+      double run = 0; int q = 0;
+      for (auto& [pr, i] : ord) { run += hot[i].e; while (q < kLamps && run >= w * (q + 0.5) / kLamps) cen[q++] = hot[i].p; }
+      for (; q < kLamps; ++q) cen[q] = vec3(mu);
+    }
+    std::vector<uint8_t> who(hot.size());
+    double we[kLamps]; dvec3 ap[kLamps], ac[kLamps]; double sp[kLamps];
+    for (int round = 0; round < 4; ++round) {
+      for (int q = 0; q < kLamps; ++q) { we[q] = 0; ap[q] = dvec3{}; ac[q] = dvec3{}; sp[q] = 0; }
+      for (size_t i = 0; i < hot.size(); ++i) {
+        int b = 0; float bd = 1e30f;
+        for (int q = 0; q < kLamps; ++q) { const vec3 d = hot[i].p - cen[q]; const float dd = d.x*d.x + d.y*d.y + d.z*d.z; if (dd < bd) { bd = dd; b = q; } }
+        who[i] = (uint8_t)b; we[b] += hot[i].e; ap[b] += dvec3(hot[i].p) * hot[i].e; ac[b] += dvec3(hot[i].c) * hot[i].e;
+      }
+      for (int q = 0; q < kLamps; ++q) if (we[q] > 0) cen[q] = vec3(ap[q] * (1.0 / we[q]));
+    }
+    for (size_t i = 0; i < hot.size(); ++i) { const vec3 d = hot[i].p - cen[who[i]]; sp[who[i]] += hot[i].e * (d.x*d.x + d.y*d.y + d.z*d.z); }
+    for (int q = 0; q < kLamps; ++q) {
+      f.shine.at[q] = cen[q];
+      if (we[q] <= 0) continue;
+      const dvec3 c = ac[q] * (1.0 / we[q]);
+      const double cp = std::max({c.x, c.y, c.z, 1e-30});
+      f.shine.col[q] = vec3(c * (we[q] * k * peak / cp));
+      f.shine.s2[q] = (float)(sp[q] / we[q]) + spacing * spacing;
+    }
+    for (int q = 0; q < kLamps; ++q) lampWas[q] = cen[q];
+    lampWarm = true;
+  }
+  // Frame `at` as lamps for drawing: the eight of the glow and the flash where
+  // they met (sim units from the common centre of mass; colour x light against
+  // the Sun's; spread squared).
+  void lamps(size_t at, dvec3* p, dvec3* c, double* s2) const {
+    for (int q = 0; q <= kLamps; ++q) { p[q] = dvec3{}; c[q] = dvec3{}; s2[q] = 1.0; }
+    if (at >= shines.size()) return;
+    const Shine& s = shines[at];
+    for (int q = 0; q < kLamps; ++q) { p[q] = dvec3(s.at[q]); c[q] = dvec3(s.col[q]); s2[q] = s.s2[q]; }
+    const Meta& m = metas[at];
+    const double S = (double)R[0] + R[1];
+    p[kLamps] = m.off[0] + (m.off[1] - m.off[0]) * ((double)R[0] / S);
+    s2[kLamps] = 0.0625 * R[0] * R[0] + spacing * spacing;
+    if (met && m.t >= metT) {
+      const double fresh = std::exp(-(m.t - metT) / 1.3) * hard, a = 0.25 * R[0] * L * 1.495978707e11;
+      c[kLamps] = dvec3{1.0, 0.93, 0.86} * (fresh * M_PI * a * a / (4.0 * M_PI * 6.957e8 * 6.957e8) * std::exp(4.491 - 25924.0 / 5900.0));
+    }
+  }
+  // The light of recorded frame `at`: where its middle is (sim units, from the
+  // common centre of mass) and its colour times its light against the Sun's.
+  bool light(size_t at, dvec3& where, dvec3& c) const {
+    if (at >= shines.size()) return false;
+    const Shine& s = shines[at];
+    const Meta& m = metas[at];
+    c = dvec3{}; where = dvec3{};
+    double w = 0;
+    for (int q = 0; q < kLamps; ++q) { const double l = std::max({s.col[q].x, s.col[q].y, s.col[q].z}); c += dvec3(s.col[q]); where += dvec3(s.at[q]) * l; w += l; }
+    // Where they meet, the first moments: rock at the heat of the Sun's surface,
+    // over a patch a quarter of the larger one's radius across.
+    if (met && m.t >= metT) {
+      const double fresh = std::exp(-(m.t - metT) / 1.3) * hard;
+      const double S = (double)R[0] + R[1], a = 0.25 * R[0] * L * 1.495978707e11;
+      const double l = fresh * M_PI * a * a / (4.0 * M_PI * 6.957e8 * 6.957e8) * std::exp(4.491 - 25924.0 / 5900.0);
+      c += dvec3{1.0, 0.93, 0.86} * l;
+      where += (m.off[0] + (m.off[1] - m.off[0]) * ((double)R[0] / S)) * l;
+      w += l;
+    }
+    if (!(w > 0.0)) return false;
+    where = where * (1.0 / w);
+    return true;
   }
   int  waiting() { std::lock_guard<std::mutex> l(mx); return (int)queue.size(); }
   bool take() {
@@ -824,7 +957,7 @@ void begin(std::vector<PhysicsObject>& objs, Ready&& r, const Units& u, double f
   Pair& g = gPair;
   g.stop();
   g.L = u.L; g.M = u.M; g.T = u.T; g.volt = u.volt; g.spacing = r.spacing;
-  g.from.clear(); g.body.clear(); g.mass.clear(); g.rho0.clear(); g.K.clear(); g.metas.clear();
+  g.from.clear(); g.body.clear(); g.mass.clear(); g.rho0.clear(); g.K.clear(); g.metas.clear(); g.shines.clear(); g.lampWarm = false;
   g.sim = Sph{};
   g.sim.spacing = r.spacing;
   Sph::calibrate(r.spacing, g.sim.h, g.sim.cal);
@@ -857,10 +990,11 @@ void begin(std::vector<PhysicsObject>& objs, Ready&& r, const Units& u, double f
     g.start[k] = o[k]->shownSteps;
     o[k]->collCom = com; o[k]->collComVel = comV;
     o[k]->renderedObject.collisionPart = k;
+    g.innerOf[k] = collision::InnerHeat(*o[k]);
   }
   g.met = false; g.massOf[0] = u.b[0].M; g.massOf[1] = u.b[1].M;
   g.recs = std::make_unique<FrameStore>(sizeof(Rec) * g.from.size());
-  g.keep(record(g.sim, g.at, g.R));
+  { Frame f = record(g.sim, g.at, g.R); g.shine(f); g.keep(std::move(f)); }
   g.frameT = frameYears / g.T;
   g.active = true;
   ++g.gen; g.uploaded = -1; g.part = 1.0; g.rate = -1.0; g.expect = -1; g.ahead = true;
@@ -900,6 +1034,18 @@ bool MatterAt(const PhysicsObject& o, unsigned int steps, dvec3& off, dvec3& vel
   return true;
 }
 
+bool Glow(const PhysicsObject& o, dvec3& off, vec3& col) {
+  Pair& g = gPair;
+  const int k = o.renderedObject.collisionPart;
+  if (!g.active || k < 0 || o.shownSteps < g.start[k] || g.shines.empty()) return false;
+  const size_t at = std::min<size_t>(o.shownSteps - g.start[k], g.shines.size() - 1);
+  dvec3 where, c;
+  if (!g.light(at, where, c)) return false;
+  off = (where - g.metas[at].off[k]) * g.L;
+  col = c;
+  return true;
+}
+
 void CarryOn(std::vector<PhysicsObject>& objs) {
   Pair& g = gPair;
   if (!g.active) return;
@@ -925,7 +1071,7 @@ void CarryOn(std::vector<PhysicsObject>& objs) {
   }
   f.rec = std::move(now);
   if (f.meta.t < g.metT) g.met = false;
-  g.recs->clear(); g.metas.clear();
+  g.recs->clear(); g.metas.clear(); g.shines.clear(); g.lampWarm = false;
   g.keep(f, f.meta.t);
   for (int k = 0; k < 2; ++k) {
     PhysicsObject& o = objs[(size_t)g.obj[k]];
@@ -1214,6 +1360,21 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
     flash[a] = vc[a] + (float)(c0 + (c1 - c0) * f);
   }
   glUniform3fv(U("uHeart"), 1, mid);
+  // The hot matter's own light on the rest of it, between the two recorded frames.
+  float glowAt[3*(kLamps+1)]{}, glowCol[3*(kLamps+1)]{}, glowS2[kLamps+1]{};
+  {
+    dvec3 p0[kLamps+1], c0[kLamps+1], p1[kLamps+1], c1[kLamps+1]; double a0[kLamps+1], a1[kLamps+1];
+    g.lamps(was, p0, c0, a0); g.lamps(next, p1, c1, a1);
+    const double k = std::exp2((double)hotMatterStops) / (g.L * g.L);
+    for (int q = 0; q <= kLamps; ++q) {
+      const bool z0 = c0[q].x + c0[q].y + c0[q].z <= 0, z1 = c1[q].x + c1[q].y + c1[q].z <= 0;
+      const dvec3 w = z0 ? p1[q] : z1 ? p0[q] : p0[q] + (p1[q] - p0[q]) * mixT;
+      const dvec3 c = c0[q] + (c1[q] - c0[q]) * mixT;
+      for (int a = 0; a < 3; ++a) glowAt[q*3+a] = vc[a] + (float)(gViewRotD[a*3]*w.x + gViewRotD[a*3+1]*w.y + gViewRotD[a*3+2]*w.z);
+      glowCol[q*3] = (float)(c.x * k); glowCol[q*3+1] = (float)(c.y * k); glowCol[q*3+2] = (float)(c.z * k);
+      glowS2[q] = (float)(a0[q] + (a1[q] - a0[q]) * mixT);
+    }
+  }
 
   // Into pictures of their own: first the front surface, set back a little;
   // then everything that lies in front of that is added up by weight, so
@@ -1384,6 +1545,10 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
     glUniform3fv(U("uLightDir"), 8, lp);
     glUniform3fv(U("uLightCol"), 8, lc);
     glUniform1i(U("uRealistic"), realisticRasterView ? 1 : 0);
+    glUniform1f(U("uHotGain"), std::exp2(hotMatterStops));
+    glUniform3fv(U("uGlowAt"), kLamps + 1, glowAt);
+    glUniform3fv(U("uGlowCol"), kLamps + 1, glowCol);
+    glUniform1fv(U("uGlowS2"), kLamps + 1, glowS2);
     glUniformMatrix3fv(U("uViewRot"), 1, GL_TRUE, camMatrix);
   };
   glUseProgram(progLay);

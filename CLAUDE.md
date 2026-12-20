@@ -134,6 +134,7 @@ Env gates:
 | `NEAR_PIPE=<frac>` | view share above which a galaxy uses the real pipeline (default 0.10; 9 = always sample, 0.001 = never) |
 | `STARDEBUG4=1` | far-field ledger per visible chunk: screen radius, samples its size is worth, built, drawn, flux correction |
 | `FAR_FALLOFF=<g>` | override the project's Distance Falloff for an A/B (1 = exact flux, which makes anything past a few Gly invisible) |
+| `PAUSE_AT=<n>` | pause again at frame n (look at a moment held still) |
 | `PLAY=1` | unpause at frame 1 so physics steps between captures; pair `COMPARE_FRAMES=n` with `n+1` to measure temporal flicker |
 
 **The harness uses `harness_imgui.ini`, not `imgui.ini`.** Viewport height feeds
@@ -5092,3 +5093,26 @@ ticked become particles when they meet. Test scene: `projects/collision.json`.
 - A piece the camera is inside is not drawn (it showed as a flat slab hiding
   everything). Deep inside pieces are kept only near the camera.
 - Still seen: a few thin crisp slivers at the limb where the shock was weak.
+- **Hot matter is as bright as in life** (`glowLight` in collision_light.glsl):
+  a black body's visible light against sunlit white ground (= 1) is
+  4.8e6 exp(-25924 / T): 11 at 2000 K, 850 at 3000 K, 60 000 at the Sun's
+  surface. Held under 2e4 so 16-bit pictures cannot overflow. The plain auto
+  exposure does the rest, and the blinding moment is the exposure not yet
+  caught up. **Do not soften the exposure for it**: the user asked for that
+  explicitly. Light & Exposure -> Advanced -> **Hot Matter** (`hotMatterStops`,
+  saved, 0 = true) moves the glow and the light it casts together.
+- The drawn Sun is a look, about 3 to 6 x a sunlit planet, so a collision
+  outshines it on screen.
+- **It is a light** (`Pair::shine`, worked out per recorded frame on the
+  worker: every exposed bit's area x that black-body term, plus the contact
+  patch at 5900 K fading over the first moments). In Sun units: about 1e-6
+  early, 1e-5 once molten. Other bodies get it as a star (main.cpp, ranked by
+  colour / d^2, never on the colliding pair); the pair's own matter gets it as
+  eight lamps where the glowing patches are, each as wide as its patch, plus
+  one for the flash (`Shine`, k-means on the worker started from the last
+  frame's lamps; `glowOn`, `glowAll`, `uGlowAt[9]`). One lamp at the middle of
+  the glow sat in the gap between the planets and lit nothing beside the edge.
+- **The faces going dark next to the flash is right**: the line is thousands
+  of times brighter than ground it lights. The meter shows the brightest thing
+  and lets the rest fade, as for stars, planets and galaxies (the user's call,
+  2026-12-20: keep the highlight meter as it is for self-lit matter).

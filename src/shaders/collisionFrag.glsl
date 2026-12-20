@@ -59,9 +59,10 @@ void main() {
       if (vR > 14.0 * uPix * -vC.z) n = noiseD((vP0 + turnBack(vQ, transpose(uViewRot) * vec3(vE, 0.0)) / (vBody == 0 ? uRadius.x : uRadius.y)) * 6.0 + 11.0).x;
       vec3  l = vec3(uLightCount == 0 ? 0.30 : 0.0);
       for (int i = 0; i < min(uLightCount, 8); ++i) l += uLightCol[i] * 0.30;
+      l += glowAll(vC) * 0.30;
       float hot = smoothstep(1400.0, 4500.0, vT);
       float a = 1.0 - pow(1.0 - min(0.060 * (exp(-3.0 * r2) - 0.0498) * vBroken * (0.35 + 1.3 * n), 0.5), uHazeOf);
-      l = l * mix(vec3(0.44, 0.31, 0.22), vec3(0.80, 0.60, 0.44), hot) + glow(vT) * 1.6 + mix(vec3(1.0, 0.20, 0.05), vec3(1.0, 0.62, 0.28), smoothstep(2600.0, 5600.0, vT)) * 0.34 * hot;
+      l = l * mix(vec3(0.44, 0.31, 0.22), vec3(0.80, 0.60, 0.44), hot) + glow(vT) * 1.6 + mix(vec3(1.0, 0.20, 0.05), vec3(1.0, 0.62, 0.28), smoothstep(2600.0, 5600.0, vT)) * 0.2 * hot * glowLight(vT) * uHotGain;
       outAlbedo = vec4((uRealistic != 0 ? l : min(l, vec3(1.0))) * a, a * 0.7);
       outNormal = outPlace = vec4(0.0);
       return;
@@ -81,9 +82,10 @@ void main() {
     vec3 c = vec3(0.0);
     for (int i = 0; i < min(uLightCount, 8); ++i) c += uLightCol[i] * 0.30;
     if (uLightCount == 0) c = vec3(0.30);
+    c += glowAll(vC) * 0.30;
     float hot = smoothstep(1500.0, 5000.0, vT);
     c = c * mix(mix(vec3(0.36, 0.25, 0.18), vec3(0.85, 0.70, 0.58), hot), vec3(0.62, 0.55, 0.48), vSparse)
-      + (glow(vT) * 1.5 + mix(vec3(1.0, 0.26, 0.08), vec3(1.0, 0.72, 0.48), smoothstep(3000.0, 6000.0, vT)) * 0.30 * hot * wisp) * (1.0 - vSparse);
+      + (glow(vT) * 1.5 + mix(vec3(1.0, 0.26, 0.08), vec3(1.0, 0.72, 0.48), smoothstep(3000.0, 6000.0, vT)) * 0.2 * hot * wisp * glowLight(vT) * uHotGain) * (1.0 - vSparse);
     a = 1.0 - pow(1.0 - min(mix(0.11, 0.20, max(hot, vSparse)) * a, 0.7), uHazeOf);
     outAlbedo = vec4((uRealistic != 0 ? c : min(c, vec3(1.0))) * a, a);
     outNormal = outPlace = vec4(0.0);
@@ -102,6 +104,7 @@ void main() {
     vec3 rock = mix(vec3(0.27, 0.185, 0.135), vec3(0.17, 0.155, 0.145), h31(vP0 * 731.0)), c = vec3(0.0);
     for (int i = 0; i < min(uLightCount, 8); ++i) c += rock * uLightCol[i] * (max(dot(N, uViewRot * uLightDir[i]), 0.0) * 0.95 + 0.02);
     if (uLightCount == 0) c = rock * max(dot(N, normalize(uViewRot * vec3(0.0, 1.0, 1.0))), 0.05);
+    c += rock * glowOn(vC, N);
     c += glow(vT * (0.90 + 0.20 * N.z));
     outAlbedo = vec4((uRealistic != 0 ? c : min(c, vec3(1.0))) * a, a);
     outNormal = outPlace = vec4(0.0);

@@ -20,6 +20,9 @@ bool Partners(const PhysicsObject& a, const PhysicsObject& b);
 // Where a body's matter is after `steps` steps, from the pair's common centre
 // of mass (AU, AU/yr). False before the collision began.
 bool MatterAt(const PhysicsObject& o, unsigned int steps, dvec3& offset, dvec3& velocity);
+// The light the hot matter gives off, as a star: where (AU, from where the body
+// is drawn) and its colour times its visible light against the Sun's.
+bool Glow(const PhysicsObject& o, dvec3& offset, vec3& colour);
 // The recording is dropped and things go on from where they are shown.
 void CarryOn(std::vector<PhysicsObject>& objects);
 void Cancel();

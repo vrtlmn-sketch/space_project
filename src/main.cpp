@@ -2212,6 +2212,7 @@ int main(int argc, char** argv) {
     renderer.spikeThreshold     = s.spikeThreshold;
     renderer.starFieldStops     = s.starFieldStops;
     renderer.pointObjectStops   = s.pointObjectStops;
+    renderer.hotMatterStops     = s.hotMatterStops;
     renderer.farGalaxyStops     = s.farGalaxyStops;
     renderer.realStarStops      = s.realStarStops;
     renderer.nearGalaxyStops    = s.nearGalaxyStops;
@@ -2593,6 +2594,7 @@ int main(int argc, char** argv) {
     s.spikeThreshold     = renderer.spikeThreshold;
     s.starFieldStops     = renderer.starFieldStops;
     s.pointObjectStops   = renderer.pointObjectStops;
+    s.hotMatterStops     = renderer.hotMatterStops;
     s.farGalaxyStops     = renderer.farGalaxyStops;
     s.realStarStops      = renderer.realStarStops;
     s.nearGalaxyStops    = renderer.nearGalaxyStops;
@@ -3306,6 +3308,19 @@ int main(int argc, char** argv) {
         starColors.push_back(vec3{r, g, b});
       }
     }
+    // Planets coming apart shine by their heat: for the bodies round them, a star.
+    int glowLight = -1;
+    for (auto& obj : physicsObjects) {
+      dvec3 off; vec3 col;
+      if (obj.renderedObject.collisionPart != 0 || !collision::Glow(obj, off, col)) continue;
+      glowLight = (int)starPositions.size();
+      starPositions.push_back(vec3{
+        (float)((obj.data.position.x - gCamAnchor[0]) + renderer.cameraTranslate[0] + off.x),
+        (float)((obj.data.position.y - gCamAnchor[1]) + renderer.cameraTranslate[1] + off.y),
+        (float)((obj.data.position.z - gCamAnchor[2]) + renderer.cameraTranslate[2] + off.z)});
+      col = col * std::exp2(renderer.hotMatterStops);
+      starColors.push_back(col);
+    }
     PerfMark("d1: star list");
     // Upload to all lit surfaces (planets AND free models use the same shader)
     for (auto& obj : physicsObjects) {
@@ -3337,8 +3352,9 @@ int main(int argc, char** argv) {
         // millisecond a frame once a project held a few hundred stars.
         ranked.clear();
         for (int i = 0; i < (int)starPositions.size(); ++i) {
+          if (i == glowLight && obj.renderedObject.collisionPart >= 0) continue;     // not its own light
           const float dx = starPositions[i].x - ox, dy = starPositions[i].y - oy, dz = starPositions[i].z - oz;
-          const float w = 1.0f / std::max(dx * dx + dy * dy + dz * dz, 1e-30f);
+          const float w = std::max({starColors[i].x, starColors[i].y, starColors[i].z}) / std::max(dx * dx + dy * dy + dz * dz, 1e-30f);
           if (ranked.size() >= 8 && !(w > ranked.back().first)) continue;
           size_t at = ranked.size();
           while (at > 0 && w > ranked[at - 1].first) --at;
@@ -3882,6 +3898,7 @@ int main(int argc, char** argv) {
       // between captures (pair COMPARE_FRAMES=n with n+1 to measure temporal
       // flicker: the per-pixel change between adjacent frames).
       if (std::getenv("PLAY") && cmpFrame == 1) { renderer.paused = false; renderer.playingForward = true; }
+      if (std::getenv("PAUSE_AT") && cmpFrame == std::atoi(std::getenv("PAUSE_AT"))) renderer.paused = true;
       // Harness gate: LAND_DESCEND=<body> presses l on it in exploration at frame 5
       // (the real fly-down, built on the way), LAND_LEAVE=<frame> presses l again.
       // LAND_HOVER=1: exploration with the view resting on whatever the saved camera faces (the build-ahead path, no landing)
