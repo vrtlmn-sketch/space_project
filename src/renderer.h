@@ -882,7 +882,8 @@ public:
   int    viewportHeight() const { return vpHeight; }
 private:
   int    vpFboW{0}, vpFboH{0};      // actual FBO dimensions (screen-aspect sub-rect of central area)
-  bool   prevEditorViewport{true};
+  bool   prevEditorViewport{false};
+  const char* bottomTabNext{nullptr}; // one-shot: the tab to open under the scene after a layout build
   bool   focusInspectorNext{false};  // one-shot: select Inspector tab after layout reset
   // Quick-menu delete is deferred: DrawGizmoAndPick has no SceneCallbacks, and
   // mutating the object list mid-draw would invalidate panels still iterating it.
@@ -1275,7 +1276,7 @@ public:
   AppMode appMode{AppMode::Creative};
   bool exploring() const { return appMode == AppMode::Exploration; }
   struct CreativeViewFlags {
-    bool editorViewport{true};
+    bool editorViewport{false};
     bool cinematicFullscreen{false};
     bool cinematicViewEnabled{false};
     bool cinematicRaster{true};
@@ -1728,7 +1729,7 @@ public:
   float  epSavedNear{0}, epSavedFar{0};
 
   // ---- Editor viewport mode ----
-  bool editorViewport{true};   // true = render scene to FBO, show in central docked window
+  bool editorViewport{false};  // true = render scene to FBO, show in central docked window
   void BindViewportFBO();      // call before primary 3D draw; no-op when editorViewport=false
   void UnbindViewportFBO();    // call after primary 3D draw; no-op when editorViewport=false
 

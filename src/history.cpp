@@ -280,7 +280,7 @@ struct EditHistory::Impl {
   json ReadSettings() const {
     json s = SettingsToJson(h.readSettings());
     for (const char* k : {"camX", "camY", "camZ", "camRotation", "camPitch", "camRoll", "camZoom",
-                          "cinematicFullscreen", "cinematicViewEnabled"}) s.erase(k);
+                          "editorViewport", "cinematicFullscreen", "cinematicViewEnabled"}) s.erase(k);
     // Exploration sets these for itself.
     if (r.exploring()) for (const char* k : {"cinematicRaster", "simSpeed", "playbackSpeed"}) s.erase(k);
     s["theme"]                 = std::string(r.appTheme);

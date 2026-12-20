@@ -243,6 +243,7 @@ json SettingsToJson(const SceneSettings& settings)
 
   // Render mode
   s["raytracerMethod"]  = settings.raytracerMethod;
+  if (settings.editorViewport >= 0) s["editorViewport"] = settings.editorViewport != 0;
   s["cinematicFullscreen"]  = settings.cinematicFullscreen;
   s["cinematicViewEnabled"] = settings.cinematicViewEnabled;
   s["cinematicRaster"]      = settings.cinematicRaster;
@@ -525,6 +526,7 @@ void SettingsFromJson(const json& s, SceneSettings& st)
 
   // Render mode
   st.raytracerMethod  = s.value("raytracerMethod",  0);
+  if (s.contains("editorViewport")) st.editorViewport = s.value("editorViewport", false) ? 1 : 0;
   // Legacy key names are still read: raytracerIsMain/raytracerEnabled were
   // this pair before they were named after what they do.
   st.cinematicFullscreen  = s.value("cinematicFullscreen",

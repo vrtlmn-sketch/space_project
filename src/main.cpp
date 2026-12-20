@@ -1652,7 +1652,7 @@ int main(int argc, char** argv) {
     compareMode = (std::string(argv[1]) == "--compare");
     // Harness runs get their own frozen UI layout, so a render never depends
     // on what the live session did to imgui.ini while a test was running.
-    if (compareMode) renderer.UseFixedUiState("harness_imgui.ini");
+    if (compareMode) { renderer.UseFixedUiState("harness_imgui.ini"); renderer.editorViewport = true; }   // captures keep the framed view they were tuned in
   }
 
   std::vector<PhysicsObject>               physicsObjects;
@@ -2258,6 +2258,8 @@ int main(int argc, char** argv) {
     renderer.syncMatrixFromEuler();
     renderer.invalidateZoomAnchor();   // fresh scene → no stale zoom gesture
     applyLookToRenderer(s);
+    if (s.editorViewport >= 0 && !compareMode)      // none saved: it stays as it is
+      (renderer.exploring() ? renderer.creativeView.editorViewport : renderer.editorViewport) = s.editorViewport != 0;
     renderer.sizesDirty = true;
     renderer.ResetAutoExposureTransition();   // a newly loaded scene jumps to its exposure
   };
@@ -2491,6 +2493,7 @@ int main(int argc, char** argv) {
     s.raytracerMethod  = renderer.raytracerMethod;
     // The editor's own flags, even while exploring (which forces its own).
     const Renderer::CreativeViewFlags cvf = renderer.creativeViewForSave();
+    s.editorViewport       = cvf.editorViewport ? 1 : 0;
     s.cinematicFullscreen  = cvf.cinematicFullscreen;
     s.cinematicViewEnabled = cvf.cinematicViewEnabled;
     s.cinematicRaster      = cvf.cinematicRaster;

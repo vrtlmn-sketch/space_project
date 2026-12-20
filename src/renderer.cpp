@@ -5902,6 +5902,9 @@ void Renderer::DrawUI(std::vector<PhysicsObject>& physicsObjects, std::vector<st
   if (editorViewport != prevEditorViewport) {
     prevEditorViewport  = editorViewport;
     dockLayoutInitialized = false;
+    // The tab that was open under the scene stays open.
+    for (const char* n : {"CLI", "Text Editor"})
+      if (const ImGuiWindow* w = ImGui::FindWindowByName(n); w && w->DockIsActive && w->DockTabIsVisible) bottomTabNext = n;
   }
 
   ImGuiDockNodeFlags dsFlags = editorViewport
@@ -5913,6 +5916,7 @@ void Renderer::DrawUI(std::vector<PhysicsObject>& physicsObjects, std::vector<st
   if (!dockLayoutInitialized) {
     dockLayoutInitialized = true;
     focusInspectorNext    = true;
+    if (!bottomTabNext) bottomTabNext = "Timeline";
 
     ImGui::DockBuilderRemoveNode(dockspace_id);
     ImGui::DockBuilderAddNode(dockspace_id, ImGuiDockNodeFlags_DockSpace);
@@ -5944,12 +5948,12 @@ void Renderer::DrawUI(std::vector<PhysicsObject>& physicsObjects, std::vector<st
     ImGui::DockBuilderDockWindow("Inspector",          dock_right);
     ImGui::DockBuilderDockWindow("Rendering",          dock_right);
     ImGui::DockBuilderDockWindow("Camera",             dock_right);
-    // Bottom strip: the timeline, full width
+    // Bottom strip, full width: the timeline, with the text editor and the CLI
+    // as tabs beside it. Nothing but the scene goes in the centre, so with
+    // Viewport off the scene shows there, under the UI.
     ImGui::DockBuilderDockWindow("Timeline",           dock_center_bottom);
-
-    // Text editor and CLI live in the central node, behind the viewport tab
-    ImGui::DockBuilderDockWindow("Text Editor", dock_main);
-    ImGui::DockBuilderDockWindow("CLI",         dock_main);
+    ImGui::DockBuilderDockWindow("Text Editor",        dock_center_bottom);
+    ImGui::DockBuilderDockWindow("CLI",                dock_center_bottom);
     if (editorViewport)
       ImGui::DockBuilderDockWindow("Viewport", dock_main);
 
@@ -5972,7 +5976,8 @@ void Renderer::DrawUI(std::vector<PhysicsObject>& physicsObjects, std::vector<st
   DrawTextEditor();
   DrawCliPanel();
   // After a layout (re)build, select the default tab in each shared dock:
-  // Viewport in the centre (over Text Editor), Inspector on the right
+  // Timeline at the bottom, Inspector on the right
+  if (bottomTabNext) { ImGui::SetWindowFocus(bottomTabNext); bottomTabNext = nullptr; }
   if (focusInspectorNext) {
     if (editorViewport) ImGui::SetWindowFocus("Viewport");
     ImGui::SetWindowFocus("Inspector");
@@ -7075,11 +7080,8 @@ void Renderer::DrawControlsPanel(const SceneCallbacks& /*cb*/) {
   }
   ImGui::SameLine();
 
-  // Reset layout — restores the default dock arrangement (viewport mode on)
-  if (ImGui::Button("Reset Layout")) {
-    editorViewport        = true;
-    dockLayoutInitialized = false;
-  }
+  // Reset layout — restores the default dock arrangement
+  if (ImGui::Button("Reset Layout")) dockLayoutInitialized = false;
   ImGui::SameLine();
 
   // Separator
@@ -8405,7 +8407,7 @@ void Renderer::DrawBenchmarkPanel() {
 void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds,
                             const SceneCallbacks& cb) {
   ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
-  ImGui::Begin("Timeline", nullptr, flags);
+  const bool shown = ImGui::Begin("Timeline", nullptr, flags);
 
 
   // Compute current / max frame. curFrame tracks the simulated bodies (all
@@ -8487,6 +8489,13 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
   // Playing off the edge of the ruler turns the page.
   if (!paused && (timelinePlayhead < timelineStart || timelinePlayhead > timelineStart + timelineFrames - 1))
     timelineStart = std::min(timelinePlayhead, domain - timelineFrames);
+
+  // Behind another tab: time goes on, but nothing is drawn and no click is taken.
+  if (!shown) {
+    playheadMoved = (timelinePlayhead != playheadAtEntry);
+    ImGui::End();
+    return;
+  }
 
   // Keypoint markers
   // Stats line, with where the playhead is

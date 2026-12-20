@@ -205,6 +205,7 @@ struct SceneSettings {
   // meant the raytracer, it meant the cinematic slot, whose CONTENT is chosen by
   // cinematicRaster — which used to not be saved at all, so a project always
   // reopened in Performant however you left it.
+  int  editorViewport{-1};          // the framed Viewport window: 1 on, 0 off, -1 not in the file
   bool cinematicFullscreen{false};  // false = viewport fullscreen, cinematic in the PiP
   bool cinematicViewEnabled{false}; // master on/off for the Cinematic View
   bool cinematicRaster{true};       // true = Performant (HDR raster), false = Realistic (RT)
