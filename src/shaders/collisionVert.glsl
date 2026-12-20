@@ -5,11 +5,14 @@
 struct From { vec4 p; vec4 pad; };                 // where in its planet (radius 1) it came from, seed; which planet
 layout(std430, binding = 10) readonly buffer FromBuf { From from[]; };
 layout(std430, binding = 11) readonly buffer NowBuf  { uint now[]; };         // 10 a particle: Rec in collision.cpp
+layout(std430, binding = 13) readonly buffer WasBuf  { uint was[]; };         // the recorded frame before it
 layout(std430, binding = 12) readonly buffer ListBuf { uint list[]; };        // what to draw: particle * 32 + piece (31: the particle itself, of the inside)
 
 uniform mat4  uProj;
 uniform mat3  uViewRot;
 uniform vec3  uCentre;       // the pair's centre of mass in view space, in planet radii
+uniform vec3  uHeart;        // the middle of the larger planet, view space
+uniform float uMixT;         // how far from the one frame to the other
 uniform float uUnit;         // AU per planet radius
 uniform float uSpacing;
 uniform vec2  uRadius;
@@ -55,16 +58,19 @@ void main() {
   int part = int(one & 31u), i = int(one >> 5), w = i * 10;
 
   From f = from[i];
-  vec3  p       = vec3(uintBitsToFloat(now[w]), uintBitsToFloat(now[w+1]), uintBitsToFloat(now[w+2]));
-  vec4  q       = turnOf(now[w+3], now[w+4]);
-  float squeeze = float(now[w+4] >> 16) / 65535.0 * 8.0;
-  float u       = float(now[w+6] >> 16) / 65535.0;
-  vec3  outN    = unpackSnorm4x8(now[w+7]).xyz;
-  float broken  = float(now[w+7] >> 24) / 255.0;
-  vec3  axis    = normalize(unpackSnorm4x8(now[w+8]).xyz + vec3(1e-5, 0.0, 0.0));
-  float longer  = exp2(float(now[w+8] >> 24) / 255.0 * 3.0);
+  float m = uMixT;
+  vec3  p       = mix(uintBitsToFloat(uvec3(was[w], was[w+1], was[w+2])), uintBitsToFloat(uvec3(now[w], now[w+1], now[w+2])), m);
+  vec4  q0      = turnOf(was[w+3], was[w+4]), q = turnOf(now[w+3], now[w+4]);
+  q = normalize(mix(dot(q0, q) < 0.0 ? -q0 : q0, q, m));
+  float squeeze = mix(float(was[w+4] >> 16), float(now[w+4] >> 16), m) / 65535.0 * 8.0;
+  float u       = mix(float(was[w+6] >> 16), float(now[w+6] >> 16), m) / 65535.0;
+  vec3  outN    = mix(unpackSnorm4x8(was[w+7]).xyz, unpackSnorm4x8(now[w+7]).xyz, m);
+  float broken  = mix(float(was[w+7] >> 24), float(now[w+7] >> 24), m) / 255.0;
+  vec3  ax0     = unpackSnorm4x8(was[w+8]).xyz, axis = unpackSnorm4x8(now[w+8]).xyz;
+  axis = normalize(mix(dot(ax0, axis) < 0.0 ? -ax0 : ax0, axis, m) + vec3(1e-5, 0.0, 0.0));
+  float longer  = exp2(mix(float(was[w+8] >> 24), float(now[w+8] >> 24), m) / 255.0 * 3.0);
 
-  float sh = float(now[w+9] & 255u) / 255.0;
+  float sh = mix(float(was[w+9] & 255u), float(now[w+9] & 255u), m) / 255.0;
   vShock = sh * sh;
   float T = u * u * 16.0 * uHeat;
   T = T / (1.0 + T / 9000.0);                       // what melting and boiling take up
@@ -138,7 +144,13 @@ void main() {
   float lean = 1.0 + 0.5 * reach / max(-C.z, 1e-3);
   vE = (lie * k2.x * far + vec2(-lie.y, lie.x) * k2.y * r) * (vLong.w > 1.01 ? lean : 1.0);
   vC = C; vR = r; vP0 = p0; vQ = q; vT = T; if (uMode != 2) vSparse = sparse;
-  vOut = uViewRot * (outN / max(expo, 1e-4));
+  // Only what lies at the surface knows which way is out of it. What has been
+  // churned up from inside, and what lines a dent, faces anywhere, and came out
+  // as black holes: near the planet it faces away from its middle.
+  vec3  off = C - uHeart, up = normalize(off + 1e-6), own = uViewRot * (outN / max(expo, 1e-4));
+  float near = 1.0 - smoothstep(1.2, 1.8, length(off) / uRadius.x);
+  float trust = smoothstep(0.10, 0.45, expo) * mix(1.0, 0.75 * smoothstep(-0.1, 0.8, dot(own, up)), near);
+  vOut = normalize(mix(up, own, mix(1.0, trust, max(loose, near * smoothstep(0.02, 0.12, broken)))) + 1e-5);
   vec4 clip = uProj * vec4((C + vec3(vE, 0.0)) * uUnit, 1.0);
   // The depth of its nearest point: a pixel only lies further, so what is
   // hidden can be thrown out before it is worked out.

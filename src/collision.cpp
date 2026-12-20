@@ -34,7 +34,7 @@ constexpr float kTheta     = 0.7f;     // Barnes-Hut opening angle
 constexpr float kCoreR     = 0.5f;     // iron inside this share of the radius...
 constexpr float kCoreDense = 2.0f;     // ...and so many times as dense as the rock
 constexpr int   kLeaf      = 24;
-constexpr int   kAhead     = 4;        // recorded frames worked out ahead of the one shown
+constexpr int   kAhead     = 6;        // recorded frames worked out ahead of the one shown
 constexpr double kPi       = 3.14159265358979323846;
 
 // ── Threads ─────────────────────────────────────────────────────────────────
@@ -707,7 +707,13 @@ struct Pair {
   bool   quit{false};
   // what is shown
   struct Skin { GLuint tex{0}, normal{0}; float strength{1}; vec3 color{}; } skin[2];
-  long   uploaded{-1};
+  long   uploaded{-1}, uploadedWas{-1};        // the two recorded frames on the GPU
+  // The picture moves on every frame drawn, between two recorded ones, so that
+  // uneven steps do not show: how far into the latest step it is, 0 to 1.
+  double part{1.0}, rate{-1.0};
+  long   expect{-1};
+  bool   ahead{true};                          // playing forward
+  double shown(size_t at) const { return std::clamp(ahead ? (double)at - 1.0 + part : (double)at + 1.0 - part, 0.0, (double)metas.size() - 1.0); }
   bool   fresh{false}; std::vector<uint32_t> wholeList;          // a new frame has been sent since the last picture
   int    haze{0}, whole{0}, loose{0}, hazeOf{1};
   float  bits{0};
@@ -857,7 +863,7 @@ void begin(std::vector<PhysicsObject>& objs, Ready&& r, const Units& u, double f
   g.keep(record(g.sim, g.at, g.R));
   g.frameT = frameYears / g.T;
   g.active = true;
-  ++g.gen; g.uploaded = -1;
+  ++g.gen; g.uploaded = -1; g.part = 1.0; g.rate = -1.0; g.expect = -1; g.ahead = true;
   g.run();
 }
 
@@ -928,7 +934,7 @@ void CarryOn(std::vector<PhysicsObject>& objs) {
     o.collCom = o.physPos() - f.meta.off[k] * g.L;
     o.collComVel = o.data.velocity - f.meta.vel[k] * (g.L / g.T);
   }
-  g.uploaded = -1; ++g.gen;
+  g.uploaded = -1; ++g.gen; g.part = 1.0; g.rate = -1.0; g.expect = -1;
   g.frameT = -1.0;          // Pace gives it the step there is now
 }
 
@@ -951,10 +957,29 @@ int Pace(std::vector<PhysicsObject>& objs, std::vector<std::unique_ptr<CloudObje
       g.frameT = dt / g.T;
       g.run();
     }
-    if (r.paused || !r.playingForward || wanted <= 0) return wanted;
-    const PhysicsObject& o = objs[(size_t)g.obj[0]];
-    const long have = (long)g.metas.size() - 1 + g.waiting();
-    return (int)std::clamp(have - ((long)o.getTimeframe() - (long)g.start[0]), 0l, (long)wanted);
+    const long at = (long)objs[(size_t)g.obj[0]].shownSteps - (long)g.start[0];
+    if (at != g.expect) g.part = 1.0;          // moved by something else: the timeline, a reset
+    g.expect = at;
+    if (r.paused) return wanted;
+    if (r.playingForward != g.ahead) { g.ahead = r.playingForward; g.part = 1.0; }
+    const long left = (long)g.metas.size() - 1 + g.waiting() - at;        // worked out and not yet shown
+    if (r.IsRecording() || r.ExploreRecording()) {
+      g.part = 1.0; g.rate = -1.0;
+      const int n = g.ahead ? (int)std::clamp(left, 0l, (long)wanted) : wanted;
+      g.expect = at + (g.ahead ? n : -n);
+      return n;
+    }
+    // Slower as the worker falls behind, by degrees: a steady slower pace in
+    // place of stops and jumps.
+    double want = r.framesPerTickExact;
+    if (g.ahead) want *= std::clamp(((double)left + 1.0 - g.part) / (0.6 * kAhead), 0.0, 1.0);
+    g.rate = g.rate < 0.0 ? want : g.rate + (want - g.rate) * 0.12;
+    const double to = g.part + g.rate;
+    long n = std::max(0l, (long)std::ceil(to - 1e-6) - 1);
+    if (g.ahead && n > left) { n = std::max(left, 0l); g.part = 1.0; }
+    else g.part = std::clamp(to - (double)n, 0.0, 1.0);
+    g.expect = g.ahead ? at + n : std::max(at - n, 0l);
+    return (int)n;
   }
 
   if (r.paused || !r.playingForward || wanted <= 0) return wanted;
@@ -1014,7 +1039,7 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   if (!g.active || k < 0 || g.metas.empty() || ro.collisionSteps < g.start[k]) return false;      // still whole at this frame
   if (k != 0 || rayTracerView) return true;        // the first of the two draws them both
 
-  static GLuint prog = 0, progLay = 0, vao = 0, bufFrom = 0, bufNow = 0, bufList = 0;
+  static GLuint prog = 0, progLay = 0, vao = 0, bufFrom = 0, bufNow = 0, bufWas = 0, bufList = 0;
   static bool failed = false;
   if (failed) return false;
   if (!prog) {
@@ -1035,30 +1060,41 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
     prog = build("src/shaders/collisionFrag.glsl");
     progLay = build("src/shaders/collisionLayFrag.glsl");
     if (!prog || !progLay) { failed = true; return false; }
-    glGenVertexArrays(1, &vao); glGenBuffers(1, &bufFrom); glGenBuffers(1, &bufNow); glGenBuffers(1, &bufList);
+    glGenVertexArrays(1, &vao); glGenBuffers(1, &bufFrom); glGenBuffers(1, &bufNow); glGenBuffers(1, &bufWas); glGenBuffers(1, &bufList);
   }
   GLint vp[4]; glGetIntegerv(GL_VIEWPORT, vp);
   const size_t at = std::min((size_t)(ro.collisionSteps - g.start[0]), g.metas.size() - 1);
   const size_t N = g.from.size();
+  const double shownAt = g.shown(at);
+  const size_t was = (size_t)shownAt, next = std::min(was + 1, g.metas.size() - 1);
+  const double mixT = shownAt - (double)was;
   if (g.uploadedGen != g.gen) {
     std::vector<float> v; v.reserve(N * 8);
     for (const Origin& o : g.from) { v.insert(v.end(), {o.p.x, o.p.y, o.p.z, o.seed, o.body, 0, 0, 0}); }
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, bufFrom);
     glBufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)(v.size() * 4), v.data(), GL_STATIC_DRAW);
-    g.uploadedGen = g.gen; g.uploaded = -1;
+    g.uploadedGen = g.gen; g.uploaded = g.uploadedWas = -1;
   }
-  if (g.uploaded != (long)at) {
+  if (g.uploadedWas != (long)was) {
+    if (g.uploaded == (long)was) { std::swap(bufNow, bufWas); g.uploaded = -1; }
+    else {
+      glBindBuffer(GL_SHADER_STORAGE_BUFFER, bufWas);
+      glBufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)(sizeof(Rec) * N), g.recs->get(was), GL_STREAM_DRAW);
+    }
+    g.uploadedWas = (long)was; g.fresh = true;
+  }
+  if (g.uploaded != (long)next) {
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, bufNow);
-    glBufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)(sizeof(Rec) * N), g.recs->get(at), GL_STREAM_DRAW);
+    glBufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)(sizeof(Rec) * N), g.recs->get(next), GL_STREAM_DRAW);
     // Only what can be seen, not the buried. First some of the loose ones for
     // the dust between, then every particle's body, then the bits of the loose
     // ones a size class at a time, so a view can stop early.
-    const Rec* rc = (const Rec*)g.recs->get(at);
+    const Rec* rc = (const Rec*)g.recs->get(next);
     static std::vector<uint32_t> list, loose; list.clear(); loose.clear();
     auto shown = [&](const Rec& q) { const int n2 = q.n[0]*q.n[0] + q.n[1]*q.n[1] + q.n[2]*q.n[2]; return n2 > 230 || q.x < (uint16_t)(0.8f / kXMax * 65535.0f); };
     for (size_t i = 0; i < N; ++i) if (rc[i].broken > 31 && (rc[i].x < (uint16_t)(0.62f / kXMax * 65535.0f) || rc[i].n[0]*rc[i].n[0] + rc[i].n[1]*rc[i].n[1] + rc[i].n[2]*rc[i].n[2] > 165)) loose.push_back((uint32_t)i);
     static std::vector<uint32_t> raised; raised = loose;
-    const double since = g.met ? g.metas[at].t - g.metT : -1.0;
+    const double since = g.met ? g.metas[next].t - g.metT : -1.0;
     if (since > 0.0 && since < 6.0)
       for (size_t i = 0; i < N; ++i) {
         const Rec& q = rc[i];
@@ -1081,13 +1117,17 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
     for (int q = 1; q <= (int)std::ceil(g.bits); ++q) for (uint32_t i : loose) list.push_back(i * 32u + (uint32_t)q);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, bufList);
     glBufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)(std::max<size_t>(list.size(), 1) * 4), list.data(), GL_STREAM_DRAW);
-    g.uploaded = (long)at; g.fresh = true;
+    g.uploaded = (long)next; g.fresh = true;
   }
   glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
 
   // The common centre of mass from the camera, in double; the rest is in the
   // larger planet's radii, which floats hold easily.
-  const dvec3 off = g.metas[at].off[0] * g.L;
+  dvec3 offNow[2];
+  for (int b = 0; b < 2; ++b) offNow[b] = g.metas[was].off[b] + (g.metas[next].off[b] - g.metas[was].off[b]) * mixT;
+  // A camera that goes along with one of the two keeps that one still.
+  const int held1 = exploreLockObj >= 0 ? (exploreLockObj == g.obj[0] ? 0 : exploreLockObj == g.obj[1] ? 1 : -1) : -1;
+  const dvec3 off = (g.metas[at].off[0] + (held1 >= 0 ? offNow[held1] - g.metas[at].off[held1] : dvec3{})) * g.L;
   const double rel[3] = {(ro.coordinates.x - gCamAnchor[0]) + cameraTranslate[0] + ro.localOffset.x - off.x,
                          (ro.coordinates.y - gCamAnchor[1]) + cameraTranslate[1] + ro.localOffset.y - off.y,
                          (ro.coordinates.z - gCamAnchor[2]) + cameraTranslate[2] + ro.localOffset.z - off.z};
@@ -1134,9 +1174,11 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 10, bufFrom);
   glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 11, bufNow);
   glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 12, bufList);
+  glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 13, bufWas);
+  glUniform1f(U("uMixT"), (float)mixT);
   glBindVertexArray(vao);
 
-  const float since = g.met ? (float)(g.metas[at].t - g.metT) : -1.0f;
+  const float since = g.met ? (float)(g.metas[was].t + (g.metas[next].t - g.metas[was].t) * mixT - g.metT) : -1.0f;
   auto shock = [&](GLuint pr) {
     auto U = [&](const char* n) { return glGetUniformLocation(pr, n); };
     float h[8];
@@ -1152,13 +1194,14 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   // The glare where they touch, in view space: between the two as they are now.
   float flash[3], mid[6];
   for (int a = 0; a < 3; ++a) {
-    const dvec3& o0 = g.metas[at].off[0]; const dvec3& o1 = g.metas[at].off[1];
+    const dvec3& o0 = offNow[0]; const dvec3& o1 = offNow[1];
     const double f = g.R[0] / (double)(g.R[0] + g.R[1]);
     const double V[3] = {gViewRotD[a*3], gViewRotD[a*3+1], gViewRotD[a*3+2]};
     const double c0 = V[0]*o0.x + V[1]*o0.y + V[2]*o0.z, c1 = V[0]*o1.x + V[1]*o1.y + V[2]*o1.z;
     mid[a] = vc[a] + (float)c0; mid[3+a] = vc[a] + (float)c1;
     flash[a] = vc[a] + (float)(c0 + (c1 - c0) * f);
   }
+  glUniform3fv(U("uHeart"), 1, mid);
 
   // Into pictures of their own: first the front surface, set back a little;
   // then everything that lies in front of that is added up by weight, so
@@ -1170,7 +1213,7 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   // sum is drawn smaller still: what is fine is put on when it is laid in.
   float share = 1.0f;
   {
-    const Rec* rc = (const Rec*)g.recs->get(at);
+    const Rec* rc = (const Rec*)g.recs->get(next);
     const float r = 1.5f * g.spacing, sx = 1.0f / proj[0], sy = 1.0f / proj[5];
     double fill = 0, across = 0; int seen = 0;
     for (size_t i = 0; i < N; i += 2) {
@@ -1195,9 +1238,9 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
     share = h;
   }
   // The small second view mostly shows what the main one just did: one picture does for both.
-  struct Seen { long at{-1}; float m[16 + 9 + 3]{}; int ti{-1}, sw{0}, sh{0}; const void* of{nullptr}; };
+  struct Seen { double at{-1}; float m[16 + 9 + 3]{}; int ti{-1}, sw{0}, sh{0}; const void* of{nullptr}; };
   static Seen seen;
-  Seen now; now.at = (long)at; now.of = (const void*)g.recs.get();
+  Seen now; now.at = shownAt; now.of = (const void*)g.recs.get();
   for (int a = 0; a < 16; ++a) now.m[a] = proj[a];
   for (int a = 0; a < 9; ++a)  now.m[16 + a] = camMatrix[a];
   for (int a = 0; a < 3; ++a)  now.m[25 + a] = vc[a];
@@ -1256,7 +1299,7 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   glClearBufferfv(GL_COLOR, 0, none4); glClearBufferfv(GL_COLOR, 1, none4); glClearBufferfv(GL_COLOR, 2, none4); glClearBufferfv(GL_DEPTH, 0, &far1);
   const GLsizei count = (GLsizei)g.whole * 6;
   {                                                    // nearest first, so what is hidden is thrown out before it is worked out
-    const Rec* rc = (const Rec*)g.recs->get(at);
+    const Rec* rc = (const Rec*)g.recs->get(next);
     static std::vector<std::pair<float, uint32_t>> order; order.clear();
     static std::vector<uint32_t> sorted; sorted.clear();
     for (uint32_t code : g.wholeList) {

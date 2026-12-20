@@ -5039,6 +5039,18 @@ ticked become particles when they meet. Test scene: `projects/collision.json`.
 - **The inside is drawn too**, pulled inward and set back behind the surface (piece
   31). Pieces go nearest first, so hidden ones are thrown out before their shader. With the surface alone, a gap in stretched ground showed the glowing far
   side of the planet as blocks of bright pixels.
+- **The picture has its own clock** (`Pair::part`, `rate`, set in `Pace`): it is
+  drawn between two recorded frames (`WasBuf`, `NowBuf`, `uMixT`), and slows by
+  degrees as the worker falls behind. The worker makes about one step every two
+  frames here, so whole steps were stop, go, stop, go. `--compare` takes a set
+  number of steps and shows none of this: look with `EXPLORE_MODE=1`.
+- **Struck ground and torn matter have one colour**; the ground's detail only
+  makes it lighter and darker. With a colour each, every border between them
+  was a hard line, whatever was blurred.
+- **Dark round holes in torn matter were FACING, not gaps**: pieces churned up from
+  inside, lining a dent, or tipped over while still lit as the ground they were.
+  Near the planet a piece that does not know which way is out faces away from its
+  middle (`uHeart`, `vOut`).
 - A gap with matter on both sides is closed in the lay pass. Widening the pieces
   instead made the whole planet pebbly.
 - The particle count is read when a collision is prepared: changed before contact

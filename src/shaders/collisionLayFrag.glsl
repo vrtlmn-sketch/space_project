@@ -76,9 +76,22 @@ void main() {
   // Torn matter runs together: its colour, facing and heat are taken from
   // round about, so no single piece can be made out from close by.
   float other = smoothstep(1.15, 2.85, pl.x), all = 1.0;                  // how much of it is the second planet
-  float melt = 1.0 - smoothstep(0.60, 0.98, abs(pl.a)), wide = min(0.85 * uSpacing / away, 0.10 * uView.y);
+  float melt = 1.0 - smoothstep(0.75, 0.995, abs(pl.a)), wide = min(0.85 * uSpacing / away, 0.10 * uView.y);
+  float torn = melt;
+  if (melt < 0.99 && wide > 2.0 && uSince > 0.0) {     // also whole ground that has torn matter beside it, or the line between stays
+    float by = 0.0;
+    for (int i = 0; i < 6; ++i) {
+      float th = float(i) * 1.0471976 + 0.4;
+      vec2  u = clamp(uv + vec2(cos(th), sin(th)) * ((i & 1) == 0 ? 0.45 : 0.9) * wide / uView.xy * uShare, vec2(0.0), lim);
+      vec4  p1 = texture(uPlace, u);
+      float w1 = texture(uAlbedo, u).a;
+      if (w1 > 1e-5) by += 1.0 - smoothstep(0.75, 0.995, abs(p1.a) / w1);
+    }
+    melt = max(melt, min(by / 2.5, 1.0));
+  }
   if (melt > 0.01 && wide > 2.0) {
-    a *= 2.2; n *= 2.2; other *= 2.2; all = 2.2;       // what is here counts most, or its folds are wiped out
+    vec4  a0 = a, n0 = n; float other0 = other, jump = 0.0;
+    a = n = vec4(0.0); other = all = 0.0;
     for (int i = 0; i < 8; ++i) {
       float r = sqrt((float(i) + 0.5) / 8.0), th = float(i) * 2.3999632;
       vec2  u = clamp(uv + vec2(cos(th), sin(th)) * r * wide * melt / uView.xy * uShare, vec2(0.0), lim);
@@ -86,14 +99,19 @@ void main() {
       if (z1 <= 0.0) continue;
       // not from what lies well in front or behind
       float apart = abs(uBack.y / (z1 + uBack.x) - uBack.y / (z + uBack.x)) * uBack.z / uSpacing;
-      float k = (1.0 - 0.6 * r * r) / (1.0 + apart * apart);
+      float k = (1.0 - 0.6 * r * r) / (1.0 + 0.02 * apart * apart);
+      jump += smoothstep(0.8, 3.0, apart);
       a += texture(uAlbedo, u) * k; n += texture(uNormal, u) * k;
       vec4 p1 = texture(uPlace, u);
       other += smoothstep(1.15, 2.85, p1.x / max(texture(uAlbedo, u).a, 1e-5)) * k; all += k;
     }
+    // What is here counts most, or its folds are wiped out; not at the edge of
+    // something in front, which is to melt into what is behind.
+    float own = mix(2.2, 0.5, smoothstep(0.0, 3.0, jump));
+    a += a0 * own; n += n0 * own; other += other0 * own; all += own;
   }
   gl_FragDepth = z;
-  vec3 albedo = a.rgb / a.a;
+  vec3 albedo = a.rgb / a.a, broken = albedo;
   float T = n.a / a.a * 1000.0;
   vec3 N = normalize(n.xyz + 1e-6);
   vec3 V = -normalize(vec3(((vec2(px) + 0.5) / uView.xy * 2.0 - 1.0) / uView.zw, -1.0));
@@ -106,7 +124,7 @@ void main() {
   int   body = second ? 1 : 0;
   other /= all;
   float mixed = 4.0 * other * (1.0 - other);      // both planets in one pixel
-  float solid = smoothstep(0.80, 0.99, abs(pl.a)) * smoothstep(0.90, 0.97, length(at)) * (1.0 - smoothstep(1.04, 1.12, length(at))) * (1.0 - mixed);
+  float solid = smoothstep(0.40, 0.98, abs(pl.a)) * smoothstep(0.90, 0.97, length(at)) * (1.0 - smoothstep(1.04, 1.12, length(at))) * (1.0 - mixed);
   float hotHere = 0.0, rough = 0.0;
   float pixHere = uPix * dist / (body == 0 ? uRadius.x : uRadius.y);
   if (solid > 0.01 && (body == 0 ? uHasTex.x : uHasTex.y) > 0.0) {       // unbroken ground: its picture, as sharp as the view
@@ -129,7 +147,7 @@ void main() {
       float blue = albedo.b - max(albedo.r, albedo.g);
       float sea = smoothstep(0.10, 0.40, blue / max(albedo.b, 1e-3));
       float land = 1.0 - sea * exp(-1.6 * hurt * s.x);           // where the sea has been thrown off
-      vec3  rubble = mix(vec3(0.155, 0.125, 0.105), vec3(0.085, 0.078, 0.075), n);
+      vec3  rubble = mix(broken, vec3(0.235, 0.175, 0.140), 0.85 * hurt) * vec3(0.86, 0.90, 0.95) * (1.15 - 0.55 * n);      // of the same colour as what has been torn, or the two never meet
       albedo = mix(albedo, rubble, solid * hurt * land * smoothstep(0.0, 0.5, n + 0.25 * hurt));
       rough = solid * hurt * land;
       // Dust over the land and spray over the sea, thickest just behind the front.
@@ -181,7 +199,7 @@ void main() {
     c += albedo * vec3(1.0, 0.62, 0.28) * f * 0.55 * fresh * smoothstep(0.0, 0.06, uSince);
   }
   // Liquid: thin at its edge, where it is seen through to the heat behind.
-  float rim = pow(1.0 - NdV, 4.0) * melt * smoothstep(1250.0, 2800.0, T);
+  float rim = pow(1.0 - NdV, 4.0) * torn * smoothstep(1250.0, 2800.0, T);
   c += glow(T) + vec3(1.0, 0.70, 0.42) * 0.55 * rim;
   FragColor = vec4((uRealistic != 0 ? c : min(c, vec3(1.0))) * cover, cover);
 }

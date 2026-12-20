@@ -185,7 +185,7 @@ void main() {
   }
 
   // Seas and forests are a film: what has been torn up is rock and dust.
-  float whole = 1.0 - smoothstep(0.04, 0.45, vBroken + 0.5 * (lump - 0.5) * loose);
+  float whole = 1.0 - smoothstep(0.02, 0.80, vBroken + 0.5 * (lump - 0.5) * loose);
   vec3 dust = mix(vec3(0.27, 0.165, 0.105), vec3(0.19, 0.16, 0.145), n1.x);
   dust = mix(dust, mix(vec3(dot(crust, vec3(0.299, 0.587, 0.114))), crust, 0.35), 0.22);      // a little of its colour, or it reads as green slime
   dust = mix(dust, vec3(0.25, 0.235, 0.23), smoothstep(0.46, 0.52, 1.0 - length(at)) * 0.7);      // the iron
@@ -207,7 +207,10 @@ void main() {
   vec3 g = uViewRot * turn(vQ, bump);
   g -= N * dot(g, N);
   N = normalize(N - g * mix(0.07, 0.16, smoothstep(14.0, 50.0, vR / px)) * loose);
-  N = normalize(mix(N, uViewRot * turn(vQ, skinN), whole));
+  // Ground keeps the facing it had in its planet only while it has not been
+  // tipped over: from then on, its relief goes on the way it faces now.
+  vec3 was = uViewRot * turn(vQ, dir), rough = uViewRot * turn(vQ, skinN) - was;
+  N = normalize(mix(N, was, whole * smoothstep(0.55, 0.88, dot(was, vOut) / max(length(vOut), 1e-4))) + rough * whole);
 
   // Molten matter: hotter along the folds it has been stirred into.
   float fold = 1.0 - abs(2.0 * n1.x - 1.0) * 1.6; fold = max(fold, 0.0) * max(1.0 - abs(2.0 * n2.x - 1.0) * 1.2, 0.0);

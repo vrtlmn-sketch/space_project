@@ -3065,8 +3065,8 @@ int main(int argc, char** argv) {
       else                                                   renderer.ComputeFrameAdvance();
       const int  wanted = renderer.framesThisTick;
       const bool allow  = (!compareMode || paceEnv) && !renderer.IsRecording() && !renderer.ExploreRecording();
-      const int  paced  = std::min(CloudObject::PaceSim(clouds, renderer, wanted, allow),
-                                   collision::Pace(physicsObjects, clouds, renderer, wanted));
+      // A collision has a smoother clock of its own, which may ask for one more.
+      const int  paced  = CloudObject::PaceSim(clouds, renderer, collision::Pace(physicsObjects, clouds, renderer, wanted), allow);
       if (paced != wanted) {
         renderer.simClockYears -= (renderer.playingForward ? 1.0 : -1.0) * (double)(wanted - paced)
                                 * units::kDtYears * (double)renderer.simSpeed;
