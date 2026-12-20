@@ -13003,40 +13003,47 @@ void Renderer::DrawQuitDialog(const SceneCallbacks& cb) {
   ImGuiIO& io = ImGui::GetIO();
   ImVec2 centre(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f);
   ImGui::SetNextWindowPos(centre, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(Em(340), Em(140)), ImGuiCond_Always);
-
-  ImGuiWindowFlags flags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize
-                         | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar
-                         | ImGuiWindowFlags_NoDocking;
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowTitleAlign, ImVec2(0.5f, 0.5f));   // title, question and buttons all centred
-  ImGui::Begin("Quit##qd", nullptr, flags);
+  ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize
+                         | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings;
+  // As large as what is in it: the question, and three equal buttons under it.
+  const float pad = std::floor(Em(16.0f)), gap = std::floor(Em(8.0f));
+  const ImVec2 bs(std::floor(Em(108.0f)), std::floor(Em(34.0f)));
+  const float row = bs.x * 3.0f + gap * 2.0f;
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
+  ImGui::Begin("##quitdialog", nullptr, flags);
   ImGui::PopStyleVar();
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, pad));
 
   {
     const char* q = "Save before quitting?";
-    ImGui::SetCursorPosX(std::max(0.0f, (ImGui::GetWindowWidth() - ImGui::CalcTextSize(q).x) * 0.5f));
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 17.0f / 14.0f);
+    ImGui::SetCursorPosX(std::floor(pad + (row - ImGui::CalcTextSize(q).x) * 0.5f));
     ImGui::TextUnformatted(q);
+    ImGui::PopFont();
   }
-  ImGui::Spacing();
-  ImGui::Separator();
-  ImGui::Spacing();
 
-  float bw = Em(95.0f);
-  ImGui::SetCursorPosX(std::max(0.0f, (ImGui::GetWindowWidth() - (bw * 3.0f + ImGui::GetStyle().ItemSpacing.x * 2.0f)) * 0.5f));
-  if (ImGui::Button("Save & Quit", ImVec2(bw, 30))) {
+  if (ImGui::Button("Save & Quit", bs)) {
     if (cb.saveProject) cb.saveProject();
     quitConfirmed = true;
     showQuitDialog = false;
   }
   ImGui::SameLine();
-  if (ImGui::Button("Quit", ImVec2(bw, 30))) {
+  ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.55f, 0.10f, 0.10f, 1.00f)));
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(0.75f, 0.20f, 0.20f, 1.00f)));
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive,  SemBtn(ImVec4(0.90f, 0.15f, 0.15f, 1.00f)));
+  if (ImGui::Button("Quit", bs)) {
     quitConfirmed = true;
     showQuitDialog = false;
   }
+  ImGui::PopStyleColor(3);
   ImGui::SameLine();
-  if (ImGui::Button("Cancel", ImVec2(bw, 30))) {
-    showQuitDialog = false;
-  }
+  ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.93f, 0.74f, 0.20f, 1.00f));
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.00f, 0.82f, 0.32f, 1.00f));
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive,  ImVec4(0.82f, 0.63f, 0.12f, 1.00f));
+  ImGui::PushStyleColor(ImGuiCol_Text,          ImVec4(0.10f, 0.08f, 0.02f, 1.00f));
+  if (ImGui::Button("Cancel", bs)) showQuitDialog = false;
+  ImGui::PopStyleColor(4);
+  ImGui::PopStyleVar();
 
   ImGui::End();
 }
