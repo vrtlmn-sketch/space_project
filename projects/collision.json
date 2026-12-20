@@ -196,9 +196,9 @@
       "temperature": 0.0,
       "texturePath": "assets/earth.jpg",
       "velocity": [
-        0.14978058767445002,
-        -0.043459799159487236,
-        0
+        0.5389285727006836,
+        -0.30262494034005777,
+        -0.0
       ],
       "visualRadius": 4.26e-05,
       "rings": [],
@@ -230,7 +230,7 @@
       ],
       "description": "",
       "keyframes": [],
-      "mass": 4.5e-07,
+      "mass": 3.003e-06,
       "meshPath": "",
       "name": "Mars",
       "nightMapPath": "",
@@ -329,11 +329,11 @@
       "temperature": 0.0,
       "texturePath": "assets/mars.jpg",
       "velocity": [
-        -0.9995357884141632,
-        0.2900217263909782,
-        0
+        -0.5389285727006836,
+        0.30262494034005777,
+        0.0
       ],
-      "visualRadius": 2.45e-05,
+      "visualRadius": 4.26e-05,
       "rings": [],
       "simulateCollision": true
     }
@@ -360,9 +360,9 @@
     "camPitch": 0.0,
     "camRoll": 0.0,
     "camRotation": 0.0,
-    "camX": -0.6209900801127066,
-    "camY": -0.3505571845797537,
-    "camZ": 0.7006849291595074,
+    "camX": -0.6210624609807693,
+    "camY": -0.3505432967555759,
+    "camZ": 0.7006189291595074,
     "camZoom": 45.0,
     "cameraKeyframes": [],
     "cineSSAA": 1.0,
