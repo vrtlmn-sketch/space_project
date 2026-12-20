@@ -7144,6 +7144,8 @@ void Renderer::DrawExplorationUI(std::vector<PhysicsObject>& physicsObjects,
   if (exploreFont) ImGui::PopFont();
 }
 
+static void SceneChevron(ImDrawList* dl, ImVec2 c, bool open, ImU32 col);
+
 void Renderer::DrawControlsPanel(const SceneCallbacks& /*cb*/) {
   ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar;
   if (PanelsFloat()) flags |= ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollWithMouse;
@@ -7182,13 +7184,60 @@ void Renderer::DrawControlsPanel(const SceneCallbacks& /*cb*/) {
            + ImGui::GetStyle().FramePadding.x * 2.0f;
   };
 
-  // ── Project ──
+  auto divider = [] { ImGui::SameLine(); ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical); ImGui::SameLine(); };
+
+  // Quit
+  ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.55f, 0.10f, 0.10f, 1.00f)));
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(0.75f, 0.20f, 0.20f, 1.00f)));
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive,  SemBtn(ImVec4(0.90f, 0.15f, 0.15f, 1.00f)));
+  if (ImGui::Button("Quit")) showQuitDialog = true;
+  ImGui::PopStyleColor(3);
+  ImGui::SameLine();
   if (ImGui::Button("Project")) showProjectPanel = !showProjectPanel;
   ImGui::SameLine();
   if (ImGui::Button("Settings")) showSettingsPanel = !showSettingsPanel;
   ImGui::SameLine();
+
+  // View: what the main view shows
+  {
+    static bool wasOpen = false, closing = false;
+    const ImVec2 pad = ImGui::GetStyle().FramePadding;
+    const bool hit = ImGui::Button("View##menu", ImVec2(ImGui::CalcTextSize("View").x + pad.x * 2.0f + Em(16.0f), 0.0f));
+    const ImVec2 r0 = ImGui::GetItemRectMin(), r1 = ImGui::GetItemRectMax();
+    ImGui::RenderFrame(r0, r1, ImGui::GetColorU32(ImGui::IsItemActive() ? ImGuiCol_ButtonActive : wasOpen || ImGui::IsItemHovered() ? ImGuiCol_ButtonHovered : ImGuiCol_Button),
+                       true, ImGui::GetStyle().FrameRounding);
+    ImGui::GetWindowDrawList()->AddText(ImVec2(r0.x + pad.x, r0.y + pad.y), ImGui::GetColorU32(ImGuiCol_Text), "View");
+    SceneChevron(ImGui::GetWindowDrawList(), ImVec2(std::floor(r1.x - pad.x - Em(4.0f)), std::floor((r0.y + r1.y) * 0.5f)), true, ImGui::GetColorU32(ImGuiCol_Text));
+    if (ImGui::IsItemActivated()) closing = wasOpen;         // the press put the open menu away: the release must not bring it back
+    if (hit && !closing) ImGui::OpenPopup("##viewmenu");
+    const ImGuiWindow* bar = ImGui::GetCurrentWindow();
+    ImGui::SetNextWindowPos(ImVec2(r0.x, (PanelsFloat() ? bar->Pos.y + bar->Size.y : r1.y) + Em(4.0f)));
+    wasOpen = ImGui::BeginPopup("##viewmenu");
+    if (wasOpen) {
+      const float mw = Em(160.0f);
+      bool done = false;
+      ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, Em(4.0f)));
+      if (MenuRow("Flip", mw)) { cinematicFullscreen = !cinematicFullscreen; done = true; }
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("F");
+      if (MenuRow("Viewport", mw, editorViewport)) { editorViewport = !editorViewport; done = true; }
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("V");
+      if (MenuRow("Reset Layout", mw)) {                     // back to the default arrangement
+        dockLayoutInitialized = false;
+        for (FloatPanel& f : floatPanels) f = FloatPanel{};
+        for (int t = 0; t < kTabCount; ++t) tabPanel[t] = kTabs[t].home;
+        SaveAppSettings();
+        done = true;
+      }
+      ImGui::PopStyleVar();
+      if (done) ImGui::CloseCurrentPopup();
+      ImGui::EndPopup();
+    }
+  }
+  divider();
+
   if (ImGui::Button("Exploration")) EnterExploration();
-  ImGui::SameLine();
+  divider();
+
   if (history) {
     auto step = [&](const char* label, const char* verb, const char* keys, bool can, const std::string& what) {
       ImGui::BeginDisabled(!can);
@@ -7198,51 +7247,28 @@ void Renderer::DrawControlsPanel(const SceneCallbacks& /*cb*/) {
         if (can) ImGui::SetTooltip("%s: %s\n%s", verb, what.c_str(), keys);
         else     ImGui::SetTooltip("Nothing to %s\n%s", label, keys);
       }
-      ImGui::SameLine();
       return hit;
     };
-    if (step("Undo", "Undo", "Ctrl+Z", history->CanUndo(), history->UndoLabel())) history->Undo();
-    if (step("Redo", "Redo", "Ctrl+Shift+Z or Ctrl+Y", history->CanRedo(), history->RedoLabel())) history->Redo();
     if (ImGui::Button("History")) history->TogglePanel();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Every step so far, as a tree: click one to go to it.");
     ImGui::SameLine();
+    if (step("Undo", "Undo", "Ctrl+Z", history->CanUndo(), history->UndoLabel())) history->Undo();
+    ImGui::SameLine();
+    if (step("Redo", "Redo", "Ctrl+Shift+Z or Ctrl+Y", history->CanRedo(), history->RedoLabel())) history->Redo();
+    divider();
   }
-  ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
-  ImGui::SameLine();
 
   // ── Simulation group ──
   if (paused) {
     ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.80f, 0.40f, 0.00f, 1.00f)));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(0.95f, 0.55f, 0.10f, 1.00f)));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive,  SemBtn(ImVec4(0.65f, 0.30f, 0.00f, 1.00f)));
-    if (ImGui::Button("Play [P]", ImVec2(toggleW("Play [P]", "Pause [P]"), 0))) paused = false;
+    if (ImGui::Button("Play", ImVec2(toggleW("Play", "Pause"), 0))) paused = false;
     ImGui::PopStyleColor(3);
   } else {
-    if (ImGui::Button("Pause [P]", ImVec2(toggleW("Play [P]", "Pause [P]"), 0))) paused = true;
+    if (ImGui::Button("Pause", ImVec2(toggleW("Play", "Pause"), 0))) paused = true;
   }
-  ImGui::SameLine();
-
-  if (playingForward) {
-    if (ImGui::Button("Rev [L]", ImVec2(toggleW("Rev [L]", "Fwd [L]"), 0))) playingForward = false;
-  } else {
-    if (ImGui::Button("Fwd [L]", ImVec2(toggleW("Rev [L]", "Fwd [L]"), 0))) playingForward = true;
-  }
-  ImGui::SameLine();
-
-  if (ImGui::Button(cinematicFullscreen ? "Flip [F]##rt" : "Flip [F]##rs"))
-    cinematicFullscreen = !cinematicFullscreen;
-  ImGui::SameLine();
-
-  // Cinematic View master on/off (drives both Realistic/RT and Performant modes)
-  if (cinematicViewEnabled) {
-    if (ImGui::Button("Cinematic On [T]", ImVec2(toggleW("Cinematic On [T]", "Cinematic Off [T]"), 0))) cinematicViewEnabled = false;
-  } else {
-    ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.35f, 0.35f, 0.35f, 1.00f)));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(0.50f, 0.50f, 0.50f, 1.00f)));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive,  SemBtn(ImVec4(0.60f, 0.60f, 0.60f, 1.00f)));
-    if (ImGui::Button("Cinematic Off [T]", ImVec2(toggleW("Cinematic On [T]", "Cinematic Off [T]"), 0))) cinematicViewEnabled = true;
-    ImGui::PopStyleColor(3);
-  }
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("P");
   ImGui::SameLine();
 
   // Record
@@ -7250,62 +7276,34 @@ void Renderer::DrawControlsPanel(const SceneCallbacks& /*cb*/) {
     ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.85f, 0.10f, 0.10f, 1.00f)));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(1.00f, 0.20f, 0.20f, 1.00f)));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive,  SemBtn(ImVec4(0.70f, 0.05f, 0.05f, 1.00f)));
-    if (ImGui::Button("Stop [R]", ImVec2(toggleW("Rec [R]", "Stop [R]"), 0))) recordToggleRequested = true;
+    if (ImGui::Button("Stop", ImVec2(toggleW("Rec", "Stop"), 0))) recordToggleRequested = true;
     ImGui::PopStyleColor(3);
   } else {
     ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.45f, 0.10f, 0.10f, 1.00f)));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(0.65f, 0.20f, 0.20f, 1.00f)));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive,  SemBtn(ImVec4(0.80f, 0.15f, 0.15f, 1.00f)));
-    if (ImGui::Button("Rec [R]", ImVec2(toggleW("Rec [R]", "Stop [R]"), 0))) recordToggleRequested = true;
+    if (ImGui::Button("Rec", ImVec2(toggleW("Rec", "Stop"), 0))) recordToggleRequested = true;
     ImGui::PopStyleColor(3);
   }
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("R");
   ImGui::SameLine();
 
+  if (playingForward) {
+    if (ImGui::Button("Rev", ImVec2(toggleW("Rev", "Fwd"), 0))) playingForward = false;
+  } else {
+    if (ImGui::Button("Fwd", ImVec2(toggleW("Rev", "Fwd"), 0))) playingForward = true;
+  }
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("L");
+
   if (recording) {
+    ImGui::SameLine();
     double elapsedSecs = std::chrono::duration<double>(
         std::chrono::steady_clock::now() - bench.recWallStart).count();
     int em = (int)(elapsedSecs / 60);
     int es = (int)elapsedSecs % 60;
     ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f),
         "REC %d | %d:%02d | %.0fms/f", recordedFrames, em, es, bench.recLastFrameMs);
-    ImGui::SameLine();
   }
-
-  // Separator
-  ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
-  ImGui::SameLine();
-
-  // Editor viewport toggle
-  if (editorViewport) {
-    ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.15f, 0.45f, 0.15f, 1.00f)));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(0.25f, 0.60f, 0.25f, 1.00f)));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive,  SemBtn(ImVec4(0.10f, 0.35f, 0.10f, 1.00f)));
-    if (ImGui::Button("Viewport [V]")) editorViewport = false;
-    ImGui::PopStyleColor(3);
-  } else {
-    if (ImGui::Button("Viewport [V]")) editorViewport = true;
-  }
-  ImGui::SameLine();
-
-  // Reset layout — restores the default dock arrangement
-  if (ImGui::Button("Reset Layout")) {
-    dockLayoutInitialized = false;
-    for (FloatPanel& f : floatPanels) f = FloatPanel{};
-    for (int t = 0; t < kTabCount; ++t) tabPanel[t] = kTabs[t].home;
-    SaveAppSettings();
-  }
-  ImGui::SameLine();
-
-  // Separator
-  ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
-  ImGui::SameLine();
-
-  // Quit
-  ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.55f, 0.10f, 0.10f, 1.00f)));
-  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(0.75f, 0.20f, 0.20f, 1.00f)));
-  ImGui::PushStyleColor(ImGuiCol_ButtonActive,  SemBtn(ImVec4(0.90f, 0.15f, 0.15f, 1.00f)));
-  if (ImGui::Button("Quit")) showQuitDialog = true;
-  ImGui::PopStyleColor(3);
 
   EndPanel(kPanControls);
 }
