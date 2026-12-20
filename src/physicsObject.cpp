@@ -5,6 +5,7 @@
 #include "physicsObject.h"
 #include <cstring>
 #include "dynamics.h"
+#include "collision.h"
 
 void PhysicsObject::SetVelocity(const vec3& velocity)
 {
@@ -80,6 +81,7 @@ void PhysicsObject::pushFrame()
   const struct { dvec3 p, v; double spin, phase; } rec{ physPos(), data.velocity, spinRad, cloudPhase };
   static_assert(sizeof(rec) == 2 * sizeof(dvec3) + 2 * sizeof(double));
   frameStore.push(&rec);
+  shownSteps = (unsigned int)frameStore.totalFrames();
 }
 
 void PhysicsObject::restoreFrame(unsigned int f)
@@ -96,6 +98,7 @@ void PhysicsObject::restoreFrame(unsigned int f)
   std::memcpy(&spinRad, static_cast<const char*>(p) + sizeof(rec), sizeof(double));
   std::memcpy(&cloudPhase, static_cast<const char*>(p) + sizeof(rec) + sizeof(double), sizeof(double));
   rewound = true;
+  shownSteps = f + 1;
 }
 
 void PhysicsObject::setTimeframeAndRestore(unsigned int frame)
@@ -114,6 +117,7 @@ void PhysicsObject::clearRecording()
   frameStore.clear();
   rewound = false;
   timeframe = 0;
+  shownSteps = 0;
   // The analytic epoch was taken from a state that no longer exists; drop the
   // regime so it re-enters from wherever the body is now instead of jumping.
   dynAnalytic = false;
@@ -222,12 +226,18 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
       const int selfIdx = (int)(this - physicsObjetcs.data());
       const double turn = turnPerStep(), drift = driftPerStep(renderer.framesThisTick);
       for (int s = 0; s < steps; ++s) {
-        if (frameStore.totalFrames() == 0) {
+        if (frameStore.totalFrames() == 0 && !initialKept) {
           initialPosition = physPos();
           initialVelocity = data.velocity;
           initialSpin = spinRad; initialPhase = cloudPhase;
           initialCaptured = true;
         }
+        initialKept = false;
+        // In a collision what moves by the pull of everything else is the
+        // pair's centre of mass; where this body is from there, its particles say.
+        dvec3 pieceOff, pieceVel;
+        const bool inPieces = renderedObject.collisionPart >= 0 && collision::MatterAt(*this, shownSteps + 1, pieceOff, pieceVel);
+        if (inPieces) { dynAnalytic = false; physPos() = collCom; data.velocity = collComVel; }
         spinRad += turn;
         cloudPhase += drift;
         if (dynAnalytic) {
@@ -256,6 +266,7 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
           if (&other == this) continue;
           if (other.inertSlot() || other.physGroup() != physGroup()) continue;      // another system: another frame
           if (other.catalogueStar()) continue;
+          if (inPieces && collision::Partners(*this, other)) continue;
           // A satellite whose orbit around us is unresolved contributes an
           // impulse that is pure garbage at this dt: skip it (its mass rides
           // with us; the barycentre wobble it would cause is not resolvable).
@@ -306,6 +317,10 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
           }
         }
         physPos() += data.velocity * dt;
+        if (inPieces) {
+          collCom = physPos(); collComVel = data.velocity;
+          physPos() += pieceOff; data.velocity += pieceVel;
+        }
         pushFrame();
         timeframe++;
       }
@@ -325,6 +340,7 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
     }
   }
   renderedObject.coordinates = data.position;
+  renderedObject.collisionSteps = shownSteps;
   physMoved(offsetBefore);
   renderedObject.localOffset = localOffset;
   renderedObject.rotationDeg = rotationDeg;

@@ -236,6 +236,7 @@ json ObjectToJson(const PhysicsObject& obj)
     };
   }
   o["simulatePhysics"]     = obj.simulatePhysics;
+  if (obj.simulateCollision) o["simulateCollision"] = true;
   o["keyframes"]           = keyframesToJson(obj.keyframes);
   o["meshPath"]            = obj.meshPath;
   o["normalMapPath"]       = obj.normalMapPath;
@@ -344,6 +345,7 @@ json SettingsToJson(const SceneSettings& settings)
   s["farGalaxyStops"]    = settings.farGalaxyStops;
   s["realStarStops"]     = settings.realStarStops;
   s["nearGalaxyStops"]   = settings.nearGalaxyStops;
+  s["collisionParticles"] = settings.collisionParticles;
   s["lightHold"]         = settings.lightHold;
   s["glareLimit"]        = settings.glareLimit;
   s["ppGrain"] = settings.ppGrain;
@@ -526,6 +528,7 @@ PhysicsObjectData ObjectFromJson(const json& o)
     }
   }
   pod.simulatePhysics     = o.value("simulatePhysics", true);
+  pod.simulateCollision   = o.value("simulateCollision", false);
   if (o.contains("keyframes")) pod.keyframes = jsonToKeyframes(o["keyframes"]);
   pod.meshPath            = o.value("meshPath", std::string{});
   pod.normalMapPath       = o.value("normalMapPath", std::string{});
@@ -635,6 +638,7 @@ void SettingsFromJson(const json& s, SceneSettings& st)
   st.farGalaxyStops     = s.value("farGalaxyStops",     SceneSettings{}.farGalaxyStops);
   st.realStarStops      = s.value("realStarStops",      SceneSettings{}.realStarStops);
   st.nearGalaxyStops    = s.value("nearGalaxyStops",    SceneSettings{}.nearGalaxyStops);
+  st.collisionParticles = std::clamp(s.value("collisionParticles", SceneSettings{}.collisionParticles), 500, 200000);
   st.lightHold          = s.value("lightHold",          SceneSettings{}.lightHold);
   st.glareLimit         = s.value("glareLimit",         SceneSettings{}.glareLimit);
   st.ppGrain            = s.value("ppGrain",            SceneSettings{}.ppGrain);

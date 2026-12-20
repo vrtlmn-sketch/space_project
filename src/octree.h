@@ -33,6 +33,13 @@ public:
   void build(const vec3* positions, const float* masses, int count,
              const vec3& cloudOffset);
 
+  // The same tree built in place, stopping at leaves of up to `leafMax`
+  // particles. `order` comes back as the particle indices sorted so that every
+  // node owns a run of it: pad[0] = where the run starts, particleCount = its
+  // length. Fast enough to rebuild every step of a collision (collision.cpp),
+  // which walks it for gravity and for each particle's neighbours.
+  void buildBuckets(const vec3* positions, const float* masses, int count, int leafMax, std::vector<int>& order);
+
   // Access the flat node array for GPU upload
   const std::vector<OctreeNodeGPU>& nodes() const { return nodes_; }
   int nodeCount() const { return (int)nodes_.size(); }
@@ -50,4 +57,6 @@ private:
   int buildNode(const vec3* positions, const float* masses,
                 const std::vector<int>& indices,
                 float cx, float cy, float cz, float halfSize);
+  int bucketNode(const vec3* positions, const float* masses, int* order, int first, int count,
+                 int leafMax, float cx, float cy, float cz, float halfSize, int depth);
 };

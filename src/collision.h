@@ -1,0 +1,26 @@
+#pragma once
+#include <memory>
+#include <vector>
+#include "mathStructs.h"
+
+class PhysicsObject;
+class Renderer;
+class CloudObject;
+
+// Two planets with "Simulate collision" ticked become particles when they meet:
+// smoothed particle hydrodynamics (pressure, shock heating) with self-gravity
+// from the Barnes-Hut octree. It is worked out on CPU threads a few recorded
+// frames ahead of what is shown, so the view never waits for it.
+namespace collision {
+// Once a frame, before anything steps: finds a pair about to meet, and returns
+// how many of `wanted` steps may be taken now.
+int  Pace(std::vector<PhysicsObject>& objects, std::vector<std::unique_ptr<CloudObject>>& clouds, Renderer& renderer, int wanted);
+// The two bodies feel each other through their particles, not as points.
+bool Partners(const PhysicsObject& a, const PhysicsObject& b);
+// Where a body's matter is after `steps` steps, from the pair's common centre
+// of mass (AU, AU/yr). False before the collision began.
+bool MatterAt(const PhysicsObject& o, unsigned int steps, dvec3& offset, dvec3& velocity);
+// The recording is dropped and things go on from where they are shown.
+void CarryOn(std::vector<PhysicsObject>& objects);
+void Cancel();
+}

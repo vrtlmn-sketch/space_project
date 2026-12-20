@@ -105,6 +105,7 @@ private:
   dvec3 initialVelocity{};
   double initialSpin{0.0}, initialPhase{0.0};
   bool initialCaptured{false};
+  bool initialKept{false};      // the recording was dropped, its beginning was not
   // Showing an earlier frame, the body has that frame's velocity, so it can
   // carry on from there; the newest one is kept for when playback catches up.
   bool  rewound{false};
@@ -113,6 +114,9 @@ private:
   void  restoreFrame(unsigned int f);
 public:
   unsigned int timeframe{};
+  unsigned int shownSteps{0};   // steps taken to reach the state shown
+  bool  simulateCollision{false};   // comes apart when it meets another that has it (collision.h)
+  dvec3 collCom{}, collComVel{};    // in a collision: the pair's centre of mass, at the newest step
   unsigned long long editId{0};   // which body this is to the edit history; 0 = not seen by it yet
   std::string name{"Object"};
   std::string description;   // free text, shown by the Explore search; edited in the inspector
@@ -343,7 +347,8 @@ public:
   unsigned int getBufferSize() const { return static_cast<unsigned int>(frameStore.totalFrames()); }
   void setTimeframeAndRestore(unsigned int frame);
   void clearRecording();
-  void startFromHere() { clearRecording(); initialCaptured = false; spinHead = 0; }   // and a reset comes back to here
+  void clearKeepingStart() { const bool k = initialCaptured; clearRecording(); initialKept = k; }
+  void startFromHere() { clearRecording(); initialCaptured = initialKept = false; spinHead = 0; }   // and a reset comes back to here
   // Restore the state from before the first simulated frame, then clear
   void resetToInitial();
   void poseSpin();

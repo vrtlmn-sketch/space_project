@@ -20,6 +20,7 @@
 #include "renderedObject.h"
 #include "physicsObject.h"
 #include "renderer.h"
+#include "collision.h"
 #include "dynamics.h"
 #include "units.h"
 #include "planeObject.h"
@@ -130,6 +131,7 @@ static void buildScene(
   std::vector<std::unique_ptr<CloudObject>>& clouds,
   const std::string&                        baseDir = {})
 {
+  collision::Cancel();
   physicsObjects.clear();
   lineObjects.clear();
   clouds.clear();
@@ -150,6 +152,7 @@ static void buildScene(
     physicsObjects.back().rotationPeriodH = pod.rotationPeriodH;
     physicsObjects.back().spinRad = pod.spinRad;
     physicsObjects.back().simulatePhysics = pod.simulatePhysics;
+    physicsObjects.back().simulateCollision = pod.simulateCollision;
     physicsObjects.back().keyframes       = pod.keyframes;
     if (st == ObjectType::Nebula) {
       auto& po = physicsObjects.back();
@@ -2099,6 +2102,10 @@ int main(int argc, char** argv) {
   unsigned previewCloudGen = ~0u;
 
   cb.clearSimulation = [&]() {
+    collision::Cancel();
+    if (renderer.stepBeforeCollision > 0.0f && renderer.simSpeed == renderer.stepForCollision)
+      renderer.simSpeed = renderer.pendingSimSpeed = renderer.stepBeforeCollision;
+    renderer.stepBeforeCollision = 0.0f;
     renderer.NoteSimulationReset(physicsObjects, clouds);
     for (auto& obj : physicsObjects)
       obj.resetToInitial();
@@ -2128,6 +2135,7 @@ int main(int argc, char** argv) {
       o.uniActive = false; o.renderedObject.inert = true;
       return;
     }
+    if (physicsObjects[(size_t)index].renderedObject.collisionPart >= 0) collision::Cancel();
     history.Bury(std::move(physicsObjects[(size_t)index]));
     physicsObjects.erase(physicsObjects.begin() + index);
     renderer.FrameListErased(false, index);
@@ -2206,6 +2214,7 @@ int main(int argc, char** argv) {
     renderer.farGalaxyStops     = s.farGalaxyStops;
     renderer.realStarStops      = s.realStarStops;
     renderer.nearGalaxyStops    = s.nearGalaxyStops;
+    renderer.collisionParticles = s.collisionParticles;
     renderer.lightHold          = s.lightHold;
     renderer.glareLimit         = s.glareLimit;
     renderer.ppGrain            = s.ppGrain;
@@ -2586,6 +2595,7 @@ int main(int argc, char** argv) {
     s.farGalaxyStops     = renderer.farGalaxyStops;
     s.realStarStops      = renderer.realStarStops;
     s.nearGalaxyStops    = renderer.nearGalaxyStops;
+    s.collisionParticles = renderer.collisionParticles;
     s.lightHold          = renderer.lightHold;
     s.glareLimit         = renderer.glareLimit;
     s.ppGrain            = renderer.ppGrain;
@@ -3055,7 +3065,8 @@ int main(int argc, char** argv) {
       else                                                   renderer.ComputeFrameAdvance();
       const int  wanted = renderer.framesThisTick;
       const bool allow  = (!compareMode || paceEnv) && !renderer.IsRecording() && !renderer.ExploreRecording();
-      const int  paced  = CloudObject::PaceSim(clouds, renderer, wanted, allow);
+      const int  paced  = std::min(CloudObject::PaceSim(clouds, renderer, wanted, allow),
+                                   collision::Pace(physicsObjects, clouds, renderer, wanted));
       if (paced != wanted) {
         renderer.simClockYears -= (renderer.playingForward ? 1.0 : -1.0) * (double)(wanted - paced)
                                 * units::kDtYears * (double)renderer.simSpeed;

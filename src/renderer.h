@@ -1264,7 +1264,13 @@ public:
   unsigned int SimFrame(const std::vector<PhysicsObject>& physicsObjects, const std::vector<std::unique_ptr<CloudObject>>& clouds) const;
   void   GoToFrame(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, unsigned int frame);
   void   NoteSimulationReset(const std::vector<PhysicsObject>& physicsObjects, const std::vector<std::unique_ptr<CloudObject>>& clouds);
-  void   ForgetRecording(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds);
+  // keepStart: a reset still goes back to where the recording first began.
+  void   ForgetRecording(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, bool keepStart = false);
+  // Planets coming apart (collision.cpp).
+  int    collisionParticles{10000};                          // both planets together
+  float  stepBeforeCollision{0.0f}, stepForCollision{0.0f};  // the step a collision brought down, put back by a reset
+  bool   DrawCollision(RenderedObject& ro);                  // false: still whole at the frame shown
+  bool   InPieces(const RenderedObject& ro) const;
   int   framesThisTick{1};
   // Slowest useful playback: every recorded frame is displayed
   // (framesThisTick == 1).

@@ -161,3 +161,66 @@ int Octree::buildNode(const vec3* positions, const float* masses,
 
   return nodeIdx;
 }
+
+// ── Octree::buildBuckets ────────────────────────────────────────────────────
+void Octree::buildBuckets(const vec3* positions, const float* masses, int count, int leafMax, std::vector<int>& order)
+{
+  nodes_.clear();
+  order.resize((size_t)std::max(count, 0));
+  if (count <= 0) return;
+  vec3 lo = positions[0], hi = positions[0];
+  for (int i = 0; i < count; i++) {
+    order[(size_t)i] = i;
+    const vec3& p = positions[i];
+    lo.x = std::min(lo.x, p.x); lo.y = std::min(lo.y, p.y); lo.z = std::min(lo.z, p.z);
+    hi.x = std::max(hi.x, p.x); hi.y = std::max(hi.y, p.y); hi.z = std::max(hi.z, p.z);
+  }
+  const float half = std::max({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z}) * 0.5f * 1.0001f + 1e-6f;
+  bucketNode(positions, masses, order.data(), 0, count, std::max(leafMax, 1),
+             (lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f, half, 0);
+}
+
+int Octree::bucketNode(const vec3* positions, const float* masses, int* order, int first, int count,
+                       int leafMax, float cx, float cy, float cz, float halfSize, int depth)
+{
+  const int at = (int)nodes_.size();
+  nodes_.emplace_back();
+  double mx = 0, my = 0, mz = 0, m = 0;
+  for (int k = first; k < first + count; k++) {
+    const int i = order[k];
+    const double w = masses[i];
+    mx += positions[i].x * w; my += positions[i].y * w; mz += positions[i].z * w; m += w;
+  }
+  {
+    OctreeNodeGPU& n = nodes_[(size_t)at];
+    n.comX = m > 0 ? (float)(mx / m) : cx; n.comY = m > 0 ? (float)(my / m) : cy; n.comZ = m > 0 ? (float)(mz / m) : cz;
+    n.totalMass = (float)m;
+    n.bndX = cx; n.bndY = cy; n.bndZ = cz; n.halfSize = halfSize;
+    for (int& c : n.children) c = -1;
+    n.particleCount = count;
+    n.pad[0] = first; n.pad[1] = n.pad[2] = 0;
+  }
+  if (count <= leafMax || depth >= 24) return at;
+  int* b = order + first;
+  int* e = b + count;
+  auto split = [&](int* from, int* to, int axis) {
+    return std::partition(from, to, [&](int i) {
+      const vec3& p = positions[i];
+      return axis == 0 ? p.x < cx : axis == 1 ? p.y < cy : p.z < cz;
+    });
+  };
+  int* cut[9];
+  cut[0] = b; cut[8] = e;
+  cut[4] = split(cut[0], cut[8], 2);
+  cut[2] = split(cut[0], cut[4], 1); cut[6] = split(cut[4], cut[8], 1);
+  for (int k = 0; k < 8; k += 2) cut[k + 1] = split(cut[k], cut[k + 2], 0);
+  const float q = halfSize * 0.5f;
+  for (int c = 0; c < 8; c++) {
+    const int n = (int)(cut[c + 1] - cut[c]);
+    if (n == 0) continue;
+    const int child = bucketNode(positions, masses, order, (int)(cut[c] - order), n, leafMax,
+                                 cx + ((c & 1) ? q : -q), cy + ((c & 2) ? q : -q), cz + ((c & 4) ? q : -q), q, depth + 1);
+    nodes_[(size_t)at].children[c] = child;
+  }
+  return at;
+}

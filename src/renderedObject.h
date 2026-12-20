@@ -250,6 +250,8 @@ private:
   bool         hashDirty{true};      // particle set redefined → recapture
 public:
   float cloudBound() const { return cloudBoundRadius; }   // furthest particle from the cloud's origin
+  int          collisionPart{-1};    // which of the two colliding planets (collision.cpp); -1 = neither
+  unsigned int collisionSteps{0};    // the recorded step it is shown at
   bool  drawnOnce()  const { return hasBeenRendered; }
   struct IdentityPrep { std::vector<float> ident; std::vector<float> spacing; float structure{1.0f}; float rms{0.0f}; float axis[4]{0, 0, 1, 1}; };
 private:

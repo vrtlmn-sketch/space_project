@@ -1,4 +1,5 @@
 #include "renderer.h"
+#include "collision.h"
 #include "history.h"
 #include "landing.h"
 #include "gestureInput.h"
@@ -2506,7 +2507,7 @@ bool Renderer::BodyOutOfView(const RenderedObject& ro, double radius, float minP
 void Renderer::DrawAtmosphere(PhysicsObject& obj) {
   if (obj.inertSlot()) return;
   if (rayTracerView) return;
-  if (!obj.atmosphereEnabled || obj.shaderType != ObjectType::Planet) return;
+  if (!obj.atmosphereEnabled || obj.shaderType != ObjectType::Planet || InPieces(obj.renderedObject)) return;
   if (obj.renderedObject.landedHide || LandHides(obj.renderedObject)) return;     // from the ground the air is drawn with the site
   float r = obj.renderRadius() * activeSizeExag();
   // Off screen, or a shell under half a pixel: every generated planet with
@@ -2562,7 +2563,7 @@ static void AppendRtRings(const RenderedObject& ro, const double camT[3],
 // far half of each ring is hidden correctly. Rasterizer only for now; the ring
 // math lives in rings_common.glsl so the RT path can be added without a second
 // definition of the look.
-static GLuint compileShaderFromFile(const std::string& path, GLenum type);   // defined with the RT setup below
+GLuint compileShaderFromFile(const std::string& path, GLenum type);   // defined with the RT setup below
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Nebulae — baked volume + reduced-resolution march (see nebulaBake.glsl,
@@ -2801,6 +2802,7 @@ static GLuint makeFgBuf(int w, int h) {
 }
 
 void Renderer::DrawRings(PhysicsObject& obj) {
+  if (InPieces(obj.renderedObject)) return;
   if (obj.inertSlot()) return;
   if (rayTracerView) return;
   if (obj.shaderType != ObjectType::Planet || !obj.hasVisibleRings()) return;
@@ -4027,6 +4029,10 @@ void Renderer::DrawPhysicsObject(RenderedObject& ro, float mass, float temperatu
   // shrunk below a pixel needs one too, and DrawNebula runs in its own reduced
   // -resolution pass which a sub-pixel volume would never survive.
   const bool dotOnly = !rayTracerView && DrawObjectImpostor(ro, temperature, objectType, color);
+  if (ro.collisionPart >= 0 && !dotOnly && DrawCollision(ro)) {
+    if (!rayTracerView) NoteLitBodyForExposure(ro);
+    return;
+  }
   if (ro.isNebulaVolume) return;   // drawn by DrawNebula after the clouds; never an RT solid
   if (!rayTracerView) {
     if (dotOnly) {
@@ -8627,9 +8633,10 @@ void Renderer::NoteSimulationReset(const std::vector<PhysicsObject>& physicsObje
 
 // Drop the recorded frames and leave everything where it is.
 void Renderer::ForgetRecording(std::vector<PhysicsObject>& physicsObjects,
-                               std::vector<std::unique_ptr<CloudObject>>& clouds) {
+                               std::vector<std::unique_ptr<CloudObject>>& clouds, bool keepStart) {
   if (SimFrame(physicsObjects, clouds) > 0) { timelinePlayhead = 0; continuousPlayhead = 0.0; }
-  for (auto& o : physicsObjects) o.startFromHere();
+  collision::CarryOn(physicsObjects);
+  for (auto& o : physicsObjects) { if (keepStart) o.clearKeepingStart(); else o.startFromHere(); }
   for (auto& c : clouds) if (c) c->startFromHere();
   simFrameSeen = 0;
   frameSeenStep = 0; frameCloudDrift = dvec3{0.0, 0.0, 0.0};
@@ -12013,6 +12020,17 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
     if (PropCheckbox("Simulate physics##isim", &obj.simulatePhysics)) {
       obj.clearRecording();
     }
+    if (obj.shaderType == ObjectType::Planet || obj.shaderType == ObjectType::SmallBody) {
+      PropCheckbox("Simulate collision##icol", &obj.simulateCollision);
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Tick this on two planets and they break apart when they meet.\n"
+                          "The time step comes down by itself as they get close.");
+      if (obj.simulateCollision) {
+        PropSub("Collision particles");
+        ui::SliderInt("##icoln", &collisionParticles, 2000, 80000, "%d", ImGuiSliderFlags_Logarithmic);
+        PropNote("For both planets together. Used from the next collision on.");
+      }
+    }
     if (!obj.simulatePhysics)
       PropNote("Keyframed — press C to capture at the playhead");
     {
@@ -14028,7 +14046,7 @@ static std::string readShaderWithIncludes(const std::string& path, int depth = 0
   return out;
 }
 
-static GLuint compileShaderFromFile(const std::string& path, GLenum type) {
+GLuint compileShaderFromFile(const std::string& path, GLenum type) {
   std::string src = readShaderWithIncludes(path);
   if (src.empty()) return 0;
   GLuint s = glCreateShader(type);

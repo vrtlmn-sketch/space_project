@@ -60,6 +60,7 @@ struct PhysicsObjectData {
   float    nebulaExtent[3]{1.0f, 1.0f, 1.0f};
   int      nebulaVolumeRes{96}, nebulaSourceCloud{-1};
   bool  simulatePhysics{true};
+  bool  simulateCollision{false};
   std::vector<CameraKeyframe> keyframes;
   std::string meshPath{};  // free object: OBJ mesh path (empty = sphere object)
 };
@@ -331,6 +332,7 @@ struct SceneSettings {
   float farGalaxyStops{5.8f};
   float realStarStops{3.0f};
   float nearGalaxyStops{-2.0f};
+  int   collisionParticles{10000};     // planets coming apart, both together
   float lightHold{1.0f};
   // Limits on how far over white things may go. glareLimit: times over white,
   // on the exposed image, a pixel may feed into bloom and spikes (0 = off).

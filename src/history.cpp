@@ -565,6 +565,7 @@ struct EditHistory::Impl {
     o.rings = d.rings; o.keyframes = d.keyframes;
     if (has("surface") || live.contains("surface")) o.surface = d.surface;
     o.normalMapStrength = d.normalMapStrength; o.nightMapStrength = d.nightMapStrength;
+    o.simulateCollision = d.simulateCollision;
     if (has("simulatePhysics")) { o.simulatePhysics = d.simulatePhysics; o.clearRecording(); }
 
     if (has("shaderType") || has("visualRadius") || has("meshPath")) {
