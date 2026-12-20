@@ -4939,6 +4939,24 @@ Its ruler is its own (`span`, doubling) and leaves the editor's zoom alone.
 `explorePanelTop` is for text that must stay above it. Ctrl flies 6 times as fast
 in space too (`kFlyBoost`, shared with the ground view's flying).
 
-The editor's bottom strip fits the timeline's rows (`FitBottomStrip`) until its
-edge is dragged; then that height is kept in settings.json. Reset Layout forgets
-it. Off in the harness, whose layout is fixed.
+## The editor's panels float over the scene (2026-12-20)
+
+`LayoutFloatingPanels` (renderer.cpp) places every panel every frame: as tall as
+its content, never taller than the place the old docked layout gave it.
+
+- Scene, Controls, Cinematic View and Viewport are plain windows (`BeginPanel`);
+  Inspector and Timeline are floating dock nodes, so their tabs stay tabs.
+- **A panel says what height it needs** (`EndPanel`, `NotePanelHeight`, or
+  `floatPanels[id].wantH`; 0 = all the room there is). A panel whose child takes
+  the rest of it must say so itself, or it never shrinks.
+- Moved or sized by hand it keeps that, as gaps from the nearest corner, in
+  settings.json (`panels`). Reset Layout forgets it.
+- **Minimised** (`MinimisePanel`, `DrawFoldedPanels`), a panel is a name tag at the
+  nearest border. The panel itself is still drawn, far off screen, because the
+  timeline steps the playhead while it draws; `fold` runs the animation.
+- Docking by hand is switched off on purpose (`ConfigDockingWithShift` is set
+  against the Shift key each frame). Panels move by title or by any tab.
+- A host window is drawn in NewFrame, one frame after a node is placed, so a node
+  is never given a place while the mouse holds it.
+- **The harness still has the docked layout** (`PanelsFloat()`, off without an ini
+  file): its viewport height feeds the star budget.

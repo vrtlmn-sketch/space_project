@@ -2277,11 +2277,37 @@ public:
   // renders more than it shows. 0 = always the window's own size. Creative
   // ignores it: Rendering -> Raster Resolution does exactly what it is told.
   int  exploreResolutionH = 720;
-  // Height of the editor's bottom strip once it has been dragged, 0 = as tall as the timeline's rows need.
-  float bottomStripH = 0.0f;
-  float bottomStripSeen = 0.0f, bottomStripHostH = 0.0f;   // last frame's height, and its parent's: how a drag is told
-  bool  bottomStripDragged = false;
-  void FitBottomStrip(struct ImGuiWindow* timeline, float wantH);
+  // The editor's floating panels (LayoutFloatingPanels). moved / w / h: what
+  // was set by hand, the place as gaps from the nearest corner, 0 = automatic.
+  enum PanelId { kPanControls, kPanScene, kPanCinematic, kPanRight, kPanBottom, kPanViewport, kPanCount };
+  struct FloatPanel {
+    bool  moved = false, right = false, bottom = false;
+    float gapX = 0.0f, gapY = 0.0f, w = 0.0f, h = 0.0f;
+    float wantW = 0.0f, wantH = 0.0f;                  // what its content needs, 0 = all the room there is
+    float x = 0.0f, y = 0.0f, sw = 0.0f, sh = 0.0f;    // where it is
+    bool  min = false;                                 // minimised: a name tag at a border, kept as gaps from a corner
+    float fold = 0.0f;                                 // 0 open .. 1 a tag; the panel itself shows only at 0
+    int   foldHold = 0;
+    bool  tagRight = false, tagBottom = false, tagDrag = false;
+    float tagX = 0.0f, tagY = 0.0f, tagDX = 0.0f, tagDY = 0.0f;
+  };
+  FloatPanel  floatPanels[kPanCount];
+  bool        panelsDirty = false, panelTabsRestore = false;
+  int         floatFrame = -2;
+  float       floatFade = 1.0f;
+  const char* panelTab[2] = { "Inspector", "Timeline" };   // the open tab: right, bottom
+  bool PanelsFloat() const;
+  void LayoutFloatingPanels(unsigned int oldDockspace);
+  void RestorePanelTabs();
+  bool BeginPanel(int id, const char* name, int flags);
+  void EndPanel(int id);
+  void MinimiseButton(int id);
+  void MinimisePanel(int id);
+  void SnapTag(FloatPanel& f, float x, float y, float w, float h, float tw, float th);
+  void DrawFoldedPanels();
+  const char* PanelTitle(int id) const;
+  ImVec2 FoldTagSize(int id) const;
+  void NotePanelHeight(int id, struct ImGuiWindow* parent);
   void ApplyTheme(const char* name);   // set ImGui style by theme name
   // Semantic button colours (orange Play, red Rec, …) are tuned for dark
   // themes; on light themes this brightens them so they stay visible.

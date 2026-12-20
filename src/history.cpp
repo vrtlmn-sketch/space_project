@@ -963,6 +963,7 @@ void EditHistory::Draw() {
     panelFocus = false;
     ImGui::SetNextWindowSize(ImVec2(Em(320), Em(420)), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("History", &panelOpen, ImGuiWindowFlags_NoCollapse)) {
+      m.r.floatPanels[Renderer::kPanRight].wantH = 0.0f;      // a list: all the room there is
       ImGui::BeginDisabled(!CanUndo());
       if (ImGui::Button("Undo##hist")) Undo();
       ImGui::EndDisabled();
