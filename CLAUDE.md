@@ -5037,7 +5037,7 @@ ticked become particles when they meet. Test scene: `projects/collision.json`.
   the small second view uses the main one's when it has the same camera (to
   within a pixel of shape: an exact test never matched at full size).
 - **The inside is drawn too**, pulled inward and set back behind the surface (piece
-  31). Pieces go nearest first, so hidden ones are thrown out before their shader. With the surface alone, a gap in stretched ground showed the glowing far
+  63). Pieces go nearest first, so hidden ones are thrown out before their shader. With the surface alone, a gap in stretched ground showed the glowing far
   side of the planet as blocks of bright pixels.
 - **The picture has its own clock** (`Pair::part`, `rate`, set in `Pace`): it is
   drawn between two recorded frames (`WasBuf`, `NowBuf`, `uMixT`), and slows by
@@ -5060,6 +5060,11 @@ ticked become particles when they meet. Test scene: `projects/collision.json`.
   not added to the physics. The crust goes in patches of noise fixed in the planet,
   opening with the damage. `innerHeat` on the body ("Molten inside"), -1 = by size
   and density (`collision::InnerHeat`), 0 for gas giants.
+- **Torn surface and dust are meant to be hard to tell apart**: haze of the ground's
+  own colour lies on it (mist piece 3), and its edge against the sky thins out in the
+  lay pass. Colour runs red, orange, yellow, white by heat (`glow`), and the heat
+  itself varies over wide stretches fixed in the planet. List codes are particle*64 +
+  piece (63 = inside).
 - A gap with matter on both sides is closed in the lay pass. Widening the pieces
   instead made the whole planet pebbly.
 - The particle count is read when a collision is prepared: changed before contact

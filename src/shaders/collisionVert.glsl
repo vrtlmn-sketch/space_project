@@ -6,7 +6,7 @@ struct From { vec4 p; vec4 pad; };                 // where in its planet (radiu
 layout(std430, binding = 10) readonly buffer FromBuf { From from[]; };
 layout(std430, binding = 11) readonly buffer NowBuf  { uint now[]; };         // 10 a particle: Rec in collision.cpp
 layout(std430, binding = 13) readonly buffer WasBuf  { uint was[]; };         // the recorded frame before it
-layout(std430, binding = 12) readonly buffer ListBuf { uint list[]; };        // what to draw: particle * 32 + piece (31: the particle itself, of the inside)
+layout(std430, binding = 12) readonly buffer ListBuf { uint list[]; };        // what to draw: particle * 64 + piece (63: the particle itself, of the inside)
 
 uniform mat4  uProj;
 uniform mat3  uViewRot;
@@ -58,7 +58,7 @@ void main() {
 
   const vec2 K[6] = vec2[6](vec2(-1,-1), vec2(1,-1), vec2(1,1), vec2(-1,-1), vec2(1,1), vec2(-1,1));
   uint one = list[gl_VertexID / 6];
-  int part = int(one & 31u), i = int(one >> 5), w = i * 10;
+  int part = int(one & 63u), i = int(one >> 6), w = i * 10;
 
   From f = from[i];
   float m = uMixT;
@@ -103,6 +103,10 @@ void main() {
       p += (o * far + axis * (h11(k + 9.1) * 2.0 - 1.0) * along) * uSpacing * wide;
       vLong = vec4(uViewRot * axis, clamp(along, 1.2, 2.6));
       vBroken = loose * thin * mix(0.45, 1.0, smoothstep(0.215, 0.30, squeeze));
+    } else if (part == 3) {                            // dust lying on torn ground, of its own colour: where the one ends and the other begins is not to be seen
+      r = uSpacing * mix(1.1, 2.0, h11(k + 5.3));
+      p += (outN / max(expo, 0.2) * (0.25 + 0.75 * far) + o * 0.7) * uSpacing;
+      vBroken = 2.6 * loose * smoothstep(0.12, 0.36, expo);
     } else {
       float up = far * far * 4.5;
       r = uSpacing * (1.6 + 0.65 * up);
@@ -110,6 +114,7 @@ void main() {
       vBroken = loose * smoothstep(0.14, 0.40, expo) * (1.0 - 0.7 * thin) / (1.0 + 0.35 * up);
       T /= 1.0 + 0.10 * up;
     }
+    T *= 0.72 + 0.50 * h11(k + 21.7);
     vShock = 1.0;                                      // says it is haze
     vec3 C = uViewRot * p + uCentre;
     vBroken *= smoothstep(0.8, 3.0, -C.z / r);
@@ -138,7 +143,7 @@ void main() {
     vec3 C = uViewRot * p + uCentre;
     vBroken *= smoothstep(0.6, 2.0, -C.z / r);       // not while the camera is in it
     if (vBroken <= 0.01 || C.z > -r) { none(); return; }
-  } else if (part == 0 || part == 31) {
+  } else if (part == 0 || part == 63) {
     r = uSpacing * mix(1.15, 1.50, loose) * mix(1.0, wide, 0.5) * mix(1.0, 0.42, sparse * sparse);
     // Drawn out by the flow, so that a thin stream is a thread and not beads.
     float L = mix(1.0, clamp(along * 1.25, 1.0, 2.8), loose * (1.0 - 0.6 * sparse));
@@ -154,16 +159,19 @@ void main() {
     float da = dot(d, axis);
     d = (d - axis * da) * inversesqrt(along) + axis * da * along;
     p += d * wide;
+    // Some are thrown well clear of the ground they come from.
+    float fling = h11(k + 23.1); fling = max(fling - 0.45, 0.0) / 0.55;
+    p += (outN / max(expo, 0.2) + d / uSpacing * 0.45) * uSpacing * 7.0 * fling * fling * fling * loose * smoothstep(0.12, 0.35, expo);
     float h = h11(k + 11.3);
     r = uSpacing * (mix(0.020, 0.070, h * h * h) + 0.06 * pow(h, 18.0)) * spray * clamp(uBits - float(part) + 1.0, 0.0, 1.0);
     if (r < uSpacing * 0.004) { none(); return; }
     vBroken = broken;
-    T *= 0.62 + 0.80 * h11(k + 17.9);                  // no two alike: the grain of molten matter
+    T *= 0.55 + 0.85 * h11(k + 17.9);                  // no two alike: the grain of molten matter
   }
 
-  if (part == 31 && uMode != 2) p -= outN / max(expo, 0.3) * 0.7 * uSpacing;      // inward, or it shows past the outline
+  if (part == 63 && uMode != 2) p -= outN / max(expo, 0.3) * 0.7 * uSpacing;      // inward, or it shows past the outline
   vec3 C = uViewRot * p + uCentre;
-  if (part == 31 && uMode != 2) {                     // behind the surface, whatever lies there
+  if (part == 63 && uMode != 2) {                     // behind the surface, whatever lies there
     float back = 1.0 + 4.5 * uSpacing / max(-C.z, 0.3 * uSpacing);
     C *= back; r *= back;
     outN = turn(q, normalize(f.p.xyz + 1e-6)); expo = 1.0;

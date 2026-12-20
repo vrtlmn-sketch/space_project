@@ -60,7 +60,7 @@ void main() {
       for (int i = 0; i < min(uLightCount, 8); ++i) l += uLightCol[i] * 0.30;
       float hot = smoothstep(1400.0, 4500.0, vT);
       float a = 1.0 - pow(1.0 - min(0.060 * (exp(-3.0 * r2) - 0.0498) * vBroken * (0.35 + 1.3 * n), 0.5), uHazeOf);
-      l = l * mix(vec3(0.44, 0.31, 0.22), vec3(0.80, 0.60, 0.44), hot) + glow(vT) * 1.6 + vec3(1.0, 0.58, 0.28) * 0.34 * hot;
+      l = l * mix(vec3(0.44, 0.31, 0.22), vec3(0.80, 0.60, 0.44), hot) + glow(vT) * 1.6 + mix(vec3(1.0, 0.20, 0.05), vec3(1.0, 0.62, 0.28), smoothstep(2600.0, 5600.0, vT)) * 0.34 * hot;
       outAlbedo = vec4((uRealistic != 0 ? l : min(l, vec3(1.0))) * a, a * 0.7);
       outNormal = outPlace = vec4(0.0);
       return;
@@ -82,7 +82,7 @@ void main() {
     if (uLightCount == 0) c = vec3(0.30);
     float hot = smoothstep(1500.0, 5000.0, vT);
     c = c * mix(mix(vec3(0.36, 0.25, 0.18), vec3(0.85, 0.70, 0.58), hot), vec3(0.62, 0.55, 0.48), vSparse)
-      + (glow(vT) * 1.5 + vec3(1.0, 0.72, 0.48) * 0.30 * hot * wisp) * (1.0 - vSparse);
+      + (glow(vT) * 1.5 + mix(vec3(1.0, 0.26, 0.08), vec3(1.0, 0.72, 0.48), smoothstep(3000.0, 6000.0, vT)) * 0.30 * hot * wisp) * (1.0 - vSparse);
     a = 1.0 - pow(1.0 - min(mix(0.11, 0.20, max(hot, vSparse)) * a, 0.7), uHazeOf);
     outAlbedo = vec4((uRealistic != 0 ? c : min(c, vec3(1.0))) * a, a);
     outNormal = outPlace = vec4(0.0);
@@ -238,6 +238,12 @@ void main() {
   // Under the crust it is molten, whatever it has been through. The crust goes
   // in patches as the ground is pulled about: the pattern is fixed in the
   // planet, and an opening only ever grows.
+  // Not all of it is as hot: red here and yellow there, over wide stretches.
+  if (loose > 0.0) {
+    float vary = noiseD(at * 3.1 + 41.0).x * 0.65 + noiseD(at * 7.3 + 13.0).x * 0.35;
+    vary = clamp((vary - 0.5) * 2.2 + 0.5, 0.0, 1.0);
+    T *= mix(1.0, 0.66 + 0.50 * vary, loose);
+  }
   float m = vBody == 0 ? uInner.x : uInner.y;
   if (m > 0.0 && vBroken > 0.02) {
     float grain = clamp((n1.x * 0.50 + n2.x * 0.34 + (k3 > 0.0 ? mix(0.5, noiseD(at * f3 + 5.0).x, k3) : 0.5) * 0.16 - 0.5) * 1.9 + 0.5, 0.0, 1.0);
@@ -246,7 +252,7 @@ void main() {
     float from = mix(1.0 - length(vP0), 1.0 - length(at), 0.4);
     float bared = max(smoothstep(0.05, 0.17, from), open);
     // Where it has been bare for a while it skins over, dark in places.
-    float Tin = innerHeat(max(from, 0.18), vBody) * (0.80 + 0.40 * grain) * mix(0.80, 1.0, exp(-max(uSince, 0.0) / 25.0));
+    float Tin = innerHeat(max(from, 0.18), vBody) * (0.80 + 0.40 * grain) * (0.74 + 0.40 * noiseD(at * 3.1 + 41.0).x) * mix(0.80, 1.0, exp(-max(uSince, 0.0) / 25.0));
     T = max(T, Tin * bared * smoothstep(0.03, 0.20, vBroken));
     albedo *= mix(1.0, mix(0.55, 0.30, bared), m * smoothstep(0.03, 0.30, vBroken));
   }

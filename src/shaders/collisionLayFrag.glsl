@@ -90,13 +90,14 @@ void main() {
     melt = max(melt, min(by / 2.5, 1.0));
   }
   if (melt > 0.01 && wide > 2.0) {
-    vec4  a0 = a, n0 = n; float other0 = other, jump = 0.0;
+    vec4  a0 = a, n0 = n; float other0 = other, jump = 0.0, empty = 0.0;
+    float spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 2.3999632;      // or the edge of a thing is seen again at every tap
     a = n = vec4(0.0); other = all = 0.0;
     for (int i = 0; i < 8; ++i) {
-      float r = sqrt((float(i) + 0.5) / 8.0), th = float(i) * 2.3999632;
+      float r = sqrt((float(i) + 0.5) / 8.0), th = float(i) * 2.3999632 + spin;
       vec2  u = clamp(uv + vec2(cos(th), sin(th)) * r * wide * melt / uView.xy * uShare, vec2(0.0), lim);
       float z1 = texture(uDepth, u).r;
-      if (z1 <= 0.0) continue;
+      if (z1 <= 0.0) { empty += 1.0; continue; }
       // not from what lies well in front or behind
       float apart = abs(uBack.y / (z1 + uBack.x) - uBack.y / (z + uBack.x)) * uBack.z / uSpacing;
       float k = (1.0 - 0.6 * r * r) / (1.0 + 0.02 * apart * apart);
@@ -107,9 +108,11 @@ void main() {
     }
     // What is here counts most, or its folds are wiped out; not at the edge of
     // something in front, which is to melt into what is behind.
-    float own = mix(2.2, 0.5, smoothstep(0.0, 3.0, jump));
-    n.a = n.a + n0.a * own * 3.0; n.a *= (all + own) / (all + own * 3.0);      // heat less so: what glows between the dark is to be seen
+    float own = mix(3.0, 0.3, smoothstep(0.0, 3.0, jump)), hold = mix(3.0, 1.0, smoothstep(0.0, 3.0, jump));
+    n.a = n.a + n0.a * own * hold; n.a *= (all + own) / (all + own * hold);      // heat less so: what glows between the dark is to be seen
     a += a0 * own; n.xyz += n0.xyz * own; other += other0 * own; all += own;
+    // Against the sky it thins out into its own dust.
+    cover *= 1.0 - 0.92 * torn * smoothstep(0.3, 4.3, empty);
   }
   gl_FragDepth = z;
   vec3 albedo = a.rgb / a.a, broken = albedo;

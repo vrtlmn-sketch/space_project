@@ -1112,20 +1112,20 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
         if (age > 0.0 && age < 2.5) raised.push_back((uint32_t)i);
       }
     g.hazeOf = std::max(1, (int)(N / 5000));            // the same ones all the way through
-    for (uint32_t i : raised) if ((int)(i % (uint32_t)g.hazeOf) == 0) list.push_back(i * 32u);
+    for (uint32_t i : raised) if ((int)(i % (uint32_t)g.hazeOf) == 0) list.push_back(i * 64u);
     // And the haze that stands for all the matter too fine to be drawn: along
-    // the way the loose pieces fly (1), and rising off what is torn (2).
-    for (uint32_t i : loose) if ((int)(i % (uint32_t)g.hazeOf) == 0) { list.push_back(i * 32u + 1u); list.push_back(i * 32u + 2u); }
+    // the way the loose pieces fly (1), and rising off what is torn (2), and lying on it (3).
+    for (uint32_t i : loose) if ((int)(i % (uint32_t)g.hazeOf) == 0) { for (uint32_t k = 1; k <= 3; ++k) list.push_back(i * 64u + k); }
     g.haze = (int)list.size();
-    for (size_t i = 0; i < N; ++i) if (shown(rc[i])) list.push_back((uint32_t)i * 32u);
+    for (size_t i = 0; i < N; ++i) if (shown(rc[i])) list.push_back((uint32_t)i * 64u);
     // Then the inside, so that a gap in the surface shows the rock under it and
     // not the far side. Last, so that nearly all of it is thrown out by depth.
-    for (size_t i = 0; i < N; ++i) if (!shown(rc[i]) && rc[i].n[0]*rc[i].n[0] + rc[i].n[1]*rc[i].n[1] + rc[i].n[2]*rc[i].n[2] > 25) list.push_back((uint32_t)i * 32u + 31u);
+    for (size_t i = 0; i < N; ++i) if (!shown(rc[i]) && rc[i].n[0]*rc[i].n[0] + rc[i].n[1]*rc[i].n[1] + rc[i].n[2]*rc[i].n[2] > 25) list.push_back((uint32_t)i * 64u + 63u);
     g.whole = (int)list.size() - g.haze;
     g.wholeList.assign(list.begin() + g.haze, list.end());
     g.loose = (int)loose.size();
-    g.bits = std::clamp(130000.0f / (float)std::max(g.loose, 1), 5.0f, 30.0f);
-    for (int q = 1; q <= (int)std::ceil(g.bits); ++q) for (uint32_t i : loose) list.push_back(i * 32u + (uint32_t)q);
+    g.bits = std::clamp(190000.0f / (float)std::max(g.loose, 1), 5.0f, 56.0f);
+    for (int q = 1; q <= (int)std::ceil(g.bits); ++q) for (uint32_t i : loose) list.push_back(i * 64u + (uint32_t)q);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, bufList);
     glBufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)(std::max<size_t>(list.size(), 1) * 4), list.data(), GL_STREAM_DRAW);
     g.uploaded = (long)next; g.fresh = true;
@@ -1239,7 +1239,7 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
       across += pr; ++seen;
       fill += 2.0 * std::min(3.1416 * pr * pr, (double)vp[2] * vp[3]);
     }
-    share = std::clamp((float)std::sqrt(2.0e6 / std::max(fill * 4.0 / 9.0, 1.0)), 0.27f, 1.0f);
+    share = std::clamp((float)std::sqrt(1.6e6 / std::max(fill * 4.0 / 9.0, 1.0)), 0.27f, 1.0f);
     // Never so small that a piece is only a few pixels wide: spray would go blocky.
     if (seen) share = std::max(share, std::min(1.0f, 20.0f / (float)(across / seen)));
   }
@@ -1315,8 +1315,8 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
     static std::vector<std::pair<float, uint32_t>> order; order.clear();
     static std::vector<uint32_t> sorted; sorted.clear();
     for (uint32_t code : g.wholeList) {
-      const Rec& q = rc[code >> 5];
-      order.push_back({-(float)(gViewRotD[6]*q.p[0] + gViewRotD[7]*q.p[1] + gViewRotD[8]*q.p[2]) + ((code & 31u) ? 4.5f * g.spacing : 0.0f), code});
+      const Rec& q = rc[code >> 6];
+      order.push_back({-(float)(gViewRotD[6]*q.p[0] + gViewRotD[7]*q.p[1] + gViewRotD[8]*q.p[2]) + ((code & 63u) ? 4.5f * g.spacing : 0.0f), code});
     }
     std::sort(order.begin(), order.end());
     for (const auto& o : order) sorted.push_back(o.second);
@@ -1388,7 +1388,7 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
 
   // The mist, soft enough to be drawn at half the size again or less.
   if (g.haze > 0) {
-    const float ms = share > 0.8f ? 0.34f : 0.5f;         // seen whole, many wisps lie over each other: smaller still
+    const float ms = 0.34f;         // seen whole, many wisps lie over each other: smaller still
     const int mw = std::max((int)(sw * ms), 1), mh = std::max((int)(sh * ms), 1);
     glUseProgram(prog);
     lit(prog);
