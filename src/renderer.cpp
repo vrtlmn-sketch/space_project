@@ -4234,14 +4234,24 @@ bool Renderer::UpdateInputs() {
       exploreKeyPressed = false;
     }
 
-    // t = travel to the highlighted object, Shift+t = jump there (exploration
-    // only, fires on release; StepExploreTravel acts on the request).
+    // At a body you can stand on, with nothing further highlighted: the next
+    // step of the way is its ground.
+    const bool canLandNow = !aimPinned && !landed && !exploreTripActive() &&
+                            (landHintObj >= 0 || (landMarkCount > 0 && exploreFocusObj < 0 && exploreFocusCloud < 0));
+    // t = travel to the highlighted object, or down to the ground of the one you
+    // are at; Shift+t = at once (exploration only, fires on release;
+    // StepExploreTravel and HandleLandRequest act on the request).
     if (exploring() && glfwGetKey(window, GLFW_KEY_T) == GLFW_PRESS) {
       travelKeyPressed = true;
       if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
           glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS) travelKeyShift = true;
     } else {
-      if (travelKeyPressed && exploreFlying()) exploreTravelRequest = travelKeyShift ? 2 : 1;
+      if (travelKeyPressed && exploreFlying()) {
+        const int how = travelKeyShift ? 2 : 1;
+        if (landDescentActive || landAscentActive) { if (how == 2) landRequest = 2; }      // on the way already: T arrives now
+        else if (canLandNow) landRequest = how;
+        else                 exploreTravelRequest = how;
+      }
       travelKeyPressed = travelKeyShift = false;
     }
 
@@ -4297,8 +4307,6 @@ bool Renderer::UpdateInputs() {
       // ground leaves: a landing is the last step of the way you came, and
       // going back undoes it first. On the way down a right click gives the
       // landing up.
-      const bool canLandNow = !aimPinned && !landed && !exploreTripActive() &&
-                              (landHintObj >= 0 || (landMarkCount > 0 && exploreFocusObj < 0 && exploreFocusCloud < 0));
       // A press counts only after the button or key has been seen RELEASED
       // while flying. "Not held last frame" was not enough: the Enter or the
       // double click that picks a search result is still down when the

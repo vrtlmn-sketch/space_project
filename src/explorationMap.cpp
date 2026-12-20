@@ -1227,7 +1227,7 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
   else
     std::snprintf(travelHintBuf, sizeof(travelHintBuf), "%s%s%s",
                   !canTravel ? "" : centreInside ? "Take in [Enter]   " : "Travel [Enter]   Fast travel [T]   ", "Info [i]",
-                  landHintObj >= 0 ? "   Land [Enter]   Fast land [L]" : "");
+                  landHintObj >= 0 ? "   Land [Enter]   Fast land [T]" : "");
   const char* travelHint = travelHintBuf;
   {
     const int infoReq = exploreInfoRequest;

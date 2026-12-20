@@ -3422,7 +3422,8 @@ and key paths the harness does not reach.
   (`StepExploreTravel` drops a request that has no target before anything
   acts on it). The request used to take off from a landing first and look for
   a target after, so on the ground Enter left the world and went nowhere.
-- `t` / `T`, `l` / `L` still work. The hints on screen name the click, the
+- **`t` / `T` land too** (2026-12-20), by the same rule as the click: travel, or
+  the ground of the body you are at. `b` undoes either. `l` / `L` still work. The hints on screen name the click, the
   right click and Enter.
 
 ## Enter in the search turns the view to the pick and pins it (2026-12-14)
