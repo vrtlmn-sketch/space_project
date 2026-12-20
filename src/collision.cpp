@@ -75,15 +75,15 @@ public:
 #define COL_FAST __attribute__((noinline))
 }
 namespace collision_kernel {
-struct Sum { float n, mom, strain, gx, gy, gz, l[9], us, bs, hs, ks; };      // l: how velocity changes across the neighbours
+struct Sum { float n, mom, strain, gx, gy, gz, l[9], us, bs, hs; };      // l: how velocity changes across the neighbours
 
 COL_FAST void density(int n, const float* __restrict X, const float* __restrict Y, const float* __restrict Z,
                       const float* __restrict VX, const float* __restrict VY, const float* __restrict VZ,
-                      const float* __restrict US, const float* __restrict BS, const float* __restrict HS, const float* __restrict KS,
+                      const float* __restrict US, const float* __restrict BS, const float* __restrict HS,
                       float x, float y, float z, float vx, float vy, float vz, float h, Sum* out)
 {
   const float ih = 1.0f / h;
-  float n_ = 0, mom = 0, st = 0, gx = 0, gy = 0, gz = 0, l0 = 0, l1 = 0, l2 = 0, l3 = 0, l4 = 0, l5 = 0, l6 = 0, l7 = 0, l8 = 0, us = 0, bs = 0, hs = 0, ks = 0;
+  float n_ = 0, mom = 0, st = 0, gx = 0, gy = 0, gz = 0, l0 = 0, l1 = 0, l2 = 0, l3 = 0, l4 = 0, l5 = 0, l6 = 0, l7 = 0, l8 = 0, us = 0, bs = 0, hs = 0;
   for (int j = 0; j < n; ++j) {
     const float dx = x - X[j], dy = y - Y[j], dz = z - Z[j];
     const float r2 = dx*dx + dy*dy + dz*dz;
@@ -93,7 +93,7 @@ COL_FAST void density(int n, const float* __restrict X, const float* __restrict 
     const float W = t3 * t * (2.0f * q + 1.0f);      // Wendland C2, without its constant
     const float ux = vx - VX[j], uy = vy - VY[j], uz = vz - VZ[j];
     const float vr = ux*dx + uy*dy + uz*dz;
-    n_ += W; us += US[j] * W; bs += BS[j] * W; hs += HS[j] * W; ks += KS[j] * W;
+    n_ += W; us += US[j] * W; bs += BS[j] * W; hs += HS[j] * W;
     l0 += ux*dx*t3; l1 += ux*dy*t3; l2 += ux*dz*t3;
     l3 += uy*dx*t3; l4 += uy*dy*t3; l5 += uy*dz*t3;
     l6 += uz*dx*t3; l7 += uz*dy*t3; l8 += uz*dz*t3;
@@ -101,7 +101,7 @@ COL_FAST void density(int n, const float* __restrict X, const float* __restrict 
     st += vr * vr * t3 / (r2 + 1e-4f * h * h);
     gx += dx * W; gy += dy * W; gz += dz * W;
   }
-  *out = Sum{n_, mom, st, gx, gy, gz, {l0, l1, l2, l3, l4, l5, l6, l7, l8}, us, bs, hs, ks};
+  *out = Sum{n_, mom, st, gx, gy, gz, {l0, l1, l2, l3, l4, l5, l6, l7, l8}, us, bs, hs};
 }
 
 COL_FAST void force(int n, const float* __restrict X, const float* __restrict Y, const float* __restrict Z,
@@ -160,7 +160,7 @@ COL_AVX void density8(int n, const float* const* c, const float* p, float h, Sum
 {
   const __m256 x = S8(p[0]), y = S8(p[1]), z = S8(p[2]), vx = S8(p[3]), vy = S8(p[4]), vz = S8(p[5]);
   const __m256 one = S8(1.0f), zero = _mm256_setzero_ps(), k = S8(-0.5f / h), tih = S8(2.0f / h), e = S8(1e-4f * h * h);
-  __m256 a[19]; for (auto& v : a) v = zero;
+  __m256 a[18]; for (auto& v : a) v = zero;
   for (int j = 0; j < n; j += 8) {
     const __m256 dx = x - L8(c[0]), dy = y - L8(c[1]), dz = z - L8(c[2]);
     const __m256 r2 = dx*dx + dy*dy + dz*dz, r = _mm256_sqrt_ps(r2);
@@ -170,7 +170,7 @@ COL_AVX void density8(int n, const float* const* c, const float* p, float h, Sum
     const __m256 ux = vx - L8(c[3]), uy = vy - L8(c[4]), uz = vz - L8(c[5]);
     const __m256 vr = ux*dx + uy*dy + uz*dz;
     a[0] += W; a[1] += r2*t3; a[2] += vr*vr*t3*_mm256_rcp_ps(r2 + e);
-    a[3] += dx*W; a[4] += dy*W; a[5] += dz*W; a[15] += W*L8(c[11]); a[16] += W*L8(c[12]); a[17] += W*L8(c[13]); a[18] += W*L8(c[14]);
+    a[3] += dx*W; a[4] += dy*W; a[5] += dz*W; a[15] += W*L8(c[11]); a[16] += W*L8(c[12]); a[17] += W*L8(c[13]);
     const __m256 sx = dx*t3, sy = dy*t3, sz = dz*t3;
     a[6]  += ux*sx; a[7]  += ux*sy; a[8]  += ux*sz;
     a[9]  += uy*sx; a[10] += uy*sy; a[11] += uy*sz;
@@ -179,7 +179,7 @@ COL_AVX void density8(int n, const float* const* c, const float* p, float h, Sum
   float* o = &out->n;
   for (int i = 0; i < 6; ++i) o[i] = hsum(a[i]);
   for (int i = 0; i < 9; ++i) out->l[i] = hsum(a[6 + i]);
-  out->us = hsum(a[15]); out->bs = hsum(a[16]); out->hs = hsum(a[17]); out->ks = hsum(a[18]);
+  out->us = hsum(a[15]); out->bs = hsum(a[16]); out->hs = hsum(a[17]);
 }
 
 COL_AVX void force8(int n, const float* const* c, const float* p, float A, float C, float D, float B, float h, float* out)
@@ -238,7 +238,7 @@ struct Particle {
   vec3  p{}, v{}, a{};
   float m{}, rho0{}, K{};      // mass, density and stiffness of its material unsqueezed
   float u{}, du{};             // heat
-  float us{-1}, bs{0}, sh{0}, cr{0}, cs{0};   // heat, damage and the passing shock as the matter round it has them: what is drawn
+  float us{-1}, bs{0}, sh{0}, ss{0};   // heat, damage and the passing shock as the matter round it has them: what is drawn
   float broken{};              // how much it has been pulled about (0 = still part of the planet)
   float q[4]{1, 0, 0, 0};      // how it has turned since it was part of its planet
   vec3  n{};                   // out of the matter; its length is how exposed it is
@@ -257,7 +257,7 @@ struct Sph {
   Octree tree;
   std::vector<int> order, leaves;
   std::vector<vec3> pos; std::vector<float> mass;
-  std::array<std::vector<float>, 15> s;         // the same in tree order: X Y Z VX VY VZ M A C D B, and heat, damage and shock as seen
+  std::array<std::vector<float>, 14> s;         // the same in tree order: X Y Z VX VY VZ M A C D B, and heat, damage and shock as seen
   std::vector<std::vector<int>> near;           // per leaf: what its particles can touch, in tree order
 
   static void calibrate(float spacing, float& h, float& cal) {
@@ -287,7 +287,7 @@ struct Sph {
     for (int k = 0; k < N; ++k) {
       const Particle& p = pt[order[k]];
       s[0][k] = p.p.x; s[1][k] = p.p.y; s[2][k] = p.p.z; s[3][k] = p.v.x; s[4][k] = p.v.y; s[5][k] = p.v.z; s[6][k] = p.m;
-      s[11][k] = p.us < 0.0f ? p.u : p.us; s[12][k] = p.bs; s[13][k] = p.sh; s[14][k] = p.cs;
+      s[11][k] = p.us < 0.0f ? p.u : p.us; s[12][k] = p.bs; s[13][k] = p.sh;
     }
     if (near.size() < leaves.size()) near.resize(leaves.size());
     const float H = 2.0f * h;
@@ -299,7 +299,7 @@ struct Sph {
     };
     // What can touch a leaf's particles, as indices in tree order, then the
     // values of it side by side.
-    auto gather = [&](int L, int from, int to, std::array<std::vector<float>, 15>& c) {
+    auto gather = [&](int L, int from, int to, std::array<std::vector<float>, 14>& c) {
       const auto& nb = near[L];
       const int n = (int)nb.size(), full = (n + 7) & ~7;
       for (int a = from; a < to; ++a) {
@@ -313,7 +313,7 @@ struct Sph {
 
     // How crowded each particle is, and how the matter round it moves.
     pool.run((int)leaves.size(), [&](int L) {
-      thread_local std::array<std::vector<float>, 15> c;
+      thread_local std::array<std::vector<float>, 14> c;
       const OctreeNodeGPU& g = nd[leaves[L]];
       float lo[3], hi[3]; box(g, lo, hi);
       auto& nb = near[L]; nb.clear();
@@ -333,15 +333,15 @@ struct Sph {
             if (d2 < H * H) nb.push_back(k);
           }
       }
-      const int n = gather(L, 0, 6, c); gather(L, 11, 15, c);
-      const float* cp[15]; for (int a = 0; a < 15; ++a) cp[a] = c[a].data();
+      const int n = gather(L, 0, 6, c); gather(L, 11, 14, c);
+      const float* cp[14]; for (int a = 0; a < 14; ++a) cp[a] = c[a].data();
       const float V0 = spacing * spacing * spacing;
       for (int k = g.pad[0]; k < g.pad[0] + g.particleCount; ++k) {
         Particle& p = pt[order[k]];
         Sum o;
         const float me[6] = {p.p.x, p.p.y, p.p.z, p.v.x, p.v.y, p.v.z};
         if (collision_kernel::kWide) collision_kernel::density8(n, cp, me, h, &o);
-        else collision_kernel::density(n, c[0].data(), c[1].data(), c[2].data(), c[3].data(), c[4].data(), c[5].data(), c[11].data(), c[12].data(), c[13].data(), c[14].data(),
+        else collision_kernel::density(n, c[0].data(), c[1].data(), c[2].data(), c[3].data(), c[4].data(), c[5].data(), c[11].data(), c[12].data(), c[13].data(),
                                   p.p.x, p.p.y, p.p.z, p.v.x, p.v.y, p.v.z, h, &o);
         p.x = o.n / cal;
         p.us = 0.88f * o.us / std::max(o.n, 1e-6f) + 0.12f * p.u;
@@ -364,10 +364,7 @@ struct Sph {
           const float now = std::clamp((bare ? std::abs(div) : -div) * h / cs, 0.0f, 1.0f), seen = o.hs / std::max(o.n, 1e-6f);
           p.sh = std::max(0.6f * seen + 0.4f * p.sh - p.sh * lastDt / 0.10f, 0.5f * now);
           if (!finite(p.sh)) p.sh = 0.0f;
-          // The crust splits where it went by; the cracks close slowly.
-          const float hit = std::clamp((p.sh - 0.013f) / 0.06f, 0.0f, 1.0f);
-          p.cr = std::max(p.cr - p.cr * lastDt / 30.0f, hit * (2.0f - hit));
-          p.cs = 0.80f * o.ks / std::max(o.n, 1e-6f) + 0.20f * p.cr;
+          p.ss = 0.5f * p.ss + 0.5f * (finite(seen) ? seen : 0.0f);      // as drawn: what the matter round it has
         }
         const float cold = p.x > 1.0f ? p.K / kGammaCold * (p.x*p.x*p.x*p.x - 1.0f) : 0.0f;
         const float hot  = kGruneisen * p.rho0 * p.x * p.u;
@@ -411,7 +408,7 @@ struct Sph {
     const float Kf = 5.0f / (cal * V0 * h * h);       // the kernel's constant, for its slope
     const float e2 = 0.25f * spacing * spacing;
     pool.run((int)leaves.size(), [&](int L) {
-      thread_local std::array<std::vector<float>, 15> c;
+      thread_local std::array<std::vector<float>, 14> c;
       thread_local std::array<std::vector<float>, 4> gl;
       const OctreeNodeGPU& g = nd[leaves[L]];
       const int n = gather(L, 0, 11, c);
@@ -596,7 +593,7 @@ struct Rec {                     // 40 bytes a particle
   uint8_t  broken;
   int8_t   axis[3];              // the way it is drawn out...
   uint8_t  longer;               // ...and how many times: 1 to 8
-  uint8_t  shock, crack, pad[2];
+  uint8_t  shock, pad[3];
 };
 static_assert(sizeof(Rec) == 40);
 
@@ -631,21 +628,20 @@ void unpackQ(const uint16_t* o, float* q) {
 }
 constexpr float kVMax = 24.0f, kUMax = 16.0f, kXMax = 8.0f;
 
-struct Meta { dvec3 off[2], vel[2]; };        // each planet's matter, from the common centre of mass (sim units)
+struct Meta { dvec3 off[2], vel[2]; double t{0}; };        // each planet's matter, from the common centre of mass, and the time (sim units)
 struct Frame { std::vector<Rec> rec; Meta meta; };
 
 Frame record(const Sph& s, vec3 at[2], const float R[2]) {
   Frame f; f.rec.resize(s.pt.size());
-  double m[2]{}; dvec3 v[2]{}, p[2]{};
+  double m[2]{}; dvec3 v[2]{};
   for (size_t i = 0; i < s.pt.size(); ++i) {
     const Particle& a = s.pt[i]; Rec& r = f.rec[i];
     r.p[0] = a.p.x; r.p[1] = a.p.y; r.p[2] = a.p.z;
     packQ(a.q, r.q);
     float ax[3]; const float lg = longest(a.b, ax);
     for (int k = 0; k < 3; ++k) r.axis[k] = (int8_t)std::lround(ax[k] * 127.0f);
-    r.shock = (uint8_t)(std::sqrt(std::clamp(a.sh, 0.0f, 1.0f)) * 255.0f);
-    r.crack = (uint8_t)(std::clamp(a.cs, 0.0f, 1.0f) * 255.0f);
-    r.pad[0] = r.pad[1] = 0;
+    r.shock = (uint8_t)(std::sqrt(std::clamp(a.ss, 0.0f, 1.0f)) * 255.0f);
+    r.pad[0] = r.pad[1] = r.pad[2] = 0;
     r.longer = (uint8_t)(std::clamp(std::log2(lg) / 3.0f, 0.0f, 1.0f) * 255.0f);
     const float vv[3] = {a.v.x, a.v.y, a.v.z}, nn[3] = {a.n.x, a.n.y, a.n.z};
     for (int k = 0; k < 3; ++k) {
@@ -735,7 +731,36 @@ struct Pair {
       }
     });
   }
-  void keep(const Frame& f) { recs->push(f.rec.data()); metas.push_back(f.meta); }
+  // Where and when they first touched: what the shock is drawn from.
+  bool   met{false};
+  double metT{0};
+  vec3   metAt[2]{};                           // in each planet's own axes, radius 1
+  float  hard{1};
+  float  front(int k) const { const float m = k == 0 ? massOf[0] : massOf[1]; return 2.1f * std::sqrt(std::max(m / R[k], 0.3f)) / R[k]; }
+  float  massOf[2]{1, 1};
+  void keep(const Frame& f, double t = -1.0) {
+    Meta m = f.meta;
+    const bool had = !metas.empty();
+    m.t = t >= 0.0 ? t : had ? metas.back().t + frameT : 0.0;
+    const double S = (double)R[0] + R[1], now = getLength(m.off[1] - m.off[0]);
+    if (!met && now <= S) {
+      const double was = had ? getLength(metas.back().off[1] - metas.back().off[0]) : now;
+      met = true;
+      metT = m.t - (was > S ? (S - now) / (was - now) * (m.t - metas.back().t) : 0.0);
+      hard = std::clamp((float)getLength(m.vel[1] - m.vel[0]) / 1.2f, 0.15f, 1.0f);
+      const vec3 touch = m.off[0] + (m.off[1] - m.off[0]) * (R[0] / S);
+      for (int k = 0; k < 2; ++k) {
+        std::vector<std::pair<float, size_t>> close;
+        for (size_t i = 0; i < from.size(); ++i) if (body[i] == k) { const vec3 d = vec3{f.rec[i].p[0], f.rec[i].p[1], f.rec[i].p[2]} - touch; close.push_back({getLength(d), i}); }
+        const size_t n = std::min<size_t>(12, close.size());
+        std::partial_sort(close.begin(), close.begin() + (long)n, close.end());
+        vec3 c{0, 1e-6f, 0};
+        for (size_t i = 0; i < n; ++i) c += from[close[i].second].p;
+        metAt[k] = normalize(c);
+      }
+    }
+    recs->push(f.rec.data()); metas.push_back(m);
+  }
   int  waiting() { std::lock_guard<std::mutex> l(mx); return (int)queue.size(); }
   bool take() {
     Frame f;
@@ -825,6 +850,7 @@ void begin(std::vector<PhysicsObject>& objs, Ready&& r, const Units& u, double f
     o[k]->collCom = com; o[k]->collComVel = comV;
     o[k]->renderedObject.collisionPart = k;
   }
+  g.met = false; g.massOf[0] = u.b[0].M; g.massOf[1] = u.b[1].M;
   g.recs = std::make_unique<FrameStore>(sizeof(Rec) * g.from.size());
   g.keep(record(g.sim, g.at, g.R));
   g.frameT = frameYears / g.T;
@@ -884,14 +910,15 @@ void CarryOn(std::vector<PhysicsObject>& objs) {
     p.p = vec3{c.p[0], c.p[1], c.p[2]};
     p.v = vec3{c.v[0] / 32767.0f * kVMax, c.v[1] / 32767.0f * kVMax, c.v[2] / 32767.0f * kVMax};
     const float s = c.u / 65535.0f;
-    p.u = s * s * kUMax; p.us = p.u; p.cr = p.cs = c.crack / 255.0f; p.sh = c.shock / 255.0f * (c.shock / 255.0f); p.broken = p.bs = c.broken / 255.0f; unpackQ(c.q, p.q);
+    p.u = s * s * kUMax; p.us = p.u; p.sh = p.ss = c.shock / 255.0f * (c.shock / 255.0f); p.broken = p.bs = c.broken / 255.0f; unpackQ(c.q, p.q);
     const float ax = c.axis[0] / 127.0f, ay = c.axis[1] / 127.0f, az = c.axis[2] / 127.0f, l2 = std::exp2(c.longer / 255.0f * 6.0f) - 1.0f;
     const float nb[6] = {1 + l2*ax*ax, l2*ax*ay, l2*ax*az, 1 + l2*ay*ay, l2*ay*az, 1 + l2*az*az};
     std::memcpy(p.b, nb, sizeof nb);
   }
   f.rec = std::move(now);
+  if (f.meta.t < g.metT) g.met = false;
   g.recs->clear(); g.metas.clear();
-  g.keep(f);
+  g.keep(f, f.meta.t);
   for (int k = 0; k < 2; ++k) {
     PhysicsObject& o = objs[(size_t)g.obj[k]];
     g.at[k] = f.meta.off[k];
@@ -1028,8 +1055,18 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
     static std::vector<uint32_t> list, loose; list.clear(); loose.clear();
     auto shown = [&](const Rec& q) { const int n2 = q.n[0]*q.n[0] + q.n[1]*q.n[1] + q.n[2]*q.n[2]; return n2 > 230 || q.x < (uint16_t)(0.8f / kXMax * 65535.0f); };
     for (size_t i = 0; i < N; ++i) if (rc[i].broken > 31 && (rc[i].x < (uint16_t)(0.62f / kXMax * 65535.0f) || rc[i].n[0]*rc[i].n[0] + rc[i].n[1]*rc[i].n[1] + rc[i].n[2]*rc[i].n[2] > 420)) loose.push_back((uint32_t)i);
-    g.hazeOf = std::max(1, (int)(loose.size() / 3500) + 1);
-    for (uint32_t i : loose) if ((int)(i % (uint32_t)g.hazeOf) == 0) list.push_back(i * 32u);
+    static std::vector<uint32_t> raised; raised = loose;
+    const double since = g.met ? g.metas[at].t - g.metT : -1.0;
+    if (since > 0.0 && since < 6.0)
+      for (size_t i = 0; i < N; ++i) {
+        const Rec& q = rc[i];
+        if (q.broken > 31 || q.n[0]*q.n[0] + q.n[1]*q.n[1] + q.n[2]*q.n[2] <= 420) continue;
+        const int b = g.body[i];
+        const double age = since - getLength(g.from[i].p - g.metAt[b]) / g.front(b);
+        if (age > 0.0 && age < 2.5) raised.push_back((uint32_t)i);
+      }
+    g.hazeOf = std::max(1, (int)(raised.size() / 4000) + 1);
+    for (uint32_t i : raised) if ((int)(i % (uint32_t)g.hazeOf) == 0) list.push_back(i * 32u);
     g.haze = (int)list.size();
     for (size_t i = 0; i < N; ++i) if (shown(rc[i])) list.push_back((uint32_t)i * 32u);
     g.whole = (int)list.size() - g.haze;
@@ -1093,10 +1130,34 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 12, bufList);
   glBindVertexArray(vao);
 
+  const float since = g.met ? (float)(g.metas[at].t - g.metT) : -1.0f;
+  auto shock = [&](GLuint pr) {
+    auto U = [&](const char* n) { return glGetUniformLocation(pr, n); };
+    float h[8];
+    for (int b = 0; b < 2; ++b) {
+      h[b*4] = g.metAt[b].x; h[b*4+1] = g.metAt[b].y; h[b*4+2] = g.metAt[b].z;
+      h[b*4+3] = g.hard * g.R[1 - b] / g.R[b];
+    }
+    glUniform4fv(U("uHit"), 2, h);
+    glUniform2f(U("uFront"), g.front(0), g.front(1));
+    glUniform1f(U("uSince"), since);
+  };
+  shock(prog);
+  // The glare where they touch, in view space: between the two as they are now.
+  float flash[3], mid[6];
+  for (int a = 0; a < 3; ++a) {
+    const dvec3& o0 = g.metas[at].off[0]; const dvec3& o1 = g.metas[at].off[1];
+    const double f = g.R[0] / (double)(g.R[0] + g.R[1]);
+    const double V[3] = {gViewRotD[a*3], gViewRotD[a*3+1], gViewRotD[a*3+2]};
+    const double c0 = V[0]*o0.x + V[1]*o0.y + V[2]*o0.z, c1 = V[0]*o1.x + V[1]*o1.y + V[2]*o1.z;
+    mid[a] = vc[a] + (float)c0; mid[3+a] = vc[a] + (float)c1;
+    flash[a] = vc[a] + (float)(c0 + (c1 - c0) * f);
+  }
+
   // Into pictures of their own: first the front surface, set back a little;
   // then everything that lies in front of that is added up by weight, so
   // neighbours melt into each other; then lit and laid into the scene.
-  struct Target { int w{0}, h{0}; GLuint fbo{0}, tex[3]{}; };
+  struct Target { int w{0}, h{0}; GLuint fbo{0}, tex[4]{}; };
   static Target targets[2];
   const int tw = std::max(vp[2] * 2 / 3, 1), thh = std::max(vp[3] * 2 / 3, 1);      // soft matter: drawn smaller, laid on smoothly
   static int lastT = 0;
@@ -1107,20 +1168,20 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   if (ti < 0) {
     ti = 1 - lastT;
     Target& t = targets[ti];
-    if (t.fbo) { glDeleteFramebuffers(1, &t.fbo); glDeleteTextures(3, t.tex); }
+    if (t.fbo) { glDeleteFramebuffers(1, &t.fbo); glDeleteTextures(4, t.tex); }
     t.w = tw; t.h = thh;
-    glGenFramebuffers(1, &t.fbo); glGenTextures(3, t.tex);
+    glGenFramebuffers(1, &t.fbo); glGenTextures(4, t.tex);
     glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
-    const GLenum fmt[3] = {GL_RGBA16F, GL_RGBA16F, GL_DEPTH_COMPONENT32F};
-    for (int a = 0; a < 3; ++a) {
+    const GLenum fmt[4] = {GL_RGBA16F, GL_RGBA16F, GL_RGBA16F, GL_DEPTH_COMPONENT32F};
+    for (int a = 0; a < 4; ++a) {
       glBindTexture(GL_TEXTURE_2D, t.tex[a]);
       glTexStorage2D(GL_TEXTURE_2D, 1, fmt[a], std::max(t.w, 1), std::max(t.h, 1));
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, a < 2 ? GL_LINEAR : GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, a < 2 ? GL_LINEAR : GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, a < 3 ? GL_LINEAR : GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, a < 3 ? GL_LINEAR : GL_NEAREST);
       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-      glFramebufferTexture2D(GL_FRAMEBUFFER, a < 2 ? GL_COLOR_ATTACHMENT0 + a : GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, t.tex[a], 0);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, a < 3 ? GL_COLOR_ATTACHMENT0 + a : GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, t.tex[a], 0);
     }
-    const GLenum both[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
-    glDrawBuffers(2, both);
+    const GLenum all[3] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2};
+    glDrawBuffers(3, all);
     glBindTexture(GL_TEXTURE_2D, g.skin[0].tex);       // back on unit 0
   }
   lastT = ti;
@@ -1134,7 +1195,7 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   glViewport(0, 0, t.w, t.h);
   glDepthMask(GL_TRUE);
   const float none4[4] = {0, 0, 0, 0}, far1 = 0.0f;
-  glClearBufferfv(GL_COLOR, 0, none4); glClearBufferfv(GL_COLOR, 1, none4); glClearBufferfv(GL_DEPTH, 0, &far1);
+  glClearBufferfv(GL_COLOR, 0, none4); glClearBufferfv(GL_COLOR, 1, none4); glClearBufferfv(GL_COLOR, 2, none4); glClearBufferfv(GL_DEPTH, 0, &far1);
   const GLsizei count = (GLsizei)(g.whole + g.loose * (int)std::ceil(std::max(bits, 0.0f))) * 6;
   glDisable(GL_BLEND);
   glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
@@ -1163,9 +1224,15 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   glUseProgram(progLay);
   lit(progLay);
   auto V = [&](const char* n) { return glGetUniformLocation(progLay, n); };
-  for (int a = 0; a < 3; ++a) { glActiveTexture(GL_TEXTURE0 + a); glBindTexture(GL_TEXTURE_2D, t.tex[a]); }
+  for (int a = 0; a < 4; ++a) { glActiveTexture(GL_TEXTURE0 + a); glBindTexture(GL_TEXTURE_2D, t.tex[a]); }
   glActiveTexture(GL_TEXTURE0);
-  glUniform1i(V("uAlbedo"), 0); glUniform1i(V("uNormal"), 1); glUniform1i(V("uDepth"), 2);
+  glUniform1i(V("uAlbedo"), 0); glUniform1i(V("uNormal"), 1); glUniform1i(V("uPlace"), 2); glUniform1i(V("uDepth"), 3);
+  shock(progLay);
+  glUniform3f(V("uBack"), proj[10], proj[14], 1.0f / (float)g.L);
+  glUniform1f(V("uPix"), pix);
+  glUniform3fv(V("uFlash"), 1, flash);
+  glUniform3fv(V("uMid"), 2, mid);
+  glUniform2f(V("uRadius"), g.R[0], g.R[1]);
   glUniform2i(V("uOrigin"), vp[0], vp[1]);
   glUniform4f(V("uView"), (float)vp[2], (float)vp[3], proj[0], proj[5]);
   glUniform1i(V("uMode"), 3);

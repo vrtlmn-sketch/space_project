@@ -2,6 +2,7 @@
 layout(depth_less) out float gl_FragDepth;
 layout(location = 0) out vec4 outAlbedo;      // colour x weight, weight
 layout(location = 1) out vec4 outNormal;      // normal x weight, heat x weight
+layout(location = 2) out vec4 outPlace;       // place in its planet x weight (+4 in x: the second), unbroken x weight (minus: the second)
 
 in vec2 vE;
 flat in vec3  vC;
@@ -13,7 +14,6 @@ flat in float vT;
 flat in float vBroken;
 flat in float vSparse;
 flat in float vShock;
-flat in float vCrack;
 flat in int   vBody;
 flat in vec4  vLong;
 
@@ -28,6 +28,7 @@ uniform sampler2D uTex0, uTex1, uNorm0, uNorm1;
 uniform vec4  uHas;          // has a picture (2), strength of its relief (2)
 uniform vec3  uColor[2];
 #include "collision_light.glsl"
+#include "collision_shock.glsl"
 
 vec3 turnBack(vec4 q, vec3 v) { vec3 a = -q.yzw; return v + 2.0 * cross(a, cross(a, v) + q.x * v); }
 vec3 turn(vec4 q, vec3 v)     { return v + 2.0 * cross(q.yzw, cross(q.yzw, v) + q.x * v); }
@@ -52,10 +53,10 @@ void main() {
     vec3 c = vec3(0.0);
     for (int i = 0; i < min(uLightCount, 8); ++i) c += uLightCol[i] * 0.30;
     if (uLightCount == 0) c = vec3(0.30);
-    c = c * vec3(0.30, 0.19, 0.12) + glow(vT) * 1.6;
-    a = 1.0 - pow(1.0 - mix(0.045, 0.085, smoothstep(2200.0, 5500.0, vT)) * a, uHazeOf);
+    c = c * mix(vec3(0.30, 0.19, 0.12), vec3(0.62, 0.55, 0.48), vSparse) + glow(vT) * 1.6 * (1.0 - vSparse);
+    a = 1.0 - pow(1.0 - mix(0.045, 0.085, max(smoothstep(2200.0, 5500.0, vT), vSparse)) * a, uHazeOf);
     outAlbedo = vec4((uRealistic != 0 ? c : min(c, vec3(1.0))) * a, a);
-    outNormal = vec4(0.0);
+    outNormal = outPlace = vec4(0.0);
     return;
   }
 
@@ -91,11 +92,11 @@ void main() {
   float edge = 1.0;
   if (loose > 0.0 && vR > 2.0 * px) {
     bool  bit = vR < 0.5 * uSpacing;
-    float f0 = bit ? Rb / vR * 1.7 : 4.0;
+    float f0 = bit ? Rb / vR * 1.7 : 0.75 * Rb / uSpacing;
     float rag = noiseD(at * f0 + 7.0).x * (bit ? 1.0 : 0.46);
-    if (!bit) rag += noiseD(at * 10.5 + 17.0).x * 0.31 + noiseD(at * 27.0 + 29.0).x * 0.23;
+    if (!bit) rag += noiseD(at * f0 * 2.7 + 17.0).x * 0.31 + noiseD(at * f0 * 6.5 + 29.0).x * 0.23;
     rag = clamp((rag - 0.5) * (bit ? 1.0 : 1.9) + 0.5, 0.0, 1.0);
-    edge = bit ? mix(1.0, 0.30 + 1.15 * rag, loose) : mix(1.0, 0.45 + 1.0 * rag, loose) * (1.0 - vSparse * clamp(1.95 - 1.75 * rag, 0.0, 1.0));
+    edge = bit ? mix(1.0, 0.30 + 1.15 * rag, loose) : mix(1.0, 0.36 + 1.05 * rag, loose) * (1.0 - vSparse * clamp(1.95 - 1.75 * rag, 0.0, 1.0));
   }
   if (edge < 0.05) discard;
   float w = 1.0 - rho2 / (edge * edge);
@@ -105,7 +106,7 @@ void main() {
 
   float z = (hit.z - (uMode == 0 ? mix(1.2, 1.9, loose * (1.0 - vSparse)) * vR : 0.0)) * uUnit;
   gl_FragDepth = clamp((uProj[2][2] * z + uProj[3][2]) / -z, 0.0, 1.0);
-  if (uMode == 0) { outAlbedo = outNormal = vec4(0.0); return; }
+  if (uMode == 0) { outAlbedo = outNormal = outPlace = vec4(0.0); return; }
 
   vec3  dir  = normalize(at);
   float deep = (1.0 - length(at)) * Rb / uSpacing;     // under the surface, in particles
@@ -151,8 +152,11 @@ void main() {
   dust = mix(dust, vec3(0.25, 0.235, 0.23), smoothstep(0.46, 0.52, 1.0 - length(at)) * 0.7);      // the iron
   dust *= 0.72 + 0.56 * lump;
   float top = 1.0 - smoothstep(0.25, 0.60, deep + 0.35 * (lump - 0.5));
-  vec3 torn = mix(dust, crust * (0.8 + 0.4 * lump), top * (1.0 - smoothstep(0.15, 0.75, vBroken)));
-  vec3 albedo = mix(torn, crust, whole);
+  // Ground the shock has been through is broken and bare, also where it tears later.
+  vec3 sk = shockAt(dir, vBody);
+  float bare = sk.x > 0.0 ? smoothstep(0.05, 0.40, sk.y) * smoothstep(0.0, 0.15, sk.x) : 0.0;
+  vec3 torn = mix(dust, mix(crust, dust, 0.92 * bare) * (0.8 + 0.4 * lump), top * (1.0 - smoothstep(0.15, 0.75, vBroken)));
+  vec3 albedo = mix(torn, mix(crust, dust, 0.92 * bare * smoothstep(0.3, 2.2, sk.x)), whole);
   float burnt = smoothstep(1500.0, 4500.0, vT);
   albedo = mix(albedo, dust * vec3(0.75, 0.55, 0.45), burnt * (1.0 - whole) * 0.6);
 
@@ -166,23 +170,16 @@ void main() {
   N = normalize(N - g * 0.22 * loose);
   N = normalize(mix(N, uViewRot * turn(vQ, skinN), whole));
 
-  // Cracks: the lines where a smooth field passes its middle, as wide as the
-  // shock was strong there, branching finer where it was strongest.
-  float vein = 0.0;
-  if (vCrack > 0.02) {
-    vec4 l1 = noiseD(at * 5.0 + 11.0), l2 = noiseD(at * 13.0 + 23.0);
-    float d1 = abs(l1.x - 0.5) / max(length(l1.yzw) * 5.0, 0.4), d2 = abs(l2.x - 0.5) / max(length(l2.yzw) * 13.0, 1.0);
-    float pr = px / Rb * 0.7, reach = vCrack + 0.5 * (n1.x - 0.5);
-    float w1 = 0.012 * smoothstep(0.12, 0.9, reach), w2 = 0.006 * smoothstep(0.45, 1.0, reach);
-    vein = max(w1 / (w1 + pr) * exp(-d1 / max(w1 + pr, 1e-5)), w2 / (w2 + pr) * exp(-d2 / max(w2 + pr, 1e-5)));
-    vein *= smoothstep(0.02, 0.20, vCrack);
-  }
+  // Molten matter: hotter along the folds it has been stirred into.
+  float fold = 1.0 - abs(2.0 * n1.x - 1.0) * 1.6; fold = max(fold, 0.0) * max(1.0 - abs(2.0 * n2.x - 1.0) * 1.2, 0.0);
   float T = vT * (0.86 + 0.28 * lump);
   // Solid ground glows only with what it has been heated by, and through its cracks.
   float ground = 300.0 + max(vT - 1250.0, 0.0) * (0.95 + 0.5 * (lump - 0.5));
   T = mix(T, ground, max(top, whole));
-  T = max(T * mix(1.0, 0.82 + 0.5 * vein, loose), mix(300.0, 2600.0 + 3600.0 * vCrack, sqrt(vein)) * (1.0 - 0.7 * loose));
-  albedo *= 1.0 - 0.75 * vein;
+  T *= mix(1.0, 0.84 + 0.42 * fold * fold, loose);
+  T = max(T, (4600.0 + 2600.0 * lump) * smoothstep(0.05, 0.34, vShock + 0.10 * (lump - 0.5)) * (1.0 - 0.75 * vSparse) * exp(-max(uSince, 0.0) / 2.5));                      // struck this moment
+  // Where in which planet it is from: what the ground's own detail is drawn by.
+  outPlace = vec4(at + vec3(vBody == 0 ? 0.0 : 4.0, 0.0, 0.0), vBody == 0 ? whole : -whole) * w;
   outAlbedo = vec4(albedo, 1.0) * w;
   outNormal = vec4(N, T * 0.001) * w;
 }

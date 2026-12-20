@@ -5006,10 +5006,23 @@ ticked become particles when they meet. Test scene: `projects/collision.json`.
   and throws off dust from its first moment; pieces are drawn out along the flow
   (`axis`, `longer`). Dust that only came with thinness read as big balls turning
   into smaller ones.
-- **Shock** (`sh`): how fast matter is squeezed against its sound speed. It splits
-  the crust (`cr`), and the cracks glow. Viscosity is half the usual so that it
-  travels. A dust front drawn where it passes came out as blotches the size of
-  the particles at 10 000, and was taken out.
+- **Shock, two things.** In the particles (`sh`; `ss` is what is drawn) it only
+  heats: matter just struck glows white. The FRONT that runs over the ground is
+  drawn from where and when the planets met (`Pair::keep`: `metAt` in each
+  planet's own axes, `metT`; every recorded frame has its time, so it scrubs and
+  reverses), at about the speed it has in the simulation
+  (`collision_shock.glsl`, `Pair::front`). Drawn from the particles it came out
+  as blotches their size.
+- **At this size planets splash, they do not crack**: a crust is under 1% of the
+  radius. The glowing cracks tried first were contour lines of smooth noise and
+  read as neon worms. Now: white contact line and glare, the front as a lifted
+  wall with spray over sea and dust over land, bare shattered ground behind it
+  (fine blocks, seen close up only), then molten. Cracks and chunks would suit
+  small bodies; not built.
+- **Detail of the ground is drawn once, in the lay pass**, from a third picture
+  that holds where in its planet each pixel came from (`outPlace`: +4 in x and a
+  minus on the unbroken share for the second planet, so a mix of the two is told
+  by the share falling toward 0). Per piece it broke up where pieces had slid.
 - The particle count is read when a collision is prepared: changed before contact
   it is prepared again, changed during one it waits for the next.
 - Outside the pair, the centre of mass goes by everything else's gravity

@@ -28,10 +28,10 @@ flat out float vT;
 flat out float vBroken;
 flat out float vSparse;
 flat out float vShock;
-flat out float vCrack;
 flat out int   vBody;
 flat out vec4  vLong;          // the way the piece is drawn out, and how far
 
+#include "collision_shock.glsl"
 vec3 turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.yzw, cross(q.yzw, v) + q.x * v); }
 float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 vec4 turnOf(uint a, uint b) {
@@ -47,7 +47,7 @@ vec4 turnOf(uint a, uint b) {
 void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
 
 void main() {
-  vE = vec2(0.0); vC = vOut = vP0 = vec3(0.0); vR = vT = vBroken = vSparse = vShock = vCrack = 0.0; vQ = vec4(1,0,0,0); vBody = 0; vLong = vec4(1.0, 0.0, 0.0, 1.0);
+  vE = vec2(0.0); vC = vOut = vP0 = vec3(0.0); vR = vT = vBroken = vSparse = vShock = 0.0; vQ = vec4(1,0,0,0); vBody = 0; vLong = vec4(1.0, 0.0, 0.0, 1.0);
   if (uMode == 3) { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.5, 1.0); return; }
 
   const vec2 K[6] = vec2[6](vec2(-1,-1), vec2(1,-1), vec2(1,1), vec2(-1,-1), vec2(1,1), vec2(-1,1));
@@ -66,7 +66,6 @@ void main() {
 
   float sh = float(now[w+9] & 255u) / 255.0;
   vShock = sh * sh;
-  vCrack = float((now[w+9] >> 8) & 255u) / 255.0;
   float T = u * u * 16.0 * uHeat;
   T = T / (1.0 + T / 9000.0);                       // what melting and boiling take up
   vBody    = int(f.pad.x);
@@ -81,10 +80,18 @@ void main() {
   float along = mix(1.0, clamp(longer, 1.0, 5.0), loose);
   vec3  p0 = f.p.xyz;
   float r;
+  vec3  wave = shockAt(p0, vBody);
+  float lift = shockLift(wave) * (1.0 - loose);
+  p += turn(q, normalize(p0 + 1e-6)) * lift * 0.035 * Rb;
 
   if (uMode == 2) {
     r = uSpacing * 2.6 * wide;
     vBroken = loose * smoothstep(0.10, 0.40, expo) * smoothstep(0.2135, 0.235, squeeze);
+    // Dust and spray thrown up where the shock came by.
+    float up = wave.x > 0.0 ? smoothstep(0.0, 0.12, wave.x) * exp(-wave.x * 1.5) * smoothstep(0.15, 0.7, wave.y) * (1.0 - loose) * smoothstep(0.16, 0.30, expo) : 0.0;
+    vSparse = up / max(up + vBroken, 1e-4);
+    if (up > vBroken) { r = uSpacing * 2.4; p += turn(q, normalize(p0 + 1e-6)) * uSpacing * (0.2 + 1.1 * min(wave.x, 1.0)); }
+    vBroken = max(vBroken, up);
     vec3 C = uViewRot * p + uCentre;
     float px = r / max(-C.z, 1e-3) / uPix;           // close up they would fill the view many times over
     vBroken *= 1.0 - smoothstep(45.0, 130.0, px);
@@ -123,7 +130,7 @@ void main() {
   // Off to the side of the view its far end leans outward.
   float lean = 1.0 + 0.5 * reach / max(-C.z, 1e-3);
   vE = (lie * k2.x * far + vec2(-lie.y, lie.x) * k2.y * r) * (vLong.w > 1.01 ? lean : 1.0);
-  vC = C; vR = r; vP0 = p0; vQ = q; vT = T; vSparse = sparse;
+  vC = C; vR = r; vP0 = p0; vQ = q; vT = T; if (uMode != 2) vSparse = sparse;
   vOut = uViewRot * (outN / max(expo, 1e-4));
   vec4 clip = uProj * vec4((C + vec3(vE, 0.0)) * uUnit, 1.0);
   // The depth of its nearest point: a pixel only lies further, so what is
