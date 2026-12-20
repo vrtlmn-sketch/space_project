@@ -194,6 +194,7 @@ public:
   void updateLiveDust();
   bool particlesAtFrame(long frame, std::vector<CloudParticle>& out) const;
   double playedYears() const { return playedBase + (double)timeframe * playedStepYears; }
+  float  uniClusterHostR{0.0f};  // its galaxy's radius when it was made or last resized
   dvec3  uniClusterLocal{};      // a cluster's generated place in its galaxy
   int    uniClusterHost{-1};     // and where that galaxy is in the cloud list (checked before use)
   // ── Multi-scale regime (see dynamics.h) — derived every frame, never saved ──
@@ -229,6 +230,10 @@ public:
   float scale{1.0f};              // virial scale applied at spawn time (stored for inspector sync)
 
   void applyVirialScale(float s); // scale positions by s, velocities by 1/sqrt(s)
+  // The live cloud made k times as large, as it stands. A universe galaxy keeps
+  // its rotation speed (its curve is flat); any other cloud slows with size, the
+  // rule its saved scale is loaded by. Clears the recording.
+  void Resize(float k);
   void Update(Renderer& renderer, const std::vector<PhysicsObjectStructure>& physicsObjects);
 
   // Procedural generation constructor (existing)

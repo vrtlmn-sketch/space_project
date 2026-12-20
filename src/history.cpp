@@ -44,7 +44,7 @@ struct CloudState {
   vec3  rotation{};
   std::vector<CameraKeyframe> keyframes;
   CloudLook look;
-  float temperature{0}, scatter{0}, spread{0}, theta{0}, haloV{0}, haloR{0}, massScale{1};
+  float temperature{0}, scatter{0}, spread{0}, theta{0}, haloV{0}, haloR{0}, massScale{1}, scale{1};
   int   renderMode{0}, method{0};
   bool  halo{false}, simulate{false}, member{false};
 };
@@ -65,6 +65,7 @@ template <class S, class F> void EachField(S& a, S& b, F&& f) {
   f("haloSpeed", a.haloV, b.haloV);
   f("haloCore", a.haloR, b.haloR);
   f("massScale", a.massScale, b.massScale);
+  f("size", a.scale, b.scale);
   f("simulatePhysics", a.simulate, b.simulate);
   f("universeMember", a.member, b.member);
 }
@@ -127,10 +128,10 @@ bool SameRecords(const std::vector<UniverseRecord>& a, const std::vector<Univers
 // Where it was last seen is bookkeeping, not something anyone edited.
 bool SameEdit(const UniBodyEdit& a, const UniBodyEdit& b) {
   return a.rec == b.rec && a.gal == b.gal && a.key == b.key && a.moved == b.moved && a.renamed == b.renamed &&
-         a.deleted == b.deleted && (!a.moved || (Same(a.origin, b.origin) && Same(a.offset, b.offset))) &&
+         a.deleted == b.deleted && a.size == b.size && (!a.moved || (Same(a.origin, b.origin) && Same(a.offset, b.offset))) &&
          a.name == b.name && a.description == b.description;
 }
-bool Means(const UniBodyEdit& e) { return e.moved || e.renamed || e.deleted; }
+bool Means(const UniBodyEdit& e) { return e.moved || e.renamed || e.deleted || e.size > 0.0f; }
 const UniBodyEdit* FindEdit(const std::vector<UniBodyEdit>& v, const UniBodyEdit& k) {
   for (const UniBodyEdit& e : v) if (e.rec == k.rec && e.gal == k.gal && e.key == k.key) return Means(e) ? &e : nullptr;
   return nullptr;
@@ -270,7 +271,7 @@ struct EditHistory::Impl {
     s.name = c.name; s.description = c.description; s.position = c.position; s.rotation = c.rotationDeg;
     s.keyframes = c.keyframes; s.look = ro.look; s.temperature = c.temperature; s.scatter = c.nebulaScatterScale;
     s.spread = c.particleSizeSpread; s.theta = c.barnesHutTheta; s.haloV = ro.haloVFlat; s.haloR = ro.haloRCore;
-    s.massScale = c.massScale; s.renderMode = c.renderMode; s.method = (int)c.computeMethod;
+    s.massScale = c.massScale; s.scale = c.scale; s.renderMode = c.renderMode; s.method = (int)c.computeMethod;
     s.halo = c.useDarkMatterHalo; s.simulate = c.simulatePhysics; s.member = c.universeMember;
     return s;
   }
@@ -355,6 +356,11 @@ struct EditHistory::Impl {
         if (!swapped) words.push_back("Added " + cloudName(*n));
       }
     }
+    bool galaxyResized = false;
+    for (const CloudState& q : b.clouds) {
+      const auto it = was.find(q.id);
+      if (it != was.end() && !q.cluster && it->second->scale != q.scale) galaxyResized = true;
+    }
     for (const CloudState& q : b.clouds) {
       const auto it = was.find(q.id);
       if (it == was.end()) continue;
@@ -365,6 +371,8 @@ struct EditHistory::Impl {
       if (p.stamp != q.stamp || p.cluster || (timeMoved && !p.keyframes.empty())) { y.position = x.position; }
       if (timeMoved && !p.keyframes.empty()) y.rotation = x.rotation;
       if (p.haloResolved != q.haloResolved)  { y.haloV = x.haloV; y.haloR = x.haloR; }
+      if (p.scale != q.scale) { y.haloV = x.haloV; y.haloR = x.haloR; }   // the halo goes with the size
+      if (p.cluster && galaxyResized) y.scale = x.scale;                   // a cluster follows its galaxy's size by itself
       bool any = false;
       EachField(x, y, [&](const char* key, auto& u, auto& v) {
         if (Same(u, v)) return;
@@ -414,7 +422,7 @@ struct EditHistory::Impl {
       if (o.slot || p.stamp != o.stamp || (timeMoved && keyed))
         for (const char* k : {"position", "localOffset", "velocity"}) DropKey(x, y, k);
       if (timeMoved && keyed) DropKey(x, y, "rotation");
-      if (o.slot) for (const char* k : {"name", "description"}) DropKey(x, y, k);
+      if (o.slot) for (const char* k : {"name", "description", "visualRadius", "schwarzschildRadius"}) DropKey(x, y, k);
       if (x.empty()) continue;
       const std::string old = p.j.value("name", nm);
       // What was asked for comes first, whatever else it brought with it.
@@ -464,6 +472,7 @@ struct EditHistory::Impl {
       if (e.deleted && !(o && o->deleted)) words.push_back("Deleted " + editName(e));
       else if (e.renamed && (!o || !o->renamed || o->name != e.name)) words.push_back("Renamed " + editName(e));
       else if (e.renamed && o && o->description != e.description)     words.push_back("Description of " + editName(e));
+      else if (e.size != (o ? o->size : 0.0f)) words.push_back("Size of " + editName(e));
       else words.push_back("Moved " + editName(e));
     }
     for (const UniBodyEdit& e : a.edits) if (Means(e) && !FindEdit(b.edits, e)) editsDiffer = true;
@@ -609,6 +618,7 @@ struct EditHistory::Impl {
     c.computeMethod = (CloudComputeMethod)s.method; c.barnesHutTheta = s.theta; c.useDarkMatterHalo = s.halo;
     ro.haloVFlat = s.haloV; ro.haloRCore = s.haloR; ro.look = s.look; c.universeMember = s.member;
     if (moved) c.position = s.position;
+    if (f.scale != t.scale && f.scale > 0.0f && t.scale > 0.0f) { c.Resize(t.scale / f.scale); c.scale = t.scale; }
     if (mass != 1.0f) { c.scaleMasses(mass); c.massScale = t.massScale; c.clearRecording(); }
     if (sim) { c.simulatePhysics = s.simulate; c.clearRecording(); }
   }

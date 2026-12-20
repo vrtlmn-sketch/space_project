@@ -1546,7 +1546,7 @@ int Renderer::GalaxyCardState(RenderedObject& ro) {
   // Behind the camera or well off to one side: the ordinary path's own
   // culling deals with it.
   const double depth = -((double)camMatrix[6]*c[0] + (double)camMatrix[7]*c[1] + (double)camMatrix[8]*c[2]);
-  const bool uiHeld = ImGui::GetCurrentContext() && ImGui::IsAnyItemActive();
+  const bool uiHeld = ImGui::GetCurrentContext() && (ImGui::IsAnyItemActive() || GizmoSizing());
   const int  cardBakesAFrame = !camMoving ? 2 : (OneOffTurn(1) ? 1 : 0);
   if (depth < 0.5 * d || cardAheadOnly) {
     // Out of view. A card is drawn facing its galaxy, so it is the same card
@@ -1979,7 +1979,7 @@ void Renderer::FarCacheBeginPass(int slot) {
     if (it != galaxyCards[0].end()) it->second.parts = 0;
     cardStaging = nullptr;
   }
-  if (slot == 0 && ImGui::GetCurrentContext() && ImGui::IsAnyItemActive()) ++galaxyCardEpoch;   // every card is redrawn once the control is let go
+  if (slot == 0 && ImGui::GetCurrentContext() && (ImGui::IsAnyItemActive() || GizmoSizing())) ++galaxyCardEpoch;   // every card is redrawn once the control is let go
   if ((aeFrameCounter & 255) == 0) {
     // Drop the pictures of galaxies long out of use: the ones unused longest,
     // while together they hold more than CARD_MEM megabytes (64). They used
@@ -2029,7 +2029,7 @@ bool Renderer::UiPoked() {
   if (frame == ImGui::GetFrameCount()) return poke;   // one answer a frame, whoever asks
   frame = ImGui::GetFrameCount();
   poke = was;
-  was = ImGui::IsAnyItemActive();
+  was = ImGui::IsAnyItemActive() || gizmoDragging;
   poke = poke || was;
   for (int b = 0; b < 3 && !poke; ++b) poke = ImGui::IsMouseClicked(b) || ImGui::IsMouseReleased(b);
   for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END && !poke; ++k)
@@ -6269,8 +6269,6 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
 
       // Arrow world-space length: targets ~70 screen pixels regardless of distance
       float arrowLen  = 70.0f * 2.0f * clipW / (f * (float)sceneRenderH);
-      // World units per screen pixel (for body drag)
-      float dragScale = 2.0f * clipW / (f * (float)sceneRenderH);
 
       // Project base and all three tips
       float bx, by, txX, tyX, txY, tyY, txZ, tyZ;
@@ -6312,7 +6310,8 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
           }
         }
 
-        // ── Hover: pick the nearest handle across BOTH gizmos ──
+        // ── Hover: the ball (size) before the arrows (move) before the rings
+        // (rotate), the order they are drawn in; the nearest only among equals ──
         // kind 0 = move (axis 0-2 arrows, 3 = centre free), kind 1 = rotate rings
         int   hovKind = -1, hovAxis = -1;
         if (gizmoDragging) { hovKind = gizmoDragKind; hovAxis = gizmoDragAxis; }
@@ -6320,15 +6319,15 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
           float best = 9.0f;
           if (showMoveGizmo) {
             float dC = std::sqrt((mp.x-bx)*(mp.x-bx) + (mp.y-by)*(mp.y-by));
-            if (dC < best) { best = dC; hovKind = 0; hovAxis = 3; }
             float dX = okX ? pointToSegDist(mp, {bx,by}, {txX,tyX}) : 1e9f;
             float dY = okY ? pointToSegDist(mp, {bx,by}, {txY,tyY}) : 1e9f;
             float dZ = okZ ? pointToSegDist(mp, {bx,by}, {txZ,tyZ}) : 1e9f;
             if (dX < best) { best = dX; hovKind = 0; hovAxis = 0; }
             if (dY < best) { best = dY; hovKind = 0; hovAxis = 1; }
             if (dZ < best) { best = dZ; hovKind = 0; hovAxis = 2; }
+            if (dC < 13.0f && !selCam) { hovKind = 0; hovAxis = 3; }
           }
-          if (showRotateGizmo) {
+          if (showRotateGizmo && hovKind < 0) {
             for (int a = 0; a < 3; ++a)
               for (const auto& run : rings[a])
                 for (size_t i = 1; i < run.size(); ++i) {
@@ -6343,6 +6342,7 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
           gizmoDragging      = true;
           gizmoDragKind      = hovKind;
           gizmoDragAxis      = hovAxis;
+          gizmoSizeBy        = 1.0f;
           gizmoConsumedClick = true;
           ImGui::ClearActiveID();  // drop any half-finished inspector edit
         }
@@ -6370,11 +6370,38 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
               }
             }
           } else if (gizmoDragAxis == 3) {
-            // Free drag in the camera-facing plane
-            float mx = io.MouseDelta.x, my = io.MouseDelta.y;
-            writePos({ pos.x + ( mx * camMatrix[0] - my * camMatrix[3]) * dragScale,
-                       pos.y + ( mx * camMatrix[1] - my * camMatrix[4]) * dragScale,
-                       pos.z + ( mx * camMatrix[2] - my * camMatrix[5]) * dragScale });
+            // Size: right or up grows, left or down shrinks, the same share
+            // a pixel whatever the size is.
+            float k = std::exp((io.MouseDelta.x - io.MouseDelta.y) * 0.01f);
+            if (selObj) {
+              const bool hole = selObj->shaderType == ObjectType::BlackHole;
+              const float was = hole ? selObj->schwarzschildRadius : selObj->visualRadius;
+              const float top = selObj->shaderType == ObjectType::Nebula ? 1e9f : 10.0f;
+              const float now = std::clamp(was * k, std::min(was, 1e-9f), std::max(was, top));
+              if (now != was && was > 0.0f) {
+                gizmoSizeBy *= now / was;
+                selObj->visualRadius = now;
+                if (hole) selObj->schwarzschildRadius = now;
+                RenderedObject& ro = selObj->renderedObject;
+                if (ro.isFreeMesh()) ro.SetFreeMeshRadius(now * activeSizeExag());
+                else                 ro.GenerateMeshSphere(now * activeSizeExag(), 32, 32);
+                rtDirty = true;
+              }
+            } else if (selCloud) {
+              dvec3 c; double was = 0.0;
+              selCloud->boundsEstimate(c, was);
+              if (was > 0.0) k = (float)(std::clamp(was * (double)k, std::min(was, 0.2), std::max(was, 1e12)) / was);
+              if (was > 0.0 && k != 1.0f) {
+                gizmoSizeBy *= k;
+                selCloud->Resize(k);
+                cloudForm.scale = selCloud->scale;
+                for (FarCache& f : farCache) f.dirty = true;
+                for (auto& cards : galaxyCards)               // its kept picture, until it is drawn again
+                  if (auto it = cards.find(&selCloud->renderedObject); it != cards.end())
+                    for (GalaxyCard::Face& f : it->second.face) { f.hx *= k; f.hy *= k; }
+                rtDirty = true;
+              }
+            }
           }
           // Re-project so the handles track the object during a move
           const dvec3 pr = CameraRelative(pos);
@@ -6420,9 +6447,22 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
           if (okX) drawGizmoArrow(dl, {bx,by}, {txX,tyX}, colX, kLineW);
           if (okY) drawGizmoArrow(dl, {bx,by}, {txY,tyY}, colY, kLineW);
           if (okZ) drawGizmoArrow(dl, {bx,by}, {txZ,tyZ}, colZ, kLineW);
-          float cr = (hovKind==0 && hovAxis == 3) ? 8.0f : 6.0f;
-          dl->AddCircleFilled({bx,by}, cr, IM_COL32(220,220,220,210));
-          dl->AddCircle({bx,by}, cr, IM_COL32(150,150,150,255), 16, 1.5f);
+          if (!selCam) {
+            const bool hot = hovKind==0 && hovAxis == 3;
+            float cr = hot ? 10.0f : 8.0f;
+            dl->AddCircleFilled({bx,by}, cr, IM_COL32(220,220,220,210));
+            dl->AddCircle({bx,by}, cr, IM_COL32(150,150,150,255), 16, 1.5f);
+            if (hot) {
+              const double r = selObj ? (double)selObj->visualRadius
+                             : (selCloud->renderedObject.isGalaxy && selCloud->renderedObject.galaxyDesc.radius > 0.0f)
+                               ? (double)selCloud->renderedObject.galaxyDesc.radius : [&]{ dvec3 c; double b = 0.0; selCloud->boundsEstimate(c, b); return b; }();
+              char t[96];
+              if (gizmoDragging) std::snprintf(t, sizeof(t), "%.3gx  radius %s", gizmoSizeBy, units::FormatDistanceAU(r).c_str());
+              else               std::snprintf(t, sizeof(t), "Drag to resize  radius %s", units::FormatDistanceAU(r).c_str());
+              dl->AddText({bx + 15.0f, by + 13.0f}, IM_COL32(0,0,0,200), t);
+              dl->AddText({bx + 14.0f, by + 12.0f}, IM_COL32(235,235,235,255), t);
+            }
+          }
         }
       }
     }
@@ -10419,8 +10459,11 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
 
     // Size — visual radius in AU (real, before exaggeration)
     PropLabel("Size");
-    if (ImGui::DragFloat("##Size##i", &obj.visualRadius, 0.01f, 1e-9f, 2.0f, "%.4g AU",
-                         ImGuiSliderFlags_Logarithmic)) {
+    ImGui::PushID(gizmoDragging ? ImGui::GetFrameCount() : 0);   // never holds a stale value
+    const bool sized = ImGui::DragFloat("##Size##i", &obj.visualRadius, 0.01f, 1e-9f, 2.0f, "%.4g AU",
+                         ImGuiSliderFlags_Logarithmic);
+    ImGui::PopID();
+    if (sized) {
       if (obj.renderedObject.isFreeMesh())
         obj.renderedObject.SetFreeMeshRadius(obj.visualRadius * activeSizeExag());
       else

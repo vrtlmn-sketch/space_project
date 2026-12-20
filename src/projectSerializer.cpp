@@ -796,6 +796,7 @@ bool ProjectSerializer::Save(const std::string& path,
                   {"offset", dvec3ToJson(be.offset)}};
         if (!be.moved) b["moved"] = false;
         if (be.deleted) b["deleted"] = true;
+        if (be.size > 0.0f) b["size"] = be.size;
         if (be.renamed) {
           b["name"] = be.name; b["description"] = be.description;
           b["kind"] = be.kind; b["radius"] = be.radius;
@@ -1000,6 +1001,7 @@ ProjectData ProjectSerializer::Load(const std::string& path)
           if (b.contains("offset")) be.offset = jsonToDVec3(b["offset"]);
           be.moved = b.value("moved", true);
           be.deleted = b.value("deleted", false);
+          be.size = b.value("size", 0.0f);
           if (b.contains("name")) {
             be.renamed = true;
             be.name = b.value("name", std::string()); be.description = b.value("description", std::string());

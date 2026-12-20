@@ -146,6 +146,7 @@ public:
   // inspector, bring-to-me — without any of them having to know about it.
   dvec3 uniPlacedOrigin{};
   dvec3 uniPlacedOffset{};
+  float uniPlacedRadius{0.0f};
   std::string uniPlacedName, uniPlacedDesc;   // the name and description it was given by the pool, for the same check
   bool  uniActive{false};
   // Generated bodies are simulated in their OWN system's frame: data.position

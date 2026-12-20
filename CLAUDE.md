@@ -4773,3 +4773,27 @@ step as a tree. Built and read through; **not run by me.**
 - The settings are read and written by `readSettingsFromRenderer` and
   `applyLookToRenderer` (main.cpp), shared with save and load: a new look
   setting goes in both, as before.
+
+## The gizmo's centre ball is SIZE (2026-12-20)
+
+Asked for by the user in place of the free move. Right or up grows, left or down
+shrinks, by the same share a pixel at any size. Scene cameras have no ball.
+Built and read through; **not run by me.**
+
+- **Handles have a fixed order where they overlap**: ball, then arrows, then
+  rings. By nearest, an arrow always won: all three start at the ball's centre.
+- **Bodies**: `visualRadius` (a hole's `schwarzschildRadius` too). A generated
+  body's size is kept as an edit (`UniBodyEdit::size`), the inspector's Size
+  field included, and undone through the edit list like its place and name.
+- **Clouds**: `CloudObject::Resize(k)` -> `RenderedObject::Rescale`. Everything
+  that is a length goes by k, **the frozen star identities and their spacing
+  among them** (read back, scaled, sent again): re-freezing instead would
+  reshuffle a simulated cloud's colours and dust. A new length kept per cloud
+  needs a line there. The recording is cleared.
+- **Speeds**: a generated galaxy keeps its rotation speed, any other cloud's go
+  by 1/sqrt(k), which is the rule its saved `scale` is loaded by.
+- **Saved** as `scale`: on a formation cloud, and on a universe galaxy's
+  override (times its recipe's radius). A cloud saved with its exact particles
+  saves 1, or it would be scaled twice.
+- What a galaxy contains follows `galaxyDesc.radius`: caches of its stars and
+  clusters are keyed on it. The ring round a hole stays the hole's size.

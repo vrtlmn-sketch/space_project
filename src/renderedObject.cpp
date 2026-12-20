@@ -1438,6 +1438,46 @@ void RenderedObject::measureCloudExtent()
   }
 }
 
+void RenderedObject::Rescale(float k, float vk)
+{
+  if (!(k > 0.0f) || k == 1.0f) return;
+  for (CloudParticle& p : cloudParticles) {
+    p.position.x *= k;  p.position.y *= k;  p.position.z *= k;
+    p.velocity.x *= vk; p.velocity.y *= vk; p.velocity.z *= vk;
+  }
+  for (float& v : UVObjectMeshBuffer) v *= k;
+  for (StarChunk& c : starChunks) { c.center.x *= k; c.center.y *= k; c.center.z *= k; c.extent *= k; }
+  galaxyDesc.radius *= k;
+  galaxyChunkExtent *= k;
+  cloudBoundRadius  *= k;
+  cloudRmsRadius    *= k;
+  dustScaleH        *= k;
+  haloRCore         *= k;
+  haloVFlat         *= vk;
+  farBakedN = -1;                       // not as it went into the kept far field
+  if (isStarfield) return;              // its stars are kept against the chunk's own size
+  // The frozen places the stars' identities are read from go with the scale
+  // they are read at, so no star changes colour or dust.
+  if (!hashDirty && hashVbo && spaceVbo) {
+    auto scaleBuffer = [&](unsigned int b, size_t stride, std::initializer_list<int> comps) {
+      GLint bytes = 0;
+      glBindBuffer(GL_ARRAY_BUFFER, b);
+      glGetBufferParameteriv(GL_ARRAY_BUFFER, GL_BUFFER_SIZE, &bytes);
+      std::vector<float> v((size_t)std::max(bytes, 0) / sizeof(float));
+      if (v.empty()) return;
+      glGetBufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)(v.size() * sizeof(float)), v.data());
+      for (size_t i = 0; i + stride <= v.size(); i += stride) for (int c : comps) v[i + (size_t)c] *= k;
+      glBufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)(v.size() * sizeof(float)), v.data());
+    };
+    scaleBuffer(hashVbo, 4, {0, 1, 2});
+    scaleBuffer(spaceVbo, 3, {0, 2});   // y is a ratio
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    hashScale *= k;
+    if (!cloudGpuDirty) rescaled = true;
+  }
+  cloudGpuDirty = true;
+}
+
 // What a cloud's first draw works out from its particles, worked out here from
 // the particles alone so another thread can do it before the cloud is made
 // (CloudObject's galaxy preparation). The same code on the same numbers, so
@@ -4452,7 +4492,8 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
                  &UVObjectMeshBuffer[0], GL_STATIC_DRAW);
     cloudGpuDirty = false;
     ++positionsVersion;
-    if (!hashDirty) movedSinceFreeze = true;
+    if (!hashDirty && !rescaled) movedSinceFreeze = true;
+    rescaled = false;
     measureCloudExtent();
     // Freeze the star identities: the same positions and the same scale the
     // live hash would use RIGHT NOW, so an unmoved cloud renders identically.

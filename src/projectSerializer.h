@@ -146,6 +146,7 @@ struct UniverseBodyEdit {
   bool  moved{true};           // origin/offset are where the user put it (false: only renamed)
   bool  renamed{false};        // has a name or description of its own
   bool  deleted{false};        // the user removed it
+  float size{0.0f};            // the radius the user gave it (AU), 0 = its own
   std::string name, description;
   int   kind{0};               // what it is and where it was when named, so it can be
   float radius{0.0f};          // listed and found while it is not loaded
@@ -163,6 +164,7 @@ struct UniBodyEdit {
   // it can be listed, searched for and flown to while it is not loaded.
   bool  renamed{false};
   bool  deleted{false};   // removed by the user: never loaded or listed again
+  float size{0.0f};       // the radius the user gave it (AU), 0 = its own
   std::string name, description;
   int   kind{0};       // 1 hole, 2 star, 3 planet, 4 nebula
   float radius{0.0f};

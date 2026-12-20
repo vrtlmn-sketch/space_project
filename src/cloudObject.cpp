@@ -70,6 +70,7 @@ void CloudObject::applyVirialScale(float s) {
   if (s <= 0.0f || s == 1.0f) return;
   auto& particles = renderedObject.cloudParticles;
   auto& mesh = renderedObject.UVObjectMeshBuffer;
+  if (particles.empty()) { renderedObject.Rescale(s, 1.0f); return; }   // a catalogue star field has no particles
   float invSqrtS = 1.0f / std::sqrt(s);
   for (int i = 0; i < (int)particles.size(); i++) {
     particles[i].position.x *= s;
@@ -1807,6 +1808,22 @@ void CloudObject::virializeMasses() {
   if (q <= 0.0) return;
   // v_circ scales as sqrt(M): to make v_circ == v_median, scale M by q^2.
   scaleMasses((float)(q * q));
+}
+
+void CloudObject::Resize(float k) {
+  if (!(k > 0.0f) || k == 1.0f) return;
+  RenderedObject& ro = renderedObject;
+  const float vk = ro.isGalaxy ? 1.0f : 1.0f / std::sqrt(k);
+  ro.Rescale(k, vk);
+  scale *= k;
+  for (ParticleSnapshot& s : initialSnaps) {
+    s.position.x *= k;  s.position.y *= k;  s.position.z *= k;
+    s.velocity.x *= vk; s.velocity.y *= vk; s.velocity.z *= vk;
+  }
+  for (float& v : dustRest) v *= k;
+  gPace.simSpeed = -1.0f;                // a step part way through no longer matches and is given up (PaceSim)
+  if (gpuInitialized) uploadParticlesToGPU();
+  clearRecording();
 }
 
 void CloudObject::scaleMasses(float f) {

@@ -275,9 +275,11 @@ private:
   float  scenePanelSize[2]{0, 0};
 
   // Gizmo state
-  int  gizmoDragAxis{-1};  // -1=none, 0=X, 1=Y, 2=Z, 3=body-free
+  int  gizmoDragAxis{-1};  // -1=none, 0=X, 1=Y, 2=Z, 3=centre ball (size)
   bool gizmoDragging{false};
+  float gizmoSizeBy{1.0f}; // what the size has been multiplied by in this drag
   int  gizmoDragKind{0};   // active drag: 0 = move, 1 = rotate
+  bool GizmoSizing() const { return gizmoDragging && gizmoDragKind == 0 && gizmoDragAxis == 3; }
   bool showMoveGizmo{true};    // arrows (move) visible
   bool showRotateGizmo{true};  // rings (rotate) visible
 

@@ -527,6 +527,11 @@ static void ConfigureUniverseSlot(PhysicsObject& o, int rec, int gal,
     o.nebula.sourceCloud = -1;
     o.nebula.volumeRes   = std::clamp(nebRes, 16, 160);
   }
+  if (const UniBodyEdit* e = FindUniEdit(rec, gal, gc.key); e && e->size > 0.0f) {
+    o.visualRadius = e->size;
+    if (o.shaderType == ObjectType::BlackHole) o.schwarzschildRadius = e->size;
+  }
+  o.uniPlacedRadius = o.visualRadius;
   ApplyShaderForType(o.renderedObject, o.shaderType);
   o.renderedObject.GenerateMeshSphere(o.visualRadius * sizeExag, 32, 32);
   o.renderedObject.coordinates = o.data.position;
@@ -572,14 +577,17 @@ static dvec3 UniToWorld(const CloudObject& c, dvec3 l) {
 // late star is thousands of stars long.
 static bool UniStarPos(const CloudObject& c, int starIdx, vec3& out) {
   if (starIdx < 0 || starIdx >= c.renderedObject.galaxyFullStars) return false;
-  static std::unordered_map<uint64_t, vec3> cache;
+  static std::unordered_map<uint64_t, vec3> cache;      // in galaxy radii: a galaxy can be resized
+  const float R = c.renderedObject.galaxyDesc.radius;
+  if (!(R > 0.0f)) return false;
   const uint64_t k = ((uint64_t)c.renderedObject.galaxyDesc.seed << 32) ^ ((uint64_t)(uint32_t)c.uniIndex << 40) ^ (uint64_t)(uint32_t)starIdx;
-  if (auto it = cache.find(k); it != cache.end()) { out = it->second; return true; }
+  if (auto it = cache.find(k); it != cache.end()) { out = vec3{it->second.x * R, it->second.y * R, it->second.z * R}; return true; }
   static std::vector<vec3> pre;
   GenerateGalaxyStars(c.renderedObject.galaxyDesc, starIdx + 1, pre, nullptr);
   if (starIdx >= (int)pre.size()) return false;
   if (cache.size() > 8192) cache.clear();
-  out = cache[k] = pre[(size_t)starIdx];
+  out = pre[(size_t)starIdx];
+  cache[k] = vec3{out.x / R, out.y / R, out.z / R};
   return true;
 }
 // The whole system of one star, from the seed, in world coordinates.
@@ -667,7 +675,15 @@ static void UpdateUniverseClusters(const Renderer& renderer, std::vector<std::un
     if (h < 0) continue;
     const CloudObject& g = *clouds[(size_t)h];
     const double played = g.playedYears() + GalaxyLeadYears(renderer, g);
-    if (played == 0.0) continue;
+    const float hostR = g.renderedObject.galaxyDesc.radius;
+    const bool  resized = cl->uniClusterHostR > 0.0f && hostR > 0.0f && hostR != cl->uniClusterHostR;
+    if (resized) {
+      const float k = hostR / cl->uniClusterHostR;
+      cl->uniClusterLocal = dvec3{cl->uniClusterLocal.x * k, cl->uniClusterLocal.y * k, cl->uniClusterLocal.z * k};
+      if (cl->uniClusterKey != 0) cl->Resize(k);       // the ring goes by its hole, which stays as it is
+      cl->uniClusterHostR = hostR;
+    }
+    if (played == 0.0 && !resized) continue;
     dvec3 l = GalaxyOrbitAt(g.renderedObject.galaxyDesc, cl->uniClusterLocal, played);
     if (g.rotationDeg.x != 0.0f || g.rotationDeg.y != 0.0f || g.rotationDeg.z != 0.0f) {
       double R[9]; EulerDegToMat3d(g.rotationDeg, R);
@@ -694,16 +710,17 @@ static void UpdateUniverseClusters(const Renderer& renderer, std::vector<std::un
 
   static int cachedRec = -1, cachedGal = -1;
   static uint32_t cachedSeed = 0;
+  static float cachedR = 0.0f;
   static std::vector<GalaxyCluster> descs;
   const UniverseRecord& rec = records[(size_t)host->uniRecord];
   const GalaxyDesc& gd = host->renderedObject.galaxyDesc;
-  if (cachedRec != host->uniRecord || cachedGal != host->uniIndex || cachedSeed != gd.seed) {
+  if (cachedRec != host->uniRecord || cachedGal != host->uniIndex || cachedSeed != gd.seed || cachedR != gd.radius) {
     UniverseParams up;
     up.centralBlackHoles = rec.centralBlackHoles;
     up.variety           = rec.variety;
     up.clustersPerGalaxy = rec.clustersPerGalaxy;
     GenerateGalaxyClusters(gd, up, descs);
-    cachedRec = host->uniRecord; cachedGal = host->uniIndex; cachedSeed = gd.seed;
+    cachedRec = host->uniRecord; cachedGal = host->uniIndex; cachedSeed = gd.seed; cachedR = gd.radius;
   }
   if (descs.empty()) return;
 
@@ -752,6 +769,7 @@ static void UpdateUniverseClusters(const Renderer& renderer, std::vector<std::un
     cl->uniClusterGal    = host->uniIndex;
     cl->uniClusterKey    = d.key;
     cl->uniClusterLocal  = d.origin;
+    cl->uniClusterHostR  = gd.radius;
     switch (d.kind) {
       case GalaxyCluster::Kind::Ring:         cl->name = "Accretion Ring"; break;
       case GalaxyCluster::Kind::Stars:        cl->name = "Star Cluster " + std::to_string(d.key); break;
@@ -774,6 +792,7 @@ static void UpdateUniverseClusters(const Renderer& renderer, std::vector<std::un
 namespace {
 struct StarCache {
   int rec{-1}, gal{-1}, count{0};
+  float radius{0.0f};
   std::vector<vec3> pos;
 };
 StarCache gStarCache[2];
@@ -781,7 +800,15 @@ int gStarCacheNext = 0;
 
 const std::vector<vec3>* GalaxyStarsFor(const CloudObject& c, int rec, int gal) {
   for (auto& sc : gStarCache)
-    if (sc.rec == rec && sc.gal == gal && !sc.pos.empty()) return &sc.pos;
+    if (sc.rec == rec && sc.gal == gal && !sc.pos.empty()) {
+      const float R = c.renderedObject.galaxyDesc.radius;
+      if (R != sc.radius && R > 0.0f && sc.radius > 0.0f) {      // the galaxy was resized
+        const float k = R / sc.radius;
+        for (vec3& p : sc.pos) { p.x *= k; p.y *= k; p.z *= k; }
+        sc.radius = R;
+      }
+      return &sc.pos;
+    }
   const RenderedObject& ro = c.renderedObject;
   if (!ro.isGalaxy || ro.galaxyFullStars <= 0) return nullptr;
   StarCache& sc = gStarCache[gStarCacheNext];
@@ -790,7 +817,7 @@ const std::vector<vec3>* GalaxyStarsFor(const CloudObject& c, int rec, int gal) 
   // or vanish because the galaxy's detail changed, and star i is the same star
   // at any count (the generator's prefix property).
   GenerateGalaxyStars(ro.galaxyDesc, ro.galaxyFullStars, sc.pos, nullptr);
-  sc.rec = rec; sc.gal = gal; sc.count = (int)sc.pos.size();
+  sc.rec = rec; sc.gal = gal; sc.count = (int)sc.pos.size(); sc.radius = ro.galaxyDesc.radius;
   return &sc.pos;
 }
 } // namespace
@@ -822,6 +849,16 @@ static void UpdateUniverseContents(std::vector<PhysicsObject>& objects,
     ++pool;
   }
   if (pool == 0) return;
+
+  // ── Record a size the user gave a body ──
+  for (auto& o : objects) {
+    if (!o.isUniverseSlot() || !o.uniActive || !gUniEdits || o.visualRadius == o.uniPlacedRadius) continue;
+    UniBodyEdit* e = FindUniEdit(o.uniRecord, o.uniGalaxy, o.uniContent);
+    if (!e) { gUniEdits->push_back({o.uniRecord, o.uniGalaxy, o.uniContent}); e = &gUniEdits->back(); }
+    e->size = o.visualRadius;
+    if (e->renamed) e->radius = o.visualRadius;
+    o.uniPlacedRadius = o.visualRadius;
+  }
 
   // ── Record a new name or description the same way ──
   for (auto& o : objects) {
@@ -1888,6 +1925,7 @@ int main(int argc, char** argv) {
           ++spawned;
           continue;
         }
+        if (ov->scale != 1.0f) cloud->Resize(ov->scale);
         if (!ov->dataFile.empty()) {
           // Identity is DATA: the galaxy was simulated. Restore the exact
           // particles; render promoted (physics on) or as chunks-from-data.
@@ -2639,7 +2677,6 @@ int main(int argc, char** argv) {
       cd.nebulaScatterScale = c->nebulaScatterScale;
       cd.particleSizeSpread = c->particleSizeSpread;
       cd.look = c->renderedObject.look;
-      cd.scale = c->scale;
       cd.haloVFlat = c->renderedObject.haloVFlat;
       cd.haloRCore = c->renderedObject.haloRCore;
       cd.softRef    = c->renderedObject.softRef;
@@ -2660,6 +2697,7 @@ int main(int argc, char** argv) {
                                                   c->renderedObject.particles()))
           cd.dataFile = rel;
       }
+      cd.scale = cd.dataFile.empty() ? c->scale : 1.0f;   // exact particles are already the size they are
       cloudDatas.push_back(cd);
     }
 
@@ -2702,7 +2740,7 @@ int main(int argc, char** argv) {
           c->renderedObject.look.any() ||
           c->computeMethod != CloudComputeMethod::BarnesHutGPU ||
           c->barnesHutTheta != 0.5f ||
-          c->renderedObject.galaxyFullStars != UniGalaxyStars(c->renderedObject.galaxyDesc, rec.starsPerGalaxy) ||
+          c->renderedObject.galaxyFullStars != UniGalaxyStars(g, rec.starsPerGalaxy) || c->scale != 1.0f ||
           c->simulatePhysics || !c->keyframes.empty() || dataIdentity ||
           !c->formationFile.empty();
         if (!edited) continue;
@@ -2749,10 +2787,10 @@ int main(int argc, char** argv) {
     // moved planet is still where the user put it next time.
     for (auto& r : universeRecords) r.bodyEdits.clear();
     for (const auto& e : universeBodyEdits) {
-      if (e.rec < 0 || e.rec >= (int)universeRecords.size() || (!e.moved && !e.renamed && !e.deleted)) continue;
+      if (e.rec < 0 || e.rec >= (int)universeRecords.size() || (!e.moved && !e.renamed && !e.deleted && !(e.size > 0.0f))) continue;
       UniverseBodyEdit be;
       be.galaxy = e.gal; be.key = e.key; be.origin = e.origin; be.offset = e.offset; be.moved = e.moved;
-      be.deleted = e.deleted;
+      be.deleted = e.deleted; be.size = e.size;
       be.renamed = e.renamed; be.name = e.name; be.description = e.description;
       be.kind = e.kind; be.radius = e.radius; be.seenOrigin = e.seenOrigin; be.seenOffset = e.seenOffset;
       universeRecords[e.rec].bodyEdits.push_back(be);
@@ -2794,7 +2832,7 @@ int main(int argc, char** argv) {
       for (const auto& be : universeRecords[r].bodyEdits)
       {
         UniBodyEdit e{r, be.galaxy, be.key, be.origin, be.offset, be.moved};
-        e.deleted = be.deleted;
+        e.deleted = be.deleted; e.size = be.size;
         e.renamed = be.renamed; e.name = be.name; e.description = be.description;
         e.kind = be.kind; e.radius = be.radius; e.seenOrigin = be.seenOrigin; e.seenOffset = be.seenOffset;
         universeBodyEdits.push_back(e);

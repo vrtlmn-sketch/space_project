@@ -265,6 +265,7 @@ private:
   std::vector<float> frozenCrowd;    // the frozen identity's crowding, to start an anchor from
   unsigned     identityGen{0};       // counts the freezes
   bool         movedSinceFreeze{false};
+  bool         rescaled{false};      // the points sent next differ in size only
   bool         dustLive{false};
   float        dustMix{0.0f};        // share of the second anchor
   float        dustWide{1.8f};       // how much wider a patch whose stars have scattered is drawn
@@ -337,6 +338,9 @@ public:
   // particles stay — they are the object's identity — this only swaps the
   // render representation back to the cheap culled/budgeted one.
   void  BuildStarfieldFromParticles();
+  // Everything that is a length made k times as long, every star staying who
+  // it is; speeds by vk.
+  void  Rescale(float k, float vk);
   // Delete the cloud's VAO/VBO/rim/SSBO set so the next builder (setupRender
   // or BuildStarfieldFromParticles) recreates a clean, layout-consistent one.
   void  releaseCloudGlObjects();
