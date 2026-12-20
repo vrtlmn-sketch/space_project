@@ -4938,3 +4938,7 @@ no click. Rows are the lanes the editor has, at most six, ones with keys first.
 Its ruler is its own (`span`, doubling) and leaves the editor's zoom alone.
 `explorePanelTop` is for text that must stay above it. Ctrl flies 6 times as fast
 in space too (`kFlyBoost`, shared with the ground view's flying).
+
+The editor's bottom strip fits the timeline's rows (`FitBottomStrip`) until its
+edge is dragged; then that height is kept in settings.json. Reset Layout forgets
+it. Off in the harness, whose layout is fixed.

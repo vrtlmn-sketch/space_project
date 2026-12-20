@@ -162,6 +162,7 @@ void Renderer::LoadAppSettings() {
     appTheme[sizeof(appTheme) - 1] = '\0';
     vimMode = root.value("vimMode", false);
     exploreResolutionH = std::max(0, root.value("exploreResolution", 720));
+    bottomStripH = std::max(0.0f, root.value("bottomStripHeight", 0.0f));
     recentOpened.clear();
     if (root.contains("recent") && root["recent"].is_object())
       for (auto it = root["recent"].begin(); it != root["recent"].end(); ++it)
@@ -176,6 +177,7 @@ void Renderer::SaveAppSettings() {
   root["theme"]   = std::string(appTheme);
   root["vimMode"] = vimMode;
   root["exploreResolution"] = exploreResolutionH;
+  if (bottomStripH > 0.0f) root["bottomStripHeight"] = bottomStripH;
   {
     nlohmann::json rec = nlohmann::json::object();
     for (const auto& kv : recentOpened) rec[kv.first] = kv.second;
@@ -7159,7 +7161,10 @@ void Renderer::DrawControlsPanel(const SceneCallbacks& /*cb*/) {
   ImGui::SameLine();
 
   // Reset layout — restores the default dock arrangement
-  if (ImGui::Button("Reset Layout")) dockLayoutInitialized = false;
+  if (ImGui::Button("Reset Layout")) {
+    dockLayoutInitialized = false;
+    if (bottomStripH > 0.0f) { bottomStripH = 0.0f; SaveAppSettings(); }
+  }
   ImGui::SameLine();
 
   // Separator
@@ -8760,8 +8765,10 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
     timelineStart = std::min(timelinePlayhead, domain - timelineFrames);
 
   // Behind another tab: time goes on, but nothing is drawn and no click is taken.
+  ImGuiWindow* tlWindow = ImGui::GetCurrentWindow();
   if (!shown) {
     ImGui::End();
+    FitBottomStrip(tlWindow, 0.0f);
     return;
   }
 
@@ -9317,6 +9324,9 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
   }
 
   ImGui::PopStyleVar();
+  // What the window needs to show every row: up to the rows, the rows, and the row under them.
+  const float tlWantH = (ImGui::GetWindowPos().y - tlWindow->Pos.y) + ImGui::GetCursorPosY() + Em(4.0f)
+                      + tlBottomRowH + ImGui::GetStyle().ItemSpacing.y + ImGui::GetStyle().WindowPadding.y;
   // The playhead: one line down through every lane, and its handle on the ruler.
   const float tlPlayT = rulerT((double)timelinePlayhead);
   const float tlPlayX = std::floor(sliderPos.x + tlPlayT * sliderW) + 0.5f;
@@ -9389,6 +9399,40 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
   }
 
   ImGui::End();
+  FitBottomStrip(tlWindow, tlWantH);
+}
+
+// The strip under the scene is as tall as the timeline's rows need, and never
+// over a third of the height, until its edge is dragged: from then on it keeps
+// the height it was given (settings.json; Reset Layout forgets it). wantH 0 =
+// another tab is open there: text wants the room, so it gets the third.
+void Renderer::FitBottomStrip(ImGuiWindow* timeline, float wantH) {
+  if (!ImGui::GetIO().IniFilename) return;                          // the harness: a layout of its own
+  ImGuiDockNode* node = timeline ? timeline->DockNode : nullptr;
+  ImGuiDockNode* par  = node ? node->ParentNode : nullptr;
+  if (!par || par->SplitAxis != ImGuiAxis_Y || par->ChildNodes[1] != node || !par->ChildNodes[0]->IsCentralNode()) {
+    bottomStripSeen = 0.0f;                                         // docked somewhere else: not ours to size
+    return;
+  }
+  const ImGuiContext& g = *ImGui::GetCurrentContext();
+  const float h = node->Size.y;
+  // Dragged: its height changed with the mouse holding something of the dock area, the window being the same size.
+  if (bottomStripSeen > 0.0f && std::fabs(h - bottomStripSeen) > 0.5f && std::fabs(par->Size.y - bottomStripHostH) < 0.5f &&
+      g.ActiveId != 0 && g.ActiveIdWindow == node->HostWindow && ImGui::IsMouseDown(0)) {
+    bottomStripH = h;
+    bottomStripDragged = true;
+  }
+  bottomStripSeen = h;
+  bottomStripHostH = par->Size.y;
+  if (ImGui::IsMouseDown(0)) return;
+  if (bottomStripDragged) { bottomStripDragged = false; SaveAppSettings(); }
+  const float third = std::floor(par->Size.y * 0.33f);
+  const float want = std::ceil(bottomStripH > 0.0f ? std::min(bottomStripH, par->Size.y * 0.85f)
+                             : wantH > 0.0f        ? std::min(wantH, third) : third);
+  if (want < 1.0f || std::fabs(h - want) <= 1.0f) return;
+  node->Size.y = want;
+  node->WantLockSizeOnce = true;
+  bottomStripSeen = want;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

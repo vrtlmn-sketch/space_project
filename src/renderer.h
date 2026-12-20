@@ -2277,6 +2277,11 @@ public:
   // renders more than it shows. 0 = always the window's own size. Creative
   // ignores it: Rendering -> Raster Resolution does exactly what it is told.
   int  exploreResolutionH = 720;
+  // Height of the editor's bottom strip once it has been dragged, 0 = as tall as the timeline's rows need.
+  float bottomStripH = 0.0f;
+  float bottomStripSeen = 0.0f, bottomStripHostH = 0.0f;   // last frame's height, and its parent's: how a drag is told
+  bool  bottomStripDragged = false;
+  void FitBottomStrip(struct ImGuiWindow* timeline, float wantH);
   void ApplyTheme(const char* name);   // set ImGui style by theme name
   // Semantic button colours (orange Play, red Rec, …) are tuned for dark
   // themes; on light themes this brightens them so they stay visible.
