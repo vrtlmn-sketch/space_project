@@ -8,6 +8,11 @@ apparent size, axis ratio, position angle, magnitude, Hubble type, redshift.
 Distances: measured ones for the galaxies near us (KNOWN, where a redshift says
 nothing), the cluster's own for Virgo and Fornax members, Hubble's law past that.
 
+The EXTRA dwarfs and the KNOWN galaxies that are in it were checked against the
+Local Volume Database (github.com/apace7/local_volume_database) on 2026-12-20;
+Maffei 1 and 2 are at Anand et al. 2019's 5.73 Mpc. About 120 of KNOWN, mostly
+past 20 Mly, are not in that database and have not been checked.
+
 Scene axes, seen from the Sun: -Z the galactic centre, +X galactic longitude
 90, -Y the north galactic pole (the frame the project's real stars are in).
 Positions are light-years from the Sun. `N` is the normal of the galaxy's disc:
@@ -23,22 +28,22 @@ KNOWN = {
  'ESO056-115':.163, 'NGC0292':.200, 'NGC0224':2.54, 'ESO356-004':.460, 'NGC0598':2.73, 'NGC0055':6.5,
  'NGC5457':21.6, 'NGC0253':11.4, 'NGC3031':11.7, 'NGC5128':12.5, 'NGC2403':9.7, 'NGC0300':6.1, 'IC0342':10.7,
  'NGC4945':11.0, 'NGC3109':4.35, 'NGC4258':24.7, 'NGC0205':2.67, 'NGC4244':14.0, 'IC1613':2.38,
- 'NGC0221':2.49, 'NGC0147':2.53, 'NGC0185':2.05, 'NGC6822':1.63, 'IC0010':2.2, 'IC5152':6.4, 'ESO351-030':.29,
- 'PGC000143':3.04, 'PGC088608':.29, 'UGC05470':.82, 'PGC029653':4.31, 'UGC05373':4.44, 'NGC3034':11.5,
- 'NGC3077':12.5, 'NGC2976':11.6, 'IC2574':13.1, 'NGC4236':14.4, 'UGC04305':11.1, 'NGC2366':10.4, 'NGC1560':11.2,
- 'NGC1569':11.0, 'NGC0404':10.0, 'NGC0247':11.1, 'NGC7793':12.2, 'NGC0625':13.3, 'NGC0045':21.7, 'NGC0024':23.8,
- 'NGC0059':16.0, 'NGC5236':15.0, 'NGC5253':11.4, 'NGC5102':11.1, 'NGC5206':11.7, 'NGC5264':14.8, 'NGC5408':15.7,
- 'NGC5237':11.1, 'ESO383-087':11.3, 'ESO274-001':10.1, 'ESO097-013':13.7, 'ESO270-017':22.5, 'IC4662':8.0,
- 'IC3104':7.4, 'NGC1313':13.9, 'NGC2915':13.2, 'NGC1705':17.0, 'NGC1311':17.8, 'IC1959':19.7, 'IC5052':19.6,
- 'NGC6789':11.7, 'NGC6503':20.4, 'NGC6946':25.2, 'NGC4449':12.5, 'NGC4214':9.9, 'NGC4395':14.0, 'NGC4163':9.7,
+ 'NGC0221':2.49, 'NGC0147':2.40, 'NGC0185':2.05, 'NGC6822':1.86, 'IC0010':2.51, 'IC5152':6.4, 'ESO351-030':0.27,
+ 'PGC000143':3.23, 'PGC088608':.29, 'UGC05470':.82, 'PGC029653':4.59, 'UGC05373':4.44, 'NGC3034':11.5,
+ 'NGC3077':12.5, 'NGC2976':11.6, 'IC2574':13.1, 'NGC4236':14.4, 'UGC04305':11.1, 'NGC2366':10.4, 'NGC1560':9.76,
+ 'NGC1569':10.4, 'NGC0404':10.0, 'NGC0247':12.1, 'NGC7793':12.2, 'NGC0625':13.3, 'NGC0045':21.7, 'NGC0024':23.8,
+ 'NGC0059':16.0, 'NGC5236':15.0, 'NGC5253':11.4, 'NGC5102':11.9, 'NGC5206':10.4, 'NGC5264':15.6, 'NGC5408':17.4,
+ 'NGC5237':10.5, 'ESO383-087':10.4, 'ESO274-001':8.90, 'ESO097-013':13.7, 'ESO270-017':22.5, 'IC4662':8.0,
+ 'IC3104':7.4, 'NGC1313':13.9, 'NGC2915':14.0, 'NGC1705':18.7, 'NGC1311':17.8, 'IC1959':19.7, 'IC5052':17.9,
+ 'NGC6789':11.7, 'NGC6503':20.4, 'NGC6946':25.2, 'NGC4449':13.9, 'NGC4214':9.19, 'NGC4395':15.5, 'NGC4163':9.7,
  'NGC4190':9.2, 'NGC4068':14.2, 'NGC3738':17.3, 'NGC3741':10.5, 'NGC4144':22.1, 'NGC4605':18.1, 'NGC5204':14.9,
- 'NGC5238':14.7, 'NGC5474':22.2, 'NGC5477':21.7, 'NGC5585':22.8, 'NGC5023':21.3, 'NGC5229':16.7, 'NGC5949':46.0,
+ 'NGC5238':14.7, 'NGC5474':22.2, 'NGC5477':21.7, 'NGC5585':22.8, 'NGC5023':19.7, 'NGC5229':16.7, 'NGC5949':46.0,
  'IC4182':14.5, 'NGC4736':16.0, 'NGC4826':17.3, 'NGC2683':30.6, 'NGC0784':17.7, 'NGC2903':30.0, 'NGC3115':31.6,
- 'NGC2784':32.0, 'NGC3621':21.7, 'NGC5068':16.8, 'NGC5055':29.0, 'NGC5194':28.0, 'NGC5195':28.0, 'NGC4631':24.0,
- 'NGC4656 NED01':24.0, 'NGC4490':27.0, 'NGC4485':27.0, 'NGC4618':25.5, 'NGC4625':25.5, 'NGC4242':18.0,
- 'NGC4248':24.0, 'NGC3627':33.0, 'NGC3623':33.0, 'NGC3628':33.0, 'NGC3593':33.0, 'NGC3368':35.0, 'NGC3351':33.0,
- 'NGC3379':35.0, 'NGC3384':35.0, 'NGC3377':36.0, 'NGC3412':36.0, 'NGC3489':39.0, 'NGC3521':35.0, 'NGC3344':32.0,
- 'NGC3184':40.0, 'NGC3198':47.0, 'NGC2841':46.0, 'NGC0628':32.0, 'NGC0925':30.0, 'NGC0891':30.0, 'NGC1023':34.0,
+ 'NGC2784':32.0, 'NGC3621':21.7, 'NGC5068':16.8, 'NGC5055':29.0, 'NGC5194':24.7, 'NGC5195':25.0, 'NGC4631':24.0,
+ 'NGC4656 NED01':24.0, 'NGC4490':27.0, 'NGC4485':27.0, 'NGC4618':25.5, 'NGC4625':25.5, 'NGC4242':24.9,
+ 'NGC4248':22.7, 'NGC3627':33.0, 'NGC3623':39.8, 'NGC3628':35.9, 'NGC3593':35.3, 'NGC3368':35.0, 'NGC3351':33.0,
+ 'NGC3379':35.0, 'NGC3384':35.0, 'NGC3377':34.0, 'NGC3412':36.0, 'NGC3489':39.0, 'NGC3521':35.0, 'NGC3344':32.0,
+ 'NGC3184':40.0, 'NGC3198':47.0, 'NGC2841':46.0, 'NGC0628':32.0, 'NGC0925':30.0, 'NGC0891':32.5, 'NGC1023':34.0,
  'NGC0672':23.5, 'IC1727':23.5, 'NGC1156':25.4, 'NGC1058':30.0, 'NGC6744':30.0, 'NGC1291':33.0, 'NGC1269':33.0,
  'NGC1512':38.0, 'NGC1510':38.0, 'NGC4594':31.1, 'NGC4565':39.0, 'NGC4559':29.0, 'NGC4725':41.0, 'NGC4414':62.0,
  'NGC4051':54.0, 'NGC4096':37.0, 'NGC3486':36.0, 'NGC3432':30.0, 'NGC2500':33.0, 'NGC2541':41.0, 'NGC2537':23.0,
@@ -50,7 +55,7 @@ KNOWN = {
  'NGC2685':42.0, 'NGC7479':105.0, 'NGC7814':47.0, 'NGC4111':49.0, 'NGC4274':52.0, 'NGC4314':43.0, 'NGC4216':55.0,
  'IC2233':34.0, 'NGC4707':21.0, 'NGC4204':26.0, 'NGC4080':50.0, 'NGC5832':32.0, 'NGC0855':31.0, 'IC4710':24.0,
  'NGC6684':45.0, 'NGC1533':60.0, 'NGC1800':26.0, 'NGC0949':36.0, 'IC1574':16.0, 'IC4247':16.2, 'IC4316':14.3,
- 'IC3687':14.9, 'NGC4789A':12.7, 'NGC4455':24.0, 'NGC3274':21.0, 'NGC4310':47.0, 'NGC2337':39.0, 'NGC3299':34.0,
+ 'IC3687':14.9, 'NGC4789A':12.7, 'NGC4455':21.1, 'NGC3274':21.0, 'NGC4310':47.0, 'NGC2337':39.0, 'NGC3299':34.0,
 }
 NAMED = {     # OpenNGC name: (name shown, arcmin across or None, description or None)
  'ESO056-115':('Large Magellanic Cloud',645,"A prominent dwarf satellite galaxy of the Milky Way spanning more than 21 times the width of the full Moon in the southern sky. Located about 163,000 light-years away, it is easily visible to the naked eye as a luminous cloud across Dorado and Mensa."),
@@ -83,23 +88,23 @@ FIRST = ['ESO056-115','SgrdSph','NGC0292','NGC0224','ESO356-004','NGC0598','NGC0
 # Not in OpenNGC: name, RA, Dec, Mly, arcmin, axis ratio, PA, B mag, type, constellation
 EXTRA = [
  ('SgrdSph','18:55:03','-30:28:42',.0804,450,.48,104,5.1,'E','Sgr'),
- ('Draco Dwarf','17:20:12','+57:54:55',.248,35.5,.69,89,11.4,'E','Dra'),
- ('Ursa Minor Dwarf','15:09:09','+67:13:21',.248,30.2,.63,50,11.4,'E','UMi'),
+ ('Draco Dwarf','17:20:12','+57:54:55',.266,35.5,.69,89,11.4,'E','Dra'),
+ ('Ursa Minor Dwarf','15:09:09','+67:13:21',.228,30.2,.45,50,11.4,'E','UMi'),
  ('Carina Dwarf','06:41:37','-50:57:58',.342,23.4,.66,60,11.8,'E','Car'),
- ('Leo II','11:13:29','+22:09:06',.76,12,.9,7,12.6,'E','Leo'),
- ('Andromeda II','01:16:30','+33:25:09',2.13,12,.85,40,13.3,'E','And'),
- ('Andromeda III','00:35:34','+36:29:52',2.44,4.5,.67,136,15.0,'E','And'),
+ ('Leo II','11:13:29','+22:09:06',.68,12,.93,38,12.6,'E','Leo'),
+ ('Andromeda II','01:16:30','+33:25:09',2.17,12,.84,31,13.3,'E','And'),
+ ('Andromeda III','00:35:34','+36:29:52',2.35,4.5,.41,140,15.0,'E','And'),
  ('Leo A','09:59:27','+30:44:47',2.6,5.1,.6,104,12.9,'IB','Leo'),
- ('Phoenix Dwarf','01:51:06','-44:26:41',1.35,4.9,.83,5,13.4,'I','Phe'),
+ ('Phoenix Dwarf','01:51:06','-44:26:41',1.33,4.9,.70,8,13.4,'I','Phe'),
  ('Tucana Dwarf','22:41:50','-64:25:10',2.89,2.9,.45,97,15.9,'E','Tuc'),
- ('Pegasus Dwarf Irregular','23:28:36','+14:44:35',3.0,5,.54,122,13.2,'I','Peg'),
+ ('Pegasus Dwarf Irregular','23:28:36','+14:44:35',2.89,5,.44,126,13.2,'I','Peg'),
  ('Aquarius Dwarf','20:46:52','-12:50:53',3.2,2.2,.5,99,14.3,'I','Aqr'),
- ('Sagittarius Dwarf Irregular','19:29:59','-17:40:41',3.46,2.9,.72,90,14.1,'I','Sgr'),
- ('Cetus Dwarf','00:26:11','-11:02:40',2.46,5,.86,63,15.1,'E','Cet'),
- ('Antlia Dwarf','10:04:04','-27:19:52',4.3,2,.75,145,16.2,'E','Ant'),
+ ('Sagittarius Dwarf Irregular','19:29:59','-17:40:41',3.90,2.9,.44,87,14.1,'I','Sgr'),
+ ('Cetus Dwarf','00:26:11','-11:02:40',2.46,5,.67,63,14.0,'E','Cet'),
+ ('Antlia Dwarf','10:04:04','-27:19:52',4.3,2,.60,135,15.9,'E','Ant'),
  # behind the Milky Way's dust: size and magnitude as they would be without it
- ('Maffei 1','02:36:35','+59:39:19',11.0,23,.72,84,6.9,'E','Cas'),
- ('Maffei 2','02:41:55','+59:36:15',11.0,16,.37,26,8.2,'SBbc','Cas'),
+ ('Maffei 1','02:36:35','+59:39:19',18.7,23,.72,84,6.9,'E','Cas'),
+ ('Maffei 2','02:41:55','+59:36:15',18.7,16,.37,26,8.2,'SBbc','Cas'),
 ]
 DIM = {'IC0342':2.0,'IC0010':3.5,'NGC6946':1.24,'ESO097-013':3.0,'NGC4945':.64,'NGC0224':.23,'ESO056-115':.3,
        'NGC0292':.14,'NGC6822':.85,'NGC1569':2.5,'NGC1560':.7,'SgrdSph':.5}          # B mag lost in our own dust
