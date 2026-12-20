@@ -13,7 +13,7 @@ void PhysicsObject::SetVelocity(const vec3& velocity)
 
 PhysicsObject::PhysicsObject(const dvec3& velocity, const dvec3& position, double mass,
                              const std::string& objName, ObjectType sType, float temp)
-  : frameStore(sizeof(dvec3))
+  : frameStore(2 * sizeof(dvec3))
 {
   this->data.velocity=velocity;
   this->data.position=position;
@@ -75,23 +75,41 @@ void PhysicsObject::EnsureRingMesh()
   ringMesh.setupShaders("src/shaders/ringVert.glsl", "src/shaders/ringFrag.glsl");
 }
 
+void PhysicsObject::pushFrame()
+{
+  const dvec3 rec[2] = { physPos(), data.velocity };
+  frameStore.push(rec);
+}
+
+void PhysicsObject::restoreFrame(unsigned int f)
+{
+  const void* p = frameStore.get(f);
+  if (!p) return;
+  const dvec3& v = data.velocity;
+  // Set by hand while rewound: it is the velocity to go on with, as at the head.
+  if (!rewound || v.x != rewoundVelocity.x || v.y != rewoundVelocity.y || v.z != rewoundVelocity.z) headVelocity = v;
+  dvec3 rec[2];
+  std::memcpy(rec, p, sizeof(rec));
+  physPos() = rec[0];
+  data.velocity = rewoundVelocity = rec[1];
+  rewound = true;
+}
+
 void PhysicsObject::setTimeframeAndRestore(unsigned int frame)
 {
   if(frameStore.totalFrames() == 0) return;
   unsigned int maxFrame = static_cast<unsigned int>(frameStore.totalFrames()) - 1;
   timeframe = (frame <= maxFrame) ? frame : maxFrame;
-  const void* p = frameStore.get(timeframe);
-  if (p) {
-    const dvec3 before = localOffset;
-    std::memcpy(&physPos(), p, sizeof(dvec3));
-    renderedObject.coordinates = data.position;
-    physMoved(before);
-  }
+  const dvec3 before = localOffset;
+  restoreFrame(timeframe);
+  renderedObject.coordinates = data.position;
+  physMoved(before);
 }
 
 void PhysicsObject::clearRecording()
 {
   frameStore.clear();
+  rewound = false;
   timeframe = 0;
   // The analytic epoch was taken from a state that no longer exists; drop the
   // regime so it re-enters from wherever the body is now instead of jumping.
@@ -146,10 +164,10 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
       if (steps > 0 && timeframe < total)
       {
         unsigned int jump = std::min((unsigned int)steps, total - timeframe);
-        const void* p = frameStore.get(timeframe + jump - 1);
-        if (p) std::memcpy(&physPos(), p, sizeof(dvec3));
+        restoreFrame(timeframe + jump - 1);
         renderedObject.coordinates = data.position;
         timeframe += jump;
+        if (timeframe == total && rewound) { data.velocity = headVelocity; rewound = false; }
         steps -= (int)jump;
       }
 
@@ -180,7 +198,7 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
             physPos() = ppos + rel;
             data.velocity = pvel + relv;
           }
-          frameStore.push(&physPos());
+          pushFrame();
           timeframe++;
           continue;
         }
@@ -238,7 +256,7 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
           }
         }
         physPos() += data.velocity * dt;
-        frameStore.push(&physPos());
+        pushFrame();
         timeframe++;
       }
       if (steps > 0) renderedObject.coordinates = data.position;
@@ -249,8 +267,7 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
       {
         if (timeframe >= frameStore.totalFrames())
           timeframe = static_cast<unsigned int>(frameStore.totalFrames()) - 1;
-        const void* p = frameStore.get(timeframe);
-        if (p) std::memcpy(&physPos(), p, sizeof(dvec3));
+        restoreFrame(timeframe);
         renderedObject.coordinates=data.position;
         unsigned int back = (unsigned int)renderer.framesThisTick;
         timeframe = (timeframe > back) ? timeframe - back : 0;

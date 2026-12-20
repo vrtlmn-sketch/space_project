@@ -274,6 +274,10 @@ void UpdateSceneDynamics(std::vector<PhysicsObject>& objects,
     PhysicsObject& o = objects[i];
     if (!o.simulatePhysics || o.inertSlot()) { o.dynParent = -1; o.dynAnalytic = false; o.dynT = 0.0; continue; }
     if (o.playHold) continue;                        // not stepping: it keeps what it had
+    if (o.getTimeframe() < o.getBufferSize()) {      // showing recorded frames: the regime belongs to the newest one
+      if (!o.isUniverseSlot()) noteT(o.dynT);
+      continue;
+    }
     double T = 0.0, mu = 0.0; dvec3 ppos{}, pvel{};
     const int parent = pickParent(atts, o.data.mass, o.physPos(), i, o.dynParent, T, mu, ppos, pvel, 0.0, o.physGroup());
     const bool parentChanged = (parent != o.dynParent);

@@ -98,12 +98,18 @@ inline constexpr int kMaxPlanetRings = 8;
 class PhysicsObject
 {
 private:
-  FrameStore frameStore{sizeof(dvec3)};
+  FrameStore frameStore{2 * sizeof(dvec3)};      // position (first: positionAtFrame), velocity
   // State captured just before the first simulated frame (frames only store
   // positions, so velocity must be kept separately for a true reset)
   dvec3 initialPosition{};
   dvec3 initialVelocity{};
   bool initialCaptured{false};
+  // Showing an earlier frame, the body has that frame's velocity, so it can
+  // carry on from there; the newest one is kept for when playback catches up.
+  bool  rewound{false};
+  dvec3 headVelocity{}, rewoundVelocity{};
+  void  pushFrame();
+  void  restoreFrame(unsigned int f);
 public:
   unsigned int timeframe{};
   unsigned long long editId{0};   // which body this is to the edit history; 0 = not seen by it yet
@@ -329,6 +335,7 @@ public:
   unsigned int getBufferSize() const { return static_cast<unsigned int>(frameStore.totalFrames()); }
   void setTimeframeAndRestore(unsigned int frame);
   void clearRecording();
+  void startFromHere() { clearRecording(); initialCaptured = false; }   // and a reset comes back to here
   // Restore the state from before the first simulated frame, then clear
   void resetToInitial();
 

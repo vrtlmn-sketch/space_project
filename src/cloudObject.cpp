@@ -1600,6 +1600,13 @@ void CloudObject::clearRecording()
   dynMass    = 0.0;     // and re-measure
 }
 
+void CloudObject::startFromHere()
+{
+  clearRecording();
+  initialSnaps.clear();
+  playedStart = playedBase;
+}
+
 void CloudObject::resetToInitial()
 {
   if (!initialSnaps.empty()) {
@@ -1609,7 +1616,7 @@ void CloudObject::resetToInitial()
     simDirty = false;   // back at the pre-simulation state: recipe is truth again
   }
   clearRecording();
-  playedBase = 0.0;
+  playedBase = playedStart;
 }
 
 CloudObject::CloudObject(const vec3& position, int objectCount, float (*distributionFunction)(float x, float y, float z), const vec3& size){

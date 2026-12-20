@@ -4797,3 +4797,33 @@ Built and read through; **not run by me.**
   saves 1, or it would be scaled twice.
 - What a galaxy contains follows `galaxyDesc.radius`: caches of its stars and
   clusters are keyed on it. The ring round a hole stays the hole's size.
+
+## Play is ONE state for the editor and exploration (2026-12-20)
+
+Paused, the direction, the step, Playback, the playhead and the date are shared:
+switching view changes none of them. Built and read through; **not run by me.**
+
+- **What a change of step does belongs to the view it is made in.** The editor
+  (`clearSimulation`) rewinds to where the recording began. Exploration
+  (`ForgetRecording`) drops the recording, carries on from where things are and
+  makes that the new beginning, so a later reset in the editor comes back there.
+- **Both take steps by real time** (`ComputeFrameAdvance`: Playback x 60 ticks a
+  second). Only an editor recording and `--compare` (`fixedTick`) take a set
+  number a frame. It runs at the top of the frame, right before `PaceSim`: run
+  later it overwrote what PaceSim had decided, and bodies ran ahead of a galaxy
+  whose step was still being made in parts.
+- **`exploreRate` is read off the step, never the other way round**, but for the
+  arrows and a trip. A trip still sets the pace of where it goes. Coming from
+  the editor (`exploreKeepPace`) the nearest body is locked WITHOUT its pace,
+  and not one that goes round in under a hundred frames: the camera would be
+  whirled round with it. A world just loaded is `EnterExploration(true)`.
+- **`StepPlayhead` is called by both views**, once a frame after the stepping.
+- **A body's recorded frame holds its velocity too.** With the place alone, a
+  change of step while rewound went on from an old place at the newest speed.
+  `headVelocity` is put back when playback catches up, and regimes are not
+  re-picked while replaying (dynamics.cpp).
+- `GoToFrame` is the one way to jump to a frame: the date goes with it.
+- Played back to the first frame, play stops and is set to go forward.
+- Exploration: p plays and pauses, P (Shift) turns time round.
+- Leaving exploration while it plays a generated galaxy leaves that galaxy
+  simulating in the editor, as an ordinary one.

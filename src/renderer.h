@@ -1218,7 +1218,7 @@ public:
   float bhSchwarzschildRadius{0.05f}; // BH Schwarzschild radius sent to geodesic shaders
   // ── Time step vs playback ──
   // simSpeed:      the TIME STEP — dt per recorded frame = kDtYears · simSpeed.
-  //                Log range 0.01 .. 1e11 (minutes .. tens of Myr): a solar
+  //                Log range 1e-6 .. 1e11 (a sixtieth of a second .. tens of Myr): a solar
   //                system needs hours, a galaxy needs ~1e5 yr, and the same
   //                scene may hold both — see dynamics.h for how bodies whose
   //                orbit a given dt cannot resolve are carried analytically.
@@ -1230,7 +1230,7 @@ public:
   // framesThisTick: frames to advance this tick (fractional remainder carried
   //                 in an accumulator), capped at kMaxSteps physics steps.
   static constexpr float kBaseFramesPerTick = 5.0f;
-  static constexpr float kSimSpeedMin = 0.01f, kSimSpeedMax = 1.0e11f;
+  static constexpr float kSimSpeedMin = 1.0e-6f, kSimSpeedMax = 1.0e11f;
   float simSpeed{1.0f};        // ACTIVE step (dt of recorded data)
   float pendingSimSpeed{1.0f}; // UI-edited value; applied via Save (clears data)
   // Boost on the force one galaxy's halo exerts on ANOTHER galaxy's particles
@@ -1241,6 +1241,16 @@ public:
   // Simulated time since the app started, in years: every step played adds its
   // length (backward subtracts). Shown as a date in exploration.
   double simClockYears{0.0};
+  double simClockStep{0.0};            // the step the clock last ran at, in years
+  unsigned int simFrameSeen{0};        // SimFrame() at the end of last frame
+  bool   simAny{false};                // something in the scene is simulated
+  bool   fixedTick{false};             // --compare: a frame is a set number of steps
+  struct PlayheadState { unsigned int maxBuf, minDomain, domain, entry; };
+  PlayheadState StepPlayhead(const std::vector<PhysicsObject>& physicsObjects, const std::vector<std::unique_ptr<CloudObject>>& clouds);
+  unsigned int SimFrame(const std::vector<PhysicsObject>& physicsObjects, const std::vector<std::unique_ptr<CloudObject>>& clouds) const;
+  void   GoToFrame(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, unsigned int frame);
+  void   NoteSimulationReset(const std::vector<PhysicsObject>& physicsObjects, const std::vector<std::unique_ptr<CloudObject>>& clouds);
+  void   ForgetRecording(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds);
   int   framesThisTick{1};
   // Slowest useful playback: every recorded frame is displayed
   // (framesThisTick == 1).
@@ -1286,7 +1296,7 @@ public:
     if (exploring()) return creativeView;
     return { editorViewport, cinematicFullscreen, cinematicViewEnabled, cinematicRaster };
   }
-  void EnterExploration();
+  void EnterExploration(bool fresh = false);
   void LeaveExploration();
   // Flying: the cursor is captured and the mouse looks around. Esc opens the
   // menu (cursor back; the same text menu as the opening screen, see
@@ -1568,7 +1578,9 @@ public:
                                 std::vector<std::unique_ptr<CloudObject>>& clouds, int obj, int cloud);
   double explorePlayHintAt{-1e9};
   bool   explorePlayKeyPressed{false};
-  int    explorePlayRequest{0};
+  bool   explorePlayKeyShift{false};
+  int    explorePlayRequest{0};        // 1 play / pause, 2 the other way
+  bool   exploreKeepPace{false};       // came from the editor: its pace stands until a trip
   // ── Recording what you see in exploration (r; up / down pick the frame rate) ──
   // Gameplay keeps real time and fits the frames you got into a 60 fps video.
   // A fixed rate makes every frame drawn one frame of video and advances the
@@ -1598,7 +1610,7 @@ public:
   static constexpr double kExploreRateMin = 1.0, kExploreRateMax = 3.2e16;      // real time .. a billion years a second
   void   SetExploreRate(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, double rate);
   bool   SetExploreLock(std::vector<PhysicsObject>& physicsObjects,
-                        std::vector<std::unique_ptr<CloudObject>>& clouds, int obj);
+                        std::vector<std::unique_ptr<CloudObject>>& clouds, int obj, bool keepPace = false);
   void   StepExplorePlay(std::vector<PhysicsObject>& physicsObjects,
                          std::vector<std::unique_ptr<CloudObject>>& clouds);
   void   ApplyExploreLock(std::vector<PhysicsObject>& physicsObjects);
@@ -1665,6 +1677,7 @@ public:
   // several b's retrace several trips. Bounded, oldest dropped first.
   std::vector<TravelPose> travelBackStack;
   void PushTravelBack() {
+    exploreKeepPace = false;      // a trip sets the pace of where it goes
     travelBackStack.push_back(CaptureTravelPose());
     travelBackStack.back().land = landTakeoff; landTakeoff.valid = false;
     if (travelBackStack.size() > 32) travelBackStack.erase(travelBackStack.begin());

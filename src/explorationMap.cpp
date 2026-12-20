@@ -1576,7 +1576,9 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
     auto T = [&](const std::string& t) { line.push_back({t, 0}); };
     auto G = [&](int g) { line.push_back({"", g}); };
     if (canPlay) {
-      T(paused ? "Play [p]  [ " : "Pause [p]  [ "); G(1); T(std::string(" ") + rateTxt + " "); G(2); T(" ]");
+      T(!paused ? "Pause [p]   " : playingForward ? "Play [p]   " : "Play backward [p]   ");
+      if (!playingForward) T("Forward [P]   "); else if (simFrameSeen > 0) T("Backward [P]   ");
+      T("[ "); G(1); T(std::string(" ") + rateTxt + " "); G(2); T(" ]");
     }
     char buf[160];
     if (ExploreRecording()) {

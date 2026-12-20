@@ -4247,9 +4247,14 @@ bool Renderer::UpdateInputs() {
 
     // p = play / pause from the locked body's point of view (exploration; the
     // Creative P below is switched off there). StepExplorePlay acts on it.
-    if (exploring() && glfwGetKey(window, GLFW_KEY_P) == GLFW_PRESS) explorePlayKeyPressed = true;
+    // With Shift it turns time round.
+    if (exploring() && glfwGetKey(window, GLFW_KEY_P) == GLFW_PRESS) {
+      if (!explorePlayKeyPressed)
+        explorePlayKeyShift = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
+      explorePlayKeyPressed = true;
+    }
     else {
-      if (explorePlayKeyPressed && exploreFlying()) explorePlayRequest = 1;
+      if (explorePlayKeyPressed && exploreFlying()) explorePlayRequest = explorePlayKeyShift ? 2 : 1;
       {
         static bool wasR = false, wasU = false, wasD = false;
         const bool typing = ImGui::GetIO().WantTextInput;
@@ -4700,13 +4705,12 @@ void Renderer::ComputeFrameAdvance() {
   // constant as the frame advance, so it always tracks the sim speed.
   playbackSpeed = std::max(playbackSpeed, minPlaybackSpeed());
 
-  // Exploration always plays one step per frame, whatever the project's
-  // Playback slider says: there is no speed control there, and every step
-  // shown is what makes an orbit read as motion rather than a blur.
-  // Its step is a sixtieth of a second of the chosen pace, taken as often as
-  // real time asks, so the pace on screen does not depend on the frame rate.
-  float framesPerTick = exploring() ? std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f) * 60.0f
-                                    : kBaseFramesPerTick * playbackSpeed;
+  // Steps are taken as often as real time asks (Playback's frames per tick,
+  // sixty ticks a second), so the pace is the same in the editor and in
+  // exploration and does not depend on the frame rate. A recording's frame is
+  // a set number of steps however long it takes to draw.
+  const bool setTick = recording || (fixedTick && !exploring());
+  float framesPerTick = kBaseFramesPerTick * playbackSpeed * (setTick ? 1.0f : std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f) * 60.0f);
   framesPerTickExact = framesPerTick;   // exact rate for the continuous camera playhead
   accum += framesPerTick;
   framesThisTick = (int)accum;
@@ -4714,14 +4718,15 @@ void Renderer::ComputeFrameAdvance() {
   // A galaxy's step costs real time, and catching up on a slow frame makes the
   // next one slower still: two steps a frame at most there, so below 30 fps the
   // galaxy turns a little slower than the pace says instead of stalling.
-  const int kMaxSteps = ExploreGalaxyPlay() ? 2 : 64;   // cap physics catch-up per tick
+  const int kMaxSteps = ExploreGalaxyPlay() ? std::max(2, (int)std::ceil(2.0f * kBaseFramesPerTick * playbackSpeed)) : 64;   // cap physics catch-up per tick
   if (framesThisTick > kMaxSteps) {
     framesThisTick = kMaxSteps;
     accum = 0.0f;                 // drop the backlog instead of spiralling
   } else {
     accum -= (float)framesThisTick;
   }
-  simClockYears += (playingForward ? 1.0 : -1.0) * (double)framesThisTick * units::kDtYears * (double)simSpeed;
+  simClockStep = units::kDtYears * (double)simSpeed;
+  simClockYears += (playingForward ? 1.0 : -1.0) * (double)framesThisTick * simClockStep;
 }
 
 void Renderer::resetCamera() {
@@ -5101,10 +5106,11 @@ void Renderer::DrawLaunchMenu(const SceneCallbacks& cb) {
     CloseExploreMenu();
     if (kind == 1) {
       if (cb.newProject) cb.newProject();
+      paused = true; playingForward = true;
       LeaveExploration();                       // an empty world has nothing to explore: the editor
     } else if (cb.loadProject) {
       cb.loadProject(file);
-      EnterExploration();
+      EnterExploration(true);
       BeginSceneWarmup();
       launchLoadedFile = file;
       NoteProjectOpened(file);
@@ -5305,7 +5311,7 @@ void Renderer::DrawLaunchMenu(const SceneCallbacks& cb) {
       else if (cb.loadProject) {
         if (launchAnim) { launchAnim = false; zoom = launchZoom; SetCameraMatrix(launchRot); }
         cb.loadProject(want);
-        EnterExploration();
+        EnterExploration(true);
         launchLoadedFile  = want;
         launchAnimPending = true; launchAnimHold = 3;
         BeginSceneWarmup();
@@ -6770,7 +6776,15 @@ void Renderer::DrawStepLandmarks(float x0, float y0, float x1, float y1, bool sl
 // ─────────────────────────────────────────────────────────────────────────────
 // Exploration mode
 // ─────────────────────────────────────────────────────────────────────────────
-void Renderer::EnterExploration() {
+// `fresh`: a world just loaded. It starts paused, and the first body to play
+// from sets the pace. From the editor, play goes on exactly as it was there.
+void Renderer::EnterExploration(bool fresh) {
+  exploreKeepPace = !fresh;
+  if (fresh) {
+    paused = true; playingForward = true;
+    exploreLockObj = explorePlayCloud = explorePromotedCloud = -1;
+    exploreGalaxyView = false;
+  }
   if (exploring()) return;
   creativeView = { editorViewport, cinematicFullscreen, cinematicViewEnabled, cinematicRaster };
   // Fullscreen cinematic raster, drawn straight to the window: no docked
@@ -6800,7 +6814,9 @@ void Renderer::LeaveExploration() {
   rightLookActive = false;
   CloseExploreSearch();
   CloseExploreMenu();
-  paused = true;                 // exploration's play does not carry into Creative
+  // Play goes on in the editor. A galaxy that exploration is playing becomes an
+  // ordinary simulated one; paused, it goes back to its cheap form.
+  if (!paused) explorePromotedCloud = -1;
   exploreLockObj = -1;
   exploreGalaxyView = false;
   appMode = AppMode::Creative;
@@ -6857,6 +6873,7 @@ void Renderer::DrawExplorationUI(std::vector<PhysicsObject>& physicsObjects,
                                  std::vector<std::unique_ptr<CloudObject>>& clouds,
                                  const SceneCallbacks& cb) {
   if (exploreFont) ImGui::PushFont(exploreFont, 15.0f);
+  StepPlayhead(physicsObjects, clouds);
   StepLaunchAnim();
   StepSceneWarmup();
   if (launchMenu || exploreMenuOpen) {   // nothing but the menu: no atlas, labels, hints or date
@@ -6917,7 +6934,7 @@ void Renderer::DrawExplorationUI(std::vector<PhysicsObject>& physicsObjects,
         std::snprintf(date, sizeof(date), "Year %.4g", 1970.0 + totalDays / 365.2425);
       }
       char line[96];
-      std::snprintf(line, sizeof(line), paused ? "%s" : "%s   [playing]", date);
+      std::snprintf(line, sizeof(line), paused ? "%s" : playingForward ? "%s   [playing]" : "%s   [playing backward]", date);
       const ImVec2 ts = font->CalcTextSizeA(sz, FLT_MAX, 0.0f, line);
       // Centred on the date itself, so it does not shift when [playing] appears.
       const float dw = font->CalcTextSizeA(sz, FLT_MAX, 0.0f, date).x;
@@ -7151,7 +7168,7 @@ void Renderer::DrawSimulationRow(const SceneCallbacks& cb) {
     ImGui::DragInt("##stepsorbit", &autoStepsPerOrbit, 5.0f, 50, 100000, "%d steps / orbit");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Steps per orbit the Auto step aims for.");
   }
-  if (std::abs(pendingSimSpeed - simSpeed) > 1e-4f * std::max(simSpeed, 1.0f)) {
+  if (std::abs(pendingSimSpeed - simSpeed) > 1e-4f * simSpeed) {
     ImGui::SameLine();
     ImGui::PushStyleColor(ImGuiCol_Button, SemBtn(ImVec4(0.70f, 0.45f, 0.05f, 1.00f)));
     if (ImGui::Button("Save##simspeed"))
@@ -7185,8 +7202,7 @@ void Renderer::DrawSimulationRow(const SceneCallbacks& cb) {
     playbackSpeed = std::max(playbackSpeed, minPlaybackSpeed());
   if (ImGui::IsItemHovered()) {
     const double fpt  = kBaseFramesPerTick * playbackSpeed;
-    const double fps  = ImGui::GetIO().Framerate > 1.0f ? ImGui::GetIO().Framerate : 60.0;
-    const double rate = fpt * units::kDtYears * (double)simSpeed * fps;
+    const double rate = fpt * units::kDtYears * (double)simSpeed * 60.0;
     ImGui::SetTooltip("%.1f frames per tick  =  about %s of world time per second",
                       fpt, units::FormatTimeYears(rate).c_str());
   }
@@ -8403,14 +8419,54 @@ void Renderer::DrawBenchmarkPanel() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// DrawTimeline  (docked bottom-left — timeline slider + stats)
+// The play state is ONE, whichever view is up: paused, the direction, the step,
+// the playhead and the date. What differs is only what a change of step does:
+// the editor rewinds to where the recording began (clearSimulation),
+// exploration drops the recording and carries on from where things are.
 // ─────────────────────────────────────────────────────────────────────────────
-void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds,
-                            const SceneCallbacks& cb) {
-  ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
-  const bool shown = ImGui::Begin("Timeline", nullptr, flags);
 
+// The furthest frame of what plays (not of what waits: UpdatePlayHolds).
+unsigned int Renderer::SimFrame(const std::vector<PhysicsObject>& physicsObjects,
+                                const std::vector<std::unique_ptr<CloudObject>>& clouds) const {
+  unsigned int f = 0;
+  for (const auto& o : physicsObjects)
+    if (o.simulatePhysics && !o.playHold && !o.inertSlot()) f = std::max(f, o.getTimeframe());
+  for (const auto& c : clouds)
+    if (c && c->simulatePhysics && !CloudHeld(c.get()) && c->renderedObject.simulatableParticleCount() > 0)
+      f = std::max(f, c->getTimeframe());
+  return f;
+}
 
+// Everything simulated to one recorded frame, and the date with it.
+void Renderer::GoToFrame(std::vector<PhysicsObject>& physicsObjects,
+                         std::vector<std::unique_ptr<CloudObject>>& clouds, unsigned int frame) {
+  const double was = (double)SimFrame(physicsObjects, clouds);
+  for (auto& o : physicsObjects) o.setTimeframeAndRestore(frame);
+  for (auto& c : clouds) if (c) c->setTimeframeAndRestore(frame);
+  simFrameSeen = SimFrame(physicsObjects, clouds);
+  simClockYears += ((double)simFrameSeen - was) * simClockStep;
+}
+
+// Before everything is put back where the recording began: the date goes too.
+void Renderer::NoteSimulationReset(const std::vector<PhysicsObject>& physicsObjects,
+                                   const std::vector<std::unique_ptr<CloudObject>>& clouds) {
+  simClockYears -= (double)SimFrame(physicsObjects, clouds) * simClockStep;
+  simFrameSeen = 0;
+}
+
+// Drop the recorded frames and leave everything where it is.
+void Renderer::ForgetRecording(std::vector<PhysicsObject>& physicsObjects,
+                               std::vector<std::unique_ptr<CloudObject>>& clouds) {
+  if (SimFrame(physicsObjects, clouds) > 0) { timelinePlayhead = 0; continuousPlayhead = 0.0; }
+  for (auto& o : physicsObjects) o.startFromHere();
+  for (auto& c : clouds) if (c) c->startFromHere();
+  simFrameSeen = 0;
+}
+
+// Moves the playhead with what was played this frame. Both views call it, once
+// a frame, after everything has been stepped.
+Renderer::PlayheadState Renderer::StepPlayhead(const std::vector<PhysicsObject>& physicsObjects,
+                                               const std::vector<std::unique_ptr<CloudObject>>& clouds) {
   // Compute current / max frame. curFrame tracks the simulated bodies (all
   // advance in lockstep); anySimulated decides whether the playhead follows
   // the simulation or self-advances (keyframe-only / empty scenes).
@@ -8460,13 +8516,11 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
   if (timelineFrames >= minDomain) { timelineStart = 0; timelineFit = true; }
   else if (timelineStart > minDomain - timelineFrames) timelineStart = minDomain - timelineFrames;
   unsigned int domain = std::max(minDomain, timelineFrames);      // the whole timeline
-  float denom = (float)(timelineFrames - 1);                       // frames across the ruler
-  auto rulerT = [&](double frame) { return (float)((frame - (double)timelineStart) / (double)denom); };
 
   // While playing the playhead follows the simulation when physics exists;
   // with no physics it advances on its own so keyframed cameras still animate.
   // While paused it is owned here and edited by the slider / lane clicks.
-  unsigned int playheadAtEntry = timelinePlayhead;
+  const unsigned int playheadAtEntry = timelinePlayhead;
   const double maxFrame = (double)(domain > 0 ? domain - 1 : 0);
   if (!paused) {
     if (anySimulated) {
@@ -8487,13 +8541,42 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
   }
   if (timelinePlayhead > domain - 1) timelinePlayhead = domain - 1;
   if (continuousPlayhead > maxFrame) continuousPlayhead = maxFrame;
+
+  simAny = anySimulated;
+  if (anySimulated) {
+    const unsigned int now = SimFrame(physicsObjects, clouds);
+    if (!paused && !playingForward) {
+      // Back at the first frame there is nothing earlier: the date stops with
+      // it, and play stops there, ready to go forward.
+      const int moved = (simFrameSeen > now) ? (int)(simFrameSeen - now) : 0;
+      if (framesThisTick > moved) simClockYears += (double)(framesThisTick - moved) * simClockStep;
+      if (now == 0 && !recording) { paused = true; playingForward = true; }
+    }
+    simFrameSeen = now;
+  }
+  playheadMoved = (timelinePlayhead != playheadAtEntry);
+  return { maxBuf, minDomain, domain, playheadAtEntry };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DrawTimeline  (docked bottom-left — timeline slider + stats)
+// ─────────────────────────────────────────────────────────────────────────────
+void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds,
+                            const SceneCallbacks& cb) {
+  ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+  const bool shown = ImGui::Begin("Timeline", nullptr, flags);
+
+
+  const PlayheadState ph = StepPlayhead(physicsObjects, clouds);
+  const unsigned int maxBuf = ph.maxBuf, minDomain = ph.minDomain, domain = ph.domain, playheadAtEntry = ph.entry;
+  float denom = (float)(timelineFrames - 1);                       // frames across the ruler
+  auto rulerT = [&](double frame) { return (float)((frame - (double)timelineStart) / (double)denom); };
   // Playing off the edge of the ruler turns the page.
   if (!paused && (timelinePlayhead < timelineStart || timelinePlayhead > timelineStart + timelineFrames - 1))
     timelineStart = std::min(timelinePlayhead, domain - timelineFrames);
 
   // Behind another tab: time goes on, but nothing is drawn and no click is taken.
   if (!shown) {
-    playheadMoved = (timelinePlayhead != playheadAtEntry);
     ImGui::End();
     return;
   }
@@ -8571,8 +8654,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
         paused = true;
         timelinePlayhead = kp.frame;
         continuousPlayhead = (double)kp.frame;              // keypoint jump → resync
-        for (auto& obj : physicsObjects) obj.setTimeframeAndRestore(kp.frame);
-        for (auto& c : clouds) if (c) c->setTimeframeAndRestore(kp.frame);
+        GoToFrame(physicsObjects, clouds, kp.frame);
       }
     }
   }
@@ -8590,8 +8672,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
     paused = true;
     timelinePlayhead = (unsigned int)frameInt;
     continuousPlayhead = (double)frameInt;                  // scrub → resync camera playhead
-    for (auto& obj : physicsObjects) obj.setTimeframeAndRestore((unsigned int)frameInt);
-    for (auto& c : clouds) if (c) c->setTimeframeAndRestore((unsigned int)frameInt);
+    GoToFrame(physicsObjects, clouds, (unsigned int)frameInt);
   }
 
   // Did the playhead move this frame (play-advance or scrub)? Non-simulated
@@ -8863,8 +8944,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
           if (!kfDragMoved) {
             // Never moved: a click → jump to this keyframe.
             paused = true;
-            for (auto& obj : physicsObjects) obj.setTimeframeAndRestore(ck.frame);
-            for (auto& c : clouds) if (c) c->setTimeframeAndRestore(ck.frame);
+            GoToFrame(physicsObjects, clouds, ck.frame);
             onJump(ck);
           } else if (kfDragAxis == 1) {
             // Retimed: keep the lane sorted so interpolation stays well-ordered.
@@ -8943,8 +9023,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
         ImGui::EndTooltip();
         if (ImGui::IsMouseClicked(0)) {
           paused = true;
-          for (auto& obj : physicsObjects) obj.setTimeframeAndRestore((unsigned int)recStartFrame);
-          for (auto& c : clouds) c->setTimeframeAndRestore((unsigned int)recStartFrame);
+          GoToFrame(physicsObjects, clouds, (unsigned int)recStartFrame);
         }
         if (ImGui::IsMouseClicked(1)) recStartFrame = -1;
       }
@@ -8966,8 +9045,7 @@ void Renderer::DrawTimeline(std::vector<PhysicsObject>& physicsObjects, std::vec
         ImGui::EndTooltip();
         if (ImGui::IsMouseClicked(0)) {
           paused = true;
-          for (auto& obj : physicsObjects) obj.setTimeframeAndRestore((unsigned int)recStopFrame);
-          for (auto& c : clouds) c->setTimeframeAndRestore((unsigned int)recStopFrame);
+          GoToFrame(physicsObjects, clouds, (unsigned int)recStopFrame);
         }
         if (ImGui::IsMouseClicked(1)) recStopFrame = -1;
       }

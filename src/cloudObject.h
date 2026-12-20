@@ -169,7 +169,7 @@ public:
   bool simDirty{false};
   // How long this cloud has been simulated, for what rides round it by formula
   // (a galaxy's nebulae and clusters). Follows the playhead back and forth.
-  double playedBase{0.0}, playedStepYears{0.0};
+  double playedBase{0.0}, playedStepYears{0.0}, playedStart{0.0};
   // Dust that follows the stars as they stand (updateLiveDust).
   double   patternOmega{0.0};        // how fast the cloud turns as a whole, rad/yr about its axis
   double   patternSpeed{0.0};        // rms speed of its particles, AU/yr
@@ -270,6 +270,7 @@ public:
   unsigned int getBufferSize() const { return std::max(frameStore ? static_cast<unsigned int>(frameStore->totalFrames()) : 0u, coastHead); }
   void setTimeframeAndRestore(unsigned int frame);
   void clearRecording();
+  void startFromHere();                 // and a reset comes back to here
   // Scale every particle's mass so the cloud's own gravity matches its
   // velocities (GM/r = v^2 at the median radius): a formation that would fly
   // apart or collapse becomes one that holds together under simulation. The

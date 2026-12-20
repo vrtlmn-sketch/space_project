@@ -58,7 +58,10 @@ inline std::string FormatMassMsun(double m) {
 inline std::string FormatTimeYears(double y) {
   char buf[64];
   double a = std::fabs(y);
-  if (a < 1.0 / kDaysPerYr) snprintf(buf, sizeof(buf), "%.1f h", y * kDaysPerYr * 24.0);
+  const double sec = a * kDaysPerYr * 86400.0;
+  if (a > 0.0 && sec < 60.0)        snprintf(buf, sizeof(buf), "%.3g s", y * kDaysPerYr * 86400.0);
+  else if (a > 0.0 && sec < 3600.0) snprintf(buf, sizeof(buf), "%.3g min", y * kDaysPerYr * 1440.0);
+  else if (a < 1.0 / kDaysPerYr) snprintf(buf, sizeof(buf), "%.1f h", y * kDaysPerYr * 24.0);
   else if (a < 2.0)         snprintf(buf, sizeof(buf), "%.1f d", y * kDaysPerYr);
   else if (a < 2000.0)      snprintf(buf, sizeof(buf), "%.1f yr", y);
   else if (a < 2.0e6)       snprintf(buf, sizeof(buf), "%.3g kyr", y / 1.0e3);

@@ -1652,7 +1652,7 @@ int main(int argc, char** argv) {
     compareMode = (std::string(argv[1]) == "--compare");
     // Harness runs get their own frozen UI layout, so a render never depends
     // on what the live session did to imgui.ini while a test was running.
-    if (compareMode) { renderer.UseFixedUiState("harness_imgui.ini"); renderer.editorViewport = true; }   // captures keep the framed view they were tuned in
+    if (compareMode) { renderer.UseFixedUiState("harness_imgui.ini"); renderer.editorViewport = true; renderer.fixedTick = true; }   // captures keep the framed view they were tuned in
   }
 
   std::vector<PhysicsObject>               physicsObjects;
@@ -2072,6 +2072,7 @@ int main(int argc, char** argv) {
   unsigned previewCloudGen = ~0u;
 
   cb.clearSimulation = [&]() {
+    renderer.NoteSimulationReset(physicsObjects, clouds);
     for (auto& obj : physicsObjects)
       obj.resetToInitial();
     for (auto& c : clouds)
@@ -2940,7 +2941,7 @@ int main(int argc, char** argv) {
       // Opening a project from the menu lands in exploration; Creative is one
       // key or the Esc menu away. (A new empty project stays in Creative: there
       // is nothing in it to explore yet.)
-      renderer.EnterExploration();
+      renderer.EnterExploration(true);
       if (launchWanted) {
         renderer.launchLoadedFile = loadPath;
         renderer.SortProjectsByRecent();
@@ -3017,6 +3018,10 @@ int main(int argc, char** argv) {
     }
     {
       static const bool paceEnv = std::getenv("SIM_BUDGET") != nullptr;
+      // How many steps this frame takes. None while a recording's frame is
+      // being put together across strips.
+      if (renderer.IsRecording() && renderer.recFrameActive) renderer.framesThisTick = 0;
+      else                                                   renderer.ComputeFrameAdvance();
       const int  wanted = renderer.framesThisTick;
       const bool allow  = (!compareMode || paceEnv) && !renderer.IsRecording() && !renderer.ExploreRecording();
       const int  paced  = CloudObject::PaceSim(clouds, renderer, wanted, allow);
@@ -3043,7 +3048,7 @@ int main(int argc, char** argv) {
     // to where the camera has to be right for the whole frame.
     // Only when the playhead moved: a still playhead leaves the freecam free to
     // fly, so a key can be re-posed and captured over.
-    if ((!renderer.paused || renderer.playheadMoved) && !renderer.cameraKeyframes.empty()) {
+    if ((!renderer.paused || renderer.playheadMoved) && !renderer.cameraKeyframes.empty() && !renderer.exploring()) {
       // Sample the camera at the CONTINUOUS (sub-frame) playhead so a fast
       // playback interpolates the Hermite path smoothly instead of hopping whole
       // frames — the hop is a large visual step at extreme zoom.
@@ -3334,10 +3339,7 @@ int main(int argc, char** argv) {
     bool savedPaused = renderer.paused;
     if (recOverridePause) renderer.paused = true;
 
-    // Frames to advance this tick (playback speed / sim speed) — must run
-    // after the pause state is final so all objects see the same step count
     PerfMark("d: body loops before update");
-    renderer.ComputeFrameAdvance();
 
     // Simulated clouds act back on the big bodies as one COM point mass each
     // (keyframed clouds stay inert).
@@ -3971,7 +3973,7 @@ int main(int argc, char** argv) {
       }
       // Harness gate: EXPLORE_PLAY=<body> plays from that body as exploration's p
       // does, and logs where it and a few others are, each frame.
-      if (std::getenv("EXPLORE_MODE") && cmpFrame == 1) renderer.EnterExploration();
+      if (std::getenv("EXPLORE_MODE") && cmpFrame == 1) renderer.EnterExploration(true);
       if (const char* ep = std::getenv("EXPLORE_PLAY")) {
         static int lockIdx = -1;
         if (cmpFrame == 1) {
@@ -4637,10 +4639,7 @@ cp.planetsPerSystem = 4;
         renderer.StopRecording();
       } else {
         if (renderer.recStartFrame >= 0) {
-          for (auto& obj : physicsObjects)
-            obj.setTimeframeAndRestore((unsigned int)renderer.recStartFrame);
-          for (auto& c : clouds)
-            c->setTimeframeAndRestore((unsigned int)renderer.recStartFrame);
+          renderer.GoToFrame(physicsObjects, clouds, (unsigned int)renderer.recStartFrame);
           renderer.timelinePlayhead = (unsigned int)renderer.recStartFrame;
         }
         renderer.StartRecording();
