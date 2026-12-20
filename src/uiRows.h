@@ -32,6 +32,8 @@ void PropHeading(const char* text);                            // a group of row
 void PropNote(const char* fmt, ...) IM_FMTARGS(1);             // small dim text under a row; wraps by itself
 bool PropCheckbox(const char* label, bool* v);
 bool PropChip(const char* label, bool* v);                     // one of several in a line
+void PropRight(float width);                                   // the next control, this wide, ends at the row's right end
+float PropChipWidth(const char* label);
 
 // ImGui's widgets as rows. A visible name becomes the row's label; "##id" is the
 // control alone, for after a PropLabel.

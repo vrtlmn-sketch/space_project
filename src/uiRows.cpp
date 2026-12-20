@@ -51,7 +51,7 @@ ImU32 Faint(float a) { return ImGui::GetColorU32(ImGuiCol_Text, a); }
 // ── Cards ──
 // A card is drawn before what is on it, so its height is not known yet: it is
 // drawn short, and its lower corners are moved down when it is closed.
-struct Card { ImGuiWindow* w = nullptr; int frame = -1, v0 = 0, v1 = 0; float y0 = 0.0f, drawn = 0.0f, right = 0.0f, content = 0.0f; } gCard;
+struct Card { ImGuiWindow* w = nullptr; int frame = -1, v0 = 0, v1 = 0; float y0 = 0.0f, drawn = 0.0f, right = 0.0f, content = 0.0f, top = 0.0f; } gCard;
 float CardPad() { return std::floor(Em(12.0f)); }
 bool CardOpen() { return gCard.w && gCard.w == ImGui::GetCurrentWindow() && gCard.frame == ImGui::GetFrameCount(); }
 void CardBegin() {
@@ -74,6 +74,16 @@ void CardLine() {                                              // across the who
   ImGuiWindow* w = ImGui::GetCurrentWindow();
   const float y = std::floor(w->DC.CursorPos.y) + 0.5f, out = CardOpen() ? CardPad() : 0.0f;
   w->DrawList->AddLine(ImVec2(w->WorkRect.Min.x, y), ImVec2(w->WorkRect.Max.x + out, y), ImGui::GetColorU32(ImGuiCol_Separator));
+}
+
+// Nothing on the card yet but its heading.
+bool CardTop() { return CardOpen() && gCard.w->DC.CursorPos.y <= gCard.top + Em(5.0f); }
+
+// A note stands close under what it is about, and further from what follows it.
+ImVec2 gNoteEnd(-1.0f, -1.0f);
+void AfterNote() {
+  const ImVec2 p = ImGui::GetCurrentWindow()->DC.CursorPos;
+  if (Modern() && p.x == gNoteEnd.x && p.y == gNoteEnd.y) Gap(5.0f);
 }
 
 // ── The row a name has begun ──
@@ -119,6 +129,7 @@ bool Fold(const char* title, ImGuiTreeNodeFlags flags, bool bold, float h, float
 bool SwitchRow(const char* label, bool* v) {
   ImGuiWindow* w = ImGui::GetCurrentWindow();
   if (w->SkipItems) return false;
+  AfterNote();
   const float h = ImGui::GetFrameHeight();
   const ImVec2 p = w->DC.CursorPos;
   const ImVec2 size(std::max(w->WorkRect.Max.x - p.x, Em(40.0f)), h);
@@ -151,7 +162,7 @@ bool Slider(const char* id_, ImGuiDataType type, void* v, const void* lo, const 
   const ImGuiID id = window->GetID(id_);
   const ImVec2 p = window->DC.CursorPos;
   const float fs = ImGui::GetFontSize(), fh = ImGui::GetFrameHeight();
-  const ImRect bb(p, ImVec2(p.x + ImGui::CalcItemWidth(), named ? std::floor(textY + fs + Em(21.0f)) : p.y + fh));
+  const ImRect bb(p, ImVec2(p.x + ImGui::CalcItemWidth(), named ? std::floor(textY + fs + Em(18.0f)) : p.y + fh));
   ImGui::ItemSize(bb, g.Style.FramePadding.y);
   if (!ImGui::ItemAdd(bb, id, nullptr, ImGuiItemFlags_Inputable)) return false;
 
@@ -253,6 +264,7 @@ PropSpacing::PropSpacing() {
 PropSpacing::~PropSpacing() { ImGui::PopStyleVar(vars); if (cols) ImGui::PopStyleColor(cols); }
 
 void PropLabel(const char* label) {
+  AfterNote();
   ImGuiWindow* w = ImGui::GetCurrentWindow();
   const char* end = ImGui::FindRenderedTextEnd(label);
   const ImVec2 start = w->DC.CursorPos;
@@ -270,6 +282,8 @@ void PropLabel(const char* label) {
 }
 
 void PropLabelAbove(const char* label) {
+  AfterNote();
+  if (Modern() && !CardTop()) Gap(4.0f);
   ImGuiWindow* w = ImGui::GetCurrentWindow();
   const ImVec2 start = w->DC.CursorPos;
   ImGui::TextUnformatted(label, ImGui::FindRenderedTextEnd(label));
@@ -285,14 +299,15 @@ bool PropSection(const char* title, ImGuiTreeNodeFlags flags) {
   const float y = ImGui::GetCursorPosY();
   const bool open = Fold(title, flags, true, 36.0f, CardPad());
   ImGui::SetCursorPosY(y + std::floor(Em(36.0f)));
-  if (open && CardOpen()) { CardLine(); Gap(9.0f); }
+  if (open && CardOpen()) { CardLine(); Gap(9.0f); gCard.top = ImGui::GetCurrentWindow()->DC.CursorPos.y; }
   else PropEnd();
   return open;
 }
 
 bool PropSub(const char* title, ImGuiTreeNodeFlags flags) {
   if (!Modern()) return ImGui::CollapsingHeader(title, flags);
-  Gap(2.0f); CardLine(); Gap(4.0f);
+  if (CardTop()) Gap(-5.0f);
+  else { Gap(2.0f); CardLine(); Gap(4.0f); }
   return Fold(title, flags, false, 28.0f, Em(6.0f));
 }
 
@@ -301,6 +316,7 @@ void PropCard() {
   PropEnd();
   CardBegin();
   Gap(9.0f);
+  gCard.top = ImGui::GetCurrentWindow()->DC.CursorPos.y;
 }
 
 void PropEnd() {
@@ -339,11 +355,12 @@ void PropTitle(const char* text) {
   ImGui::Indent(Em(2.0f)); Heading(text, 12.5f, ImGuiCol_TextDisabled, false); ImGui::Unindent(Em(2.0f));
   CardBegin();
   Gap(9.0f);
+  gCard.top = ImGui::GetCurrentWindow()->DC.CursorPos.y;
 }
 
 void PropHeading(const char* text) {
   if (!Modern()) { ImGui::SeparatorText(text); return; }
-  Gap(6.0f);
+  if (!CardTop()) Gap(6.0f);
   Heading(text, 12.5f, ImGuiCol_TextDisabled, false);
 }
 
@@ -361,14 +378,21 @@ void PropNote(const char* fmt, ...) {
   std::vsnprintf(buf, sizeof(buf), fmt, args);
   va_end(args);
   for (char* c = buf; *c; ++c) if (*c == '\n') *c = ' ';      // broken by hand for one width; wrapped for this one
-  Gap(-3.0f);
+  if (!Modern() || gNoteEnd.y != ImGui::GetCurrentWindow()->DC.CursorPos.y) Gap(-3.0f);
   SizedFont f(12.0f);
   ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
   ImGui::PushTextWrapPos(0.0f);
   ImGui::TextUnformatted(buf);
   ImGui::PopTextWrapPos();
   ImGui::PopStyleColor();
+  gNoteEnd = ImGui::GetCurrentWindow()->DC.CursorPos;
 }
+
+void PropRight(float width) {
+  const ImGuiWindow* w = ImGui::GetCurrentWindow();
+  if (Modern()) ImGui::SetCursorScreenPos(ImVec2(std::floor(std::max(w->DC.CursorPos.x, w->WorkRect.Max.x - width)), w->DC.CursorPos.y));
+}
+float PropChipWidth(const char* label) { return ImGui::CalcTextSize(label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f; }
 
 bool PropCheckbox(const char* label, bool* v) {
   if (Modern()) return SwitchRow(label, v);
@@ -506,12 +530,12 @@ bool BeginCombo(const char* label, const char* preview, bool search) {
   const bool skip = ImGui::GetCurrentWindow()->SkipItems, row = NamedRow() && gRow.ctl.x > gRow.start.x;
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const ImVec2 p = ImGui::GetCursorScreenPos();
-  const float w = ImGui::CalcItemWidth(), h = ImGui::GetFrameHeight(), pad = row ? Em(8.0f) : ImGui::GetStyle().FramePadding.x;
+  const float w = ImGui::CalcItemWidth(), h = ImGui::GetFrameHeight(), pad = std::floor(row ? Em(9.0f) : ImGui::GetStyle().FramePadding.x);
+  ImGui::SetNextItemWidth(w);
   const ImVec4 none(0.0f, 0.0f, 0.0f, 0.0f);
-  ImVec4 over = ImGui::GetStyleColorVec4(ImGuiCol_Text); over.w = 0.07f;
   ImGui::PushStyleColor(ImGuiCol_PopupBg, ImLerp(ImGui::GetStyleColorVec4(ImGuiCol_PopupBg), ImGui::GetStyleColorVec4(ImGuiCol_Text), 0.035f));
   ImGui::PushStyleColor(ImGuiCol_FrameBg, row ? none : ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
-  ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, row ? over : ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
+  ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, row ? none : ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
   ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, row ? 0.0f : ImGui::GetStyle().FrameBorderSize);
   ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, Em(12.0f));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(Em(6.0f), Em(6.0f)));
@@ -519,11 +543,12 @@ bool BeginCombo(const char* label, const char* preview, bool search) {
   ImGui::PopStyleVar(3);
   ImGui::PopStyleColor(3);
   if (!skip) {
-    // On a row: the value at the right, as plain text. Alone: a field.
-    const float ax = std::floor(p.x + w - (row ? Em(5.0f) : h * 0.55f)), x1 = ax - Em(12.0f), y = p.y + ImGui::GetStyle().FramePadding.y;
+    // On a row: the value at the right, in a box of its own size. Alone: a field.
+    const float right = p.x + w, ax = std::floor(row ? right - pad - Em(4.0f) : right - h * 0.55f), x1 = ax - Em(12.0f), y = p.y + ImGui::GetStyle().FramePadding.y;
     const ImVec2 ts = ImGui::CalcTextSize(preview);
-    const float x0 = row ? std::max(p.x + pad, x1 - ts.x) : p.x + pad;
-    ImGui::RenderTextEllipsis(dl, ImVec2(std::floor(x0), y), ImVec2(x1, y + ts.y), x1, preview, nullptr, &ts);
+    const float x0 = std::floor(row ? std::max(p.x + pad, x1 - ts.x) : p.x + pad);
+    if (row) dl->AddRectFilled(ImVec2(x0 - pad, p.y), ImVec2(right, p.y + h), Faint(open || ImGui::IsItemHovered() ? 0.11f : 0.055f), ImGui::GetStyle().FrameRounding);
+    ImGui::RenderTextEllipsis(dl, ImVec2(x0, y), ImVec2(x1, y + ts.y), x1, preview, nullptr, &ts);
     Chevron(dl, ImVec2(ax, std::floor(p.y + h * 0.5f)), true, ImGui::GetColorU32(ImGuiCol_TextDisabled));
   }
   if (open) {

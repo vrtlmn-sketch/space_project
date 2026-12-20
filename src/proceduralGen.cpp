@@ -764,7 +764,7 @@ void ProceduralGenWindow::draw() {
       if (on) ImGui::PopStyleColor();
     }
     }
-    if (ImGui::Button("Random", ImVec2(-1.0f, 0))) {
+    if (ImGui::Button("Random", ImVec2(-FLT_MIN, 0))) {
       if (mode == 2 && !formationsScanned) {
         if (listFormations) formations = listFormations();
         formationsScanned = true;
@@ -1017,7 +1017,7 @@ void ProceduralGenWindow::draw() {
   ImGui::Spacing();
 
   ImGui::BeginDisabled(mode == 2 && fileName.empty());
-  if (ImGui::Button("Spawn Cloud", ImVec2(-1.0f, 0))) {
+  if (ImGui::Button("Spawn Cloud", ImVec2(-FLT_MIN, 0))) {
     Spawn sp;
     sp.computeMethod  = computeMethod;
     sp.temperature    = curTemperature();

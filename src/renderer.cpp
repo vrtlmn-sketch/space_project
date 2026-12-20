@@ -7455,7 +7455,7 @@ void Renderer::DrawCameraPanel() {
   row("FOV");   ui::DragFloat("##fov", &zoom, 0.5f, 0.002f, 120.f, "%.3f");
 
   PropEnd();
-  if (ImGui::Button("Reset camera##cam", ImVec2(-1, 0))) resetCamera();
+  if (ImGui::Button("Reset camera##cam", ImVec2(-FLT_MIN, 0))) resetCamera();
   EndPanel(kPanRight);
 }
 
@@ -8221,6 +8221,7 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
     PropLabel("Radius (cells)");
     changed |= ui::SliderInt("##gradius", &gridForm.radius, 2, 30);
     PropLabel("Lines");
+    PropRight(PropChipWidth("X") + PropChipWidth("Y") + PropChipWidth("Z") + ImGui::GetStyle().ItemSpacing.x * 2.0f);
     changed |= PropChip("X##gx", &gridForm.showX); ImGui::SameLine();
     changed |= PropChip("Y##gy", &gridForm.showY); ImGui::SameLine();
     changed |= PropChip("Z##gz", &gridForm.showZ);
@@ -8437,7 +8438,7 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
   if (PropSection("Save & Record", ImGuiTreeNodeFlags_DefaultOpen)) {
     PropLabel("Screenshot Path");
     ui::InputText("##imgf2", imagePathBuf, sizeof(imagePathBuf));
-    if (ImGui::Button("Snap", ImVec2(-1, 0))) {
+    if (ImGui::Button("Snap", ImVec2(-FLT_MIN, 0))) {
       if (cinematicViewEnabled && cinematicRaster) rasterSnapRequested = true; // main loop renders + saves
       else CaptureImage();                                                     // RT snapshot
     }
@@ -10223,12 +10224,12 @@ void Renderer::DrawUniverseSettings(bool inInspector) {
     if (universeGalaxyCount > 2000)
       PropNote("Every galaxy draws separately — past ~2000 the frame rate drops.");
     if (!inInspector) {
-      if (ImGui::Button("Create Universe", ImVec2(-1, 0))) {
+      if (ImGui::Button("Create Universe", ImVec2(-FLT_MIN, 0))) {
         if (universeCreate) universeCreate(universeForm);
       }
     } else {
       // In the inspector this is the universe that exists: it is replaced, not added to.
-      if (ImGui::Button("Regenerate universe", ImVec2(-1, 0))) ImGui::OpenPopup("Regenerate universe?");
+      if (ImGui::Button("Regenerate universe", ImVec2(-FLT_MIN, 0))) ImGui::OpenPopup("Regenerate universe?");
       ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
       if (ImGui::BeginPopupModal("Regenerate universe?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextUnformatted("The universe will be deleted and a new one made from these settings.");
@@ -10582,7 +10583,7 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
       PropDivider();
       bool canSpawn = !freeModel || spawnForm.meshPath[0] != '\0';
       if (!canSpawn) ImGui::BeginDisabled();
-      if (ImGui::Button("Spawn", ImVec2(-1, 0))) {
+      if (ImGui::Button("Spawn", ImVec2(-FLT_MIN, 0))) {
         if (cb.spawnPhysicsObject) cb.spawnPhysicsObject(spawnForm);
         spawnForm.placeInFront = true;   // back to the default for the next spawn
         showSpawnPopup = false;
@@ -10591,7 +10592,7 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
         ImGui::EndDisabled();
         PropNote("Pick or type an .obj path first.");
       }
-      if (ImGui::Button(ghostDragActive ? "Cancel Drag" : "Place (Drag)", ImVec2(-1, 0))) {
+      if (ImGui::Button(ghostDragActive ? "Cancel Drag" : "Place (Drag)", ImVec2(-FLT_MIN, 0))) {
         ghostDragActive = !ghostDragActive;
         if (ghostDragActive) {
           ghostX = spawnForm.posX; ghostY = spawnForm.posY; ghostZ = spawnForm.posZ;
@@ -10614,7 +10615,7 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
       PropLabel("Field of View");
       ui::SliderFloat("##camspawnfov", &camSpawnFov, 1.0f, 120.0f, "%.1f deg");
       PropDivider();
-      if (ImGui::Button("Spawn Camera", ImVec2(-1, 0))) {
+      if (ImGui::Button("Spawn Camera", ImVec2(-FLT_MIN, 0))) {
         SceneCamera cam;
         cam.name     = "Camera " + std::to_string(sceneCameras.size() + 1);
         cam.position = dvec3(camSpawnPos[0], camSpawnPos[1], camSpawnPos[2]);
@@ -10623,8 +10624,7 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
         selectedIdx  = CameraSentinel((int)sceneCameras.size() - 1);
         showSpawnPopup = false;
       }
-      ImGui::Spacing();
-      if (ImGui::Button("Spawn at Freecam", ImVec2(-1, 0))) {
+      if (ImGui::Button("Spawn at Freecam", ImVec2(-FLT_MIN, 0))) {
         const float r2d = 57.2957795f;
         SceneCamera cam;
         cam.name       = "Camera " + std::to_string(sceneCameras.size() + 1);
@@ -11811,6 +11811,7 @@ static void DrawSurfaceEditor(SurfaceRecipe& r, bool small) {
   };
   auto colour = [](const char* label, const char* id, vec3& c) {
     PropLabel(label);
+    PropRight(ImGui::GetFrameHeight());
     ImGui::ColorEdit3(id, &c.x, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
   };
 
@@ -11911,14 +11912,14 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
     PropLabelAbove("Description");
     ImGui::TextWrapped("%s", ghostSel.description.empty() ? "Unknown" : ghostSel.description.c_str());
     ImGui::Spacing();
-    if (ImGui::Button("Locate", ImVec2(-1, 0))) GhostLocate(ghostSel);
+    if (ImGui::Button("Locate", ImVec2(-FLT_MIN, 0))) GhostLocate(ghostSel);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Move the camera to it. It loads when you arrive.");
-    if (ImGui::Button("Bring to me", ImVec2(-1, 0))) GhostBring(ghostSel);
+    if (ImGui::Button("Bring to me", ImVec2(-FLT_MIN, 0))) GhostBring(ghostSel);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Move it in front of the camera. It loads here.");
     ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.55f, 0.10f, 0.10f, 1.00f)));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(0.75f, 0.20f, 0.20f, 1.00f)));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive,  SemBtn(ImVec4(0.90f, 0.15f, 0.15f, 1.00f)));
-    if (ImGui::Button("Delete", ImVec2(-1, 0))) GhostDelete(ghostSel);
+    if (ImGui::Button("Delete", ImVec2(-FLT_MIN, 0))) GhostDelete(ghostSel);
     ImGui::PopStyleColor(3);
     EndPanel(kPanRight);
     return;
@@ -11949,7 +11950,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       char descBuf[2048];
       std::strncpy(descBuf, obj.description.c_str(), sizeof(descBuf) - 1);
       descBuf[sizeof(descBuf) - 1] = '\0';
-      if (ui::InputTextMultiline("##idesc", descBuf, sizeof(descBuf), ImVec2(-1, Em(72))))
+      if (ui::InputTextMultiline("##idesc", descBuf, sizeof(descBuf), ImVec2(-FLT_MIN, Em(72))))
         obj.description = descBuf;
     }
 
@@ -12019,18 +12020,19 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
     // Gizmo handles shown in the scene — Move (arrows) and Rotate (rings)
     // are independent; both on by default, either can be toggled off.
     PropLabel("Gizmo");
+    PropRight(PropChipWidth("Move") + PropChipWidth("Rotate") + ImGui::GetStyle().ItemSpacing.x);
     PropChip("Move##giz", &showMoveGizmo);
     ImGui::SameLine();
     PropChip("Rotate##giz", &showRotateGizmo);
 
     // Locate: teleport the camera in front of the object, facing it
-    if (ImGui::Button("Locate##iloc", ImVec2(-1, 0))) {
+    if (ImGui::Button("Locate##iloc", ImVec2(-FLT_MIN, 0))) {
       float effR = obj.renderRadius() * activeSizeExag();
       if (obj.shaderType == ObjectType::BlackHole)
         effR = std::max(effR, obj.schwarzschildRadius * 2.6f); // shadow size
       LocateCameraOn(obj.data.position, obj.localOffset, effR);
     }
-    if (ImGui::Button("Bring to me##obring", ImVec2(-1, 0))) {
+    if (ImGui::Button("Bring to me##obring", ImVec2(-FLT_MIN, 0))) {
       BringToCamera(&obj, nullptr);
     }
 
@@ -12077,7 +12079,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
     ui::DragFloat("##iday", &obj.rotationPeriodH, 0.1f, 0.0f, 0.0f, "%.2f");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Hours for one turn about its own pole, in simulated time.\n0 = does not turn, negative = turns backwards.\nRotation above is then the tilt of the axis.");
 
-    PropTitle("Appearance");
+    if (obj.shaderType != ObjectType::Nebula) PropTitle("Appearance");
 
     // Colour editor shared by Planet and Free Model.
     auto colorEditor = [&]() {
@@ -12117,7 +12119,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       ImGui::SameLine();
       ImGui::TextDisabled("(%zu)", imgFiles.size());
       float listH = 5.0f * ImGui::GetTextLineHeightWithSpacing();
-      if (ImGui::BeginListBox((std::string("##lb") + id).c_str(), ImVec2(-1, listH))) {
+      if (ImGui::BeginListBox((std::string("##lb") + id).c_str(), ImVec2(-FLT_MIN, listH))) {
         if (ImGui::Selectable((std::string("None##n") + id).c_str(), pathRef.empty())) {
           pathRef.clear();
           if (kind == 1)      obj.renderedObject.clearNormalMap();
@@ -12192,7 +12194,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Recipe: the built-in HII bubble. A cloud: its particles become the gas — any\nformation or procedural shape, with the fine turbulence multiplied on top.");
         if (nb.sourceCloud >= 0 && nb.sourceCloud < (int)clouds.size() && clouds[nb.sourceCloud]) {
-          if (ImGui::Button("Attach to cloud##nb_att", ImVec2(-1, 0))) {
+          if (ImGui::Button("Attach to cloud##nb_att", ImVec2(-FLT_MIN, 0))) {
             CloudObject& c = *clouds[nb.sourceCloud];
             dvec3 cen; double rad = 1.0; c.boundsEstimate(cen, rad);
             obj.data.position = c.position;
@@ -12203,7 +12205,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
             nb.sourceDirty = true; changed = true; sizesDirty = true;
           }
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Move and size this nebula onto the cloud (same position, rotation, bounds).");
-          if (ImGui::Button("Re-splat particles##nb_re", ImVec2(-1, 0))) { nb.sourceDirty = true; changed = true; obj.renderedObject.nebBakeDirty = true; }
+          if (ImGui::Button("Re-splat particles##nb_re", ImVec2(-FLT_MIN, 0))) { nb.sourceDirty = true; changed = true; obj.renderedObject.nebBakeDirty = true; }
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Redo the shape from the cloud's CURRENT particles (after simulating or editing it).");
         }
       }
@@ -12250,7 +12252,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       std::snprintf(imeshBuf, sizeof(imeshBuf), "%s", obj.meshPath.c_str());
       ImGui::SetNextItemWidth(-1);
       ui::InputTextWithHint("##imeshpath", "models/your_model.obj", imeshBuf, sizeof(imeshBuf));
-      if (ImGui::Button("Load##imeshload", ImVec2(-1, 0)) && imeshBuf[0]) {
+      if (ImGui::Button("Load##imeshload", ImVec2(-FLT_MIN, 0)) && imeshBuf[0]) {
         if (obj.renderedObject.LoadMeshFromOBJ(imeshBuf, obj.visualRadius * activeSizeExag()))
           obj.meshPath = imeshBuf;
       }
@@ -12406,7 +12408,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
 
       PropNote("Rendered in the viewport and Cinematic Performant.");
       if ((int)obj.rings.size() < kMaxPlanetRings) {
-        if (ImGui::Button("Add Ring", ImVec2(-1, 0))) obj.rings.push_back(PlanetRing{});
+        if (ImGui::Button("Add Ring", ImVec2(-FLT_MIN, 0))) obj.rings.push_back(PlanetRing{});
       } else {
         PropNote("Ring limit reached (%d).", kMaxPlanetRings);
       }
@@ -12493,7 +12495,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
           ui::SliderFloat3("##rcen", &rg.centerOffset.x, -2.0f, 2.0f, "%.3f");
 
           ImGui::Spacing();
-          if (ImGui::Button("Remove Ring", ImVec2(-1, 0))) removeRing = ri;
+          if (ImGui::Button("Remove Ring", ImVec2(-FLT_MIN, 0))) removeRing = ri;
         }
         ImGui::PopID();
       }
@@ -12507,7 +12509,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
     ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.55f, 0.10f, 0.10f, 1.00f)));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(0.75f, 0.20f, 0.20f, 1.00f)));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive,  SemBtn(ImVec4(0.90f, 0.15f, 0.15f, 1.00f)));
-    if (ImGui::Button("Delete", ImVec2(-1, 0))) {
+    if (ImGui::Button("Delete", ImVec2(-FLT_MIN, 0))) {
       if (cb.deleteObject) cb.deleteObject(selectedIdx);
       selectedIdx = -1;
     }
@@ -12533,18 +12535,19 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
 
       // Gizmo mode toggles (shared with objects)
       PropLabel("Gizmo");
+      PropRight(PropChipWidth("Move") + PropChipWidth("Rotate") + ImGui::GetStyle().ItemSpacing.x);
       PropChip("Move##cgz", &showMoveGizmo);
       ImGui::SameLine();
       PropChip("Rotate##cgz", &showRotateGizmo);
 
-      if (ImGui::Button("Locate##camloc", ImVec2(-1, 0))) {
+      if (ImGui::Button("Locate##camloc", ImVec2(-FLT_MIN, 0))) {
         // Frame the camera object like any other object (freecam flies to it)
         LocateCamera(cam->position, 0.02f);
       }
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Fly the freecam to this camera object");
 
-      if (ImGui::Button("Match Freecam", ImVec2(-1, 0))) {
+      if (ImGui::Button("Match Freecam", ImVec2(-FLT_MIN, 0))) {
         const float r2d = 57.2957795f;
         cam->position   = dvec3(gCamAnchor[0] - cameraTranslate[0],
                                 gCamAnchor[1] - cameraTranslate[1],
@@ -12579,7 +12582,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       PropDivider();
       ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.55f, 0.10f, 0.10f, 1.00f)));
       ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(0.75f, 0.20f, 0.20f, 1.00f)));
-      if (ImGui::Button("Delete", ImVec2(-1, 0))) {
+      if (ImGui::Button("Delete", ImVec2(-FLT_MIN, 0))) {
         sceneCameras.erase(sceneCameras.begin() + camIdx);
         if (secondaryCameraSource == camIdx) secondaryCameraSource = -1;
         else if (secondaryCameraSource > camIdx) --secondaryCameraSource;
@@ -12632,7 +12635,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
         char descBuf[2048];
         std::strncpy(descBuf, cloud->description.c_str(), sizeof(descBuf) - 1);
         descBuf[sizeof(descBuf) - 1] = '\0';
-        if (ui::InputTextMultiline("##clouddesc", descBuf, sizeof(descBuf), ImVec2(-1, Em(72))))
+        if (ui::InputTextMultiline("##clouddesc", descBuf, sizeof(descBuf), ImVec2(-FLT_MIN, Em(72))))
           cloud->description = descBuf;
         bool asFrame = IsFrame(selectedIdx);
         if (PropCheckbox("Reference frame##cframe", &asFrame)) SetReferenceFrame(physicsObjects, clouds, selectedIdx, asFrame);
@@ -12660,12 +12663,12 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       PropNote("Frame: %u / %u", cloud->getTimeframe(), cloud->getBufferSize());
       ImGui::Spacing();
 
-      if (ImGui::Button("Locate##ciloc", ImVec2(-1, 0))) {
+      if (ImGui::Button("Locate##ciloc", ImVec2(-FLT_MIN, 0))) {
         dvec3 center; double radius = 1.0;
         cloud->boundsEstimate(center, radius);
         LocateCamera(center, (float)radius);   // world coords: works at any distance
       }
-      if (ImGui::Button("Bring to me##cbring", ImVec2(-1, 0)))
+      if (ImGui::Button("Bring to me##cbring", ImVec2(-FLT_MIN, 0)))
         BringToCamera(nullptr, cloud);
 
       // Simulate physics: when off, the cloud centre is driven by timeline
@@ -12727,7 +12730,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
             ImGui::SetTooltip("Median particle speed over the circular speed the cloud's own\n"
                               "mass gives at its median radius. 1 = the velocities match the gravity.");
           if (std::fabs(q - 1.0) > 0.1) {
-            if (ImGui::Button("Virialize masses##cvir", ImVec2(-1, 0))) {
+            if (ImGui::Button("Virialize masses##cvir", ImVec2(-FLT_MIN, 0))) {
               cloud->virializeMasses();
               cloud->clearRecording();
             }
@@ -12895,7 +12898,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
 
       PropDivider();
 
-      if (ImGui::Button("Respawn", ImVec2(-1, 0))) {
+      if (ImGui::Button("Respawn", ImVec2(-FLT_MIN, 0))) {
         cloudForm.enabled = true;
         if (cb.respawnCloud) cb.respawnCloud(cloudIdx, cloudForm);
         lastCloudIdx = -99; // force re-sync after respawn
@@ -12903,7 +12906,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
       ImGui::PushStyleColor(ImGuiCol_Button,        SemBtn(ImVec4(0.55f, 0.10f, 0.10f, 1.00f)));
       ImGui::PushStyleColor(ImGuiCol_ButtonHovered, SemBtn(ImVec4(0.75f, 0.20f, 0.20f, 1.00f)));
       ImGui::PushStyleColor(ImGuiCol_ButtonActive,  SemBtn(ImVec4(0.90f, 0.15f, 0.15f, 1.00f)));
-      if (ImGui::Button("Remove", ImVec2(-1, 0))) {
+      if (ImGui::Button("Remove", ImVec2(-FLT_MIN, 0))) {
         if (cb.deleteCloud) cb.deleteCloud(cloudIdx);
         selectedIdx = -1;
         lastCloudIdx = -99;
