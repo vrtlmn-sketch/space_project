@@ -168,7 +168,7 @@ json ObjectToJson(const PhysicsObject& obj)
   o["temperature"] = obj.temperature;
   o["rotation"]    = vec3ToJson(obj.rotationDeg);
   if (obj.rotationPeriodH != 0.0f) o["rotationPeriodH"] = obj.rotationPeriodH;
-  if (obj.rotationPeriodH != 0.0f && obj.spinRad != 0.0) o["spin"] = obj.spinRad;      // how far round it is, radians
+  if (obj.rotationPeriodH != 0.0f && obj.spinRad != 0.0) o["spin"] = std::fmod(obj.spinRad, 6.283185307179586);      // how far round it is, radians
   o["schwarzschildRadius"] = obj.schwarzschildRadius;
   {
     o["starContrast"] = obj.starSurface.contrast;

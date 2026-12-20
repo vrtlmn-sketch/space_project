@@ -131,7 +131,7 @@ void PhysicsObject::resetToInitial()
     renderedObject.coordinates = data.position;
     physMoved(before);
   } else if (!simulatePhysics) {
-    spinRad = std::fmod(spinRad - (double)spinHead * spinStep, 6.283185307179586);
+    spinRad -= (double)spinHead * spinStep;
     cloudPhase -= (double)spinHead * phaseStep;
   }
   spinHead = 0;
@@ -143,6 +143,26 @@ void PhysicsObject::DrawOnly(Renderer& renderer)
   if (inertSlot()) return;
   renderer.DrawPhysicsObject(renderedObject, data.mass, temperature, RtObjectType(shaderType),
                              data.velocity, data.color);
+}
+
+// Its orientation as drawn: the one it was given, turned about its pole.
+void PhysicsObject::poseSpin()
+{
+  renderedObject.rotationDeg = rotationDeg;
+  if (rotationPeriodH != 0.0f) {
+    if (spinRad != 0.0) {
+      double T[9];
+      EulerDegToMat3d(rotationDeg, T);
+      const double c = std::cos(spinRad), s = std::sin(spinRad);
+      // T * Ry(spin), then back to the same Euler triple everything reads
+      const double m0 = T[0] * c - T[2] * s, m3 = T[3] * c - T[5] * s, m6 = T[6] * c - T[8] * s;
+      const double m7 = T[7], m8 = T[6] * s + T[8] * c;
+      const double r2d = 57.29577951308232;
+      renderedObject.rotationDeg = vec3{ (float)(std::atan2(m7, m8) * r2d),
+                                         (float)(-std::asin(std::clamp(m6, -1.0, 1.0)) * r2d),
+                                         (float)(std::atan2(m3, m0) * r2d) };
+    }
+  }
 }
 
 void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
@@ -208,7 +228,7 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
           initialSpin = spinRad; initialPhase = cloudPhase;
           initialCaptured = true;
         }
-        spinRad = std::fmod(spinRad + turn, 6.283185307179586);
+        spinRad += turn;
         cloudPhase += drift;
         if (dynAnalytic) {
           // Unresolved orbit: ride the parent on the exact two-body solution.
@@ -315,24 +335,11 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
       steps = renderer.playingForward ? (double)renderer.framesThisTick : -(double)renderer.framesThisTick;
     } else if (renderer.playheadMoved)
       steps = (double)renderer.timelinePlayhead - (double)spinHead;
-    spinRad = std::fmod(spinRad + steps * spinStep, 6.283185307179586);
+    spinRad += steps * spinStep;
     cloudPhase += steps * phaseStep;
     spinHead = renderer.timelinePlayhead;
   }
-  if (rotationPeriodH != 0.0f) {
-    if (spinRad != 0.0) {
-      double T[9];
-      EulerDegToMat3d(rotationDeg, T);
-      const double c = std::cos(spinRad), s = std::sin(spinRad);
-      // T * Ry(spin), then back to the same Euler triple everything reads
-      const double m0 = T[0] * c - T[2] * s, m3 = T[3] * c - T[5] * s, m6 = T[6] * c - T[8] * s;
-      const double m7 = T[7], m8 = T[6] * s + T[8] * c;
-      const double r2d = 57.29577951308232;
-      renderedObject.rotationDeg = vec3{ (float)(std::atan2(m7, m8) * r2d),
-                                         (float)(-std::asin(std::clamp(m6, -1.0, 1.0)) * r2d),
-                                         (float)(std::atan2(m3, m0) * r2d) };
-    }
-  }
+  poseSpin();
   renderedObject.normalStrength = normalMapStrength;
   renderedObject.nightStrength  = nightMapStrength;
 

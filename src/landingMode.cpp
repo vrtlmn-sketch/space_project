@@ -1163,6 +1163,12 @@ void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
   if (landed && !exploring() && !landHeadless) {
     // With free flight on, the camera stays where it is and the ground stays in
     // the picture; coming back, the ground view takes it again where it then is.
+    // The editor only goes along with the reference frame: the world you stood on.
+    if (exploreLockObj != landObj && landObj >= 0 && landObj < (int)physicsObjects.size()) {
+      ClearReferenceFrame();
+      exploreLockObj = landObj; exploreLockName = physicsObjects[(size_t)landObj].name;
+      exploreLockHasLast = false;
+    }
     if (FreeOn()) LandFreeLeave(physicsObjects);
     else { landEditorMemo = CaptureLandMemo(physicsObjects); LeaveLanding(physicsObjects); }
   }
@@ -1557,7 +1563,7 @@ void Renderer::LandFreeCarry(std::vector<PhysicsObject>& physicsObjects) {
   const int fc = ImGui::GetFrameCount();
   // with a lock on this world the lock has already moved the camera
   const bool locked = ExploreLockActive() && exploreLockObj == idx;
-  if (!locked && landCarryObj == idx && landCarryName == o.name && landCarryFrame == fc - 1) {
+  if (!locked && landCarryObj == idx && landCarryName == o.name && landCarryFrame >= fc - 1) {
     cameraTranslate[0] -= (o.data.position.x - landCarryLast.x) + (o.localOffset.x - landCarryLastOff.x);
     cameraTranslate[1] -= (o.data.position.y - landCarryLast.y) + (o.localOffset.y - landCarryLastOff.y);
     cameraTranslate[2] -= (o.data.position.z - landCarryLast.z) + (o.localOffset.z - landCarryLastOff.z);
@@ -1567,7 +1573,7 @@ void Renderer::LandFreeCarry(std::vector<PhysicsObject>& physicsObjects) {
   double R9[9];
   EulerDegToMat3d(o.renderedObject.rotationDeg, R9);
   dvec3 ax; double ang = 0.0;
-  if (LandSpinStep(idx, R9, ax, ang) && (exploring() || !paused || playheadMoved)) {      // (paused in the editor, it was turned by hand)
+  if (LandSpinStep(o, idx, R9, ax, ang) && (exploring() || !paused || playheadMoved || timeJump)) {      // (paused in the editor, it was turned by hand)
     const double exag  = (double)activeSizeExag();
     const double mToAU = exag / (units::kKmPerAU * 1000.0);
     const dvec3 c = CameraRelative(o.renderedObject.coordinates, o.renderedObject.localOffset);
@@ -1591,6 +1597,18 @@ void Renderer::LandFreeCarry(std::vector<PhysicsObject>& physicsObjects) {
   LandFreeNoteCam();
 }
 
+// Everything was just put to another moment of the recording: the camera goes
+// along at once. Left for the next frame, the world would already be thousands
+// of kilometres off when that frame asks what the camera is low over.
+void Renderer::CarryCameraOverJump(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds) {
+  for (auto& o : physicsObjects) if (!o.inertSlot()) o.poseSpin();
+  const bool keyed = frameCamKeyed;
+  frameCamKeyed = false; timeJump = true;
+  ApplyExploreLock(physicsObjects, clouds);
+  LandFreeCarry(physicsObjects);
+  frameCamKeyed = keyed; timeJump = false;
+}
+
 double Renderer::GroundShare(const PhysicsObject& o, const dvec3& d) const {
   if (o.shaderType != ObjectType::Planet && o.shaderType != ObjectType::SmallBody) return 0.0;
   const double exag = (double)activeSizeExag(), auToM = units::kKmPerAU * 1000.0;
@@ -1599,10 +1617,10 @@ double Renderer::GroundShare(const PhysicsObject& o, const dvec3& d) const {
 
 // How a world has turned since it was last asked about: the axis and the
 // angle, false when it has not.
-bool Renderer::LandSpinStep(int idx, const double R[9], dvec3& axis, double& angle) {
+bool Renderer::LandSpinStep(const PhysicsObject& o, int idx, const double R[9], dvec3& axis, double& angle) {
   bool ok = false;
   const int fc = ImGui::GetFrameCount();
-  const bool next = landSpinFrame == fc - 1;
+  const bool next = landSpinFrame >= fc - 1;
   landSpinFrame = fc;
   if (idx == landSpinPrevObj && next) {
     double D[9];
@@ -1612,7 +1630,13 @@ bool Renderer::LandSpinStep(int idx, const double R[9], dvec3& axis, double& ang
     const double sn = std::sqrt(Dot(v, v));
     const double an = std::atan2(sn, 0.5 * (D[0] + D[4] + D[8] - 1.0));
     if (sn > 1e-14) { axis = dvec3{ v.x / sn, v.y / sn, v.z / sn }; angle = an; ok = true; }
+    // Only turned about its pole: by as much as it did, whole turns counted, so
+    // a jump along the timeline undoes exactly what playing there added up to.
+    const dvec3 pole{ R[1], R[4], R[7] }, was{ landSpinPrev[1], landSpinPrev[4], landSpinPrev[7] };
+    const dvec3 dp{ pole.x - was.x, pole.y - was.y, pole.z - was.z };
+    if (o.rotationPeriodH != 0.0f && o.spinRad != landSpinPrevRad && Dot(dp, dp) < 1e-11) { axis = pole; angle = o.spinRad - landSpinPrevRad; ok = true; }
   }
+  landSpinPrevRad = o.spinRad;
   landSpinPrevObj = idx;
   std::memcpy(landSpinPrev, R, sizeof(landSpinPrev));
   return ok;
@@ -2073,7 +2097,7 @@ void Renderer::StepLanding(std::vector<PhysicsObject>& physicsObjects) {
     double R9[9];
     EulerDegToMat3d(o.renderedObject.rotationDeg, R9);
     dvec3 ax; double ang = 0.0;
-    if (LandSpinStep(landObj, R9, ax, ang) && landFlying && FreeOn() && !landHeadless) {
+    if (LandSpinStep(o, landObj, R9, ax, ang) && landFlying && FreeOn() && !landHeadless) {
       const double Rm = gSite.Inputs().radiusM;
       const double sh = CoShare(landPos[1] - landDatumM, Rm);
       if (sh < 1.0) {

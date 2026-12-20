@@ -124,7 +124,7 @@ public:
   float temperature{0.0f}; // Kelvin — 0 for planets; e.g. 5778 for Sun
   vec3  rotationDeg{0.0f, 0.0f, 0.0f}; // object orientation (Euler X/Y/Z degrees)
   float rotationPeriodH{0.0f};         // hours for one turn about its own pole (local Y); 0 = none, positive = eastward, negative = backwards
-  double spinRad{0.0};                 // how far it has turned; advances with simulated time, recorded with each step
+  double spinRad{0.0};                 // how far it has turned, whole turns counted; advances with simulated time, recorded with each step
   // One that is not simulated has no recording: it is turned by what the
   // playhead moved, at the last rate it played at.
   double spinStep{0.0}, phaseStep{0.0};
@@ -346,6 +346,7 @@ public:
   void startFromHere() { clearRecording(); initialCaptured = false; spinHead = 0; }   // and a reset comes back to here
   // Restore the state from before the first simulated frame, then clear
   void resetToInitial();
+  void poseSpin();
 
   // Allow main loop to propagate RAM budget
   void setRamBudget(size_t bytes) { frameStore.setRamBudget(bytes); }

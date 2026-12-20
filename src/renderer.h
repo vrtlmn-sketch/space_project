@@ -1383,7 +1383,10 @@ public:
   dvec3  landCarryLast{0.0, 0.0, 0.0}, landCarryLastOff{0.0, 0.0, 0.0};
   bool   LandFreeCarrying() const { return !landed && landFreeCarryObj >= 0; }
   void   LandFreeCarry(std::vector<PhysicsObject>& physicsObjects);
-  bool   LandSpinStep(int idx, const double R[9], dvec3& axis, double& angle);
+  bool   LandSpinStep(const PhysicsObject& o, int idx, const double R[9], dvec3& axis, double& angle);
+  double landSpinPrevRad{0.0};
+  void   CarryCameraOverJump(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds);
+  bool   timeJump{false};
   void   LandFreeNoteCam();
   bool   LandPassIsFree() const;
   float  LandSkyShare(const RenderedObject& ro) const;   // how much of a world's air and clouds the ground view's sky draws from here

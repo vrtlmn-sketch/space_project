@@ -4871,6 +4871,15 @@ catalogue (proper motion and radial velocity; CC BY-SA), added to Sol's.
 - One headless run of 5 Myr: Sol and Sirius 3 500 ly on and still neighbours,
   no star thrown out, Earth at 1 AU.
 
+## A jump in time carries the camera at once (2026-12-20)
+
+`CarryCameraOverJump`, called by `GoToFrame` and by the reset. Scrubbing moved the
+bodies at once and the camera on the next frame, which first asked what world it
+was low over, found none (the Earth goes 100 000 km an hour) and never turned with
+it: another place on the ground, at another height. Anything new that puts bodies
+to another recorded moment must call it. `spinRad` counts whole turns, so a jump
+undoes exactly what playing added up to.
+
 ## The ground is solid in the editor, and the view is free until you touch it (2026-12-20)
 
 - `solid` in `StepLandFree`: the floor, the hold while ground loads and the speed

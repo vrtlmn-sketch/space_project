@@ -8491,6 +8491,7 @@ void Renderer::GoToFrame(std::vector<PhysicsObject>& physicsObjects,
   for (auto& c : clouds) if (c) c->setTimeframeAndRestore(frame);
   simFrameSeen = SimFrame(physicsObjects, clouds);
   simClockYears += ((double)simFrameSeen - was) * simClockStep;
+  CarryCameraOverJump(physicsObjects, clouds);
 }
 
 // Before everything is put back where the recording began: the date goes too.

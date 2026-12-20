@@ -2104,6 +2104,7 @@ int main(int argc, char** argv) {
       obj.resetToInitial();
     for (auto& c : clouds)
       c->resetToInitial();
+    renderer.CarryCameraOverJump(physicsObjects, clouds);
     // Rebuild trails from current positions
     lineObjects.clear();
     for (auto& obj : physicsObjects)
