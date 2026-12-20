@@ -148,6 +148,7 @@ static void buildScene(
     physicsObjects.back().data.color = pod.color;
     physicsObjects.back().rotationDeg = pod.rotation;
     physicsObjects.back().rotationPeriodH = pod.rotationPeriodH;
+    physicsObjects.back().spinRad = pod.spinRad;
     physicsObjects.back().simulatePhysics = pod.simulatePhysics;
     physicsObjects.back().keyframes       = pod.keyframes;
     if (st == ObjectType::Nebula) {
@@ -200,6 +201,7 @@ static void buildScene(
     po.cloudAltitude       = pod.cloudAltitude;
     po.cloudWhiteness      = pod.cloudWhiteness;
     po.cloudDrift          = pod.cloudDrift;
+    po.cloudPhase          = pod.cloudPhase;
     po.rings               = pod.rings;
     po.atmosphereHeight    = pod.atmosphereHeight;
     po.atmosphereFalloff   = pod.atmosphereFalloff;
@@ -445,7 +447,7 @@ static void ConfigureUniverseSlot(PhysicsObject& o, int rec, int gal,
   o.clearRecording();
   o.rotationDeg = vec3{0.0f, 0.0f, 0.0f};
   o.rotationPeriodH = 0.0f;
-  o.spinRad = 0.0;
+  o.spinRad = o.cloudPhase = 0.0;
   o.uniPaceYears = gc.paceYears;
   // The slot is being handed to another body: whatever was baked for the last
   // one goes. A planet gets its own recipe below.

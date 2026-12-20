@@ -1436,6 +1436,7 @@ public:
   bool   landPrewarmed{false};
   float  landStillMat[9]{};
   double landStillPos[3]{};
+  double landClockSeen{0.0};          // simClockYears when the two were last moved
   double landCloudClock{0.0};         // seconds of wind on the ground (see DrawLanding)
   double landGroundClock{0.0};        // seconds for waves and swaying plants
   double landBuildMs{0.0};            // what the last slice of site building cost

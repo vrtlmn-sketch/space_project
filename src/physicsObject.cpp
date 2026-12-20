@@ -13,7 +13,7 @@ void PhysicsObject::SetVelocity(const vec3& velocity)
 
 PhysicsObject::PhysicsObject(const dvec3& velocity, const dvec3& position, double mass,
                              const std::string& objName, ObjectType sType, float temp)
-  : frameStore(2 * sizeof(dvec3))
+  : frameStore(2 * sizeof(dvec3) + 2 * sizeof(double))
 {
   this->data.velocity=velocity;
   this->data.position=position;
@@ -77,8 +77,9 @@ void PhysicsObject::EnsureRingMesh()
 
 void PhysicsObject::pushFrame()
 {
-  const dvec3 rec[2] = { physPos(), data.velocity };
-  frameStore.push(rec);
+  const struct { dvec3 p, v; double spin, phase; } rec{ physPos(), data.velocity, spinRad, cloudPhase };
+  static_assert(sizeof(rec) == 2 * sizeof(dvec3) + 2 * sizeof(double));
+  frameStore.push(&rec);
 }
 
 void PhysicsObject::restoreFrame(unsigned int f)
@@ -92,6 +93,8 @@ void PhysicsObject::restoreFrame(unsigned int f)
   std::memcpy(rec, p, sizeof(rec));
   physPos() = rec[0];
   data.velocity = rewoundVelocity = rec[1];
+  std::memcpy(&spinRad, static_cast<const char*>(p) + sizeof(rec), sizeof(double));
+  std::memcpy(&cloudPhase, static_cast<const char*>(p) + sizeof(rec) + sizeof(double), sizeof(double));
   rewound = true;
 }
 
@@ -123,9 +126,15 @@ void PhysicsObject::resetToInitial()
     const dvec3 before = localOffset;
     physPos() = initialPosition;
     data.velocity = initialVelocity;
+    spinRad = initialSpin;
+    cloudPhase = initialPhase;
     renderedObject.coordinates = data.position;
     physMoved(before);
+  } else if (!simulatePhysics) {
+    spinRad = std::fmod(spinRad - (double)spinHead * spinStep, 6.283185307179586);
+    cloudPhase -= (double)spinHead * phaseStep;
   }
+  spinHead = 0;
   clearRecording();
 }
 
@@ -144,6 +153,22 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
   // One early-out here covers every site that calls Update.
   if (inertSlot()) return;
   const dvec3 offsetBefore = localOffset;
+  // Its own turning, for one step: about the pole, underneath its orientation
+  // (which is then the tilt of the axis). At its real rate, whatever the
+  // step. A step keeps what it was given, so playing it again looks the same.
+  auto turnPerStep = [&]() {
+    if (rotationPeriodH == 0.0f) return 0.0;
+    const double years = units::kDtYears * (double)renderer.simSpeed;
+    return -6.283185307179586 * years * 8765.82 / (double)rotationPeriodH;      // eastward on the texture is a turn about -Y
+  };
+  // The same for its weather: an offset in longitude. At a Drift of 0.01 the
+  // pattern circles the planet once every ten days (period = 0.1 / Drift days).
+  // At most 0.12 rad a frame: past that it would only flicker.
+  auto driftPerStep = [&](int steps) {
+    if (!cloudsEnabled || !(cloudDrift > 0.0f) || steps <= 0) return 0.0;
+    const double years = units::kDtYears * (double)renderer.simSpeed;
+    return std::min(6.283185307179586 * 3652.5 * (double)cloudDrift * years, 0.12 / (double)steps);
+  };
   if(!simulatePhysics)
   {
     // Keyframe-driven: animate from the timeline instead of gravity. Only apply
@@ -175,12 +200,16 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
       double G  = units::kG;
       double dt = units::kDtYears * (double)renderer.simSpeed;
       const int selfIdx = (int)(this - physicsObjetcs.data());
+      const double turn = turnPerStep(), drift = driftPerStep(renderer.framesThisTick);
       for (int s = 0; s < steps; ++s) {
         if (frameStore.totalFrames() == 0) {
           initialPosition = physPos();
           initialVelocity = data.velocity;
+          initialSpin = spinRad; initialPhase = cloudPhase;
           initialCaptured = true;
         }
+        spinRad = std::fmod(spinRad + turn, 6.283185307179586);
+        cloudPhase += drift;
         if (dynAnalytic) {
           // Unresolved orbit: ride the parent on the exact two-body solution.
           // The parent stepped before us this tick (parents-first order), so
@@ -279,16 +308,18 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
   physMoved(offsetBefore);
   renderedObject.localOffset = localOffset;
   renderedObject.rotationDeg = rotationDeg;
-  // Its own turning: about the pole, underneath the orientation above (which is
-  // then the tilt of the axis). Capped per frame like the cloud drift: past
-  // about a turn a second the true motion would only strobe.
+  if (!simulatePhysics && !playHold) {
+    double steps = 0.0;
+    if (!renderer.paused) {
+      if (renderer.framesThisTick > 0) { spinStep = turnPerStep(); phaseStep = driftPerStep(renderer.framesThisTick); }
+      steps = renderer.playingForward ? (double)renderer.framesThisTick : -(double)renderer.framesThisTick;
+    } else if (renderer.playheadMoved)
+      steps = (double)renderer.timelinePlayhead - (double)spinHead;
+    spinRad = std::fmod(spinRad + steps * spinStep, 6.283185307179586);
+    cloudPhase += steps * phaseStep;
+    spinHead = renderer.timelinePlayhead;
+  }
   if (rotationPeriodH != 0.0f) {
-    if (!renderer.paused && !playHold && renderer.framesThisTick > 0) {
-      const double years = (double)renderer.framesThisTick * units::kDtYears * (double)renderer.simSpeed;
-      const double adv = std::min(6.283185307179586 * years * 8765.82 / std::fabs((double)rotationPeriodH), 0.12)
-                       * (rotationPeriodH < 0.0f ? 1.0 : -1.0);      // eastward on the texture is a turn about -Y
-      spinRad = std::fmod(spinRad + (renderer.playingForward ? adv : -adv), 6.283185307179586);
-    }
     if (spinRad != 0.0) {
       double T[9];
       EulerDegToMat3d(rotationDeg, T);
@@ -331,25 +362,10 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
 
   renderedObject.skyBand = (shaderType == ObjectType::Planet && atmosphereEnabled && renderer.CanLand(*this))
                          ? renderRadius() * renderer.activeSizeExag() : 0.0f;
-  // Forward the cloud-layer params (both views read the same packing). Drift
-  // phase is computed here so a zero drift keeps the RT snapshot unchanged.
+  // Forward the cloud-layer params (both views read the same packing). A zero
+  // phase for a zero drift keeps the RT snapshot unchanged.
   if (shaderType == ObjectType::Planet && cloudsEnabled) {
-    // Clouds drift with SIMULATED time, in physical terms: the phase is an
-    // offset in longitude, and at a Drift of 0.01 the pattern circles the
-    // planet once every ten days (period = 0.1 / Drift days). So paused means
-    // still, playing backward runs them backward, and a month-long lunar orbit
-    // sees them go round nearly three times.
-    // Capped at 0.12 rad a frame (about one turn a second): at a step where a
-    // frame is weeks or more, the true motion is many turns per frame, which
-    // on screen is just strobing noise. Past the cap they churn as fast as
-    // they can still be read.
-    if (!renderer.paused) {
-      const double years = (double)renderer.framesThisTick * units::kDtYears * (double)renderer.simSpeed;
-      const double turnsPerYear = 365.25 / (0.1 / std::max((double)cloudDrift, 1e-9));
-      const float  adv = (float)std::min(6.283185307 * turnsPerYear * years, 0.12);
-      if (cloudDrift > 0.0f) cloudPhase += renderer.playingForward ? adv : -adv;
-    }
-    float phase = (cloudDrift != 0.0f) ? cloudPhase : 0.0f;
+    float phase = (cloudDrift != 0.0f) ? (float)cloudPhase : 0.0f;
     renderedObject.rtCloudP0 = vec4{cloudCoverage, cloudScale, cloudBanded, cloudTurbulence};
     renderedObject.rtCloudP1 = vec4{cloudSoftness, cloudAltitude, cloudWhiteness, phase};
   } else {

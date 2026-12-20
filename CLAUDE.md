@@ -4871,6 +4871,16 @@ catalogue (proper motion and radial velocity; CC BY-SA), added to Sol's.
 - One headless run of 5 Myr: Sol and Sirius 3 500 ly on and still neighbours,
   no star thrown out, Earth at 1 AU.
 
+## The ground is solid in the editor, and the view is free until you touch it (2026-12-20)
+
+- `solid` in `StepLandFree`: the floor, the hold while ground loads and the speed
+  by height hold in the editor too; only the handover to the ground view
+  (`act`) is exploration's. With ground there, the sphere is not a floor in the
+  editor: ground can lie below it.
+- Flying in the ground view, mouse and , . turn the view as in space at any
+  height, upside down included. Standing levels it out. Space and Shift are as
+  before (straight up and down near the ground).
+
 ## Camera keys belong to what they were placed beside (2026-12-20)
 
 Asked for by the user: keys placed on or near a planet that moves must play
@@ -4896,6 +4906,15 @@ near it. `CameraKeyframe::tie` / `rel`; freecam and scene cameras.
   Play takes you off the ground (`HandleLandRequest`), the ground view does not
   take the camera meanwhile (`act` in `StepLandFree`), and a project with keys
   keeps its own step when play first locks a body.
+- **A body turns at its real rate whatever the step** (the old limit of 0.12 rad a
+  frame is gone, 2026-12-20; weather drift still has it). The pace set on
+  focusing a body is slow enough to follow it.
+- **A body's spin is recorded with each step** (beside place and velocity) and
+  saved (`spin`), so scrubbing, rewinding and replaying bring back the same side
+  to the sun. It used to only ever go on turning. A body that is not simulated
+  has no recording and is turned by what the playhead moved. Undo ignores it.
+  Its weather's drift (`cloudPhase`) goes the same way. Star clouds have always
+  recorded every star's place and velocity.
 - Saved as `with` on the key, by name and which of that name; a thing that is gone
   leaves the key at its place in the scene. A cloud's is its origin, not its
   drift under another cloud's pull.

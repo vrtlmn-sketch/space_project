@@ -168,6 +168,7 @@ json ObjectToJson(const PhysicsObject& obj)
   o["temperature"] = obj.temperature;
   o["rotation"]    = vec3ToJson(obj.rotationDeg);
   if (obj.rotationPeriodH != 0.0f) o["rotationPeriodH"] = obj.rotationPeriodH;
+  if (obj.rotationPeriodH != 0.0f && obj.spinRad != 0.0) o["spin"] = obj.spinRad;      // how far round it is, radians
   o["schwarzschildRadius"] = obj.schwarzschildRadius;
   {
     o["starContrast"] = obj.starSurface.contrast;
@@ -193,6 +194,7 @@ json ObjectToJson(const PhysicsObject& obj)
   o["cloudAltitude"]       = obj.cloudAltitude;
   o["cloudWhiteness"]      = obj.cloudWhiteness;
   o["cloudDrift"]          = obj.cloudDrift;
+  if (obj.cloudDrift > 0.0f && obj.cloudPhase != 0.0) o["cloudPhase"] = obj.cloudPhase;      // how far round the weather is, radians
   if (!obj.rings.empty()) {
     json ringsArr = json::array();
     for (const auto& rg : obj.rings) {
@@ -445,6 +447,8 @@ PhysicsObjectData ObjectFromJson(const json& o)
   pod.temperature = o.value("temperature",  0.0f);
   pod.rotation    = o.contains("rotation") ? jsonToVec3(o["rotation"]) : vec3{0,0,0};
   pod.rotationPeriodH = o.value("rotationPeriodH", 0.0f);
+  pod.spinRad = o.value("spin", 0.0);
+  pod.cloudPhase = o.value("cloudPhase", 0.0);
   pod.schwarzschildRadius = o.value("schwarzschildRadius",
                                      (float)(units::kRsAUPerMsun * pod.mass));
   // Absent = off, so a project that predates the star surface is unchanged.

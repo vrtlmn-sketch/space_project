@@ -98,11 +98,12 @@ inline constexpr int kMaxPlanetRings = 8;
 class PhysicsObject
 {
 private:
-  FrameStore frameStore{2 * sizeof(dvec3)};      // position (first: positionAtFrame), velocity
+  FrameStore frameStore{2 * sizeof(dvec3) + 2 * sizeof(double)};      // position (first: positionAtFrame), velocity, how far it and its weather had turned
   // State captured just before the first simulated frame (frames only store
   // positions, so velocity must be kept separately for a true reset)
   dvec3 initialPosition{};
   dvec3 initialVelocity{};
+  double initialSpin{0.0}, initialPhase{0.0};
   bool initialCaptured{false};
   // Showing an earlier frame, the body has that frame's velocity, so it can
   // carry on from there; the newest one is kept for when playback catches up.
@@ -123,7 +124,11 @@ public:
   float temperature{0.0f}; // Kelvin — 0 for planets; e.g. 5778 for Sun
   vec3  rotationDeg{0.0f, 0.0f, 0.0f}; // object orientation (Euler X/Y/Z degrees)
   float rotationPeriodH{0.0f};         // hours for one turn about its own pole (local Y); 0 = none, positive = eastward, negative = backwards
-  double spinRad{0.0};                 // how far it has turned; advances with simulated time, not saved
+  double spinRad{0.0};                 // how far it has turned; advances with simulated time, recorded with each step
+  // One that is not simulated has no recording: it is turned by what the
+  // playhead moved, at the last rate it played at.
+  double spinStep{0.0}, phaseStep{0.0};
+  unsigned int spinHead{0};
 
   // Exact offset inside this body's local frame; data.position is the frame
   // ORIGIN and the true position is their sum. Zero for user objects. See
@@ -258,7 +263,7 @@ public:
   float cloudAltitude{0.02f};   // deck height (terminator offset, shadows)
   float cloudWhiteness{1.0f};   // 1 = white clouds; 0 = tinted by planet colour (bands)
   float cloudDrift{0.0f};       // drift speed (0 = static → RT stays cacheable)
-  float  cloudPhase{0.0f};      // how far the clouds have drifted; advances with simulated time
+  double cloudPhase{0.0};       // how far the clouds have drifted; advances with simulated time, recorded like spinRad
 
   // ---- Procedural surface (stars only) ----
   // Granulation, convection and a slow evolution, drawn in the RASTER view
@@ -338,7 +343,7 @@ public:
   unsigned int getBufferSize() const { return static_cast<unsigned int>(frameStore.totalFrames()); }
   void setTimeframeAndRestore(unsigned int frame);
   void clearRecording();
-  void startFromHere() { clearRecording(); initialCaptured = false; }   // and a reset comes back to here
+  void startFromHere() { clearRecording(); initialCaptured = false; spinHead = 0; }   // and a reset comes back to here
   // Restore the state from before the first simulated frame, then clear
   void resetToInitial();
 

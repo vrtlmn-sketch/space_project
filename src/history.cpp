@@ -419,6 +419,7 @@ struct EditHistory::Impl {
       const ObjState& p = *it->second;
       json x = json::object(), y = json::object();
       DiffKeys(p.j, o.j, x, y);
+      for (const char* k : {"spin", "cloudPhase"}) DropKey(x, y, k);      // time's doing, never an edit
       if (x.empty()) continue;
       const bool keyed = !p.j["keyframes"].empty();
       if (o.slot || p.stamp != o.stamp || (timeMoved && keyed))
