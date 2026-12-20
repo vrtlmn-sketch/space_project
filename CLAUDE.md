@@ -4827,3 +4827,46 @@ switching view changes none of them. Built and read through; **not run by me.**
 - Exploration: p plays and pauses, P (Shift) turns time round.
 - Leaving exploration while it plays a generated galaxy leaves that galaxy
   simulating in the editor, as an ordinary one.
+
+## The reference frame: one thing the camera goes along with (2026-12-20)
+
+Asked for by the user: exploration's lock, in the editor too. Built and read
+through; **not looked at by me.**
+
+- **There is one, and it is the exploration lock**: a body (`exploreLockObj`) or
+  a cloud (`FrameCloud()`: `explorePlayCloud` while `exploreGalaxyView`), never
+  both. Switching view keeps it. Exploration sets it by what you travel to; in
+  the editor it is the Reference frame tick box (inspector, and the menu of a
+  row or a right click), through `SetReferenceFrame`, which leaves the pace alone.
+- **In the editor only TIME carries the camera** (`byTime` in
+  `ApplyExploreLock`): playing, scrubbing, a reset. Moved by hand, by undo or by
+  Bring to me, the thing moves away from you. A camera on its keyframes is not
+  carried (`frameCamKeyed`).
+- Low over the ground of the frame's world the camera turns with it in the editor
+  too (`landFreeCarryObj`); over any other world it does not.
+- Anything erased from the bodies or clouds must call `FrameListErased`; a rename
+  must set the kept name, which is how a recycled slot is told from the thing.
+- A generated system stays loaded while it holds the frame, and it is the one
+  that plays.
+- Green = the frame, everywhere: `FrameDot` (editor), `frameKey` (labels).
+- It is not saved in a project.
+
+## The Milky Way's real stars move (2026-12-20)
+
+229 stars in milky_way.json had no speed and no physics, so Sol flew off from
+its own sky. They are simulated now, with measured motions from the HYG
+catalogue (proper motion and radial velocity; CC BY-SA), added to Sol's.
+
+- The scene's axes are the galactic ones exactly (centre -Z, rotation +X, north
+  -Y), and Sol's speed is along the real direction, so real motions go in as
+  they are. The catalogue's (equatorial) axes were fitted to 0.0001 degrees.
+- Past 500 pc a star is held within 60 km/s of the galaxy's rotation at its
+  place: distance errors make nonsense speeds. 34 with no measurement have the
+  rotation alone. Companions take their primary's motion. S2 is on its real
+  orbit's shape round the central hole.
+- **Never give a near star exactly Sol's speed**: at rest beside the Sun it
+  falls into it.
+- Their mass is a stand-in (1e-9): `catalogueStar()` keeps them from pulling on
+  anything, from being anyone's parent, and off the step slider's marks.
+- One headless run of 5 Myr: Sol and Sirius 3 500 ly on and still neighbours,
+  no star thrown out, Earth at 1 AU.

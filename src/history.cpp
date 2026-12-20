@@ -641,6 +641,8 @@ struct EditHistory::Impl {
     // Whoever points at a body or cloud by its place in the list is pointed at
     // the same one again afterwards.
     const Id selObj = ObjIdAt(r.selectedIdx), lockObj = ObjIdAt(r.exploreLockObj);
+    const int fc = r.FrameCloud();
+    const Id lockCloud = (fc >= 0 && fc < (int)clouds.size() && clouds[(size_t)fc]) ? CloudId(*clouds[(size_t)fc]) : 0;
     const int sc = r.SelectedCloudIndex();
     const Id selCloud = (sc >= 0 && sc < (int)clouds.size() && clouds[(size_t)sc]) ? CloudId(*clouds[(size_t)sc]) : 0;
 
@@ -754,7 +756,15 @@ struct EditHistory::Impl {
     else if (selObj) r.selectedIdx = ObjAt(selObj);
     else if (const int c = r.SelectedCameraIndex(); c >= (int)r.sceneCameras.size()) r.selectedIdx = -1;
     if (r.secondaryCameraSource >= (int)r.sceneCameras.size()) r.secondaryCameraSource = -1;
-    if (lockObj) r.exploreLockObj = ObjAt(lockObj);
+    if (lockObj) {
+      r.exploreLockObj = ObjAt(lockObj);
+      if (r.exploreLockObj >= 0) r.exploreLockName = objects[(size_t)r.exploreLockObj].name;
+    }
+    if (lockCloud) {
+      r.explorePlayCloud = CloudAt(lockCloud);
+      if (r.explorePlayCloud >= 0) r.explorePlayCloudName = clouds[(size_t)r.explorePlayCloud]->name;
+      else r.ClearReferenceFrame();
+    }
     r.hoverIdx = -1; r.ctxMenuIdx = -1;
     r.lastCloudIdx = -99;             // the inspector's copy of the cloud's settings is read again
     r.rtDirty = true;

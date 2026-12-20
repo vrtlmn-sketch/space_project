@@ -1141,6 +1141,12 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
     if (outside && through > 0.5f) c.prio = 3.0 * (double)(1.0f - c.nearW);  // behind local things when labels compete (added to below)
   }
 
+  // What the camera goes along with: green, and never lost among the rest.
+  const RGB frameRGB{0.27f, 1.0f, 0.37f};
+  const long long frameKey = exploreLockObj >= 0 ? (long long)exploreLockObj : FrameCloud() >= 0 ? ((1LL << 40) | (long long)FrameCloud()) : -1;
+  for (Cand& c : cands)
+    if (c.key == frameKey) { c.vis = std::max(c.vis, 0.85f); c.dark = false; c.prio -= 1000.0; }
+
   // ── Priority: rank within its own kind, nearer first, then a closeness term ──
   std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) {
     return a.kind != b.kind ? a.kind < b.kind : a.dist < b.dist; });
@@ -1387,6 +1393,12 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
     const float dc  = std::sqrt((c.x - mid.x) * (c.x - mid.x) + (c.y - mid.y) * (c.y - mid.y));
     float       cf  = 1.0f - std::clamp((dc - H * 0.20f) / (H * 0.22f), 0.0f, 1.0f);
     cf = cf * cf * (3.0f - 2.0f * cf);
+    if (c.key == frameKey) {                          // a bit larger, and at full strength wherever it is in the view
+      const float fr = std::max(dotR(c), 3.4f) * 1.35f;
+      dl->AddCircleFilled(ImVec2(c.x, c.y), fr + 1.5f, C(RGB{0.0f, 0.0f, 0.0f}, 0.5f * A), 20);
+      dl->AddCircleFilled(ImVec2(c.x, c.y), fr, C(frameRGB, A * c.vis), 20);
+      continue;
+    }
     const float da  = isCentre ? 1.0f : (c.placed ? std::max(cf, 0.5f) : cf);
     if (da <= 0.01f) continue;
     dl->AddCircleFilled(ImVec2(c.x, c.y), dotR(c) * (isCentre ? 1.0f : 0.65f),
@@ -1415,6 +1427,7 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
     const float nameA = (0.62f + 0.38f * std::max(c.t, st.focus)) * e;
     dl->AddText(font, ns, ImVec2(np.x + 1.0f, np.y + 1.0f), C(shadow, 0.55f * e), c.name);
     dl->AddText(font, ns, np, C(Lighten(c.rgb, 0.55f), nameA), c.name);
+    if (c.key == frameKey) dl->AddCircleFilled(ImVec2(np.x - ns * 0.42f, np.y + nsz.y * 0.52f), ns * 0.20f, C(frameRGB, e), 16);
     for (int withKind = 0; withKind < 2 && !close; ++withKind) {
       // Out of scope there is no distance line at all until you look at it.
       const float a = 0.78f * e * (withKind ? st.focus : (1.0f - st.focus) * (1.0f - std::max(st.far, 0.0f)));
@@ -1540,7 +1553,7 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
   if (nearestStar >= 0) {
     const PhysicsObject& s = physicsObjects[(size_t)nearestStar];
     edgeMarker(CameraRelative(s.renderedObject.coordinates, s.renderedObject.localOffset),
-               s.name.c_str(), nearestStarD, BodyRGB(s));
+               s.name.c_str(), nearestStarD, frameKey == (long long)nearestStar ? frameRGB : BodyRGB(s));
   }
 
   // ── "Play [p]" / "Pause [p]", top centre ──

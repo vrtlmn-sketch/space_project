@@ -206,6 +206,7 @@ void PhysicsObject::Update(const std::vector<PhysicsObject>& physicsObjetcs,
           const auto& other = physicsObjetcs[i];
           if (&other == this) continue;
           if (other.inertSlot() || other.physGroup() != physGroup()) continue;      // another system: another frame
+          if (other.catalogueStar()) continue;
           // A satellite whose orbit around us is unresolved contributes an
           // impulse that is pure garbage at this dt: skip it (its mass rides
           // with us; the barycentre wobble it would cause is not resolvable).

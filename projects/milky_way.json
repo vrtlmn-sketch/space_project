@@ -6738,7 +6738,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -6747,9 +6747,9 @@
       "temperature": 6015.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        38.751936074,
+        0.638270734,
+        2.973830217
       ],
       "visualRadius": 0.17439262568950653
     },
@@ -6798,7 +6798,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -6807,9 +6807,9 @@
       "temperature": 9940.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.306609141,
+        2.349771828,
+        -3.285958396
       ],
       "visualRadius": 0.007956953719258308
     },
@@ -6858,7 +6858,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -6867,9 +6867,9 @@
       "temperature": 3600.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.848508913,
+        -3.718956953,
+        4.573967844
       ],
       "visualRadius": 3.5529589653015137
     },
@@ -6918,7 +6918,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -6927,9 +6927,9 @@
       "temperature": 5790.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.939064247,
+        -2.632464747,
+        6.865562767
       ],
       "visualRadius": 0.005661947187036276
     },
@@ -6978,7 +6978,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -6987,9 +6987,9 @@
       "temperature": 3042.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.939064247,
+        -2.632464747,
+        6.865562767
       ],
       "visualRadius": 0.0007161723915487528
     },
@@ -7038,7 +7038,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -7047,9 +7047,9 @@
       "temperature": 9602.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        44.094741281,
+        1.494526935,
+        3.236537951
       ],
       "visualRadius": 0.011626174673438072
     },
@@ -7098,7 +7098,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -7107,9 +7107,9 @@
       "temperature": 12100.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.766530593,
+        1.536275997,
+        3.465488414
       ],
       "visualRadius": 0.3669220805168152
     },
@@ -7158,7 +7158,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -7167,9 +7167,9 @@
       "temperature": 4286.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        19.997152522,
+        0.589702895,
+        -5.318139198
       ],
       "visualRadius": 0.11812193691730499
     },
@@ -7218,7 +7218,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -7227,9 +7227,9 @@
       "temperature": 3660.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.090549126,
+        1.419802089,
+        0.841597613
       ],
       "visualRadius": 3.1623196601867676
     },
@@ -7278,7 +7278,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -7287,9 +7287,9 @@
       "temperature": 3900.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.097117787,
+        5.257425954,
+        10.244033685
       ],
       "visualRadius": 0.2097361981868744
     },
@@ -7338,7 +7338,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -7347,9 +7347,9 @@
       "temperature": 7400.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.441933656,
+        -0.222281992,
+        2.533771472
       ],
       "visualRadius": 0.33018335700035095
     },
@@ -7398,7 +7398,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -7407,9 +7407,9 @@
       "temperature": 8525.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        44.158586686,
+        0.14798652,
+        1.044002972
       ],
       "visualRadius": 0.9440454244613647
     },
@@ -7458,7 +7458,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -7467,9 +7467,9 @@
       "temperature": 7550.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.988174137,
+        0.545161595,
+        6.082678959
       ],
       "visualRadius": 0.008370845578610897
     },
@@ -7518,7 +7518,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -7527,9 +7527,9 @@
       "temperature": 4970.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.646151656,
+        2.025976076,
+        6.180046995
       ],
       "visualRadius": 0.05571262910962105
     },
@@ -7578,7 +7578,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -7587,9 +7587,9 @@
       "temperature": 5260.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.939064247,
+        -2.632464747,
+        6.865562767
       ],
       "visualRadius": 0.004014285746961832
     },
@@ -7638,7 +7638,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -7647,9 +7647,9 @@
       "temperature": 11668.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        43.628656371,
+        2.522348885,
+        5.456785518
       ],
       "visualRadius": 0.019345955923199654
     },
@@ -7698,7 +7698,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -7707,9 +7707,9 @@
       "temperature": 25300.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.444120643,
+        0.901618098,
+        1.507335005
       ],
       "visualRadius": 0.03473901003599167
     },
@@ -7758,7 +7758,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -7767,9 +7767,9 @@
       "temperature": 10286.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        43.634837756,
+        3.009944136,
+        2.449363525
       ],
       "visualRadius": 0.009719482623040676
     },
@@ -7818,7 +7818,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -7827,9 +7827,9 @@
       "temperature": 4586.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        46.101042291,
+        5.442325555,
+        3.47696712
       ],
       "visualRadius": 0.042133256793022156
     },
@@ -7878,7 +7878,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -7887,9 +7887,9 @@
       "temperature": 29500.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        43.431324623,
+        0.053325588,
+        3.569081679
       ],
       "visualRadius": 0.09300939738750458
     },
@@ -7938,7 +7938,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -7947,9 +7947,9 @@
       "temperature": 27000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.917967498,
+        1.143206387,
+        4.449064575
       ],
       "visualRadius": 0.1506752222776413
     },
@@ -7998,7 +7998,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -8007,9 +8007,9 @@
       "temperature": 29500.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        43.704520873,
+        0.666878577,
+        3.016524184
       ],
       "visualRadius": 0.07673275470733643
     },
@@ -8058,7 +8058,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -8067,9 +8067,9 @@
       "temperature": 21800.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        43.618062017,
+        2.096462352,
+        3.044551049
       ],
       "visualRadius": 0.02674020268023014
     },
@@ -8118,7 +8118,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -8127,9 +8127,9 @@
       "temperature": 26500.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.411146233,
+        1.228736599,
+        3.31054909
       ],
       "visualRadius": 0.10324043035507202
     },
@@ -8178,7 +8178,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -8187,9 +8187,9 @@
       "temperature": 8590.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        43.356405556,
+        2.242002789,
+        1.241584529
       ],
       "visualRadius": 0.008566165342926979
     },
@@ -8238,7 +8238,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -8247,9 +8247,9 @@
       "temperature": 6530.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        43.317444599,
+        3.961686106,
+        -1.13200569
       ],
       "visualRadius": 0.009524162858724594
     },
@@ -8298,7 +8298,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -8307,9 +8307,9 @@
       "temperature": 14500.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.105859144,
+        1.37088202,
+        1.243858855
       ],
       "visualRadius": 0.03720375895500183
     },
@@ -8358,7 +8358,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -8367,9 +8367,9 @@
       "temperature": 28000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.451819108,
+        1.758063903,
+        4.055147818
       ],
       "visualRadius": 0.036273665726184845
     },
@@ -8418,7 +8418,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -8427,9 +8427,9 @@
       "temperature": 27000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.009352862,
+        0.954548272,
+        1.618953938
       ],
       "visualRadius": 0.0390639491379261
     },
@@ -8478,7 +8478,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -8487,9 +8487,9 @@
       "temperature": 3689.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.359130282,
+        6.613400532,
+        -3.710500194
       ],
       "visualRadius": 0.5580564141273499
     },
@@ -8538,7 +8538,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -8547,9 +8547,9 @@
       "temperature": 4601.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.629868047,
+        2.895476361,
+        3.354666122
       ],
       "visualRadius": 0.13758105039596558
     },
@@ -8598,7 +8598,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -8607,9 +8607,9 @@
       "temperature": 9731.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.719852922,
+        1.574729973,
+        -2.861510928
       ],
       "visualRadius": 0.013385503552854061
     },
@@ -8658,7 +8658,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -8667,9 +8667,9 @@
       "temperature": 9466.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        46.089334341,
+        1.163443359,
+        -3.092567057
       ],
       "visualRadius": 0.01564485765993595
     },
@@ -8718,7 +8718,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -8727,9 +8727,9 @@
       "temperature": 8411.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.787701372,
+        1.837959956,
+        -2.986720725
       ],
       "visualRadius": 0.007830055430531502
     },
@@ -8778,7 +8778,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -8787,9 +8787,9 @@
       "temperature": 11556.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.429710066,
+        1.087263509,
+        2.41062652
       ],
       "visualRadius": 0.018588699400424957
     },
@@ -8838,7 +8838,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -8847,9 +8847,9 @@
       "temperature": 10408.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.717706854,
+        1.571165718,
+        -2.963443434
       ],
       "visualRadius": 0.016891993582248688
     },
@@ -8898,7 +8898,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -8907,9 +8907,9 @@
       "temperature": 4368.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.383454338,
+        2.281799851,
+        2.348270894
       ],
       "visualRadius": 0.2519889771938324
     },
@@ -8958,7 +8958,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -8967,9 +8967,9 @@
       "temperature": 13000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.463541957,
+        0.206155423,
+        0.738455851
       ],
       "visualRadius": 0.01269578281790018
     },
@@ -9018,7 +9018,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -9027,9 +9027,9 @@
       "temperature": 3000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        29.467203412,
+        20.175535807,
+        -3.582381073
       ],
       "visualRadius": 1.8601880073547363
     },
@@ -9078,7 +9078,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -9087,9 +9087,9 @@
       "temperature": 3195.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.603755144,
+        -3.561288377,
+        29.498542618
       ],
       "visualRadius": 0.0008696378790773451
     },
@@ -9138,7 +9138,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -9147,9 +9147,9 @@
       "temperature": 2800.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        35.771015951,
+        3.943577757,
+        5.512674154
       ],
       "visualRadius": 0.0006696676719002426
     },
@@ -9198,7 +9198,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -9207,9 +9207,9 @@
       "temperature": 5344.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        51.313344019,
+        -2.799843655,
+        -3.976113381
       ],
       "visualRadius": 0.003687822725623846
     },
@@ -9258,7 +9258,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -9267,9 +9267,9 @@
       "temperature": 5084.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        46.57969568,
+        4.431614732,
+        0.823341829
       ],
       "visualRadius": 0.0034180954098701477
     },
@@ -9318,7 +9318,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -9327,9 +9327,9 @@
       "temperature": 2566.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        31.033287512,
+        -2.256881642,
+        9.287405412
       ],
       "visualRadius": 0.0005534059018827975
     },
@@ -9378,7 +9378,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -9387,9 +9387,9 @@
       "temperature": 5721.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        38.771392194,
+        -3.351262932,
+        3.2650996
       ],
       "visualRadius": 0.005630891304463148
     },
@@ -9438,7 +9438,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -9447,9 +9447,9 @@
       "temperature": 11343.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.127795273,
+        2.960907712,
+        2.218597123
       ],
       "visualRadius": 0.04621320217847824
     },
@@ -9498,7 +9498,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -9507,9 +9507,9 @@
       "temperature": 10986.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.035491343,
+        2.746672433,
+        1.908746044
       ],
       "visualRadius": 0.028241345658898354
     },
@@ -9558,7 +9558,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -9567,9 +9567,9 @@
       "temperature": 11092.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.330685152,
+        2.979789121,
+        1.904780036
       ],
       "visualRadius": 0.03134777769446373
     },
@@ -9618,7 +9618,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -9627,9 +9627,9 @@
       "temperature": 11279.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        39.875687795,
+        2.655796294,
+        0.983141097
       ],
       "visualRadius": 0.015976520255208015
     },
@@ -9678,7 +9678,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -9687,9 +9687,9 @@
       "temperature": 25000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.969018135,
+        1.72719125,
+        2.678327425
       ],
       "visualRadius": 0.04185422882437706
     },
@@ -9738,7 +9738,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -9747,9 +9747,9 @@
       "temperature": 13856.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.271002282,
+        0.700294651,
+        2.951937027
       ],
       "visualRadius": 0.07310474663972855
     },
@@ -9798,7 +9798,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -9807,9 +9807,9 @@
       "temperature": 5703.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.207001465,
+        1.504891324,
+        5.444131064
       ],
       "visualRadius": 0.9488024115562439
     },
@@ -9858,7 +9858,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -9867,9 +9867,9 @@
       "temperature": 14633.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.297646936,
+        2.245509402,
+        4.845224003
       ],
       "visualRadius": 0.0679747685790062
     },
@@ -9918,7 +9918,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -9927,9 +9927,9 @@
       "temperature": 11295.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        39.63785548,
+        1.120035028,
+        8.083123435
       ],
       "visualRadius": 0.2751398980617523
     },
@@ -9978,7 +9978,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -9987,9 +9987,9 @@
       "temperature": 25000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.306609141,
+        2.349771828,
+        -3.285958396
       ],
       "visualRadius": 3.906394704245031e-05
     },
@@ -10038,7 +10038,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -10047,9 +10047,9 @@
       "temperature": 7740.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        43.317444599,
+        3.961686106,
+        -1.13200569
       ],
       "visualRadius": 5.7386798289371654e-05
     },
@@ -10098,7 +10098,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -10107,9 +10107,9 @@
       "temperature": 9125.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.745816772,
+        1.624862073,
+        4.208542534
       ],
       "visualRadius": 0.007134550716727972
     },
@@ -10158,7 +10158,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -10167,9 +10167,9 @@
       "temperature": 4455.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        44.60561426,
+        0.744974498,
+        -15.841236742
       ],
       "visualRadius": 0.14863811433315277
     },
@@ -10218,7 +10218,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -10227,9 +10227,9 @@
       "temperature": 8766.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.041888124,
+        3.298741087,
+        -4.387664445
       ],
       "visualRadius": 0.010127818211913109
     },
@@ -10278,7 +10278,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -10287,9 +10287,9 @@
       "temperature": 12103.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        38.697100669,
+        3.290249767,
+        1.912074961
       ],
       "visualRadius": 0.025256596505641937
     },
@@ -10338,7 +10338,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -10347,9 +10347,9 @@
       "temperature": 11658.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        39.886778634,
+        3.171923064,
+        2.685967186
       ],
       "visualRadius": 0.03035503625869751
     },
@@ -10398,7 +10398,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -10407,9 +10407,9 @@
       "temperature": 10809.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.160960939,
+        2.352191961,
+        1.534356813
       ],
       "visualRadius": 0.02510649338364601
     },
@@ -10458,7 +10458,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -10467,9 +10467,9 @@
       "temperature": 11744.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.034070071,
+        2.574722165,
+        1.529187723
       ],
       "visualRadius": 0.023363277316093445
     },
@@ -10518,7 +10518,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -10527,9 +10527,9 @@
       "temperature": 10570.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.010277267,
+        2.24855637,
+        0.95667451
       ],
       "visualRadius": 0.013903705403208733
     },
@@ -10578,7 +10578,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -10587,9 +10587,9 @@
       "temperature": 10598.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.347062251,
+        2.911293307,
+        2.013320602
       ],
       "visualRadius": 0.011859756894409657
     },
@@ -10638,7 +10638,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -10647,9 +10647,9 @@
       "temperature": 3847.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        46.893547392,
+        -2.617821638,
+        2.188183333
       ],
       "visualRadius": 0.2757488489151001
     },
@@ -10698,7 +10698,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -10707,9 +10707,9 @@
       "temperature": 9455.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        43.267026534,
+        0.488358598,
+        3.357731549
       ],
       "visualRadius": 0.06233832985162735
     },
@@ -10758,7 +10758,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -10767,9 +10767,9 @@
       "temperature": 9608.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.707268975,
+        1.909185715,
+        -3.33327999
       ],
       "visualRadius": 0.013717311434447765
     },
@@ -10818,7 +10818,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -10827,9 +10827,9 @@
       "temperature": 9256.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.422801408,
+        2.161091953,
+        -3.122122144
       ],
       "visualRadius": 0.009129169397056103
     },
@@ -10878,7 +10878,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -10887,9 +10887,9 @@
       "temperature": 6989.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        43.218644821,
+        4.541831239,
+        8.229403021
       ],
       "visualRadius": 0.016523638740181923
     },
@@ -10938,7 +10938,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -10947,9 +10947,9 @@
       "temperature": 8486.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.726424888,
+        0.338811775,
+        8.197445287
       ],
       "visualRadius": 0.017310552299022675
     },
@@ -10998,7 +10998,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -11007,9 +11007,9 @@
       "temperature": 12489.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.967837739,
+        1.348352761,
+        2.388634177
       ],
       "visualRadius": 0.034582920372486115
     },
@@ -11058,7 +11058,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -11067,9 +11067,9 @@
       "temperature": 10738.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.467508715,
+        0.488091064,
+        2.780300735
       ],
       "visualRadius": 0.09120377898216248
     },
@@ -11118,7 +11118,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -11127,9 +11127,9 @@
       "temperature": 6476.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.337521042,
+        1.230816761,
+        2.489135404
       ],
       "visualRadius": 0.22570723295211792
     },
@@ -11178,7 +11178,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -11187,9 +11187,9 @@
       "temperature": 4000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        37.592068697,
+        3.302286758,
+        1.843566363
       ],
       "visualRadius": 0.6691081523895264
     },
@@ -11238,7 +11238,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -11247,9 +11247,9 @@
       "temperature": 3683.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        36.117865042,
+        5.186497405,
+        7.162453473
       ],
       "visualRadius": 0.5376901626586914
     },
@@ -11298,7 +11298,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -11307,9 +11307,9 @@
       "temperature": 10625.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        39.228096915,
+        3.278773201,
+        0.882277186
       ],
       "visualRadius": 0.016881920397281647
     },
@@ -11358,7 +11358,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -11367,9 +11367,9 @@
       "temperature": 10150.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.695489072,
+        1.569054641,
+        1.287530829
       ],
       "visualRadius": 0.01998850703239441
     },
@@ -11418,7 +11418,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -11427,9 +11427,9 @@
       "temperature": 3574.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        46.409296712,
+        -0.95932551,
+        14.025887877
       ],
       "visualRadius": 0.5500432252883911
     },
@@ -11478,7 +11478,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -11487,9 +11487,9 @@
       "temperature": 13348.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        44.796446995,
+        1.349248107,
+        0.248156315
       ],
       "visualRadius": 0.039528440684080124
     },
@@ -11538,7 +11538,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -11547,9 +11547,9 @@
       "temperature": 3764.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.51981664,
+        4.496658313,
+        4.581880403
       ],
       "visualRadius": 1.4253066778182983
     },
@@ -11598,7 +11598,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -11607,9 +11607,9 @@
       "temperature": 4407.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        39.433585915,
+        -0.700203422,
+        0.0364236
       ],
       "visualRadius": 0.07817474752664566
     },
@@ -11658,7 +11658,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -11667,9 +11667,9 @@
       "temperature": 8444.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.411556897,
+        0.460091945,
+        0.208351013
       ],
       "visualRadius": 0.010396362282335758
     },
@@ -11718,7 +11718,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -11727,9 +11727,9 @@
       "temperature": 10752.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        39.363796457,
+        2.456490134,
+        1.327026117
       ],
       "visualRadius": 0.012271206825971603
     },
@@ -11778,7 +11778,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -11787,9 +11787,9 @@
       "temperature": 4698.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.693079551,
+        2.813757499,
+        6.500481092
       ],
       "visualRadius": 0.09045331925153732
     },
@@ -11838,7 +11838,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -11847,9 +11847,9 @@
       "temperature": 3608.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.790923945,
+        -0.437205561,
+        -6.947519005
       ],
       "visualRadius": 0.6256532669067383
     },
@@ -11898,7 +11898,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -11907,9 +11907,9 @@
       "temperature": 8528.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.295383088,
+        1.613706827,
+        -4.251691343
       ],
       "visualRadius": 0.010959167964756489
     },
@@ -11958,7 +11958,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -11967,9 +11967,9 @@
       "temperature": 9444.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        47.834063742,
+        -0.424197242,
+        0.950409333
       ],
       "visualRadius": 0.014727861620485783
     },
@@ -12018,7 +12018,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -12027,9 +12027,9 @@
       "temperature": 3280.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        43.418343576,
+        1.368762743,
+        7.570125863
       ],
       "visualRadius": 1.3207334280014038
     },
@@ -12078,7 +12078,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -12087,9 +12087,9 @@
       "temperature": 4874.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        39.462775704,
+        0.626221825,
+        3.976102825
       ],
       "visualRadius": 0.08215191215276718
     },
@@ -12138,7 +12138,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -12147,9 +12147,9 @@
       "temperature": 4541.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.096863251,
+        -0.079778829,
+        1.398769147
       ],
       "visualRadius": 0.2874439060688019
     },
@@ -12198,7 +12198,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -12207,9 +12207,9 @@
       "temperature": 5696.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        43.575442276,
+        1.462938624,
+        0.678682285
       ],
       "visualRadius": 0.902682900428772
     },
@@ -12258,7 +12258,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -12267,9 +12267,9 @@
       "temperature": 3762.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        39.71220705,
+        2.653606799,
+        -0.112430653
       ],
       "visualRadius": 0.3408108949661255
     },
@@ -12318,7 +12318,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -12327,9 +12327,9 @@
       "temperature": 10781.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.944750653,
+        1.558725379,
+        4.225959454
       ],
       "visualRadius": 0.024913601577281952
     },
@@ -12378,7 +12378,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -12387,9 +12387,9 @@
       "temperature": 14381.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.011885149,
+        1.50244748,
+        1.438649686
       ],
       "visualRadius": 0.09444062411785126
     },
@@ -12438,7 +12438,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -12447,9 +12447,9 @@
       "temperature": 13099.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.208923528,
+        2.249987015,
+        -0.882455959
       ],
       "visualRadius": 0.06274715811014175
     },
@@ -12498,7 +12498,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -12507,9 +12507,9 @@
       "temperature": 11867.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.365789103,
+        3.332230561,
+        1.045514435
       ],
       "visualRadius": 0.0701344832777977
     },
@@ -12558,7 +12558,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -12567,9 +12567,9 @@
       "temperature": 12178.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.736876909,
+        1.830339783,
+        2.253561428
       ],
       "visualRadius": 0.03554217889904976
     },
@@ -12618,7 +12618,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -12627,9 +12627,9 @@
       "temperature": 10529.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        39.497793062,
+        0.288542186,
+        3.342153548
       ],
       "visualRadius": 0.028609775006771088
     },
@@ -12678,7 +12678,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -12687,9 +12687,9 @@
       "temperature": 20000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        46.854870388,
+        -10.13091571,
+        11.573494189
       ],
       "visualRadius": 1.1161128282546997
     },
@@ -12738,7 +12738,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -12747,9 +12747,9 @@
       "temperature": 6000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.961326238,
+        1.474517029,
+        3.251749788
       ],
       "visualRadius": 0.20462067425251007
     },
@@ -12798,7 +12798,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -12807,9 +12807,9 @@
       "temperature": 6699.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        13.127530022,
+        -0.67728948,
+        -58.359083738
       ],
       "visualRadius": 0.023180879652500153
     },
@@ -12858,7 +12858,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -12867,9 +12867,9 @@
       "temperature": 9743.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.795733066,
+        1.475231614,
+        -3.066981648
       ],
       "visualRadius": 0.013300647959113121
     },
@@ -12918,7 +12918,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -12927,9 +12927,9 @@
       "temperature": 3600.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        44.586728258,
+        0.167661207,
+        10.489392952
       ],
       "visualRadius": 0.34878525137901306
     },
@@ -12978,7 +12978,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -12987,9 +12987,9 @@
       "temperature": 6750.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        36.74822272,
+        -3.817668468,
+        -12.661348202
       ],
       "visualRadius": 0.39528995752334595
     },
@@ -13038,7 +13038,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -13047,9 +13047,9 @@
       "temperature": 3550.0,
       "texturePath": "",
       "velocity": [
+        44.762986323,
         0.0,
-        0.0,
-        0.0
+        -4.213197132
       ],
       "visualRadius": 4.2272772789001465
     },
@@ -13098,7 +13098,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -13107,9 +13107,9 @@
       "temperature": 3490.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        33.957547989,
+        -6.277052857,
+        4.620094521
       ],
       "visualRadius": 6.603667259216309
     },
@@ -13158,7 +13158,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -13167,9 +13167,9 @@
       "temperature": 3550.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        49.065711184,
+        4.938407008,
+        2.739889583
       ],
       "visualRadius": 5.859592437744141
     },
@@ -13218,7 +13218,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -13227,9 +13227,9 @@
       "temperature": 3800.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.776316943,
+        4.640608252,
+        -4.697356235
       ],
       "visualRadius": 4.882993698120117
     },
@@ -13278,7 +13278,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -13287,9 +13287,9 @@
       "temperature": 18700.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.295402779,
+        1.533335669,
+        -11.45092896
       ],
       "visualRadius": 0.3534357249736786
     },
@@ -13338,7 +13338,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -13347,9 +13347,9 @@
       "temperature": 20000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        34.211007963,
+        8.10088739,
+        31.624872253
       ],
       "visualRadius": 0.6975705027580261
     },
@@ -13398,7 +13398,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -13407,9 +13407,9 @@
       "temperature": 36000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        21.480279304,
+        10.285788594,
+        -38.921254344
       ],
       "visualRadius": 0.055340591818094254
     },
@@ -13458,7 +13458,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -13467,9 +13467,9 @@
       "temperature": 35000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        38.333541661,
+        0.89101643,
+        4.838184761
       ],
       "visualRadius": 0.07905799150466919
     },
@@ -13518,7 +13518,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -13527,9 +13527,9 @@
       "temperature": 31000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        38.615263614,
+        1.593241161,
+        -17.710517218
       ],
       "visualRadius": 0.0976598709821701
     },
@@ -13578,7 +13578,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -13587,9 +13587,9 @@
       "temperature": 25000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        -391.750341712,
+        -94.013384643,
+        35.341819414
       ],
       "visualRadius": 0.02557758428156376
     },
@@ -13638,7 +13638,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -13647,9 +13647,9 @@
       "temperature": 5787.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        -9.02001963,
+        -9.300122797,
+        53.182748831
       ],
       "visualRadius": 0.009486958384513855
     },
@@ -13698,7 +13698,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -13707,9 +13707,9 @@
       "temperature": 3570.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        -15.635381202,
+        11.172834243,
+        -4.140602276
       ],
       "visualRadius": 0.0013532867887988687
     },
@@ -13758,7 +13758,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -13767,9 +13767,9 @@
       "temperature": 3547.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        33.777318349,
+        15.586745596,
+        -9.702367955
       ],
       "visualRadius": 0.0018229841953143477
     },
@@ -13818,7 +13818,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -13827,9 +13827,9 @@
       "temperature": 3248.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        44.833137794,
+        1.458514624,
+        2.86216711
       ],
       "visualRadius": 0.000930093985516578
     },
@@ -13878,7 +13878,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -13887,9 +13887,9 @@
       "temperature": 3192.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        46.196775351,
+        6.965275144,
+        -3.749331181
       ],
       "visualRadius": 0.0009161425987258554
     },
@@ -13938,7 +13938,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -13947,9 +13947,9 @@
       "temperature": 3382.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        31.238798379,
+        3.589383054,
+        -3.383755297
       ],
       "visualRadius": 0.0013625876745209098
     },
@@ -13998,7 +13998,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -14007,9 +14007,9 @@
       "temperature": 3603.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.573194008,
+        0.732038518,
+        10.440058017
       ],
       "visualRadius": 0.001790430978871882
     },
@@ -14058,7 +14058,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -14067,9 +14067,9 @@
       "temperature": 4526.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        33.739878722,
+        1.742826951,
+        19.836385536
       ],
       "visualRadius": 0.003092562546953559
     },
@@ -14118,7 +14118,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -14127,9 +14127,9 @@
       "temperature": 4077.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        33.739878722,
+        1.742826951,
+        19.836385536
       ],
       "visualRadius": 0.00276702968403697
     },
@@ -14178,7 +14178,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -14187,9 +14187,9 @@
       "temperature": 4630.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        36.540728007,
+        -0.590713464,
+        17.006507504
       ],
       "visualRadius": 0.003404143964871764
     },
@@ -14238,7 +14238,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -14247,9 +14247,9 @@
       "temperature": 5072.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.554191663,
+        8.584486714,
+        -20.393494327
       ],
       "visualRadius": 0.003776181722059846
     },
@@ -14298,7 +14298,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -14307,9 +14307,9 @@
       "temperature": 16500.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.554191663,
+        8.584486714,
+        -20.393494327
       ],
       "visualRadius": 6.510657840408385e-05
     },
@@ -14358,7 +14358,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -14367,9 +14367,9 @@
       "temperature": 2904.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        30.111475699,
+        12.372331431,
+        14.658830849
       ],
       "visualRadius": 0.0004976002965122461
     },
@@ -14418,7 +14418,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -14427,9 +14427,9 @@
       "temperature": 2800.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        48.751627133,
+        -1.082863475,
+        3.159610295
       ],
       "visualRadius": 0.9998510479927063
     },
@@ -14478,7 +14478,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -14487,9 +14487,9 @@
       "temperature": 2290.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        39.476449914,
+        1.561069287,
+        4.564412782
       ],
       "visualRadius": 1.8601880073547363
     },
@@ -14538,7 +14538,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -14547,9 +14547,9 @@
       "temperature": 2600.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.723875835,
+        -0.131240622,
+        -7.437344231
       ],
       "visualRadius": 1.6276644468307495
     },
@@ -14598,7 +14598,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -14607,9 +14607,9 @@
       "temperature": 2900.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.120823117,
+        -0.907946604,
+        0.269441261
       ],
       "visualRadius": 1.3951410055160522
     },
@@ -14658,7 +14658,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -14667,9 +14667,9 @@
       "temperature": 2800.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.547278627,
+        -0.853710079,
+        7.480633383
       ],
       "visualRadius": 1.8601880073547363
     },
@@ -14718,7 +14718,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -14727,9 +14727,9 @@
       "temperature": 13300.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.346612557,
+        1.798036065,
+        0.686905642
       ],
       "visualRadius": 0.06975705176591873
     },
@@ -14778,7 +14778,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -14787,9 +14787,9 @@
       "temperature": 6200.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.781764905,
+        4.812911392,
+        -5.662835644
       ],
       "visualRadius": 0.005022507626563311
     },
@@ -14838,7 +14838,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -14847,9 +14847,9 @@
       "temperature": 7750.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        43.718095841,
+        0.833747667,
+        -0.213539764
       ],
       "visualRadius": 0.8835893273353577
     },
@@ -14898,7 +14898,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -14907,9 +14907,9 @@
       "temperature": 3950.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.604106589,
+        1.473848065,
+        4.032945628
       ],
       "visualRadius": 0.6882695555686951
     },
@@ -14958,7 +14958,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -14967,9 +14967,9 @@
       "temperature": 6080.0,
       "texturePath": "",
       "velocity": [
+        44.933743299,
         0.0,
-        0.0,
-        0.0
+        -4.556100991
       ],
       "visualRadius": 0.00558056402951479
     },
@@ -15018,7 +15018,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -15027,9 +15027,9 @@
       "temperature": 3755.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.09519351,
+        -0.010697633,
+        -0.979751228
       ],
       "visualRadius": 0.0024182444903999567
     },
@@ -15078,7 +15078,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -15087,9 +15087,9 @@
       "temperature": 5518.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.093637541,
+        -0.010697633,
+        -1.048444889
       ],
       "visualRadius": 0.00455746054649353
     },
@@ -15138,7 +15138,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -15147,9 +15147,9 @@
       "temperature": 4450.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.106518357,
+        -0.010697633,
+        -0.402867518
       ],
       "visualRadius": 0.003022805554792285
     },
@@ -15198,7 +15198,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -15207,9 +15207,9 @@
       "temperature": 3480.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.108660138,
+        -0.010697633,
+        0.156533843
       ],
       "visualRadius": 0.0019531974103301764
     },
@@ -15258,7 +15258,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -15267,9 +15267,9 @@
       "temperature": 6065.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.179700672,
+        -0.390662462,
+        1.371589489
       ],
       "visualRadius": 0.00558056402951479
     },
@@ -15318,7 +15318,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -15327,9 +15327,9 @@
       "temperature": 5050.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.929823881,
+        2.499380955,
+        -3.571167147
       ],
       "visualRadius": 0.0036273666191846132
     },
@@ -15378,7 +15378,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -15387,9 +15387,9 @@
       "temperature": 6230.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.348137079,
+        2.984873553,
+        -6.071012038
       ],
       "visualRadius": 0.0073861475102603436
     },
@@ -15438,7 +15438,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -15447,9 +15447,9 @@
       "temperature": 5081.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.323097897,
+        1.62970657,
+        7.756364239
       ],
       "visualRadius": 0.00485070189461112
     },
@@ -15498,7 +15498,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -15507,9 +15507,9 @@
       "temperature": 3416.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.053730214,
+        -4.180457673,
+        -11.003363956
       ],
       "visualRadius": 0.0019531974103301764
     },
@@ -15558,7 +15558,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -15567,9 +15567,9 @@
       "temperature": 3200.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.940584064,
+        2.487659382,
+        2.605906383
       ],
       "visualRadius": 0.0017206738702952862
     },
@@ -15618,7 +15618,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -15627,9 +15627,9 @@
       "temperature": 3100.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        35.415712643,
+        1.899460715,
+        -0.630197637
       ],
       "visualRadius": 0.0009765987051650882
     },
@@ -15678,7 +15678,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -15687,9 +15687,9 @@
       "temperature": 8394.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.737405504,
+        1.908551668,
+        2.300868047
       ],
       "visualRadius": 0.006498537492007017
     },
@@ -15738,7 +15738,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -15747,9 +15747,9 @@
       "temperature": 7733.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.727863743,
+        1.582758225,
+        2.575614098
       ],
       "visualRadius": 0.005796413868665695
     },
@@ -15798,7 +15798,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -15807,9 +15807,9 @@
       "temperature": 4000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        43.672180504,
+        2.244592646,
+        3.083962462
       ],
       "visualRadius": 0.005115516949445009
     },
@@ -15858,7 +15858,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -15867,9 +15867,9 @@
       "temperature": 4000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.122363507,
+        -0.010697633,
+        -0.014613331
       ],
       "visualRadius": 0.009300939738750458
     },
@@ -15918,7 +15918,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -15927,9 +15927,9 @@
       "temperature": 5250.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.622951707,
+        1.309842552,
+        5.066804373
       ],
       "visualRadius": 0.013951409608125687
     },
@@ -15978,7 +15978,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -15987,9 +15987,9 @@
       "temperature": 3970.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.09924496,
+        -0.010697633,
+        0.408121534
       ],
       "visualRadius": 0.005859591998159885
     },
@@ -16038,7 +16038,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -16047,9 +16047,9 @@
       "temperature": 6000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.142024508,
+        -0.010697633,
+        0.639081182
       ],
       "visualRadius": 0.02092711441218853
     },
@@ -16098,7 +16098,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -16107,9 +16107,9 @@
       "temperature": 1600000.0,
       "texturePath": "",
       "velocity": [
+        45.331478331,
         0.0,
-        0.0,
-        0.0
+        0.719969719
       ],
       "visualRadius": 7.905799037644101e-08
     },
@@ -16158,7 +16158,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -16167,9 +16167,9 @@
       "temperature": 700000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.084381342,
+        -0.010697633,
+        1.60684132
       ],
       "visualRadius": 7.905799037644101e-08
     },
@@ -16218,7 +16218,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -16227,9 +16227,9 @@
       "temperature": 500000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.069417783,
+        -0.010697633,
+        -1.432123816
       ],
       "visualRadius": 7.905799037644101e-08
     },
@@ -16278,7 +16278,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -16287,9 +16287,9 @@
       "temperature": 500000.0,
       "texturePath": "",
       "velocity": [
+        27.817178014,
         0.0,
-        0.0,
-        0.0
+        -35.310008006
       ],
       "visualRadius": 7.905799037644101e-08
     },
@@ -16338,7 +16338,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -16347,9 +16347,9 @@
       "temperature": 30000.0,
       "texturePath": "",
       "velocity": [
+        45.159432857,
         0.0,
-        0.0,
-        0.0
+        0.772298944
       ],
       "visualRadius": 7.905799037644101e-08
     },
@@ -16398,7 +16398,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -16407,9 +16407,9 @@
       "temperature": 500000.0,
       "texturePath": "",
       "velocity": [
+        44.887623154,
         0.0,
-        0.0,
-        0.0
+        5.528819833
       ],
       "visualRadius": 7.905799037644101e-08
     },
@@ -16458,7 +16458,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -16467,9 +16467,9 @@
       "temperature": 5000000.0,
       "texturePath": "",
       "velocity": [
+        -40.569969004,
         0.0,
-        0.0,
-        0.0
+        -18.949814865
       ],
       "visualRadius": 7.905799037644101e-08
     },
@@ -16518,7 +16518,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -16527,9 +16527,9 @@
       "temperature": 500000.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.131557752,
+        -0.010697633,
+        0.35821845
       ],
       "visualRadius": 7.905799037644101e-08
     },
@@ -16578,7 +16578,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -16587,9 +16587,9 @@
       "temperature": 6130.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        39.300844142,
+        15.851450468,
+        2.352881245
       ],
       "visualRadius": 5.11551697854884e-05
     },
@@ -16638,7 +16638,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -16647,9 +16647,9 @@
       "temperature": 7120.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        35.974916975,
+        1.915880556,
+        10.234964244
       ],
       "visualRadius": 5.301535929902457e-05
     },
@@ -16698,7 +16698,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -16707,9 +16707,9 @@
       "temperature": 11800.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        49.104113265,
+        5.754243302,
+        -8.705052829
       ],
       "visualRadius": 4.650470145861618e-05
     },
@@ -16758,7 +16758,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -16767,9 +16767,9 @@
       "temperature": 5311.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.317302933,
+        1.704275569,
+        6.211814488
       ],
       "visualRadius": 0.1325974315404892
     },
@@ -16818,7 +16818,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -16827,9 +16827,9 @@
       "temperature": 8321.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.065781913,
+        1.973686018,
+        1.896187482
       ],
       "visualRadius": 0.006385874934494495
     },
@@ -16878,7 +16878,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -16887,9 +16887,9 @@
       "temperature": 5198.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        44.871482923,
+        3.894138917,
+        1.480217634
       ],
       "visualRadius": 0.24815072119235992
     },
@@ -16938,7 +16938,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -16947,9 +16947,9 @@
       "temperature": 4818.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        44.553003477,
+        3.532303279,
+        0.88402489
       ],
       "visualRadius": 0.29700687527656555
     },
@@ -16998,7 +16998,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -17007,9 +17007,9 @@
       "temperature": 9370.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        46.072557207,
+        2.63449349,
+        -3.563045729
       ],
       "visualRadius": 0.01835094951093197
     },
@@ -17058,7 +17058,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -17067,9 +17067,9 @@
       "temperature": 6019.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.836840939,
+        3.519148182,
+        6.192834721
       ],
       "visualRadius": 0.004744418431073427
     },
@@ -17118,7 +17118,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -17127,9 +17127,9 @@
       "temperature": 3561.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.575142828,
+        1.048649127,
+        4.637167778
       ],
       "visualRadius": 1.7285789251327515
     },
@@ -17178,7 +17178,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -17187,9 +17187,9 @@
       "temperature": 4317.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        44.607334078,
+        1.713024739,
+        6.068374247
       ],
       "visualRadius": 0.8323760032653809
     },
@@ -17238,7 +17238,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -17247,9 +17247,9 @@
       "temperature": 9328.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        44.694423216,
+        1.266810549,
+        6.59662251
       ],
       "visualRadius": 0.027179041877388954
     },
@@ -17298,7 +17298,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -17307,9 +17307,9 @@
       "temperature": 8249.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.767340763,
+        1.408959901,
+        4.874735299
       ],
       "visualRadius": 0.1722470372915268
     },
@@ -17358,7 +17358,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -17367,9 +17367,9 @@
       "temperature": 9619.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        44.868932733,
+        1.055744195,
+        -2.478054138
       ],
       "visualRadius": 0.01654619351029396
     },
@@ -17418,7 +17418,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -17427,9 +17427,9 @@
       "temperature": 12312.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.218121567,
+        0.206325983,
+        2.23460183
       ],
       "visualRadius": 0.07294634729623795
     },
@@ -17478,7 +17478,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -17487,9 +17487,9 @@
       "temperature": 11885.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.545612173,
+        0.354181725,
+        1.305870746
       ],
       "visualRadius": 0.02996302954852581
     },
@@ -17538,7 +17538,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -17547,9 +17547,9 @@
       "temperature": 3875.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        44.729846671,
+        3.77459961,
+        2.457928047
       ],
       "visualRadius": 0.8517786860466003
     },
@@ -17598,7 +17598,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -17607,9 +17607,9 @@
       "temperature": 4552.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        31.494440594,
+        13.413526138,
+        -2.378951157
       ],
       "visualRadius": 0.07501041889190674
     },
@@ -17658,7 +17658,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -17667,9 +17667,9 @@
       "temperature": 4354.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.152561929,
+        5.365177882,
+        3.195120737
       ],
       "visualRadius": 0.0633307695388794
     },
@@ -17718,7 +17718,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -17727,9 +17727,9 @@
       "temperature": 4856.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.860311855,
+        0.741774392,
+        2.073741472
       ],
       "visualRadius": 0.22620989382266998
     },
@@ -17778,7 +17778,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -17787,9 +17787,9 @@
       "temperature": 7747.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.536832922,
+        1.48702083,
+        1.622805657
       ],
       "visualRadius": 0.011150695383548737
     },
@@ -17838,7 +17838,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -17847,9 +17847,9 @@
       "temperature": 4670.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        37.068372505,
+        0.54322724,
+        -4.62512734
       ],
       "visualRadius": 0.02570219896733761
     },
@@ -17898,7 +17898,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -17907,9 +17907,9 @@
       "temperature": 13609.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.729491605,
+        0.967879569,
+        2.568646519
       ],
       "visualRadius": 0.05659894272685051
     },
@@ -17958,7 +17958,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -17967,9 +17967,9 @@
       "temperature": 11092.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        39.733442634,
+        3.280973024,
+        1.466789373
       ],
       "visualRadius": 0.019779110327363014
     },
@@ -18018,7 +18018,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -18027,9 +18027,9 @@
       "temperature": 9835.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        44.567688472,
+        1.150639544,
+        2.079674763
       ],
       "visualRadius": 0.012641680426895618
     },
@@ -18078,7 +18078,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -18087,9 +18087,9 @@
       "temperature": 8597.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        44.972375519,
+        6.011840502,
+        8.328401065
       ],
       "visualRadius": 0.012399383820593357
     },
@@ -18138,7 +18138,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -18147,9 +18147,9 @@
       "temperature": 11107.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.395636327,
+        2.43816076,
+        8.12640518
       ],
       "visualRadius": 0.024136858060956
     },
@@ -18198,7 +18198,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -18207,9 +18207,9 @@
       "temperature": 11016.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        42.262958065,
+        1.455695973,
+        -0.073602099
       ],
       "visualRadius": 0.054329391568899155
     },
@@ -18258,7 +18258,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -18267,9 +18267,9 @@
       "temperature": 9266.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.372020464,
+        1.138654039,
+        -0.589586336
       ],
       "visualRadius": 0.0392489917576313
     },
@@ -18318,7 +18318,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -18327,9 +18327,9 @@
       "temperature": 3983.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        43.826304952,
+        3.558852067,
+        4.639331899
       ],
       "visualRadius": 0.4539720416069031
     },
@@ -18378,7 +18378,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -18387,9 +18387,9 @@
       "temperature": 4684.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        39.459582088,
+        0.016667819,
+        8.498189041
       ],
       "visualRadius": 0.051760751754045486
     },
@@ -18438,7 +18438,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -18447,9 +18447,9 @@
       "temperature": 9412.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.598360189,
+        0.842149719,
+        -4.552596023
       ],
       "visualRadius": 0.013648943975567818
     },
@@ -18498,7 +18498,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -18507,9 +18507,9 @@
       "temperature": 4789.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        39.663139602,
+        1.512468829,
+        -4.622474426
       ],
       "visualRadius": 0.05532144010066986
     },
@@ -18558,7 +18558,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -18567,9 +18567,9 @@
       "temperature": 10897.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.304551067,
+        2.823397294,
+        3.234262077
       ],
       "visualRadius": 0.019725851714611053
     },
@@ -18618,7 +18618,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -18627,9 +18627,9 @@
       "temperature": 6750.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        40.652724081,
+        2.391684855,
+        3.669538394
       ],
       "visualRadius": 0.01751767285168171
     },
@@ -18696,7 +18696,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 4,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -18705,9 +18705,9 @@
       "temperature": 5778.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        41.694458977,
+        1.662130386,
+        6.63878292
       ],
       "visualRadius": 758892.9375
     },
@@ -18774,7 +18774,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 4,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -18783,9 +18783,9 @@
       "temperature": 5778.0,
       "texturePath": "",
       "velocity": [
-        0.0,
-        0.0,
-        0.0
+        45.133571306,
+        -0.010697633,
+        0.96913292
       ],
       "visualRadius": 569169.6875
     },
@@ -18834,7 +18834,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -18843,9 +18843,9 @@
       "temperature": 11800.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        31.147945511,
+        0.0,
+        -2.038430151
       ],
       "visualRadius": 20.12076086294378
     },
@@ -18894,7 +18894,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -18903,9 +18903,9 @@
       "temperature": 25100.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        6.428799646,
+        0.0,
+        0.0
       ],
       "visualRadius": 22.78934543601185
     },
@@ -18954,7 +18954,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -18963,9 +18963,9 @@
       "temperature": 36800.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        31.161799985,
+        0.0,
+        -1.631534022
       ],
       "visualRadius": 11.751740615024806
     },
@@ -19014,7 +19014,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -19023,9 +19023,9 @@
       "temperature": 25000.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        -12.966247872,
+        0.0,
+        -40.043374532
       ],
       "visualRadius": 13.269990798566077
     },
@@ -19074,7 +19074,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -19083,9 +19083,9 @@
       "temperature": 50100.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        43.707917181,
+        0.0,
+        11.267311741
       ],
       "visualRadius": 12.257776096095183
     },
@@ -19134,7 +19134,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -19143,9 +19143,9 @@
       "temperature": 42500.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        43.217926373,
+        0.0,
+        13.018572118
       ],
       "visualRadius": 6.921972442499579
     },
@@ -19194,7 +19194,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -19203,9 +19203,9 @@
       "temperature": 44700.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        32.431492173,
+        3.842030393,
+        17.635393289
       ],
       "visualRadius": 9.859757408475721
     },
@@ -19254,7 +19254,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -19263,9 +19263,9 @@
       "temperature": 42000.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        26.712914849,
+        0.0,
+        36.521017905
       ],
       "visualRadius": 12.943390315732085
     },
@@ -19314,7 +19314,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -19323,9 +19323,9 @@
       "temperature": 22000.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        26.489230372,
+        0.0,
+        36.686640111
       ],
       "visualRadius": 5.0237415131306
     },
@@ -19374,7 +19374,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -19383,9 +19383,9 @@
       "temperature": 43000.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        38.716539552,
+        0.0,
+        23.295654647
       ],
       "visualRadius": 5.721403709776671
     },
@@ -19434,7 +19434,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -19443,9 +19443,9 @@
       "temperature": 12000.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        36.872558716,
+        0.0,
+        26.134517589
       ],
       "visualRadius": 5.088909146728676
     },
@@ -19494,7 +19494,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -19503,9 +19503,9 @@
       "temperature": 17700.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        44.492318444,
+        -0.029184905,
+        20.1991656
       ],
       "visualRadius": 14.053479801631227
     },
@@ -19554,7 +19554,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -19563,9 +19563,9 @@
       "temperature": 40000.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        52.909674375,
+        5.287046919,
+        8.467857776
       ],
       "visualRadius": 3.3200066750229444
     },
@@ -19614,7 +19614,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -19623,9 +19623,9 @@
       "temperature": 13700.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        44.943686155,
+        4.777309147,
+        -1.352176077
       ],
       "visualRadius": 22.077163552034165
     },
@@ -19674,7 +19674,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -19683,9 +19683,9 @@
       "temperature": 37000.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        44.112957613,
+        2.254483726,
+        -5.9654388
       ],
       "visualRadius": 5.936194639296252
     },
@@ -19734,7 +19734,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -19743,9 +19743,9 @@
       "temperature": 3250.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        44.219859169,
+        0.0,
+        -9.192525073
       ],
       "visualRadius": 106.54276492665926
     },
@@ -19794,7 +19794,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -19803,9 +19803,9 @@
       "temperature": 17200.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        44.466166797,
+        0.0,
+        5.749862665
       ],
       "visualRadius": 6.929473505696117
     },
@@ -19854,7 +19854,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -19863,9 +19863,9 @@
       "temperature": 8500.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        36.863808592,
+        9.668363471,
+        13.965448888
       ],
       "visualRadius": 11.449298322150666
     },
@@ -19914,7 +19914,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -19923,9 +19923,9 @@
       "temperature": 3700.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        36.863808592,
+        9.668363471,
+        13.965448888
       ],
       "visualRadius": 49.87094933963977
     },
@@ -19974,7 +19974,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -19983,9 +19983,9 @@
       "temperature": 4300.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        40.451539844,
+        0.0,
+        19.632372311
       ],
       "visualRadius": 54.08352050815613
     },
@@ -20034,7 +20034,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -20043,9 +20043,9 @@
       "temperature": 6500.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        42.083660074,
+        5.205827788,
+        -15.856541374
       ],
       "visualRadius": 12.62914998908174
     },
@@ -20094,7 +20094,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -20103,9 +20103,9 @@
       "temperature": 23500.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        42.34543419,
+        2.909143666,
+        3.819955725
       ],
       "visualRadius": 2.0874632962072237
     },
@@ -20154,7 +20154,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -20163,9 +20163,9 @@
       "temperature": 39500.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        43.053850262,
+        8.362004579,
+        1.749820262
       ],
       "visualRadius": 3.3396948741548176
     },
@@ -20214,7 +20214,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -20223,9 +20223,9 @@
       "temperature": 7900.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        30.919607301,
+        0.0,
+        -32.534826851
       ],
       "visualRadius": 8.487765352742235
     },
@@ -20274,7 +20274,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -20283,9 +20283,9 @@
       "temperature": 3200.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        32.341364096,
+        0.0,
+        -30.247445864
       ],
       "visualRadius": 214.91815495102196
     },
@@ -20334,7 +20334,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -20343,9 +20343,9 @@
       "temperature": 3550.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        24.052523988,
+        0.0,
+        -36.998317042
       ],
       "visualRadius": 65.92599567032049
     },
@@ -20394,7 +20394,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -20403,9 +20403,9 @@
       "temperature": 13000.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        42.461189451,
+        3.38843501,
+        5.901355216
       ],
       "visualRadius": 2.104493757074448
     },
@@ -20454,7 +20454,7 @@
       ],
       "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
-      "simulatePhysics": false,
+      "simulatePhysics": true,
       "starContrast": 1.0800000429153442,
       "starEvolve": 0.26499998569488525,
       "starScale": 74.0,
@@ -20463,9 +20463,9 @@
       "temperature": 10000.0,
       "texturePath": "",
       "velocity": [
-        0,
-        0,
-        0
+        42.011433446,
+        1.535573248,
+        7.687089693
       ],
       "visualRadius": 3.1239316523847585
     }

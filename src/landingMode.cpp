@@ -1373,7 +1373,8 @@ void Renderer::StepLandFree(std::vector<PhysicsObject>& physicsObjects) {
   double R9[9];
   EulerDegToMat3d(o.renderedObject.rotationDeg, R9);
   dvec3 P{ -bc.x, -bc.y, -bc.z };
-  if (act && (!ExploreLockActive() || exploreLockObj == best)) landFreeCarryObj = best;
+  // (in the editor only with the world you are over: there it is a choice)
+  if ((act && !ExploreLockActive()) || (build && exploreLockObj == best)) landFreeCarryObj = best;
   double dist = std::sqrt(Dot(P, P));
   if (!(dist > 0.0)) return;
   const dvec3 Pn = Norm(P);
@@ -1533,6 +1534,7 @@ void Renderer::StepLandFree(std::vector<PhysicsObject>& physicsObjects) {
 // view is the picture, none by the height that picture has gone out at.
 void Renderer::LandFreeCarry(std::vector<PhysicsObject>& physicsObjects) {
   if (landed) return;
+  if (frameCamKeyed) { landCarryObj = -1; return; }
   const int idx = landFreeCarryObj;
   if (idx < 0 || idx >= (int)physicsObjects.size()) { landCarryObj = -1; return; }
   PhysicsObject& o = physicsObjects[(size_t)idx];
@@ -1549,7 +1551,7 @@ void Renderer::LandFreeCarry(std::vector<PhysicsObject>& physicsObjects) {
   double R9[9];
   EulerDegToMat3d(o.renderedObject.rotationDeg, R9);
   dvec3 ax; double ang = 0.0;
-  if (LandSpinStep(idx, R9, ax, ang)) {
+  if (LandSpinStep(idx, R9, ax, ang) && (exploring() || !paused)) {      // (paused in the editor, it was turned by hand)
     const double exag  = (double)activeSizeExag();
     const double mToAU = exag / (units::kKmPerAU * 1000.0);
     const dvec3 c = CameraRelative(o.renderedObject.coordinates, o.renderedObject.localOffset);

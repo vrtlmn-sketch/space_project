@@ -163,6 +163,9 @@ public:
   int       dynReflexParent{-1};   // the parent holding this body's share of their common motion while it is analytic (dynamics.cpp)
   dvec3&       physPos()       { return isUniverseSlot() ? localOffset : data.position; }
   const dvec3& physPos() const { return isUniverseSlot() ? localOffset : data.position; }
+  // A real star put in for its place in the sky: its mass is a stand-in (1e-9),
+  // so it moves with everything else and pulls on nothing.
+  bool         catalogueStar() const { return shaderType == ObjectType::Star && data.mass < 1e-8; }
   long long    physGroup() const { return isUniverseSlot() ? uniGroup : 0; }
   // The physics moved it inside its frame, not the user: the pool's "was this
   // dragged" check must not take that for an edit.

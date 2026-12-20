@@ -1093,6 +1093,30 @@ static void UpdateUniverseContents(std::vector<PhysicsObject>& objects,
   }
   want.swap(chosen);
 
+  // The system the camera goes along with stays real while you fly off from it.
+  if (renderer.exploreLockObj >= 0 && renderer.exploreLockObj < (int)objects.size()) {
+    const PhysicsObject& f = objects[(size_t)renderer.exploreLockObj];
+    if (f.isUniverseSlot() && f.uniActive && f.name == renderer.exploreLockName && f.uniRecord >= 0 && f.uniRecord < (int)records.size()) {
+      static std::vector<Want> keep; keep.clear();
+      for (const PhysicsObject& o : objects) {
+        if (!o.isUniverseSlot() || !o.uniActive || o.physGroup() != f.physGroup()) continue;
+        bool have = false;
+        for (const Want& t : want) if (t.rec == o.uniRecord && t.gal == o.uniGalaxy && t.content.key == o.uniContent) { have = true; break; }
+        if (have) continue;
+        for (const Cand& cd : near) {
+          if (cd.rec != o.uniRecord || cd.gal != o.uniGalaxy) continue;
+          GalaxyContent gc;
+          if (UniContentFor(*cd.c, records[(size_t)o.uniRecord], o.uniContent, gc)) keep.push_back({o.uniRecord, o.uniGalaxy, gc, cd.c});
+          break;
+        }
+      }
+      if (!keep.empty()) {
+        want.insert(want.begin(), keep.begin(), keep.end());
+        if ((int)want.size() > pool) want.resize((size_t)pool);
+      }
+    }
+  }
+
   // A body the user has put somewhere is real wherever that is, whatever the
   // rules above made of the place the seed gave it. That is what lets one be
   // brought here from a galaxy that is nowhere near.
@@ -2009,6 +2033,7 @@ int main(int argc, char** argv) {
     if (cloudIdx < 0 || cloudIdx >= (int)clouds.size()) return;
     history.Bury(std::move(clouds[(size_t)cloudIdx]));
     clouds.erase(clouds.begin() + cloudIdx);
+    renderer.FrameListErased(true, cloudIdx);
   };
 
   cb.respawnCloud = [&](int cloudIdx, const CloudFormState& cf) {
@@ -2102,6 +2127,7 @@ int main(int argc, char** argv) {
     }
     history.Bury(std::move(physicsObjects[(size_t)index]));
     physicsObjects.erase(physicsObjects.begin() + index);
+    renderer.FrameListErased(false, index);
     if (index < (int)lineObjects.size())
       lineObjects.erase(lineObjects.begin() + index);
   };
@@ -2850,6 +2876,7 @@ int main(int argc, char** argv) {
     PerfCpu perfScope("job: load project (whole)");
     ProjectData data = ProjectSerializer::Load(path);
     renderer.showLegacyUnitsWarning = data.legacyUnits;
+    renderer.ClearReferenceFrame();
     currentGrid = data.grid;
     buildScene(data, physicsObjects, lineObjects, grid, clouds,
                std::filesystem::path(path).parent_path().string());
@@ -2868,6 +2895,7 @@ int main(int argc, char** argv) {
 
   cb.newProject = [&]() {
     ProjectData data;  // defaults: no objects, no clouds, default grid/settings
+    renderer.ClearReferenceFrame();
     renderer.showLegacyUnitsWarning = false;
     currentGrid = data.grid;
     buildScene(data, physicsObjects, lineObjects, grid, clouds);
@@ -3048,6 +3076,7 @@ int main(int argc, char** argv) {
     // to where the camera has to be right for the whole frame.
     // Only when the playhead moved: a still playhead leaves the freecam free to
     // fly, so a key can be re-posed and captured over.
+    renderer.frameCamKeyed = false;
     if ((!renderer.paused || renderer.playheadMoved) && !renderer.cameraKeyframes.empty() && !renderer.exploring()) {
       // Sample the camera at the CONTINUOUS (sub-frame) playhead so a fast
       // playback interpolates the Hermite path smoothly instead of hopping whole
@@ -3069,6 +3098,7 @@ int main(int argc, char** argv) {
         if (p.mdValid)     renderer.SetCameraMatrixD(p.md);  // exact aim in DOUBLE → deep-zoom smooth
         else if (p.mValid) renderer.SetCameraMatrix(p.m);    // float aim (older path)
         else               renderer.syncMatrixFromEuler();   // old keyframes without a matrix
+        renderer.frameCamKeyed = true;
         renderer.invalidateZoomAnchor();   // playback moved the camera → next scroll re-anchors
       }
     }
@@ -3451,13 +3481,13 @@ int main(int argc, char** argv) {
     PerfMark("g: scene scale");
     renderer.UpdateStarStreak();
     renderer.HandleLandRequest(physicsObjects);
-    const bool lockPass = renderer.ExploreLockActive() || renderer.Landed() || renderer.LandFreeCarrying();
+    const bool lockPass = renderer.FrameActive() || renderer.Landed() || renderer.LandFreeCarrying();
     renderer.BeginImpostorBatch();
     for (int i : objectOrder) {
       physicsObjects[i].Update(physicsObjects, cloudSources, renderer, !lockPass);
       // Trails are an editor overlay: still grown below so none are missing on
       // the way back, but not drawn while exploring.
-      if (!renderer.exploring()) lineObjects[i].Update(renderer);
+      if (!renderer.exploring() && !lockPass) lineObjects[i].Update(renderer);
       // Only grow trails when simulating new frames forward
       if (!renderer.paused && renderer.playingForward) {
         lineObjects[i].AddPoint(physicsObjects[i].truePosition());
@@ -3469,10 +3499,13 @@ int main(int argc, char** argv) {
     }
 
     if (lockPass) {
-      renderer.ApplyExploreLock(physicsObjects);
+      renderer.ApplyExploreLock(physicsObjects, clouds);
       renderer.LandFreeCarry(physicsObjects);
       renderer.StepLanding(physicsObjects);
-      for (int i : objectOrder) physicsObjects[i].DrawOnly(renderer);
+      for (int i : objectOrder) {
+        physicsObjects[i].DrawOnly(renderer);
+        if (!renderer.exploring()) lineObjects[i].Update(renderer);
+      }
     }
     renderer.FlushImpostorBatch();
 

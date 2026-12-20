@@ -240,7 +240,7 @@ void UpdateSceneDynamics(std::vector<PhysicsObject>& objects,
   std::vector<Attractor> atts;
   atts.reserve(objects.size() + clouds.size());
   for (int i = 0; i < (int)objects.size(); ++i)
-    if (objects[i].data.mass > 0.0 && !objects[i].inertSlot()) {
+    if (objects[i].data.mass > 0.0 && !objects[i].inertSlot() && !objects[i].catalogueStar()) {
       atts.push_back({ i, objects[i].data.mass, objects[i].physPos(), objects[i].data.velocity });
       atts.back().group = objects[i].physGroup();
     }
@@ -378,7 +378,7 @@ void UpdateSceneDynamics(std::vector<PhysicsObject>& objects,
   // Landmarks for the step slider: every simulated thing with a dynamical time.
   renderer.dynLandmarks.clear();
   for (int i = 0; i < n; ++i)
-    if (objects[i].simulatePhysics && objects[i].dynT > 0.0 && !objects[i].isUniverseSlot())
+    if (objects[i].simulatePhysics && objects[i].dynT > 0.0 && !objects[i].isUniverseSlot() && !objects[i].catalogueStar())
       renderer.dynLandmarks.push_back({ objects[i].name, objects[i].dynT });
   for (int k = 0; k < (int)clouds.size(); ++k)
     if (clouds[k] && clouds[k]->simulatePhysics && clouds[k]->dynT > 0.0)

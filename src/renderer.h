@@ -534,7 +534,7 @@ private:
   }
   void DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
                         std::vector<std::unique_ptr<CloudObject>>& clouds);
-  void DrawObjectHighlight(PhysicsObject& obj);
+  void DrawObjectHighlight(PhysicsObject& obj, bool frame = false);
   // Projected convex hull of a cloud's particles (screen space, subsampled).
   // Powers both the shape outline and exact click-picking. CPU-only, ~400 pts.
   std::vector<ImVec2> CloudScreenHull(CloudObject& c);
@@ -1604,7 +1604,7 @@ public:
   std::string explorePlayCloudName;
   int    explorePromotedCloud{-1};    // a universe galaxy given real stars for it; handed back when play moves on
   void   SetExplorePlayCloud(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, int cloud);
-  bool   ExploreGalaxyPlay() const { return exploring() && exploreGalaxyView && explorePlayCloud >= 0; }
+  bool   ExploreGalaxyPlay() const { return exploring() && exploreGalaxyView && explorePlayCloud >= 0 && galaxyPlayable; }
   int    exploreRateRequest{0};       // left / right arrow: halve / double the pace of time
   double exploreRate{3600.0};         // simulated seconds per real second while playing in exploration
   static constexpr double kExploreRateMin = 1.0, kExploreRateMax = 3.2e16;      // real time .. a billion years a second
@@ -1613,8 +1613,24 @@ public:
                         std::vector<std::unique_ptr<CloudObject>>& clouds, int obj, bool keepPace = false);
   void   StepExplorePlay(std::vector<PhysicsObject>& physicsObjects,
                          std::vector<std::unique_ptr<CloudObject>>& clouds);
-  void   ApplyExploreLock(std::vector<PhysicsObject>& physicsObjects);
-  bool   ExploreLockActive() const { return exploring() && exploreLockObj >= 0; }
+  // THE REFERENCE FRAME: the one thing the camera goes along with, in the
+  // editor and in exploration alike. A body (exploreLockObj) or a cloud
+  // (explorePlayCloud while exploreGalaxyView), never both. Exploration picks
+  // it by what you travel to; in the editor it is a tick box.
+  void   ApplyExploreLock(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds);
+  bool   ExploreLockActive() const { return exploreLockObj >= 0; }
+  bool   FrameActive() const { return exploreLockObj >= 0 || FrameCloud() >= 0; }
+  int    FrameCloud() const { return exploreGalaxyView ? explorePlayCloud : -1; }
+  bool   IsFrame(int sel) const { return sel >= 0 ? exploreLockObj == sel : (sel <= -2 && FrameCloud() == -(sel + 2)); }     // by selection index
+  void   SetReferenceFrame(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds, int sel, bool on);
+  void   ClearReferenceFrame() { exploreLockObj = explorePlayCloud = -1; exploreGalaxyView = false; }
+  void   FrameListErased(bool cloud, int index);       // a body or cloud left its list: the later ones moved down
+  void   DrawFrameMarker(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds);
+  bool   frameCamKeyed{false};                         // this frame's camera came from its keyframes: it is not carried
+  bool   galaxyPlayable{true};                         // the galaxy in the frame has a pace of its own
+  unsigned int frameSeenStep{0};                       // where the frame's thing was in its recording last frame
+  double frameSeenClock{0.0};
+  dvec3  frameCloudLast{0.0, 0.0, 0.0}, frameCloudDrift{0.0, 0.0, 0.0};
 
   // ── Travel to what you are looking at (exploreSearch.cpp) ──
   // t flies there along a straight line, easing out and back in; Shift+t jumps.

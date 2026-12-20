@@ -6202,6 +6202,49 @@ bool Renderer::WorldToScreen(dvec3 pos, float& sx, float& sy) {
   return RelToScreen(CameraRelative(pos), sx, sy);
 }
 
+static void FrameDot(ImDrawList* dl, ImVec2 c, float r);
+static void FrameDotInline();
+extern const char* const kFrameTip;
+
+// What the camera goes along with, marked in the scene: a bright green dot
+// where it is, or over it once it is a disc of some size, with its name.
+void Renderer::DrawFrameMarker(std::vector<PhysicsObject>& physicsObjects,
+                               std::vector<std::unique_ptr<CloudObject>>& clouds) {
+  dvec3 rel; double rad = 0.0; std::string name; bool named = false;
+  if (exploreLockObj >= 0 && exploreLockObj < (int)physicsObjects.size()) {
+    const PhysicsObject& o = physicsObjects[(size_t)exploreLockObj];
+    if (o.inertSlot()) return;
+    rel = CameraRelative(o.data.position, o.localOffset);
+    rad = (double)o.renderRadius() * activeSizeExag();
+    name = o.name;
+    named = highlightMode == 1 || (highlightMode == 0 && selectedIdx == exploreLockObj);     // its highlight names it
+  } else if (const int ci = FrameCloud(); ci >= 0 && ci < (int)clouds.size() && clouds[(size_t)ci]) {
+    rel = CameraRelative(clouds[(size_t)ci]->position);
+    name = clouds[(size_t)ci]->name.empty() ? "Cloud " + std::to_string(ci) : clouds[(size_t)ci]->name;
+  } else return;
+  float x, y;
+  if (!RelToScreen(rel, x, y)) return;
+  // With the scene under the panels the marker goes under them too.
+  ImDrawList* dl = editorViewport ? ImGui::GetForegroundDrawList() : ImGui::GetBackgroundDrawList();
+  dl->PushClipRect(ImVec2(sceneImageOffX, sceneImageOffY), ImVec2(sceneImageOffX + (float)sceneRenderW, sceneImageOffY + (float)sceneRenderH));
+  const double d = std::sqrt(rel.x * rel.x + rel.y * rel.y + rel.z * rel.z);
+  const double px = rad > 0.0 && d > rad ? std::asin(rad / d) * sceneRenderH * 0.5 / std::tan(zoom * M_PI / 360.0) : rad > 0.0 ? 1e9 : 0.0;
+  const float r = Em(5.0f), th = ImGui::GetTextLineHeight();
+  const bool  disc = px > 10.0;
+  if (!disc) FrameDot(dl, ImVec2(x, y), r);
+  if (!named) {
+    const ImVec2 ts = ImGui::CalcTextSize(name.c_str());
+    ImVec2 tp(x + r + Em(6), y - ts.y * 0.5f);
+    if (disc) {
+      tp = ImVec2(x - ts.x * 0.5f + r, std::max(y - (float)std::min(px, 1e6) - th - Em(6), sceneImageOffY + Em(40)));
+      FrameDot(dl, ImVec2(tp.x - r - Em(4), tp.y + th * 0.5f), r * 0.8f);
+    }
+    dl->AddText(ImVec2(tp.x + 1, tp.y + 1), IM_COL32(0, 0, 0, 200), name.c_str());
+    dl->AddText(tp, IM_COL32(215, 255, 220, 235), name.c_str());
+  }
+  dl->PopClipRect();
+}
+
 // Draw the translate gizmo for the selected object and handle click-to-select.
 void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
                                 std::vector<std::unique_ptr<CloudObject>>& clouds) {
@@ -6482,11 +6525,12 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
 
   // ── Highlights: outline + name/distance overlays ──────────────────────────
   if (highlightMode == 1) {
-    for (auto& o : physicsObjects) DrawObjectHighlight(o);
+    for (int i = 0; i < (int)physicsObjects.size(); ++i) DrawObjectHighlight(physicsObjects[(size_t)i], IsFrame(i));
   } else if (highlightMode == 0 &&
              selectedIdx >= 0 && selectedIdx < (int)physicsObjects.size()) {
-    DrawObjectHighlight(physicsObjects[selectedIdx]);
+    DrawObjectHighlight(physicsObjects[selectedIdx], IsFrame(selectedIdx));
   }
+  DrawFrameMarker(physicsObjects, clouds);
   // Selected cloud: shape-hugging hull outline (CPU drawlist, no GPU cost).
   if (selectedIdx <= -2 && selectedIdx > -kCameraSelBase) {
     int ci = -(selectedIdx + 2);
@@ -6554,6 +6598,7 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
                               ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                               ImGuiWindowFlags_NoFocusOnAppearing;
         if (ImGui::Begin("##hoverQuickMenu", nullptr, mf)) {
+          if (IsFrame(menuIdx)) FrameDotInline();
           if (hObj)                        ImGui::TextUnformatted(hObj->name.c_str());
           else if (!hCloud->name.empty())  ImGui::TextUnformatted(hCloud->name.c_str());
           else                             ImGui::Text("Cloud %d", hci);
@@ -6592,6 +6637,9 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
           ImGui::BeginDisabled(catalogueSf);
           ImGui::Checkbox("Physics", phys);
           ImGui::EndDisabled();
+          bool asFrame = IsFrame(menuIdx);
+          if (ImGui::Checkbox("Reference frame", &asFrame)) SetReferenceFrame(physicsObjects, clouds, menuIdx, asFrame);
+          if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kFrameTip);
           if (ImGui::Button("Inspector", ImVec2(Em(96), 0))) {
             selectedIdx = menuIdx;
             highlightMode = 0;
@@ -6817,9 +6865,7 @@ void Renderer::LeaveExploration() {
   // Play goes on in the editor. A galaxy that exploration is playing becomes an
   // ordinary simulated one; paused, it goes back to its cheap form.
   if (!paused) explorePromotedCloud = -1;
-  exploreLockObj = -1;
-  exploreGalaxyView = false;
-  appMode = AppMode::Creative;
+  appMode = AppMode::Creative;      // what the camera goes along with stays as it is
   SyncFlightCapture();
 }
 
@@ -8461,6 +8507,7 @@ void Renderer::ForgetRecording(std::vector<PhysicsObject>& physicsObjects,
   for (auto& o : physicsObjects) o.startFromHere();
   for (auto& c : clouds) if (c) c->startFromHere();
   simFrameSeen = 0;
+  frameSeenStep = 0; frameCloudDrift = dvec3{0.0, 0.0, 0.0};
 }
 
 // Moves the playhead with what was played this frame. Both views call it, once
@@ -9699,7 +9746,24 @@ void Renderer::DrawSpawnPanel(const SceneCallbacks& cb) {
 // Selectable's click; the row is the last item, so hover / drag / context
 // menus attached after it work as with a plain Selectable.
 // ─────────────────────────────────────────────────────────────────────────────
-static bool SceneRow(const char* id, bool selected, KindRGBf dot, const char* name, const char* detail) {
+static const ImU32 kFrameGreen = IM_COL32(70, 255, 95, 255);
+static void FrameDot(ImDrawList* dl, ImVec2 c, float r) {
+  dl->AddCircleFilled(c, r + 1.5f, IM_COL32(0, 0, 0, 170), 20);
+  dl->AddCircleFilled(c, r, kFrameGreen, 20);
+}
+// The dot in a line of text, the name going on after it.
+static void FrameDotInline() {
+  const float h = ImGui::GetTextLineHeight();
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  ImGui::Dummy(ImVec2(h * 0.6f, h));
+  FrameDot(ImGui::GetWindowDrawList(), ImVec2(p.x + h * 0.3f, p.y + h * 0.5f), h * 0.22f);
+  ImGui::SameLine(0.0f, Em(5));
+}
+const char* const kFrameTip = "The camera goes along with it as time plays, here and in exploration,\n"
+                               "and turns with it when you are low over its ground.\n"
+                               "One thing at a time.";
+
+static bool SceneRow(const char* id, bool selected, KindRGBf dot, const char* name, const char* detail, bool frame = false) {
   const bool gray = selected && gSceneRowGray;
   if (gray) {
     ImGui::PushStyleColor(ImGuiCol_Header,        ImVec4(0.62f, 0.64f, 0.68f, 0.40f));
@@ -9715,7 +9779,8 @@ static bool SceneRow(const char* id, bool selected, KindRGBf dot, const char* na
   const float dotR = std::max(2.5f, h * 0.18f);
   dl->AddCircleFilled(ImVec2(r0.x + dotR + 2.0f, cy), dotR,
                       IM_COL32((int)(dot.r * 255), (int)(dot.g * 255), (int)(dot.b * 255), 255), 16);
-  const float textX = r0.x + dotR * 2.0f + Em(8);
+  float textX = r0.x + dotR * 2.0f + Em(8);
+  if (frame) { FrameDot(dl, ImVec2(textX + dotR, cy), dotR); textX += dotR * 2.0f + Em(6); }
   const float textY = cy - ImGui::GetTextLineHeight() * 0.5f;
   float nameEnd = r1.x - 4.0f;
   if (detail && *detail) {
@@ -9934,7 +9999,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     if (!clouds[i]->name.empty()) snprintf(cloudName, sizeof(cloudName), "%s", clouds[i]->name.c_str());
     else                          snprintf(cloudName, sizeof(cloudName), "Cloud %d", i);
     const std::string cloudDetail = GroupedCount(shownCount) + (cro.isGalaxy ? " stars" : " particles");
-    if (SceneRow(cloudId, rowLit(sentinel, cloudSel), KindRGB(cro.isGalaxy ? kAkGalaxy : kAkCloud), cloudName, cloudDetail.c_str())) {
+    if (SceneRow(cloudId, rowLit(sentinel, cloudSel), KindRGB(cro.isGalaxy ? kAkGalaxy : kAkCloud), cloudName, cloudDetail.c_str(), IsFrame(sentinel))) {
       selectedIdx   = cloudSel ? -1 : sentinel;
       if (!cloudSel) focusInspectorNext = true;
       highlightMode = 0;
@@ -10019,7 +10084,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       ImGui::Indent(28.0f);
       char lbl[32];
       snprintf(lbl, sizeof(lbl), "##ub%d", i);
-      if (SceneRow(lbl, rowLit(i, selectedIdx == i), BodyRGB(o), o.name.c_str(), BodyDetail(o).c_str())) {
+      if (SceneRow(lbl, rowLit(i, selectedIdx == i), BodyRGB(o), o.name.c_str(), BodyDetail(o).c_str(), IsFrame(i))) {
         selectedIdx = i; focusInspectorNext = true;
       }
       noteRow(i);
@@ -10265,7 +10330,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     char label[32];
     snprintf(label, sizeof(label), "##o%d", i);
     bool sel = (selectedIdx == i);
-    if (SceneRow(label, rowLit(i, sel), BodyRGB(obj), obj.name.c_str(), BodyDetail(obj).c_str())) {
+    if (SceneRow(label, rowLit(i, sel), BodyRGB(obj), obj.name.c_str(), BodyDetail(obj).c_str(), IsFrame(i))) {
       selectedIdx   = sel ? -1 : i;
       if (!sel) focusInspectorNext = true;
       highlightMode = 0;
@@ -10488,6 +10553,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
   if (selectedIdx >= 0 && selectedIdx < (int)physicsObjects.size()) {
     auto& obj = physicsObjects[selectedIdx];
 
+    if (IsFrame(selectedIdx)) FrameDotInline();
     ImGui::TextColored(ImVec4(0.20f, 0.70f, 1.00f, 1.00f), "%s", obj.name.c_str());
     ImGui::Separator();
 
@@ -10496,8 +10562,10 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
     strncpy(nameBuf, obj.name.c_str(), sizeof(nameBuf) - 1);
     nameBuf[sizeof(nameBuf) - 1] = '\0';
     PropLabel("Name");
-    if (ImGui::InputText("##iname", nameBuf, sizeof(nameBuf)))
+    if (ImGui::InputText("##iname", nameBuf, sizeof(nameBuf))) {
       obj.name = nameBuf;
+      if (IsFrame(selectedIdx)) exploreLockName = obj.name;
+    }
 
     // Description — what the Explore search shows for it.
     ImGui::TextDisabled("Description");
@@ -10568,6 +10636,11 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
     }
     if (!obj.simulatePhysics)
       ImGui::TextDisabled("Keyframed — press C to capture at the playhead");
+    {
+      bool asFrame = IsFrame(selectedIdx);
+      if (PropCheckbox("Reference frame##iframe", &asFrame)) SetReferenceFrame(physicsObjects, clouds, selectedIdx, asFrame);
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kFrameTip);
+    }
 
     // Gizmo handles shown in the scene — Move (arrows) and Rotate (rings)
     // are independent; both on by default, either can be toggled off.
@@ -11178,6 +11251,7 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
 
       // Show WHICH cloud is being edited — with hundreds of near-identical
       // galaxies, "Cloud 12" alone can hide an inspector/selection mismatch.
+      if (IsFrame(selectedIdx)) FrameDotInline();
       if (!cloud->name.empty())
         ImGui::TextColored(ImVec4(0.90f, 0.75f, 0.40f, 1.00f), "%s  (Cloud %d)",
                            cloud->name.c_str(), cloudIdx);
@@ -11191,14 +11265,19 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
         std::strncpy(nameBuf, cloud->name.c_str(), sizeof(nameBuf) - 1);
         nameBuf[sizeof(nameBuf) - 1] = '\0';
         PropLabel("Name");
-        if (ImGui::InputTextWithHint("##cloudname", "Name", nameBuf, sizeof(nameBuf)))
+        if (ImGui::InputTextWithHint("##cloudname", "Name", nameBuf, sizeof(nameBuf))) {
           cloud->name = nameBuf;
+          if (IsFrame(selectedIdx)) explorePlayCloudName = cloud->name;
+        }
         ImGui::TextDisabled("Description");
         char descBuf[2048];
         std::strncpy(descBuf, cloud->description.c_str(), sizeof(descBuf) - 1);
         descBuf[sizeof(descBuf) - 1] = '\0';
         if (ImGui::InputTextMultiline("##clouddesc", descBuf, sizeof(descBuf), ImVec2(-1, Em(72))))
           cloud->description = descBuf;
+        bool asFrame = IsFrame(selectedIdx);
+        if (PropCheckbox("Reference frame##cframe", &asFrame)) SetReferenceFrame(physicsObjects, clouds, selectedIdx, asFrame);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kFrameTip);
         ImGui::Spacing();
       }
 
@@ -11686,7 +11765,7 @@ void Renderer::DrawCloudHighlight(CloudObject& c) {
                   ImDrawFlags_Closed, 1.5f);
 }
 
-void Renderer::DrawObjectHighlight(PhysicsObject& obj) {
+void Renderer::DrawObjectHighlight(PhysicsObject& obj, bool frame) {
   // The BODY, not its frame origin: a planet's origin is its star, so reading
   // data.position drew the planet's name and selection ring on top of the star
   // and reported the distance to the star.
@@ -11723,6 +11802,7 @@ void Renderer::DrawObjectHighlight(PhysicsObject& obj) {
   ImVec2 tp = {bx - ts.x * 0.5f, by - circR - ts.y - 6.0f};
   dl->AddText({tp.x + 1, tp.y + 1}, IM_COL32(0, 0, 0, 200), label);
   dl->AddText(tp, IM_COL32(255, 255, 255, 235), label);
+  if (frame) FrameDot(dl, ImVec2(tp.x - Em(9), tp.y + ts.y * 0.5f), Em(4));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -11752,6 +11832,7 @@ dvec3 Renderer::CameraFramingPosition(double radius) const {
 }
 
 void Renderer::BringToCamera(PhysicsObject* obj, CloudObject* cloud) {
+  exploreLockHasLast = false;          // if it is the reference frame, it comes here without taking the camera along
   if (obj) {
     float effR = obj->renderRadius() * activeSizeExag();
     if (obj->shaderType == ObjectType::BlackHole)
