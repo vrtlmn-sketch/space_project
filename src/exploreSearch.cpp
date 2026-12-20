@@ -330,7 +330,7 @@ void Renderer::StepExplorePlay(std::vector<PhysicsObject>& physicsObjects,
     // Every star's place is recorded each step: left alone a galaxy fills the
     // disk at tens of MB a second. Drop the recording now and then; the galaxy
     // stays exactly as it is.
-    if (!paused && playingForward && pc->timeframe > 1800) ForgetRecording(physicsObjects, clouds);
+    if (!paused && playingForward && pc->timeframe > 1800 && cameraKeyframes.empty()) ForgetRecording(physicsObjects, clouds);
     return;
   }
   handBack(-1);
@@ -346,6 +346,8 @@ void Renderer::StepExplorePlay(std::vector<PhysicsObject>& physicsObjects,
   // Nothing locked (a project just loaded, say): the nearest simulated body
   // is what p would lock. By distance to its surface, so beside a moon it is
   // the moon and not its planet.
+  // Camera keys were placed at the project's own step: they keep it.
+  const bool keepPace = exploreKeepPace || !cameraKeyframes.empty();
   int cand = onGround ? landObj : exploreLockObj;
   if (cand < 0 && !exploreGalaxyView) {
     // At a pace brought from the editor, not a body that would whirl you round
@@ -354,7 +356,7 @@ void Renderer::StepExplorePlay(std::vector<PhysicsObject>& physicsObjects,
     double best = 1e300;
     for (int i = 0; i < (int)physicsObjects.size(); ++i) {
       const PhysicsObject& o = physicsObjects[(size_t)i];
-      if (!CanPlayFrom(o) || (exploreKeepPace && PlayPeriod(o) < 100.0 * frameYears)) continue;
+      if (!CanPlayFrom(o) || (keepPace && PlayPeriod(o) < 100.0 * frameYears)) continue;
       const dvec3 rel = CameraRelative(o.renderedObject.coordinates, o.renderedObject.localOffset);
       const double d = std::sqrt(rel.x * rel.x + rel.y * rel.y + rel.z * rel.z)
                      - (double)o.renderedObject.sphereRadius();
@@ -363,16 +365,16 @@ void Renderer::StepExplorePlay(std::vector<PhysicsObject>& physicsObjects,
     }
   }
   // With no body to play from, the scene itself plays, as in the editor.
-  exploreCanPlay = (cand >= 0 && CanPlayFrom(physicsObjects[(size_t)cand])) || simAny;
+  exploreCanPlay = (cand >= 0 && CanPlayFrom(physicsObjects[(size_t)cand])) || simAny || !cameraKeyframes.empty();
   // Nothing locked yet: lock the nearest now, so p only ever plays and pauses.
   // In a world just loaded that sets the pace, the body's own.
-  if (exploreLockObj < 0 && cand >= 0 && (paused || exploreKeepPace) && !exploreTripActive() && !LaunchBusy())
-    SetExploreLock(physicsObjects, clouds, cand, exploreKeepPace);
+  if (exploreLockObj < 0 && cand >= 0 && (paused || keepPace) && !exploreTripActive() && !LaunchBusy())
+    SetExploreLock(physicsObjects, clouds, cand, keepPace);
 
   if (exploreCanPlay) paceKeys(); else exploreRateRequest = 0;
   if (req != 0 && exploreCanPlay && exploreFlying() && !exploreTripActive()) {
     if (paused && cand >= 0 && (exploreLockObj < 0 || (onGround && exploreLockObj != cand)))
-      SetExploreLock(physicsObjects, clouds, cand, exploreKeepPace);
+      SetExploreLock(physicsObjects, clouds, cand, keepPace);
     playKeys();
   }
 }
@@ -449,7 +451,7 @@ void Renderer::UpdateStarStreak() {
   // The travel that counts, AU a second, eased: streaks grow as you get going
   // and die away as you stop instead of switching with the first step.
   double want[3] = {0.0, 0.0, 0.0};
-  if (had && exploring() && !landed && starStreak > 0.0f && dt > 0.0f && len > 0.0) {
+  if (had && exploring() && !landed && !frameCamKeyed && starStreak > 0.0f && dt > 0.0f && len > 0.0) {
     const double k = std::min(streakLastLen, prevLen) / len;
     for (int i = 0; i < 3; ++i) want[i] = d[i] * k;
   }

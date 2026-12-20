@@ -3077,7 +3077,8 @@ int main(int argc, char** argv) {
     // Only when the playhead moved: a still playhead leaves the freecam free to
     // fly, so a key can be re-posed and captured over.
     renderer.frameCamKeyed = false;
-    if ((!renderer.paused || renderer.playheadMoved) && !renderer.cameraKeyframes.empty() && !renderer.exploring()) {
+    if ((!renderer.paused || renderer.playheadMoved) && !renderer.cameraKeyframes.empty() &&
+        !(renderer.exploring() && (renderer.exploreTripActive() || renderer.LaunchBusy()))) {
       // Sample the camera at the CONTINUOUS (sub-frame) playhead so a fast
       // playback interpolates the Hermite path smoothly instead of hopping whole
       // frames — the hop is a large visual step at extreme zoom.
@@ -3996,7 +3997,7 @@ int main(int argc, char** argv) {
       }
       // Harness gate: EXPLORE_PLAY=<body> plays from that body as exploration's p
       // does, and logs where it and a few others are, each frame.
-      if (std::getenv("EXPLORE_MODE") && cmpFrame == 1) renderer.EnterExploration(true);
+      if (std::getenv("EXPLORE_MODE") && cmpFrame == 1) { renderer.EnterExploration(true); if (std::getenv("PLAY")) renderer.paused = false; }
       if (const char* ep = std::getenv("EXPLORE_PLAY")) {
         static int lockIdx = -1;
         if (cmpFrame == 1) {

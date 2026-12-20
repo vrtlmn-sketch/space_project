@@ -1166,8 +1166,14 @@ void Renderer::HandleLandRequest(std::vector<PhysicsObject>& physicsObjects) {
     if (FreeOn()) LandFreeLeave(physicsObjects);
     else { landEditorMemo = CaptureLandMemo(physicsObjects); LeaveLanding(physicsObjects); }
   }
+  // Camera keys are playing: they have the camera, from the ground too. The
+  // ground stays in the picture where the path is low.
+  if (exploring() && frameCamKeyed) {
+    landRequest = 0;
+    if (landed) { if (FreeOn()) LandFreeLeave(physicsObjects); else LeaveLanding(physicsObjects); }
+  }
   landFreeCarryObj = -1; landFreeLive = false;
-  if (!landed && exploring() && landEditorMemo.valid) {
+  if (!landed && exploring() && !frameCamKeyed && landEditorMemo.valid) {
     const LandMemo m = landEditorMemo;
     landEditorMemo.valid = false;
     RestoreLanding(physicsObjects, m);
@@ -1347,8 +1353,8 @@ void Renderer::StepLandFree(std::vector<PhysicsObject>& physicsObjects) {
   const bool show  = FreeOn() && !landHeadless && !rayTracerView;
   // In exploration, all of it. In the editor the ground is built and shown,
   // and nothing takes or moves the camera.
-  const bool act   = show && exploring() && exploreFlying() && !exploreTripActive();
-  const bool build = act || (show && !exploring());
+  const bool act   = show && exploring() && exploreFlying() && !exploreTripActive() && !frameCamKeyed;
+  const bool build = act || (show && (!exploring() || frameCamKeyed));
   auto none = [&] { landFreeOwns = false; landFreeObj = -1; landFreeIn = 0.0; landFreeFloorM = -1.0; landFreeFailed = false; landSpinPrevObj = -1; };
   if (!show) { none(); return; }
   const double exag  = (double)activeSizeExag();

@@ -4891,6 +4891,11 @@ near it. `CameraKeyframe::tie` / `rel`; freecam and scene cameras.
   have been stepped (`PoseKeyedCamera`), or it is a step behind.
 - Playing a lane with ties sets the reference frame to the nearest key's thing,
   so the camera goes on with it past the last key.
+- **Exploration plays them too**, by the same rule as the editor: while time plays
+  and the playhead is between the first key and the last, they have the camera.
+  Play takes you off the ground (`HandleLandRequest`), the ground view does not
+  take the camera meanwhile (`act` in `StepLandFree`), and a project with keys
+  keeps its own step when play first locks a body.
 - Saved as `with` on the key, by name and which of that name; a thing that is gone
   leaves the key at its place in the scene. A cloud's is its origin, not its
   drift under another cloud's pull.
