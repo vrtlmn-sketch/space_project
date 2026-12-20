@@ -48,9 +48,22 @@ vec4 noiseD(vec3 x) {                                  // smooth noise and its s
 void main() {
   float loose = smoothstep(0.12, 0.7, vBroken);
   if (uMode == 2) {                                    // dust between the pieces
-    float r2 = dot(vE, vE) / (vR * vR);
+    float side = length(vLong.xy), al = side > 1e-3 ? dot(vE, vLong.xy) / side : 0.0;
+    float r2 = (dot(vE, vE) - al * al * (1.0 - 1.0 / (side * side * vLong.w * vLong.w + 1.0 - side * side))) / (vR * vR);
     if (r2 > 1.0) discard;
     gl_FragDepth = 0.5;
+    if (vShock > 0.5) {                                // haze: faint, wide, and warm with what it is of
+      float n = 0.5;
+      if (vR > 14.0 * uPix * -vC.z) n = noiseD((vP0 + turnBack(vQ, transpose(uViewRot) * vec3(vE, 0.0)) / (vBody == 0 ? uRadius.x : uRadius.y)) * 6.0 + 11.0).x;
+      vec3  l = vec3(uLightCount == 0 ? 0.30 : 0.0);
+      for (int i = 0; i < min(uLightCount, 8); ++i) l += uLightCol[i] * 0.30;
+      float hot = smoothstep(1400.0, 4500.0, vT);
+      float a = 1.0 - pow(1.0 - min(0.060 * (exp(-3.0 * r2) - 0.0498) * vBroken * (0.35 + 1.3 * n), 0.5), uHazeOf);
+      l = l * mix(vec3(0.44, 0.31, 0.22), vec3(0.80, 0.60, 0.44), hot) + glow(vT) * 1.6 + vec3(1.0, 0.58, 0.28) * 0.34 * hot;
+      outAlbedo = vec4((uRealistic != 0 ? l : min(l, vec3(1.0))) * a, a * 0.7);
+      outNormal = outPlace = vec4(0.0);
+      return;
+    }
     // Behind the surface it is hidden, and it fades into it without an edge.
     float z0 = texelFetch(uSurface, min(ivec2(gl_FragCoord.xy * uFrontScale), ivec2(uFrontMax)), 0).r;
     float gone = z0 > 0.0 ? smoothstep(-0.5, 0.5, (uProj[3][2] / (z0 + uProj[2][2]) / uUnit + vC.z) / vR + 0.5) : 1.0;

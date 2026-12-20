@@ -1105,6 +1105,9 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
       }
     g.hazeOf = std::max(1, (int)(N / 5000));            // the same ones all the way through
     for (uint32_t i : raised) if ((int)(i % (uint32_t)g.hazeOf) == 0) list.push_back(i * 32u);
+    // And the haze that stands for all the matter too fine to be drawn: along
+    // the way the loose pieces fly (1), and rising off what is torn (2).
+    for (uint32_t i : loose) if ((int)(i % (uint32_t)g.hazeOf) == 0) { list.push_back(i * 32u + 1u); list.push_back(i * 32u + 2u); }
     g.haze = (int)list.size();
     for (size_t i = 0; i < N; ++i) if (shown(rc[i])) list.push_back((uint32_t)i * 32u);
     // Then the inside, so that a gap in the surface shows the rock under it and
@@ -1374,9 +1377,10 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
     glDrawArrays(GL_TRIANGLES, (g.haze + g.whole) * 6, nb);
   }
 
-  // The mist, soft enough to be drawn at half the size again.
+  // The mist, soft enough to be drawn at half the size again or less.
   if (g.haze > 0) {
-    const int mw = std::max(sw / 2, 1), mh = std::max(sh / 2, 1);
+    const float ms = share > 0.8f ? 0.34f : 0.5f;         // seen whole, many wisps lie over each other: smaller still
+    const int mw = std::max((int)(sw * ms), 1), mh = std::max((int)(sh * ms), 1);
     glUseProgram(prog);
     lit(prog);
     glUniform1f(U("uPix"), pix * (float)vp[3] / (float)mh);

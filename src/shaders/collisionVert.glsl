@@ -12,6 +12,8 @@ uniform mat4  uProj;
 uniform mat3  uViewRot;
 uniform vec3  uCentre;       // the pair's centre of mass in view space, in planet radii
 uniform vec3  uHeart;        // the middle of the larger planet, view space
+uniform sampler2D uSurface;
+uniform vec2  uFrontMax;
 uniform float uMixT;         // how far from the one frame to the other
 uniform float uUnit;         // AU per planet radius
 uniform float uSpacing;
@@ -90,7 +92,41 @@ void main() {
   float lift = shockLift(wave) * (1.0 - loose);
   p += turn(q, normalize(p0 + 1e-6)) * lift * 0.035 * Rb;
 
-  if (uMode == 2) {
+  if (uMode == 2 && part > 0) {                        // haze: matter too fine to be drawn, as the glow stands for stars
+    float k = f.p.w * 977.0 + float(part) * 13.7 + float(i % 4096);
+    float z = h11(k) * 2.0 - 1.0, a = h11(k + 3.1) * 6.2831853, far = h11(k + 7.7);
+    vec3  o = turn(q, vec3(sqrt(1.0 - z * z) * vec2(cos(a), sin(a)), z));
+    float thin = 1.0 - smoothstep(0.34, 0.70, squeeze);
+    if (part == 1) {
+      r = uSpacing * mix(1.8, 3.4, h11(k + 5.3)) * wide;
+      p += (o * far + axis * (h11(k + 9.1) * 2.0 - 1.0) * along) * uSpacing * wide;
+      vLong = vec4(uViewRot * axis, clamp(along, 1.2, 2.6));
+      vBroken = loose * thin * mix(0.45, 1.0, smoothstep(0.215, 0.30, squeeze));
+    } else {
+      float up = far * far * 4.5;
+      r = uSpacing * (1.6 + 0.65 * up);
+      p += (outN / max(expo, 0.2) * up + o * 1.2) * uSpacing;
+      vBroken = loose * smoothstep(0.14, 0.40, expo) * (1.0 - 0.7 * thin) / (1.0 + 0.35 * up);
+      T /= 1.0 + 0.10 * up;
+    }
+    vShock = 1.0;                                      // says it is haze
+    vec3 C = uViewRot * p + uCentre;
+    vBroken *= smoothstep(0.8, 3.0, -C.z / r);
+    if (vBroken <= 0.01 || C.z > -r * vLong.w) { none(); return; }
+    // How much of it is hidden, for all of it at once: cut pixel by pixel,
+    // every flake in front of it was a hard dark hole in it.
+    float seen = 0.0;
+    for (int t = 0; t < 10; ++t) {
+      float th = float(t) * 2.3999632, rr = sqrt((float(t) + 0.5) / 10.0) * 0.85 * r;
+      vec4  c = uProj * vec4((C + vec3(cos(th), sin(th), 0.0) * rr) * uUnit, 1.0);
+      vec2  at = clamp(c.xy / c.w * 0.5 + 0.5, 0.0, 1.0);
+      float z0 = texelFetch(uSurface, ivec2(at * uFrontMax), 0).r;
+      seen += z0 > 0.0 ? smoothstep(-0.6, 0.6, (uProj[3][2] / (z0 + uProj[2][2]) / uUnit + C.z) / r + 0.3) : 1.0;
+    }
+    vBroken *= seen * 0.1;
+    if (vBroken <= 0.02) { none(); return; }
+  } else if (uMode == 2) {
+    vShock = 0.0;
     r = uSpacing * 2.6 * wide;
     vBroken = loose * smoothstep(0.10, 0.40, expo) * smoothstep(0.2135, 0.235, squeeze);
     // Dust and spray thrown up where the shock came by.

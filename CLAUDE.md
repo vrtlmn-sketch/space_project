@@ -5051,6 +5051,10 @@ ticked become particles when they meet. Test scene: `projects/collision.json`.
   inside, lining a dent, or tipped over while still lit as the ground they were.
   Near the planet a piece that does not know which way is out faces away from its
   middle (`uHeart`, `vOut`).
+- **Haze stands for matter too fine to draw** (`uMode` 2, pieces 1 and 2 of the mist
+  list): one puff along each loose piece's flight, one rising off torn ground, warm
+  with its heat. How much of a puff is hidden is worked out per PUFF in the vertex
+  shader: cut pixel by pixel, every flake in front was a hard dark hole in it.
 - A gap with matter on both sides is closed in the lay pass. Widening the pieces
   instead made the whole planet pebbly.
 - The particle count is read when a collision is prepared: changed before contact
