@@ -153,6 +153,7 @@ struct UniverseBodyEdit {
 };
 
 struct UniverseRecord {
+  std::string  catalog;           // a file of real galaxies (galaxyCatalog.h) in place of generated ones; empty = generated
   unsigned int seed{82947291u};
   float radiusGly{46.0f};
   int   galaxyCount{2000};

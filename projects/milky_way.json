@@ -10,6 +10,12 @@
       "haloRCore": 30029498.0,
       "haloVFlat": 46.0,
       "keyframes": [],
+      "look": {
+        "depth": 0.5,
+        "dustReddening": 0.3499999940395355,
+        "gasStrength": 2.0,
+        "popColour": 0.6000000238418579
+      },
       "name": "Milky Way",
       "nebulaScatterScale": 0.4000000059604645,
       "particleSizeSpread": 0.0,
@@ -32,13 +38,7 @@
       "temperature": 11000.0,
       "theta": 0.5,
       "universeMember": false,
-      "useDarkMatterHalo": true,
-      "look": {
-        "depth": 0.5,
-        "dustReddening": 0.35,
-        "gasStrength": 2.0,
-        "popColour": 0.6
-      }
+      "useDarkMatterHalo": true
     },
     {
       "computeMethod": 1,
@@ -48,7 +48,7 @@
       "enabled": true,
       "formationFile": "",
       "haloRCore": 172819264.0,
-      "haloVFlat": 67.07815551757812,
+      "haloVFlat": 67.07815551757813,
       "keyframes": [],
       "look": {
         "dustClumpScale": 1.5,
@@ -204,11 +204,11 @@
         -3.0
       ],
       "rotation": [
-        0.03,
+        0.029999999329447746,
         0.0,
         0.0
       ],
-      "rotationPeriodH": 1407.6,
+      "rotationPeriodH": 1407.5999755859375,
       "schwarzschildRadius": 3.277172590509256e-15,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -217,6 +217,76 @@
       "starScale": 55.0,
       "starSpots": 0.3499999940395355,
       "starWarp": 1.0,
+      "surface": {
+        "axes": [
+          1.0,
+          0.8199999928474426,
+          0.7400000095367432
+        ],
+        "bandCount": 9.0,
+        "bands": 0.0,
+        "colHemi": [
+          0.10000000149011612,
+          0.07999999821186066,
+          0.07000000029802322
+        ],
+        "colHigh": [
+          0.7200000286102295,
+          0.6899999976158142,
+          0.6399999856948853
+        ],
+        "colIce": [
+          0.9200000166893005,
+          0.9399999976158142,
+          0.9700000286102295
+        ],
+        "colLiquid": [
+          0.05000000074505806,
+          0.20000000298023224,
+          0.47999998927116394
+        ],
+        "colLow": [
+          0.36000001430511475,
+          0.30000001192092896,
+          0.23999999463558197
+        ],
+        "colMid": [
+          0.5199999809265137,
+          0.46000000834465027,
+          0.3799999952316284
+        ],
+        "colTint": [
+          0.550000011920929,
+          0.30000001192092896,
+          0.20000000298023224
+        ],
+        "continentScale": 1.600000023841858,
+        "continents": 0.6000000238418579,
+        "craterDepth": 0.6000000238418579,
+        "craterSize": 0.5,
+        "craters": 0.8500000238418579,
+        "enabled": false,
+        "erosion": 0.0,
+        "hemi": 0.0,
+        "ice": 0.0,
+        "liquid": false,
+        "liquidDepth": 0.6000000238418579,
+        "lumpScale": 1.399999976158142,
+        "lumps": 0.3499999940395355,
+        "mountainScale": 6.0,
+        "mountains": 0.3499999940395355,
+        "plants": 0.0,
+        "relief": 1.0,
+        "ridge": 0.0,
+        "rocks": 0.5,
+        "roughness": 0.3499999940395355,
+        "seaLevel": 0.5,
+        "sediment": 0.550000011920929,
+        "seed": 2011,
+        "storms": 0.30000001192092896,
+        "tint": 0.0,
+        "tintScale": 2.5
+      },
       "temperature": 0.0,
       "texturePath": "assets/mercury.jpg",
       "velocity": [
@@ -224,17 +294,7 @@
         -0.010697632824911643,
         10.09
       ],
-      "visualRadius": 1.630000042496249e-05,
-      "surface": {
-        "enabled": false,
-        "seed": 2011,
-        "craters": 0.85,
-        "mountains": 0.35,
-        "roughness": 0.35,
-        "erosion": 0.0,
-        "sediment": 0.55,
-        "rocks": 0.5
-      }
+      "visualRadius": 1.630000042496249e-05
     },
     {
       "atmosphereColor": [
@@ -275,7 +335,7 @@
         -2.277
       ],
       "rotation": [
-        2.64,
+        2.640000104904175,
         0.0,
         0.0
       ],
@@ -288,6 +348,76 @@
       "starScale": 55.0,
       "starSpots": 0.3499999940395355,
       "starWarp": 1.0,
+      "surface": {
+        "axes": [
+          1.0,
+          0.8199999928474426,
+          0.7400000095367432
+        ],
+        "bandCount": 9.0,
+        "bands": 0.0,
+        "colHemi": [
+          0.10000000149011612,
+          0.07999999821186066,
+          0.07000000029802322
+        ],
+        "colHigh": [
+          0.7200000286102295,
+          0.6899999976158142,
+          0.6399999856948853
+        ],
+        "colIce": [
+          0.9200000166893005,
+          0.9399999976158142,
+          0.9700000286102295
+        ],
+        "colLiquid": [
+          0.05000000074505806,
+          0.20000000298023224,
+          0.47999998927116394
+        ],
+        "colLow": [
+          0.36000001430511475,
+          0.30000001192092896,
+          0.23999999463558197
+        ],
+        "colMid": [
+          0.5199999809265137,
+          0.46000000834465027,
+          0.3799999952316284
+        ],
+        "colTint": [
+          0.550000011920929,
+          0.30000001192092896,
+          0.20000000298023224
+        ],
+        "continentScale": 1.600000023841858,
+        "continents": 0.6000000238418579,
+        "craterDepth": 0.6000000238418579,
+        "craterSize": 0.5,
+        "craters": 0.05000000074505806,
+        "enabled": false,
+        "erosion": 0.10000000149011612,
+        "hemi": 0.0,
+        "ice": 0.0,
+        "liquid": false,
+        "liquidDepth": 0.6000000238418579,
+        "lumpScale": 1.399999976158142,
+        "lumps": 0.3499999940395355,
+        "mountainScale": 6.0,
+        "mountains": 0.4000000059604645,
+        "plants": 0.0,
+        "relief": 1.0,
+        "ridge": 0.0,
+        "rocks": 0.800000011920929,
+        "roughness": 0.5,
+        "seaLevel": 0.5,
+        "sediment": 0.25,
+        "seed": 1982,
+        "storms": 0.30000001192092896,
+        "tint": 0.0,
+        "tintScale": 2.5
+      },
       "temperature": 0.0,
       "texturePath": "assets/venus.jpg",
       "velocity": [
@@ -295,17 +425,7 @@
         -0.010697632824911643,
         0.0
       ],
-      "visualRadius": 4.039999839733355e-05,
-      "surface": {
-        "enabled": false,
-        "seed": 1982,
-        "craters": 0.05,
-        "mountains": 0.4,
-        "roughness": 0.5,
-        "erosion": 0.1,
-        "sediment": 0.25,
-        "rocks": 0.8
-      }
+      "visualRadius": 4.039999839733355e-05
     },
     {
       "atmosphereColor": [
@@ -346,11 +466,11 @@
         -3.342
       ],
       "rotation": [
-        23.44,
+        23.440000534057617,
         0.0,
         0.0
       ],
-      "rotationPeriodH": 23.934,
+      "rotationPeriodH": 23.93400001525879,
       "schwarzschildRadius": 5.922600734495354e-14,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -359,6 +479,76 @@
       "starScale": 55.0,
       "starSpots": 0.3499999940395355,
       "starWarp": 1.0,
+      "surface": {
+        "axes": [
+          1.0,
+          0.8199999928474426,
+          0.7400000095367432
+        ],
+        "bandCount": 9.0,
+        "bands": 0.0,
+        "colHemi": [
+          0.10000000149011612,
+          0.07999999821186066,
+          0.07000000029802322
+        ],
+        "colHigh": [
+          0.7200000286102295,
+          0.6899999976158142,
+          0.6399999856948853
+        ],
+        "colIce": [
+          0.9200000166893005,
+          0.9399999976158142,
+          0.9700000286102295
+        ],
+        "colLiquid": [
+          0.05000000074505806,
+          0.20000000298023224,
+          0.47999998927116394
+        ],
+        "colLow": [
+          0.36000001430511475,
+          0.30000001192092896,
+          0.23999999463558197
+        ],
+        "colMid": [
+          0.5199999809265137,
+          0.46000000834465027,
+          0.3799999952316284
+        ],
+        "colTint": [
+          0.550000011920929,
+          0.30000001192092896,
+          0.20000000298023224
+        ],
+        "continentScale": 1.600000023841858,
+        "continents": 0.6000000238418579,
+        "craterDepth": 0.6000000238418579,
+        "craterSize": 0.5,
+        "craters": 0.0,
+        "enabled": false,
+        "erosion": 0.8500000238418579,
+        "hemi": 0.0,
+        "ice": 0.0,
+        "liquid": false,
+        "liquidDepth": 0.6000000238418579,
+        "lumpScale": 1.399999976158142,
+        "lumps": 0.3499999940395355,
+        "mountainScale": 6.0,
+        "mountains": 0.44999998807907104,
+        "plants": 0.75,
+        "relief": 1.0,
+        "ridge": 0.0,
+        "rocks": 0.550000011920929,
+        "roughness": 0.4000000059604645,
+        "seaLevel": 0.5,
+        "sediment": 0.5,
+        "seed": 1492,
+        "storms": 0.30000001192092896,
+        "tint": 0.0,
+        "tintScale": 2.5
+      },
       "temperature": 0.0,
       "texturePath": "assets/earth.jpg",
       "velocity": [
@@ -366,18 +556,7 @@
         -0.010697632824911643,
         -5.904
       ],
-      "visualRadius": 4.260000059730373e-05,
-      "surface": {
-        "enabled": false,
-        "seed": 1492,
-        "craters": 0.0,
-        "mountains": 0.45,
-        "roughness": 0.4,
-        "erosion": 0.85,
-        "sediment": 0.5,
-        "rocks": 0.55,
-        "plants": 0.75
-      }
+      "visualRadius": 4.260000059730373e-05
     },
     {
       "atmosphereColor": [
@@ -418,11 +597,11 @@
         -4.3198
       ],
       "rotation": [
-        25.19,
+        25.190000534057617,
         0.0,
         0.0
       ],
-      "rotationPeriodH": 24.623,
+      "rotationPeriodH": 24.62299919128418,
       "schwarzschildRadius": 6.37666689132124e-15,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -431,6 +610,76 @@
       "starScale": 55.0,
       "starSpots": 0.3499999940395355,
       "starWarp": 1.0,
+      "surface": {
+        "axes": [
+          1.0,
+          0.8199999928474426,
+          0.7400000095367432
+        ],
+        "bandCount": 9.0,
+        "bands": 0.0,
+        "colHemi": [
+          0.10000000149011612,
+          0.07999999821186066,
+          0.07000000029802322
+        ],
+        "colHigh": [
+          0.7200000286102295,
+          0.6899999976158142,
+          0.6399999856948853
+        ],
+        "colIce": [
+          0.9200000166893005,
+          0.9399999976158142,
+          0.9700000286102295
+        ],
+        "colLiquid": [
+          0.05000000074505806,
+          0.20000000298023224,
+          0.47999998927116394
+        ],
+        "colLow": [
+          0.36000001430511475,
+          0.30000001192092896,
+          0.23999999463558197
+        ],
+        "colMid": [
+          0.5199999809265137,
+          0.46000000834465027,
+          0.3799999952316284
+        ],
+        "colTint": [
+          0.550000011920929,
+          0.30000001192092896,
+          0.20000000298023224
+        ],
+        "continentScale": 1.600000023841858,
+        "continents": 0.6000000238418579,
+        "craterDepth": 0.6000000238418579,
+        "craterSize": 0.5,
+        "craters": 0.18000000715255737,
+        "enabled": false,
+        "erosion": 0.550000011920929,
+        "hemi": 0.0,
+        "ice": 0.0,
+        "liquid": false,
+        "liquidDepth": 0.6000000238418579,
+        "lumpScale": 1.399999976158142,
+        "lumps": 0.3499999940395355,
+        "mountainScale": 6.0,
+        "mountains": 0.3499999940395355,
+        "plants": 0.0,
+        "relief": 1.0,
+        "ridge": 0.0,
+        "rocks": 0.6000000238418579,
+        "roughness": 0.3499999940395355,
+        "seaLevel": 0.5,
+        "sediment": 0.699999988079071,
+        "seed": 4104,
+        "storms": 0.30000001192092896,
+        "tint": 0.0,
+        "tintScale": 2.5
+      },
       "temperature": 0.0,
       "texturePath": "assets/mars.jpg",
       "velocity": [
@@ -438,17 +687,7 @@
         -0.010697632824911643,
         2.545
       ],
-      "visualRadius": 2.2700000045006163e-05,
-      "surface": {
-        "enabled": false,
-        "seed": 4104,
-        "craters": 0.18,
-        "mountains": 0.35,
-        "roughness": 0.35,
-        "erosion": 0.55,
-        "sediment": 0.7,
-        "rocks": 0.6
-      }
+      "visualRadius": 2.2700000045006163e-05
     },
     {
       "atmosphereColor": [
@@ -489,11 +728,11 @@
         0.6789999999999998
       ],
       "rotation": [
-        3.13,
+        3.130000114440918,
         0.0,
         0.0
       ],
-      "rotationPeriodH": 9.925,
+      "rotationPeriodH": 9.925000190734863,
       "schwarzschildRadius": 1.88536131151551e-11,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -653,11 +892,11 @@
         }
       ],
       "rotation": [
-        26.73,
+        26.729999542236328,
         0.0,
         0.0
       ],
-      "rotationPeriodH": 10.656,
+      "rotationPeriodH": 10.656000137329102,
       "schwarzschildRadius": 5.6413376574304674e-12,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -714,11 +953,11 @@
         -3.340714952254064
       ],
       "rotation": [
-        1.54,
+        1.5399999618530273,
         0.0,
         0.0
       ],
-      "rotationPeriodH": 655.72,
+      "rotationPeriodH": 655.719970703125,
       "schwarzschildRadius": 7.284798866159835e-16,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -727,6 +966,76 @@
       "starScale": 55.0,
       "starSpots": 0.3499999940395355,
       "starWarp": 1.0,
+      "surface": {
+        "axes": [
+          1.0,
+          0.8199999928474426,
+          0.7400000095367432
+        ],
+        "bandCount": 9.0,
+        "bands": 0.0,
+        "colHemi": [
+          0.10000000149011612,
+          0.07999999821186066,
+          0.07000000029802322
+        ],
+        "colHigh": [
+          0.7200000286102295,
+          0.6899999976158142,
+          0.6399999856948853
+        ],
+        "colIce": [
+          0.9200000166893005,
+          0.9399999976158142,
+          0.9700000286102295
+        ],
+        "colLiquid": [
+          0.05000000074505806,
+          0.20000000298023224,
+          0.47999998927116394
+        ],
+        "colLow": [
+          0.36000001430511475,
+          0.30000001192092896,
+          0.23999999463558197
+        ],
+        "colMid": [
+          0.5199999809265137,
+          0.46000000834465027,
+          0.3799999952316284
+        ],
+        "colTint": [
+          0.550000011920929,
+          0.30000001192092896,
+          0.20000000298023224
+        ],
+        "continentScale": 1.600000023841858,
+        "continents": 0.6000000238418579,
+        "craterDepth": 0.6000000238418579,
+        "craterSize": 0.5,
+        "craters": 0.800000011920929,
+        "enabled": false,
+        "erosion": 0.0,
+        "hemi": 0.0,
+        "ice": 0.0,
+        "liquid": false,
+        "liquidDepth": 0.6000000238418579,
+        "lumpScale": 1.399999976158142,
+        "lumps": 0.3499999940395355,
+        "mountainScale": 6.0,
+        "mountains": 0.30000001192092896,
+        "plants": 0.0,
+        "relief": 1.0,
+        "ridge": 0.0,
+        "rocks": 0.4000000059604645,
+        "roughness": 0.30000001192092896,
+        "seaLevel": 0.5,
+        "sediment": 0.6499999761581421,
+        "seed": 1969,
+        "storms": 0.30000001192092896,
+        "tint": 0.0,
+        "tintScale": 2.5
+      },
       "temperature": 0.0,
       "texturePath": "assets/moon.jpg",
       "velocity": [
@@ -734,17 +1043,7 @@
         -0.010697632824911643,
         -6.091048317068552
       ],
-      "visualRadius": 1.1610000001383014e-05,
-      "surface": {
-        "enabled": false,
-        "seed": 1969,
-        "craters": 0.8,
-        "mountains": 0.3,
-        "roughness": 0.3,
-        "erosion": 0.0,
-        "sediment": 0.65,
-        "rocks": 0.4
-      }
+      "visualRadius": 1.1610000001383014e-05
     },
     {
       "atmosphereColor": [
@@ -789,7 +1088,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 14.44,
+      "rotationPeriodH": 14.4399995803833,
       "schwarzschildRadius": 6.551154078659241e-23,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -846,6 +1145,8 @@
         "craterDepth": 0.4000000059604645,
         "craterSize": 0.4000000059604645,
         "craters": 0.15000000596046448,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -854,10 +1155,13 @@
         "lumps": 0.11999999731779099,
         "mountainScale": 6.0,
         "mountains": 0.10000000149011612,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 1.0,
+        "rocks": 0.5,
         "roughness": 0.25,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 23,
         "storms": 0.30000001192092896,
         "tint": 0.0,
@@ -911,11 +1215,11 @@
         -8.495312648901804
       ],
       "rotation": [
-        26.73,
+        26.729999542236328,
         0.0,
         0.0
       ],
-      "rotationPeriodH": 22.62,
+      "rotationPeriodH": 22.6200008392334,
       "schwarzschildRadius": 3.7222465820396203e-19,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -972,6 +1276,8 @@
         "craterDepth": 0.800000011920929,
         "craterSize": 0.75,
         "craters": 0.8500000238418579,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -980,10 +1286,13 @@
         "lumps": 0.3499999940395355,
         "mountainScale": 6.0,
         "mountains": 0.20000000298023224,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.30000001192092896,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 5,
         "storms": 0.30000001192092896,
         "tint": 0.0,
@@ -1037,11 +1346,11 @@
         -8.498848549331857
       ],
       "rotation": [
-        26.73,
+        26.729999542236328,
         0.0,
         0.0
       ],
-      "rotationPeriodH": 382.69,
+      "rotationPeriodH": 382.69000244140625,
       "schwarzschildRadius": 1.3352443150850763e-15,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -1098,6 +1407,8 @@
         "craterDepth": 0.6000000238418579,
         "craterSize": 0.5,
         "craters": 0.0,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": true,
@@ -1106,10 +1417,13 @@
         "lumps": 0.3499999940395355,
         "mountainScale": 6.0,
         "mountains": 0.25,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.4000000059604645,
         "seaLevel": 0.30000001192092896,
+        "sediment": 0.5,
         "seed": 41,
         "storms": 0.30000001192092896,
         "tint": 0.0,
@@ -1163,7 +1477,7 @@
         -8.50466230910742
       ],
       "rotation": [
-        26.73,
+        26.729999542236328,
         0.0,
         0.0
       ],
@@ -1224,6 +1538,8 @@
         "craterDepth": 1.399999976158142,
         "craterSize": 0.800000011920929,
         "craters": 1.0,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -1232,10 +1548,13 @@
         "lumps": 0.550000011920929,
         "mountainScale": 6.0,
         "mountains": 0.20000000298023224,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.5,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 37,
         "storms": 0.30000001192092896,
         "tint": 0.0,
@@ -1293,7 +1612,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 1903.9,
+      "rotationPeriodH": 1903.9000244140625,
       "schwarzschildRadius": 1.7926340597893995e-17,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -1350,6 +1669,8 @@
         "craterDepth": 0.699999988079071,
         "craterSize": 0.699999988079071,
         "craters": 0.699999988079071,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.9200000166893005,
         "ice": 0.0,
         "liquid": false,
@@ -1358,10 +1679,13 @@
         "lumps": 0.05000000074505806,
         "mountainScale": 6.0,
         "mountains": 0.30000001192092896,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.25,
+        "rocks": 0.5,
         "roughness": 0.4000000059604645,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 11,
         "storms": 0.30000001192092896,
         "tint": 0.0,
@@ -1462,7 +1786,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 17.24,
+      "rotationPeriodH": 17.239999771118164,
       "schwarzschildRadius": 8.618703081948731e-13,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -1519,6 +1843,8 @@
         "craterDepth": 0.6000000238418579,
         "craterSize": 0.5,
         "craters": 0.0,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -1527,10 +1853,13 @@
         "lumps": 0.0,
         "mountainScale": 6.0,
         "mountains": 0.0,
+        "plants": 0.0,
         "relief": 0.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.0,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 101,
         "storms": 0.0,
         "tint": 0.0,
@@ -1631,7 +1960,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 16.11,
+      "rotationPeriodH": 16.110000610351563,
       "schwarzschildRadius": 1.0167806267086243e-12,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -1688,6 +2017,8 @@
         "craterDepth": 0.6000000238418579,
         "craterSize": 0.5,
         "craters": 0.0,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -1696,10 +2027,13 @@
         "lumps": 0.0,
         "mountainScale": 6.0,
         "mountains": 0.0,
+        "plants": 0.0,
         "relief": 0.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.0,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 102,
         "storms": 0.3499999940395355,
         "tint": 0.0,
@@ -1757,7 +2091,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 153.29,
+      "rotationPeriodH": 153.2899932861328,
       "schwarzschildRadius": 1.2936493328420554e-16,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -1814,6 +2148,8 @@
         "craterDepth": 0.4000000059604645,
         "craterSize": 0.5,
         "craters": 0.20000000298023224,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.5,
         "ice": 0.07999999821186066,
         "liquid": false,
@@ -1822,10 +2158,13 @@
         "lumps": 0.0,
         "mountainScale": 6.0,
         "mountains": 0.30000001192092896,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.44999998807907104,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 103,
         "storms": 0.0,
         "tint": 0.550000011920929,
@@ -1883,7 +2222,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 9.074,
+      "rotationPeriodH": 9.074000358581543,
       "schwarzschildRadius": 9.312687194975154e-18,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -1940,6 +2279,8 @@
         "craterDepth": 0.6000000238418579,
         "craterSize": 0.6000000238418579,
         "craters": 0.800000011920929,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -1948,10 +2289,13 @@
         "lumps": 0.0,
         "mountainScale": 6.0,
         "mountains": 0.20000000298023224,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.4000000059604645,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 104,
         "storms": 0.0,
         "tint": 0.10000000149011612,
@@ -2005,11 +2349,11 @@
         -3.1940412261652034
       ],
       "rotation": [
-        29.3,
+        29.299999237060547,
         0.0,
         0.0
       ],
-      "rotationPeriodH": 5.342,
+      "rotationPeriodH": 5.3420000076293945,
       "schwarzschildRadius": 2.5714135636468975e-18,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -2066,6 +2410,8 @@
         "craterDepth": 0.5,
         "craterSize": 0.8999999761581421,
         "craters": 0.800000011920929,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -2074,10 +2420,13 @@
         "lumps": 0.2199999988079071,
         "mountainScale": 6.0,
         "mountains": 0.30000001192092896,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.5,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 105,
         "storms": 0.0,
         "tint": 0.30000001192092896,
@@ -2135,7 +2484,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 378.9,
+      "rotationPeriodH": 378.8999938964844,
       "schwarzschildRadius": 1.6347836467170483e-16,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -2192,6 +2541,8 @@
         "craterDepth": 0.6000000238418579,
         "craterSize": 0.5,
         "craters": 0.05000000074505806,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -2200,10 +2551,13 @@
         "lumps": 0.0,
         "mountainScale": 6.0,
         "mountains": 0.10000000149011612,
+        "plants": 0.0,
         "relief": 0.6000000238418579,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.20000000298023224,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 106,
         "storms": 0.0,
         "tint": 0.0,
@@ -2261,7 +2615,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 3.915,
+      "rotationPeriodH": 3.9149999618530273,
       "schwarzschildRadius": 3.977251806510938e-17,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -2318,6 +2672,8 @@
         "craterDepth": 0.6000000238418579,
         "craterSize": 0.5,
         "craters": 0.05999999865889549,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -2326,10 +2682,13 @@
         "lumps": 0.0,
         "mountainScale": 6.0,
         "mountains": 0.10000000149011612,
+        "plants": 0.0,
         "relief": 0.6000000238418579,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.20000000298023224,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 107,
         "storms": 0.0,
         "tint": 0.20000000298023224,
@@ -2387,7 +2746,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 22.83,
+      "rotationPeriodH": 22.829999923706055,
       "schwarzschildRadius": 3.077753770852604e-17,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -2444,6 +2803,8 @@
         "craterDepth": 0.6000000238418579,
         "craterSize": 0.5,
         "craters": 0.10000000149011612,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -2452,10 +2813,13 @@
         "lumps": 0.0,
         "mountainScale": 6.0,
         "mountains": 0.15000000596046448,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.30000001192092896,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 108,
         "storms": 0.0,
         "tint": 0.30000001192092896,
@@ -2513,7 +2877,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 7.654,
+      "rotationPeriodH": 7.6539998054504395,
       "schwarzschildRadius": 1.0582508459022352e-22,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -2570,6 +2934,8 @@
         "craterDepth": 0.6000000238418579,
         "craterSize": 0.8999999761581421,
         "craters": 0.8500000238418579,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -2578,10 +2944,13 @@
         "lumps": 0.3499999940395355,
         "mountainScale": 6.0,
         "mountains": 0.30000001192092896,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.6000000238418579,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 111,
         "storms": 0.0,
         "tint": 0.0,
@@ -2639,7 +3008,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 30.31,
+      "rotationPeriodH": 30.309999465942383,
       "schwarzschildRadius": 1.4656063742371167e-23,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -2696,6 +3065,8 @@
         "craterDepth": 0.30000001192092896,
         "craterSize": 0.5,
         "craters": 0.30000001192092896,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -2704,10 +3075,13 @@
         "lumps": 0.4000000059604645,
         "mountainScale": 6.0,
         "mountains": 0.10000000149011612,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.30000001192092896,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 112,
         "storms": 0.0,
         "tint": 0.0,
@@ -2765,7 +3139,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 42.46,
+      "rotationPeriodH": 42.459999084472656,
       "schwarzschildRadius": 8.867802330020044e-16,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -2822,6 +3196,8 @@
         "craterDepth": 0.6000000238418579,
         "craterSize": 0.5,
         "craters": 0.0,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.11999999731779099,
         "liquid": false,
@@ -2830,10 +3206,13 @@
         "lumps": 0.0,
         "mountainScale": 6.0,
         "mountains": 0.30000001192092896,
+        "plants": 0.0,
         "relief": 0.699999988079071,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.4000000059604645,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 121,
         "storms": 0.0,
         "tint": 0.6499999761581421,
@@ -2891,7 +3270,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 85.23,
+      "rotationPeriodH": 85.2300033569336,
       "schwarzschildRadius": 4.765355480484674e-16,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -2948,6 +3327,8 @@
         "craterDepth": 0.6000000238418579,
         "craterSize": 0.5,
         "craters": 0.019999999552965164,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.25,
         "ice": 0.0,
         "liquid": false,
@@ -2956,10 +3337,13 @@
         "lumps": 0.0,
         "mountainScale": 14.0,
         "mountains": 0.550000011920929,
+        "plants": 0.0,
         "relief": 0.5,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.25,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 122,
         "storms": 0.0,
         "tint": 0.5,
@@ -3017,7 +3401,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 171.71,
+      "rotationPeriodH": 171.7100067138672,
       "schwarzschildRadius": 1.4712655244363817e-15,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -3074,6 +3458,8 @@
         "craterDepth": 0.5,
         "craterSize": 0.5,
         "craters": 0.5,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.11999999731779099,
         "liquid": false,
@@ -3082,10 +3468,13 @@
         "lumps": 0.0,
         "mountainScale": 10.0,
         "mountains": 0.4000000059604645,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.4000000059604645,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 123,
         "storms": 0.0,
         "tint": 0.30000001192092896,
@@ -3143,7 +3532,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 400.54,
+      "rotationPeriodH": 400.5400085449219,
       "schwarzschildRadius": 1.0681790619805316e-15,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -3200,6 +3589,8 @@
         "craterDepth": 0.6000000238418579,
         "craterSize": 0.6000000238418579,
         "craters": 1.0,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -3208,10 +3599,13 @@
         "lumps": 0.0,
         "mountainScale": 6.0,
         "mountains": 0.15000000596046448,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.4000000059604645,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 124,
         "storms": 0.0,
         "tint": 0.3499999940395355,
@@ -3269,7 +3663,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 11.96,
+      "rotationPeriodH": 11.960000038146973,
       "schwarzschildRadius": 2.0650733629035395e-20,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -3326,6 +3720,8 @@
         "craterDepth": 0.8999999761581421,
         "craterSize": 0.8999999761581421,
         "craters": 0.699999988079071,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -3334,10 +3730,13 @@
         "lumps": 0.4000000059604645,
         "mountainScale": 6.0,
         "mountains": 0.30000001192092896,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.5,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 125,
         "storms": 0.0,
         "tint": 0.0,
@@ -3395,7 +3794,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 7.78,
+      "rotationPeriodH": 7.78000020980835,
       "schwarzschildRadius": 4.1698597962627205e-20,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -3452,6 +3851,8 @@
         "craterDepth": 0.699999988079071,
         "craterSize": 0.699999988079071,
         "craters": 0.6000000238418579,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -3460,10 +3861,13 @@
         "lumps": 0.4000000059604645,
         "mountainScale": 6.0,
         "mountains": 0.30000001192092896,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.5,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 126,
         "storms": 0.0,
         "tint": 0.0,
@@ -3521,7 +3925,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 32.89,
+      "rotationPeriodH": 32.88999938964844,
       "schwarzschildRadius": 1.0722496194292663e-18,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -3578,6 +3982,8 @@
         "craterDepth": 0.4000000059604645,
         "craterSize": 0.4000000059604645,
         "craters": 0.20000000298023224,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -3586,10 +3992,13 @@
         "lumps": 0.0,
         "mountainScale": 12.0,
         "mountains": 0.5,
+        "plants": 0.0,
         "relief": 0.6000000238418579,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.25,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 131,
         "storms": 0.0,
         "tint": 0.30000001192092896,
@@ -3647,7 +4056,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 45.31,
+      "rotationPeriodH": 45.310001373291016,
       "schwarzschildRadius": 6.130190438287104e-18,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -3704,6 +4113,8 @@
         "craterDepth": 0.699999988079071,
         "craterSize": 0.8999999761581421,
         "craters": 0.699999988079071,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -3712,10 +4123,13 @@
         "lumps": 0.0,
         "mountainScale": 4.0,
         "mountains": 0.30000001192092896,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.4000000059604645,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 132,
         "storms": 0.0,
         "tint": 0.0,
@@ -3773,7 +4187,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 65.69,
+      "rotationPeriodH": 65.69000244140625,
       "schwarzschildRadius": 1.0876384461861722e-17,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -3830,6 +4244,8 @@
         "craterDepth": 0.6000000238418579,
         "craterSize": 0.6000000238418579,
         "craters": 0.6000000238418579,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.30000001192092896,
         "ice": 0.0,
         "liquid": false,
@@ -3838,10 +4254,13 @@
         "lumps": 0.0,
         "mountainScale": 10.0,
         "mountains": 0.4000000059604645,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.4000000059604645,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 133,
         "storms": 0.0,
         "tint": 0.3499999940395355,
@@ -3899,7 +4318,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 108.42,
+      "rotationPeriodH": 108.41999816894531,
       "schwarzschildRadius": 2.2899479480738356e-17,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -3956,6 +4375,8 @@
         "craterDepth": 0.699999988079071,
         "craterSize": 0.6000000238418579,
         "craters": 0.8999999761581421,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.20000000298023224,
         "ice": 0.0,
         "liquid": false,
@@ -3964,10 +4385,13 @@
         "lumps": 0.0,
         "mountainScale": 6.0,
         "mountains": 0.20000000298023224,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.4000000059604645,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 134,
         "storms": 0.0,
         "tint": 0.0,
@@ -4025,7 +4449,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 9.27,
+      "rotationPeriodH": 9.270000457763672,
       "schwarzschildRadius": 8.230509133448567e-20,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -4082,6 +4506,8 @@
         "craterDepth": 1.0,
         "craterSize": 0.8999999761581421,
         "craters": 1.0,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -4090,10 +4516,13 @@
         "lumps": 0.2199999988079071,
         "mountainScale": 6.0,
         "mountains": 0.30000001192092896,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.6000000238418579,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 135,
         "storms": 0.0,
         "tint": 0.20000000298023224,
@@ -4151,7 +4580,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 13.8,
+      "rotationPeriodH": 13.800000190734863,
       "schwarzschildRadius": 4.91447753732643e-23,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -4208,6 +4637,8 @@
         "craterDepth": 0.4000000059604645,
         "craterSize": 0.4000000059604645,
         "craters": 0.11999999731779099,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -4216,10 +4647,13 @@
         "lumps": 0.10000000149011612,
         "mountainScale": 6.0,
         "mountains": 0.10000000149011612,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 1.0,
+        "rocks": 0.5,
         "roughness": 0.25,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 136,
         "storms": 0.0,
         "tint": 0.0,
@@ -4277,7 +4711,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 14.26,
+      "rotationPeriodH": 14.260000228881836,
       "schwarzschildRadius": 7.644743057160423e-25,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -4334,6 +4768,8 @@
         "craterDepth": 0.4000000059604645,
         "craterSize": 0.4000000059604645,
         "craters": 0.10000000149011612,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -4342,10 +4778,13 @@
         "lumps": 0.11999999731779099,
         "mountainScale": 6.0,
         "mountains": 0.10000000149011612,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.5,
+        "rocks": 0.5,
         "roughness": 0.25,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 137,
         "storms": 0.0,
         "tint": 0.0,
@@ -4403,7 +4842,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 14.71,
+      "rotationPeriodH": 14.710000038146973,
       "schwarzschildRadius": 1.5835538780469843e-21,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -4460,6 +4899,8 @@
         "craterDepth": 0.5,
         "craterSize": 0.6000000238418579,
         "craters": 0.4000000059604645,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -4468,10 +4909,13 @@
         "lumps": 0.30000001192092896,
         "mountainScale": 6.0,
         "mountains": 0.30000001192092896,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.3499999940395355,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 138,
         "storms": 0.0,
         "tint": 0.0,
@@ -4529,7 +4973,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 16.67,
+      "rotationPeriodH": 16.670000076293945,
       "schwarzschildRadius": 1.8843794739417385e-20,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -4586,6 +5030,8 @@
         "craterDepth": 0.699999988079071,
         "craterSize": 0.800000011920929,
         "craters": 0.699999988079071,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -4594,10 +5040,13 @@
         "lumps": 0.30000001192092896,
         "mountainScale": 6.0,
         "mountains": 0.30000001192092896,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.4000000059604645,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 139,
         "storms": 0.0,
         "tint": 0.0,
@@ -4655,7 +5104,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 16.66,
+      "rotationPeriodH": 16.65999984741211,
       "schwarzschildRadius": 5.2282100058224e-21,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -4712,6 +5161,8 @@
         "craterDepth": 0.800000011920929,
         "craterSize": 0.800000011920929,
         "craters": 0.699999988079071,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -4720,10 +5171,13 @@
         "lumps": 0.4000000059604645,
         "mountainScale": 6.0,
         "mountains": 0.30000001192092896,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.4000000059604645,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 140,
         "storms": 0.0,
         "tint": 0.0,
@@ -4781,7 +5235,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 33.92,
+      "rotationPeriodH": 33.91999816894531,
       "schwarzschildRadius": 6.354072144350986e-19,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -4838,6 +5292,8 @@
         "craterDepth": 0.6000000238418579,
         "craterSize": 0.5,
         "craters": 0.4000000059604645,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -4846,10 +5302,13 @@
         "lumps": 0.0,
         "mountainScale": 9.0,
         "mountains": 0.8999999761581421,
+        "plants": 0.0,
         "relief": 1.399999976158142,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.5,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 141,
         "storms": 0.0,
         "tint": 0.44999998807907104,
@@ -4907,7 +5366,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 60.49,
+      "rotationPeriodH": 60.4900016784668,
       "schwarzschildRadius": 1.2420225258143955e-17,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -4964,6 +5423,8 @@
         "craterDepth": 0.5,
         "craterSize": 0.4000000059604645,
         "craters": 0.30000001192092896,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -4972,10 +5433,13 @@
         "lumps": 0.0,
         "mountainScale": 5.0,
         "mountains": 0.6000000238418579,
+        "plants": 0.0,
         "relief": 1.2000000476837158,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.4000000059604645,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 142,
         "storms": 0.0,
         "tint": 0.0,
@@ -5033,7 +5497,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 99.46,
+      "rotationPeriodH": 99.45999908447266,
       "schwarzschildRadius": 1.265850290539598e-17,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -5090,6 +5554,8 @@
         "craterDepth": 0.6000000238418579,
         "craterSize": 0.6000000238418579,
         "craters": 0.800000011920929,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -5098,10 +5564,13 @@
         "lumps": 0.0,
         "mountainScale": 6.0,
         "mountains": 0.15000000596046448,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.4000000059604645,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 143,
         "storms": 0.0,
         "tint": 0.10000000149011612,
@@ -5159,7 +5628,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 208.94,
+      "rotationPeriodH": 208.94000244140625,
       "schwarzschildRadius": 3.375600664481513e-17,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -5216,6 +5685,8 @@
         "craterDepth": 0.5,
         "craterSize": 0.5,
         "craters": 0.5,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -5224,10 +5695,13 @@
         "lumps": 0.0,
         "mountainScale": 4.0,
         "mountains": 0.5,
+        "plants": 0.0,
         "relief": 1.100000023841858,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.4000000059604645,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 144,
         "storms": 0.0,
         "tint": 0.0,
@@ -5285,7 +5759,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 323.12,
+      "rotationPeriodH": 323.1199951171875,
       "schwarzschildRadius": 3.0539260061274016e-17,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -5342,6 +5816,8 @@
         "craterDepth": 0.699999988079071,
         "craterSize": 0.6000000238418579,
         "craters": 0.8999999761581421,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -5350,10 +5826,13 @@
         "lumps": 0.0,
         "mountainScale": 6.0,
         "mountains": 0.25,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.4000000059604645,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 145,
         "storms": 0.0,
         "tint": 0.20000000298023224,
@@ -5411,7 +5890,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 26.93,
+      "rotationPeriodH": 26.93000030517578,
       "schwarzschildRadius": 4.36842456692956e-19,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -5468,6 +5947,8 @@
         "craterDepth": 0.800000011920929,
         "craterSize": 1.0,
         "craters": 0.800000011920929,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -5476,10 +5957,13 @@
         "lumps": 0.5,
         "mountainScale": 6.0,
         "mountains": 0.30000001192092896,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.5,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 151,
         "storms": 0.0,
         "tint": 0.0,
@@ -5537,7 +6021,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 141.04,
+      "rotationPeriodH": 141.0399932861328,
       "schwarzschildRadius": 2.1236500357138478e-16,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -5594,6 +6078,8 @@
         "craterDepth": 0.6000000238418579,
         "craterSize": 0.5,
         "craters": 0.029999999329447746,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.41999998688697815,
         "liquid": false,
@@ -5602,10 +6088,13 @@
         "lumps": 0.0,
         "mountainScale": 16.0,
         "mountains": 0.30000001192092896,
+        "plants": 0.0,
         "relief": 0.800000011920929,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.699999988079071,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 152,
         "storms": 0.0,
         "tint": 0.3499999940395355,
@@ -5663,7 +6152,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 11.52,
+      "rotationPeriodH": 11.520000457763672,
       "schwarzschildRadius": 3.077753719153816e-19,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -5720,6 +6209,8 @@
         "craterDepth": 0.5,
         "craterSize": 0.6000000238418579,
         "craters": 0.5,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -5728,10 +6219,13 @@
         "lumps": 0.20000000298023224,
         "mountainScale": 6.0,
         "mountains": 0.30000001192092896,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.4000000059604645,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 153,
         "storms": 0.0,
         "tint": 0.0,
@@ -5789,7 +6283,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 153.29,
+      "rotationPeriodH": 153.2899932861328,
       "schwarzschildRadius": 1.5746185325141058e-17,
       "shaderType": 0,
       "simulatePhysics": true,
@@ -5846,6 +6340,8 @@
         "craterDepth": 0.5,
         "craterSize": 0.5,
         "craters": 0.44999998807907104,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.18000000715255737,
         "liquid": false,
@@ -5854,10 +6350,13 @@
         "lumps": 0.0,
         "mountainScale": 4.0,
         "mountains": 0.4000000059604645,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.4000000059604645,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 161,
         "storms": 0.0,
         "tint": 0.0,
@@ -5915,7 +6414,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 43.9,
+      "rotationPeriodH": 43.900001525878906,
       "schwarzschildRadius": 4.467706794743234e-22,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -5972,6 +6471,8 @@
         "craterDepth": 0.699999988079071,
         "craterSize": 0.800000011920929,
         "craters": 0.5,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -5980,10 +6481,13 @@
         "lumps": 0.3499999940395355,
         "mountainScale": 6.0,
         "mountains": 0.30000001192092896,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.4000000059604645,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 162,
         "storms": 0.0,
         "tint": 0.25,
@@ -6041,7 +6545,7 @@
         0.0,
         0.0
       ],
-      "rotationPeriodH": 10.3,
+      "rotationPeriodH": 10.300000190734863,
       "schwarzschildRadius": 4.765553914392783e-22,
       "shaderType": 5,
       "simulatePhysics": true,
@@ -6098,6 +6602,8 @@
         "craterDepth": 0.699999988079071,
         "craterSize": 0.800000011920929,
         "craters": 0.5,
+        "enabled": true,
+        "erosion": 0.5,
         "hemi": 0.0,
         "ice": 0.0,
         "liquid": false,
@@ -6106,10 +6612,13 @@
         "lumps": 0.4000000059604645,
         "mountainScale": 6.0,
         "mountains": 0.30000001192092896,
+        "plants": 0.0,
         "relief": 1.0,
         "ridge": 0.0,
+        "rocks": 0.5,
         "roughness": 0.4000000059604645,
         "seaLevel": 0.5,
+        "sediment": 0.5,
         "seed": 163,
         "storms": 0.0,
         "tint": 0.0,
@@ -6227,7 +6736,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -6242,7 +6751,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.17439262500000002
+      "visualRadius": 0.17439262568950653
     },
     {
       "atmosphereColor": [
@@ -6287,7 +6796,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -6302,7 +6811,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.00795695417
+      "visualRadius": 0.007956953719258308
     },
     {
       "atmosphereColor": [
@@ -6347,7 +6856,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -6362,7 +6871,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 3.5529590800000004
+      "visualRadius": 3.5529589653015137
     },
     {
       "atmosphereColor": [
@@ -6407,7 +6916,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -6422,7 +6931,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.005661947225000001
+      "visualRadius": 0.005661947187036276
     },
     {
       "atmosphereColor": [
@@ -6467,7 +6976,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -6482,7 +6991,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.00071617238
+      "visualRadius": 0.0007161723915487528
     },
     {
       "atmosphereColor": [
@@ -6527,7 +7036,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -6542,7 +7051,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.011626175
+      "visualRadius": 0.011626174673438072
     },
     {
       "atmosphereColor": [
@@ -6587,7 +7096,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -6602,7 +7111,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.36692208300000007
+      "visualRadius": 0.3669220805168152
     },
     {
       "atmosphereColor": [
@@ -6647,7 +7156,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -6662,7 +7171,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.118121938
+      "visualRadius": 0.11812193691730499
     },
     {
       "atmosphereColor": [
@@ -6707,7 +7216,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -6722,7 +7231,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 3.1623196
+      "visualRadius": 3.1623196601867676
     },
     {
       "atmosphereColor": [
@@ -6767,7 +7276,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -6782,7 +7291,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.209736197
+      "visualRadius": 0.2097361981868744
     },
     {
       "atmosphereColor": [
@@ -6827,7 +7336,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -6842,7 +7351,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.33018337000000003
+      "visualRadius": 0.33018335700035095
     },
     {
       "atmosphereColor": [
@@ -6887,7 +7396,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -6902,7 +7411,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.9440454100000001
+      "visualRadius": 0.9440454244613647
     },
     {
       "atmosphereColor": [
@@ -6947,7 +7456,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -6962,7 +7471,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.008370846000000001
+      "visualRadius": 0.008370845578610897
     },
     {
       "atmosphereColor": [
@@ -7007,7 +7516,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -7022,7 +7531,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.05571263060000001
+      "visualRadius": 0.05571262910962105
     },
     {
       "atmosphereColor": [
@@ -7067,7 +7576,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -7082,7 +7591,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.004014285704
+      "visualRadius": 0.004014285746961832
     },
     {
       "atmosphereColor": [
@@ -7127,7 +7636,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -7142,7 +7651,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0193459552
+      "visualRadius": 0.019345955923199654
     },
     {
       "atmosphereColor": [
@@ -7187,7 +7696,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -7202,7 +7711,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0347390109
+      "visualRadius": 0.03473901003599167
     },
     {
       "atmosphereColor": [
@@ -7247,7 +7756,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -7262,7 +7771,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0097194823
+      "visualRadius": 0.009719482623040676
     },
     {
       "atmosphereColor": [
@@ -7307,7 +7816,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -7322,7 +7831,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0421332582
+      "visualRadius": 0.042133256793022156
     },
     {
       "atmosphereColor": [
@@ -7367,7 +7876,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -7382,7 +7891,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0930094
+      "visualRadius": 0.09300939738750458
     },
     {
       "atmosphereColor": [
@@ -7427,7 +7936,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -7442,7 +7951,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.150675228
+      "visualRadius": 0.1506752222776413
     },
     {
       "atmosphereColor": [
@@ -7487,7 +7996,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -7502,7 +8011,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.076732755
+      "visualRadius": 0.07673275470733643
     },
     {
       "atmosphereColor": [
@@ -7547,7 +8056,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -7562,7 +8071,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0267402025
+      "visualRadius": 0.02674020268023014
     },
     {
       "atmosphereColor": [
@@ -7607,7 +8116,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -7622,7 +8131,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.103240434
+      "visualRadius": 0.10324043035507202
     },
     {
       "atmosphereColor": [
@@ -7667,7 +8176,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -7682,7 +8191,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.008566165740000001
+      "visualRadius": 0.008566165342926979
     },
     {
       "atmosphereColor": [
@@ -7727,7 +8236,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -7742,7 +8251,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.00952416256
+      "visualRadius": 0.009524162858724594
     },
     {
       "atmosphereColor": [
@@ -7787,7 +8296,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -7802,7 +8311,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.03720376
+      "visualRadius": 0.03720375895500183
     },
     {
       "atmosphereColor": [
@@ -7847,7 +8356,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -7862,7 +8371,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.036273666
+      "visualRadius": 0.036273665726184845
     },
     {
       "atmosphereColor": [
@@ -7907,7 +8416,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -7922,7 +8431,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.039063948
+      "visualRadius": 0.0390639491379261
     },
     {
       "atmosphereColor": [
@@ -7967,7 +8476,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -7982,7 +8491,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.5580564
+      "visualRadius": 0.5580564141273499
     },
     {
       "atmosphereColor": [
@@ -8027,7 +8536,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -8042,7 +8551,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.13758105311381066
+      "visualRadius": 0.13758105039596558
     },
     {
       "atmosphereColor": [
@@ -8087,7 +8596,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -8102,7 +8611,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.013385503582666497
+      "visualRadius": 0.013385503552854061
     },
     {
       "atmosphereColor": [
@@ -8147,7 +8656,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -8162,7 +8671,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.015644857193426946
+      "visualRadius": 0.01564485765993595
     },
     {
       "atmosphereColor": [
@@ -8207,7 +8716,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -8222,7 +8731,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.00783005500015114
+      "visualRadius": 0.007830055430531502
     },
     {
       "atmosphereColor": [
@@ -8267,7 +8776,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -8282,7 +8791,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.018588699555906467
+      "visualRadius": 0.018588699400424957
     },
     {
       "atmosphereColor": [
@@ -8327,7 +8836,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -8342,7 +8851,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.01689199285962453
+      "visualRadius": 0.016891993582248688
     },
     {
       "atmosphereColor": [
@@ -8387,7 +8896,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -8402,7 +8911,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.2519889847467998
+      "visualRadius": 0.2519889771938324
     },
     {
       "atmosphereColor": [
@@ -8447,7 +8956,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -8462,7 +8971,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0126957831
+      "visualRadius": 0.01269578281790018
     },
     {
       "atmosphereColor": [
@@ -8507,7 +9016,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -8522,7 +9031,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 1.8601880000000002
+      "visualRadius": 1.8601880073547363
     },
     {
       "atmosphereColor": [
@@ -8567,7 +9076,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -8582,7 +9091,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0008696378900000001
+      "visualRadius": 0.0008696378790773451
     },
     {
       "atmosphereColor": [
@@ -8627,7 +9136,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -8642,7 +9151,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.00066966768
+      "visualRadius": 0.0006696676719002426
     },
     {
       "atmosphereColor": [
@@ -8687,7 +9196,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -8702,7 +9211,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0036878227100000005
+      "visualRadius": 0.003687822725623846
     },
     {
       "atmosphereColor": [
@@ -8747,7 +9256,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -8762,7 +9271,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0034180954500000003
+      "visualRadius": 0.0034180954098701477
     },
     {
       "atmosphereColor": [
@@ -8807,7 +9316,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -8822,7 +9331,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0005534059300000001
+      "visualRadius": 0.0005534059018827975
     },
     {
       "atmosphereColor": [
@@ -8867,7 +9376,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -8882,7 +9391,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.00563089148793653
+      "visualRadius": 0.005630891304463148
     },
     {
       "atmosphereColor": [
@@ -8927,7 +9436,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -8942,7 +9451,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.046213202909389
+      "visualRadius": 0.04621320217847824
     },
     {
       "atmosphereColor": [
@@ -8987,7 +9496,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -9002,7 +9511,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.028241345776605718
+      "visualRadius": 0.028241345658898354
     },
     {
       "atmosphereColor": [
@@ -9047,7 +9556,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -9062,7 +9571,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.03134777733281265
+      "visualRadius": 0.03134777769446373
     },
     {
       "atmosphereColor": [
@@ -9107,7 +9616,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -9122,7 +9631,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.01597651938589061
+      "visualRadius": 0.015976520255208015
     },
     {
       "atmosphereColor": [
@@ -9167,7 +9676,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -9182,7 +9691,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.041854230000000006
+      "visualRadius": 0.04185422882437706
     },
     {
       "atmosphereColor": [
@@ -9227,7 +9736,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -9242,7 +9751,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.07310474684328463
+      "visualRadius": 0.07310474663972855
     },
     {
       "atmosphereColor": [
@@ -9287,7 +9796,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -9302,7 +9811,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.9488024026137445
+      "visualRadius": 0.9488024115562439
     },
     {
       "atmosphereColor": [
@@ -9347,7 +9856,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -9362,7 +9871,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0679747664117616
+      "visualRadius": 0.0679747685790062
     },
     {
       "atmosphereColor": [
@@ -9407,7 +9916,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -9422,7 +9931,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.2751399097535872
+      "visualRadius": 0.2751398980617523
     },
     {
       "atmosphereColor": [
@@ -9467,7 +9976,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -9482,7 +9991,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 3.9063948e-05
+      "visualRadius": 3.906394704245031e-05
     },
     {
       "atmosphereColor": [
@@ -9527,7 +10036,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -9542,7 +10051,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 5.738679980000001e-05
+      "visualRadius": 5.7386798289371654e-05
     },
     {
       "atmosphereColor": [
@@ -9587,7 +10096,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -9602,7 +10111,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.007134550672873433
+      "visualRadius": 0.007134550716727972
     },
     {
       "atmosphereColor": [
@@ -9647,7 +10156,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -9662,7 +10171,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.14863812166040738
+      "visualRadius": 0.14863811433315277
     },
     {
       "atmosphereColor": [
@@ -9707,7 +10216,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -9722,7 +10231,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.010127818139899738
+      "visualRadius": 0.010127818211913109
     },
     {
       "atmosphereColor": [
@@ -9767,7 +10276,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -9782,7 +10291,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.025256596601332393
+      "visualRadius": 0.025256596505641937
     },
     {
       "atmosphereColor": [
@@ -9827,7 +10336,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -9842,7 +10351,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.030355036964408
+      "visualRadius": 0.03035503625869751
     },
     {
       "atmosphereColor": [
@@ -9887,7 +10396,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -9902,7 +10411,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.02510649307605931
+      "visualRadius": 0.02510649338364601
     },
     {
       "atmosphereColor": [
@@ -9947,7 +10456,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -9962,7 +10471,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.023363276882612374
+      "visualRadius": 0.023363277316093445
     },
     {
       "atmosphereColor": [
@@ -10007,7 +10516,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -10022,7 +10531,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.013903705721951404
+      "visualRadius": 0.013903705403208733
     },
     {
       "atmosphereColor": [
@@ -10067,7 +10576,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -10082,7 +10591,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.011859757033891336
+      "visualRadius": 0.011859756894409657
     },
     {
       "atmosphereColor": [
@@ -10127,7 +10636,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -10142,7 +10651,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.2757488559798291
+      "visualRadius": 0.2757488489151001
     },
     {
       "atmosphereColor": [
@@ -10187,7 +10696,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -10202,7 +10711,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.062338331005441984
+      "visualRadius": 0.06233832985162735
     },
     {
       "atmosphereColor": [
@@ -10247,7 +10756,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -10262,7 +10771,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.013717311125814513
+      "visualRadius": 0.013717311434447765
     },
     {
       "atmosphereColor": [
@@ -10307,7 +10816,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -10322,7 +10831,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.009129169377066931
+      "visualRadius": 0.009129169397056103
     },
     {
       "atmosphereColor": [
@@ -10367,7 +10876,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -10382,7 +10891,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.016523637984192235
+      "visualRadius": 0.016523638740181923
     },
     {
       "atmosphereColor": [
@@ -10427,7 +10936,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -10442,7 +10951,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.01731055309815449
+      "visualRadius": 0.017310552299022675
     },
     {
       "atmosphereColor": [
@@ -10487,7 +10996,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -10502,7 +11011,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.034582921125135245
+      "visualRadius": 0.034582920372486115
     },
     {
       "atmosphereColor": [
@@ -10547,7 +11056,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -10562,7 +11071,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.09120377536484019
+      "visualRadius": 0.09120377898216248
     },
     {
       "atmosphereColor": [
@@ -10607,7 +11116,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -10622,7 +11131,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.2257072295554142
+      "visualRadius": 0.22570723295211792
     },
     {
       "atmosphereColor": [
@@ -10667,7 +11176,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -10682,7 +11191,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.669108125389471
+      "visualRadius": 0.6691081523895264
     },
     {
       "atmosphereColor": [
@@ -10727,7 +11236,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -10742,7 +11251,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.5376901412357437
+      "visualRadius": 0.5376901626586914
     },
     {
       "atmosphereColor": [
@@ -10787,7 +11296,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -10802,7 +11311,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.016881920341670992
+      "visualRadius": 0.016881920397281647
     },
     {
       "atmosphereColor": [
@@ -10847,7 +11356,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -10862,7 +11371,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.019988507794173212
+      "visualRadius": 0.01998850703239441
     },
     {
       "atmosphereColor": [
@@ -10907,7 +11416,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -10922,7 +11431,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.5500432450905752
+      "visualRadius": 0.5500432252883911
     },
     {
       "atmosphereColor": [
@@ -10967,7 +11476,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -10982,7 +11491,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0395284406763115
+      "visualRadius": 0.039528440684080124
     },
     {
       "atmosphereColor": [
@@ -11027,7 +11536,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -11042,7 +11551,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 1.4253067136793958
+      "visualRadius": 1.4253066778182983
     },
     {
       "atmosphereColor": [
@@ -11087,7 +11596,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -11102,7 +11611,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.07817474844663969
+      "visualRadius": 0.07817474752664566
     },
     {
       "atmosphereColor": [
@@ -11147,7 +11656,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -11162,7 +11671,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.010396362048906859
+      "visualRadius": 0.010396362282335758
     },
     {
       "atmosphereColor": [
@@ -11207,7 +11716,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -11222,7 +11731,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.012271207072698818
+      "visualRadius": 0.012271206825971603
     },
     {
       "atmosphereColor": [
@@ -11267,7 +11776,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -11282,7 +11791,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0904533209944846
+      "visualRadius": 0.09045331925153732
     },
     {
       "atmosphereColor": [
@@ -11327,7 +11836,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -11342,7 +11851,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.62565326109998
+      "visualRadius": 0.6256532669067383
     },
     {
       "atmosphereColor": [
@@ -11387,7 +11896,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -11402,7 +11911,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.010959168306224528
+      "visualRadius": 0.010959167964756489
     },
     {
       "atmosphereColor": [
@@ -11447,7 +11956,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -11462,7 +11971,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.014727861492324834
+      "visualRadius": 0.014727861620485783
     },
     {
       "atmosphereColor": [
@@ -11507,7 +12016,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -11522,7 +12031,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 1.3207334800000001
+      "visualRadius": 1.3207334280014038
     },
     {
       "atmosphereColor": [
@@ -11567,7 +12076,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -11582,7 +12091,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.08215191125093697
+      "visualRadius": 0.08215191215276718
     },
     {
       "atmosphereColor": [
@@ -11627,7 +12136,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -11642,7 +12151,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.2874439160634817
+      "visualRadius": 0.2874439060688019
     },
     {
       "atmosphereColor": [
@@ -11687,7 +12196,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -11702,7 +12211,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.9026828998331015
+      "visualRadius": 0.902682900428772
     },
     {
       "atmosphereColor": [
@@ -11747,7 +12256,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -11762,7 +12271,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.34081088414760846
+      "visualRadius": 0.3408108949661255
     },
     {
       "atmosphereColor": [
@@ -11807,7 +12316,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -11822,7 +12331,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.024913601323608772
+      "visualRadius": 0.024913601577281952
     },
     {
       "atmosphereColor": [
@@ -11867,7 +12376,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -11882,7 +12391,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0944406266332923
+      "visualRadius": 0.09444062411785126
     },
     {
       "atmosphereColor": [
@@ -11927,7 +12436,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -11942,7 +12451,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.06274715530425425
+      "visualRadius": 0.06274715811014175
     },
     {
       "atmosphereColor": [
@@ -11987,7 +12496,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -12002,7 +12511,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.07013448503971359
+      "visualRadius": 0.0701344832777977
     },
     {
       "atmosphereColor": [
@@ -12047,7 +12556,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -12062,7 +12571,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.035542180721269384
+      "visualRadius": 0.03554217889904976
     },
     {
       "atmosphereColor": [
@@ -12107,7 +12616,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -12122,7 +12631,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.028609775743026363
+      "visualRadius": 0.028609775006771088
     },
     {
       "atmosphereColor": [
@@ -12167,7 +12676,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -12182,7 +12691,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 1.1161128
+      "visualRadius": 1.1161128282546997
     },
     {
       "atmosphereColor": [
@@ -12227,7 +12736,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -12242,7 +12751,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.20462068
+      "visualRadius": 0.20462067425251007
     },
     {
       "atmosphereColor": [
@@ -12287,7 +12796,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -12302,7 +12811,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.023180879523874324
+      "visualRadius": 0.023180879652500153
     },
     {
       "atmosphereColor": [
@@ -12347,7 +12856,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -12362,7 +12871,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.01330064806197325
+      "visualRadius": 0.013300647959113121
     },
     {
       "atmosphereColor": [
@@ -12407,7 +12916,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -12422,7 +12931,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.34878525000000005
+      "visualRadius": 0.34878525137901306
     },
     {
       "atmosphereColor": [
@@ -12467,7 +12976,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -12482,7 +12991,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.39528995
+      "visualRadius": 0.39528995752334595
     },
     {
       "atmosphereColor": [
@@ -12527,7 +13036,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -12542,7 +13051,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 4.22727723
+      "visualRadius": 4.2272772789001465
     },
     {
       "atmosphereColor": [
@@ -12587,7 +13096,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -12602,7 +13111,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 6.603667400000001
+      "visualRadius": 6.603667259216309
     },
     {
       "atmosphereColor": [
@@ -12647,7 +13156,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -12662,7 +13171,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 5.859592200000001
+      "visualRadius": 5.859592437744141
     },
     {
       "atmosphereColor": [
@@ -12707,7 +13216,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -12722,7 +13231,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 4.8829935
+      "visualRadius": 4.882993698120117
     },
     {
       "atmosphereColor": [
@@ -12767,7 +13276,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -12782,7 +13291,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.35343572
+      "visualRadius": 0.3534357249736786
     },
     {
       "atmosphereColor": [
@@ -12827,7 +13336,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -12842,7 +13351,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.6975705000000001
+      "visualRadius": 0.6975705027580261
     },
     {
       "atmosphereColor": [
@@ -12887,7 +13396,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -12902,7 +13411,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.05534059300000001
+      "visualRadius": 0.055340591818094254
     },
     {
       "atmosphereColor": [
@@ -12947,7 +13456,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -12962,7 +13471,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.07905799000000001
+      "visualRadius": 0.07905799150466919
     },
     {
       "atmosphereColor": [
@@ -13007,7 +13516,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -13022,7 +13531,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.09765987000000001
+      "visualRadius": 0.0976598709821701
     },
     {
       "atmosphereColor": [
@@ -13067,7 +13576,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -13082,7 +13591,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.025577585
+      "visualRadius": 0.02557758428156376
     },
     {
       "atmosphereColor": [
@@ -13127,7 +13636,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -13142,7 +13651,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0094869588
+      "visualRadius": 0.009486958384513855
     },
     {
       "atmosphereColor": [
@@ -13187,7 +13696,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -13202,7 +13711,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.00135328677
+      "visualRadius": 0.0013532867887988687
     },
     {
       "atmosphereColor": [
@@ -13247,7 +13756,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -13262,7 +13771,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0018229842400000003
+      "visualRadius": 0.0018229841953143477
     },
     {
       "atmosphereColor": [
@@ -13307,7 +13816,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -13322,7 +13831,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0009300940000000001
+      "visualRadius": 0.000930093985516578
     },
     {
       "atmosphereColor": [
@@ -13367,7 +13876,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -13382,7 +13891,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0009161425900000001
+      "visualRadius": 0.0009161425987258554
     },
     {
       "atmosphereColor": [
@@ -13427,7 +13936,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -13442,7 +13951,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.00136258771
+      "visualRadius": 0.0013625876745209098
     },
     {
       "atmosphereColor": [
@@ -13487,7 +13996,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -13502,7 +14011,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.00179043095
+      "visualRadius": 0.001790430978871882
     },
     {
       "atmosphereColor": [
@@ -13547,7 +14056,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -13562,7 +14071,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0030925625500000005
+      "visualRadius": 0.003092562546953559
     },
     {
       "atmosphereColor": [
@@ -13607,7 +14116,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -13622,7 +14131,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.00276702965
+      "visualRadius": 0.00276702968403697
     },
     {
       "atmosphereColor": [
@@ -13667,7 +14176,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -13682,7 +14191,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0034041440400000003
+      "visualRadius": 0.003404143964871764
     },
     {
       "atmosphereColor": [
@@ -13727,7 +14236,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -13742,7 +14251,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0037761816400000005
+      "visualRadius": 0.003776181722059846
     },
     {
       "atmosphereColor": [
@@ -13787,7 +14296,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -13802,7 +14311,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 6.510658000000001e-05
+      "visualRadius": 6.510657840408385e-05
     },
     {
       "atmosphereColor": [
@@ -13847,7 +14356,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -13862,7 +14371,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.00049760029
+      "visualRadius": 0.0004976002965122461
     },
     {
       "atmosphereColor": [
@@ -13907,7 +14416,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -13922,7 +14431,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.9998510500000001
+      "visualRadius": 0.9998510479927063
     },
     {
       "atmosphereColor": [
@@ -13967,7 +14476,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -13982,7 +14491,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 1.8601880000000002
+      "visualRadius": 1.8601880073547363
     },
     {
       "atmosphereColor": [
@@ -14027,7 +14536,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -14042,7 +14551,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 1.6276645
+      "visualRadius": 1.6276644468307495
     },
     {
       "atmosphereColor": [
@@ -14087,7 +14596,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -14102,7 +14611,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 1.3951410000000002
+      "visualRadius": 1.3951410055160522
     },
     {
       "atmosphereColor": [
@@ -14147,7 +14656,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -14162,7 +14671,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 1.8601880000000002
+      "visualRadius": 1.8601880073547363
     },
     {
       "atmosphereColor": [
@@ -14207,7 +14716,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -14222,7 +14731,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.06975705
+      "visualRadius": 0.06975705176591873
     },
     {
       "atmosphereColor": [
@@ -14267,7 +14776,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -14282,7 +14791,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.005022507600000001
+      "visualRadius": 0.005022507626563311
     },
     {
       "atmosphereColor": [
@@ -14327,7 +14836,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -14342,7 +14851,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.8835893
+      "visualRadius": 0.8835893273353577
     },
     {
       "atmosphereColor": [
@@ -14387,7 +14896,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -14402,7 +14911,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.6882695600000001
+      "visualRadius": 0.6882695555686951
     },
     {
       "atmosphereColor": [
@@ -14447,7 +14956,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -14462,7 +14971,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0055805640000000005
+      "visualRadius": 0.00558056402951479
     },
     {
       "atmosphereColor": [
@@ -14507,7 +15016,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -14522,7 +15031,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0024182444
+      "visualRadius": 0.0024182444903999567
     },
     {
       "atmosphereColor": [
@@ -14567,7 +15076,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -14582,7 +15091,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0045574606
+      "visualRadius": 0.00455746054649353
     },
     {
       "atmosphereColor": [
@@ -14627,7 +15136,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -14642,7 +15151,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0030228055
+      "visualRadius": 0.003022805554792285
     },
     {
       "atmosphereColor": [
@@ -14687,7 +15196,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -14702,7 +15211,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0019531974
+      "visualRadius": 0.0019531974103301764
     },
     {
       "atmosphereColor": [
@@ -14747,7 +15256,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -14762,7 +15271,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0055805640000000005
+      "visualRadius": 0.00558056402951479
     },
     {
       "atmosphereColor": [
@@ -14807,7 +15316,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -14822,7 +15331,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0036273666000000006
+      "visualRadius": 0.0036273666191846132
     },
     {
       "atmosphereColor": [
@@ -14867,7 +15376,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -14882,7 +15391,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.007386147524036807
+      "visualRadius": 0.0073861475102603436
     },
     {
       "atmosphereColor": [
@@ -14927,7 +15436,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -14942,7 +15451,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.00485070207976843
+      "visualRadius": 0.00485070189461112
     },
     {
       "atmosphereColor": [
@@ -14987,7 +15496,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -15002,7 +15511,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0019531974
+      "visualRadius": 0.0019531974103301764
     },
     {
       "atmosphereColor": [
@@ -15047,7 +15556,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -15062,7 +15571,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0017206739000000001
+      "visualRadius": 0.0017206738702952862
     },
     {
       "atmosphereColor": [
@@ -15107,7 +15616,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -15122,7 +15631,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0009765987
+      "visualRadius": 0.0009765987051650882
     },
     {
       "atmosphereColor": [
@@ -15167,7 +15676,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -15182,7 +15691,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.006498537486761865
+      "visualRadius": 0.006498537492007017
     },
     {
       "atmosphereColor": [
@@ -15227,7 +15736,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -15242,7 +15751,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.005796413785209657
+      "visualRadius": 0.005796413868665695
     },
     {
       "atmosphereColor": [
@@ -15287,7 +15796,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -15302,7 +15811,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.005115517000000001
+      "visualRadius": 0.005115516949445009
     },
     {
       "atmosphereColor": [
@@ -15347,7 +15856,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -15362,7 +15871,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.00930094
+      "visualRadius": 0.009300939738750458
     },
     {
       "atmosphereColor": [
@@ -15407,7 +15916,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -15422,7 +15931,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.013951410000000001
+      "visualRadius": 0.013951409608125687
     },
     {
       "atmosphereColor": [
@@ -15467,7 +15976,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -15482,7 +15991,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0058595922
+      "visualRadius": 0.005859591998159885
     },
     {
       "atmosphereColor": [
@@ -15527,7 +16036,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -15542,7 +16051,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.020927115000000003
+      "visualRadius": 0.02092711441218853
     },
     {
       "atmosphereColor": [
@@ -15587,7 +16096,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -15602,7 +16111,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 7.905799000000001e-08
+      "visualRadius": 7.905799037644101e-08
     },
     {
       "atmosphereColor": [
@@ -15647,7 +16156,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -15662,7 +16171,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 7.905799000000001e-08
+      "visualRadius": 7.905799037644101e-08
     },
     {
       "atmosphereColor": [
@@ -15707,7 +16216,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -15722,7 +16231,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 7.905799000000001e-08
+      "visualRadius": 7.905799037644101e-08
     },
     {
       "atmosphereColor": [
@@ -15767,7 +16276,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -15782,7 +16291,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 7.905799000000001e-08
+      "visualRadius": 7.905799037644101e-08
     },
     {
       "atmosphereColor": [
@@ -15827,7 +16336,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -15842,7 +16351,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 7.905799000000001e-08
+      "visualRadius": 7.905799037644101e-08
     },
     {
       "atmosphereColor": [
@@ -15887,7 +16396,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -15902,7 +16411,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 7.905799000000001e-08
+      "visualRadius": 7.905799037644101e-08
     },
     {
       "atmosphereColor": [
@@ -15947,7 +16456,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -15962,7 +16471,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 7.905799000000001e-08
+      "visualRadius": 7.905799037644101e-08
     },
     {
       "atmosphereColor": [
@@ -16007,7 +16516,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -16022,7 +16531,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 7.905799000000001e-08
+      "visualRadius": 7.905799037644101e-08
     },
     {
       "atmosphereColor": [
@@ -16067,7 +16576,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -16082,7 +16591,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 5.115517e-05
+      "visualRadius": 5.11551697854884e-05
     },
     {
       "atmosphereColor": [
@@ -16127,7 +16636,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -16142,7 +16651,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 5.3015358000000006e-05
+      "visualRadius": 5.301535929902457e-05
     },
     {
       "atmosphereColor": [
@@ -16187,7 +16696,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -16202,7 +16711,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 4.65047e-05
+      "visualRadius": 4.650470145861618e-05
     },
     {
       "atmosphereColor": [
@@ -16247,7 +16756,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -16262,7 +16771,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.13259742819517956
+      "visualRadius": 0.1325974315404892
     },
     {
       "atmosphereColor": [
@@ -16307,7 +16816,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -16322,7 +16831,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.006385874857257385
+      "visualRadius": 0.006385874934494495
     },
     {
       "atmosphereColor": [
@@ -16367,7 +16876,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -16382,7 +16891,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.24815072805592878
+      "visualRadius": 0.24815072119235992
     },
     {
       "atmosphereColor": [
@@ -16427,7 +16936,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -16442,7 +16951,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.2970068618222654
+      "visualRadius": 0.29700687527656555
     },
     {
       "atmosphereColor": [
@@ -16487,7 +16996,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -16502,7 +17011,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0183509504399912
+      "visualRadius": 0.01835094951093197
     },
     {
       "atmosphereColor": [
@@ -16547,7 +17056,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -16562,7 +17071,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.004744418545796129
+      "visualRadius": 0.004744418431073427
     },
     {
       "atmosphereColor": [
@@ -16607,7 +17116,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -16622,7 +17131,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 1.7285789709110144
+      "visualRadius": 1.7285789251327515
     },
     {
       "atmosphereColor": [
@@ -16667,7 +17176,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -16682,7 +17191,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.8323759820149789
+      "visualRadius": 0.8323760032653809
     },
     {
       "atmosphereColor": [
@@ -16727,7 +17236,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -16742,7 +17251,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.02717904235435374
+      "visualRadius": 0.027179041877388954
     },
     {
       "atmosphereColor": [
@@ -16787,7 +17296,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -16802,7 +17311,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.17224704179858477
+      "visualRadius": 0.1722470372915268
     },
     {
       "atmosphereColor": [
@@ -16847,7 +17356,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -16862,7 +17371,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.016546192586288894
+      "visualRadius": 0.01654619351029396
     },
     {
       "atmosphereColor": [
@@ -16907,7 +17416,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -16922,7 +17431,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.07294634489220857
+      "visualRadius": 0.07294634729623795
     },
     {
       "atmosphereColor": [
@@ -16967,7 +17476,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -16982,7 +17491,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.02996302919737251
+      "visualRadius": 0.02996302954852581
     },
     {
       "atmosphereColor": [
@@ -17027,7 +17536,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -17042,7 +17551,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.8517787038806246
+      "visualRadius": 0.8517786860466003
     },
     {
       "atmosphereColor": [
@@ -17087,7 +17596,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -17102,7 +17611,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.07501042197906238
+      "visualRadius": 0.07501041889190674
     },
     {
       "atmosphereColor": [
@@ -17147,7 +17656,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -17162,7 +17671,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.06333077240474624
+      "visualRadius": 0.0633307695388794
     },
     {
       "atmosphereColor": [
@@ -17207,7 +17716,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -17222,7 +17731,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.22620989903030234
+      "visualRadius": 0.22620989382266998
     },
     {
       "atmosphereColor": [
@@ -17267,7 +17776,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -17282,7 +17791,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.011150695470827605
+      "visualRadius": 0.011150695383548737
     },
     {
       "atmosphereColor": [
@@ -17327,7 +17836,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -17342,7 +17851,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.025702198136992344
+      "visualRadius": 0.02570219896733761
     },
     {
       "atmosphereColor": [
@@ -17387,7 +17896,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -17402,7 +17911,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.056598942347093985
+      "visualRadius": 0.05659894272685051
     },
     {
       "atmosphereColor": [
@@ -17447,7 +17956,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -17462,7 +17971,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.01977911034126787
+      "visualRadius": 0.019779110327363014
     },
     {
       "atmosphereColor": [
@@ -17507,7 +18016,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -17522,7 +18031,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.012641680712418562
+      "visualRadius": 0.012641680426895618
     },
     {
       "atmosphereColor": [
@@ -17567,7 +18076,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -17582,7 +18091,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.012399383992596043
+      "visualRadius": 0.012399383820593357
     },
     {
       "atmosphereColor": [
@@ -17627,7 +18136,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -17642,7 +18151,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.02413685894387465
+      "visualRadius": 0.024136858060956
     },
     {
       "atmosphereColor": [
@@ -17687,7 +18196,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -17702,7 +18211,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.05432939172945828
+      "visualRadius": 0.054329391568899155
     },
     {
       "atmosphereColor": [
@@ -17747,7 +18256,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -17762,7 +18271,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0392489924344836
+      "visualRadius": 0.0392489917576313
     },
     {
       "atmosphereColor": [
@@ -17807,7 +18316,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -17822,7 +18331,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.4539720297513647
+      "visualRadius": 0.4539720416069031
     },
     {
       "atmosphereColor": [
@@ -17867,7 +18376,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -17882,7 +18391,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.05176075029268315
+      "visualRadius": 0.051760751754045486
     },
     {
       "atmosphereColor": [
@@ -17927,7 +18436,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -17942,7 +18451,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.013648943515060893
+      "visualRadius": 0.013648943975567818
     },
     {
       "atmosphereColor": [
@@ -17987,7 +18496,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -18002,7 +18511,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.0553214383236641
+      "visualRadius": 0.05532144010066986
     },
     {
       "atmosphereColor": [
@@ -18047,7 +18556,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -18062,7 +18571,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.019725852169300017
+      "visualRadius": 0.019725851714611053
     },
     {
       "atmosphereColor": [
@@ -18107,7 +18616,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 1,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -18122,7 +18631,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 0.017517673208287902
+      "visualRadius": 0.01751767285168171
     },
     {
       "atmosphereColor": [
@@ -18153,6 +18662,24 @@
       "mass": 1e-09,
       "meshPath": "",
       "name": "Orion Nebula",
+      "nebula": {
+        "density": 1.0,
+        "detail": 1.0,
+        "dust": 0.5,
+        "emission": 1.0,
+        "excitation": 0.3499999940395355,
+        "extent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "lights": 4,
+        "palette": 0,
+        "seed": 4201,
+        "sourceCloud": -1,
+        "steps": 40,
+        "volumeRes": 96
+      },
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
@@ -18167,7 +18694,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 4,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -18182,25 +18709,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 758892.924,
-      "nebula": {
-        "seed": 4201,
-        "palette": 0,
-        "emission": 1.0,
-        "excitation": 0.35,
-        "dust": 0.5,
-        "detail": 1.0,
-        "density": 1.0,
-        "lights": 4,
-        "steps": 40,
-        "extent": [
-          1.0,
-          1.0,
-          1.0
-        ],
-        "volumeRes": 96,
-        "sourceCloud": -1
-      }
+      "visualRadius": 758892.9375
     },
     {
       "atmosphereColor": [
@@ -18231,6 +18740,24 @@
       "mass": 1e-09,
       "meshPath": "",
       "name": "Flame and Horsehead Nebulae",
+      "nebula": {
+        "density": 1.0,
+        "detail": 1.0,
+        "dust": 0.8999999761581421,
+        "emission": 0.800000011920929,
+        "excitation": 0.25,
+        "extent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "lights": 2,
+        "palette": 0,
+        "seed": 2024,
+        "sourceCloud": -1,
+        "steps": 40,
+        "volumeRes": 96
+      },
       "nightMapPath": "",
       "nightMapStrength": 1.600000023841858,
       "normalMapPath": "",
@@ -18245,7 +18772,7 @@
         0.0,
         0.0
       ],
-      "schwarzschildRadius": 1.9742003587452928e-17,
+      "schwarzschildRadius": 1.9742003696809116e-17,
       "shaderType": 4,
       "simulatePhysics": false,
       "starContrast": 1.0800000429153442,
@@ -18260,25 +18787,7 @@
         0.0,
         0.0
       ],
-      "visualRadius": 569169.693,
-      "nebula": {
-        "seed": 2024,
-        "palette": 0,
-        "emission": 0.8,
-        "excitation": 0.25,
-        "dust": 0.9,
-        "detail": 1.0,
-        "density": 1.0,
-        "lights": 2,
-        "steps": 40,
-        "extent": [
-          1.0,
-          1.0,
-          1.0
-        ],
-        "volumeRes": 96,
-        "sourceCloud": -1
-      }
+      "visualRadius": 569169.6875
     },
     {
       "atmosphereColor": [
@@ -19969,6 +20478,8 @@
     "aeLimit": 0.18000000715255737,
     "aeMaxDarkenStops": -16.0,
     "aeSpeedStops": 8.0,
+    "armBias": 1.0,
+    "armLight": 1.0,
     "autoExposure": true,
     "backgroundColor": [
       0.004999999888241291,
@@ -19978,18 +20489,19 @@
     "backgroundLevel": 1.2000000476837158,
     "bloomStrength": 0.824999988079071,
     "bloomThreshold": 0.0,
-    "camPitch": 1.533543586730957,
-    "camRoll": 0.0,
-    "camRotation": 0.003186033107340336,
-    "camX": 0.9397008143137603,
-    "camY": -0.0002554104213614326,
-    "camZ": 3.3419904808634118,
-    "camZoom": 45.0,
+    "camPitch": 0.4037246108055115,
+    "camRoll": 0.06992273032665253,
+    "camRotation": -0.251737117767334,
+    "camX": -619766899.5221156,
+    "camY": -973787845.1242828,
+    "camZ": -719259018.680706,
+    "camZoom": 38.779842376708984,
     "cameraKeyframes": [],
     "cineSSAA": 1.0,
     "cinematicFullscreen": true,
     "cinematicRaster": true,
     "cinematicViewEnabled": true,
+    "coreGlow": 1.0,
     "dopplerBrightnessStr": 2.0,
     "dopplerColorStr": 1.0,
     "dopplerMode": false,
@@ -20008,14 +20520,19 @@
     "dustFlat": 1.0,
     "dustStrength": 1.0,
     "dustTear": 0.7,
-    "edgeLightStrength": 0.45000001788139343,
+    "dustWeave": 1.0,
+    "edgeLightStrength": 2.5,
     "exaggeratedSizes": false,
     "farFalloff": 0.07999999821186066,
     "gasStrength": 0.5,
     "glareLimit": 6.0,
+    "grain": 1.0,
     "haloMergeStrength": 1.0,
     "impostorStrength": 1.0,
     "keypoints": [],
+    "knots": 1.0,
+    "laneJoin": 1.0,
+    "laneThin": 0.6000000238418579,
     "lensHazeArc": 1.0,
     "lensMaxSprite": 0.5,
     "lensMaxStretch": 7.099999904632568,
@@ -20026,12 +20543,20 @@
     "pointObjectStops": 1.7000000476837158,
     "pointSharp": 0.7,
     "popColour": 0.0,
+    "ppAberration": 1.0,
+    "ppDeepSky": 0.3199999928474426,
+    "ppEdgeSoft": 1.0,
     "ppClip": 1.0,
     "ppColour": 0.5,
     "ppContrast": 0.4,
     "ppFloor": 0.4,
+    "ppGrain": 1.0,
     "ppPointSoft": 0.5,
     "ppShadow": 0.35,
+    "ppSkyGlow": 0.9900000095367432,
+    "ppSpikeTexture": 0.3100000023841858,
+    "ppSpikeVary": 1.0,
+    "ppVignette": 0.6000000238418579,
     "ramBudgetGB": 1.0,
     "rasterLiveHeight": 0,
     "rasterLiveResPreset": 0,
@@ -20044,16 +20569,17 @@
     "recordPath": "output.mp4",
     "recordResPreset": 6,
     "recordWidth": 1920,
+    "reflGlareLimit": 1.5,
     "resolvedCut": 0.0,
     "rtCloudPointCap": 2000,
-    "rtExposure": 0.24,
+    "rtExposure": 0.23999999463558197,
     "rtLiveHeight": 80,
     "rtLiveResPreset": 1,
     "rtLiveWidth": 142,
     "rtMaxBounces": 1,
     "rtMaxSteps": 256,
     "sceneCameras": [],
-    "simSpeed": 1.9999971389770508,
+    "simSpeed": 65327664.0,
     "sizeExagFactor": 750.0,
     "spheremapEnabled": false,
     "spheremapExposure": 5.0,
@@ -20068,17 +20594,20 @@
     "spikeThreshold": 0.21000000834465027,
     "spriteRefHeight": 1080.0,
     "starBudget": 80000,
+    "starDepth": 0.25,
     "starFieldStops": -6.85099983215332,
     "starLumSpread": 1.840000033378601,
     "starSize": 1.0,
+    "starStreak": 0.019999999552965164,
+    "starsFront": 1.0,
     "unresolvedSize": 63.369998931884766,
-    "unresolvedStrength": 3.4000000953674316,
-    "starDepth": 0.25
+    "unresolvedStrength": 3.4000000953674316
   },
   "unitsVersion": 2,
   "universes": [
     {
       "bodyEdits": [],
+      "catalog": "templates/universes/real_galaxies.json",
       "centralBlackHoles": true,
       "clustering": 1.0,
       "clustersPerGalaxy": 2,
@@ -20088,32 +20617,13 @@
       "nebulaePerGalaxy": 2,
       "overrides": [],
       "planetsPerSystem": 4,
-      "popElliptical": 0.27000001072883606,
-      "popIrregular": 0.15000000596046448,
-      "popSpiral": 0.5799999833106995,
-      "radiusGly": 46.0,
-      "seed": 82947291,
-      "starsPerGalaxy": 15000,
-      "variety": 0.30000001192092896
-    },
-    {
-      "bodyEdits": [],
-      "centralBlackHoles": true,
-      "clustering": 1.0,
-      "clustersPerGalaxy": 2,
-      "galaxyCount": 40,
-      "liveObjectBudget": 64,
-      "nebulaVolumeRes": 48,
-      "nebulaePerGalaxy": 2,
-      "overrides": [],
-      "planetsPerSystem": 4,
-      "popElliptical": 0.27000001072883606,
-      "popIrregular": 0.15000000596046448,
-      "popSpiral": 0.5799999833106995,
-      "radiusGly": 0.012000000104308128,
-      "seed": 142555,
+      "popElliptical": 0.27,
+      "popIrregular": 0.15,
+      "popSpiral": 0.58,
+      "radiusGly": 0.3,
+      "seed": 1,
       "starsPerGalaxy": 20000,
-      "variety": 0.30000001192092896
+      "variety": 0.3
     }
   ]
 }

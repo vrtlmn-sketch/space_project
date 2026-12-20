@@ -2204,6 +2204,10 @@ void Renderer::Draw(RenderedObject& ro) {
       // 3554 of them projected to under 0.03 PIXELS. Skip anything whose disc
       // is smaller than half a pixel at 1080p (a fixed reference, so a low RT
       // live resolution cannot cull things the final render would show).
+      // The light on a stand-in's dust is worked out only where it could be
+      // seen: it keeps 1.8 MB a cloud, and two thousand real galaxies (most
+      // of them a pixel or more across, unlike the generated ones) came to 3.5 GB.
+      bool dustLit = true;
       if (ro.isStarfield && !ro.starChunks.empty()) {
         double dx = (ro.coordinates.x - gCamAnchor[0]) + cameraTranslate[0];
         double dy = (ro.coordinates.y - gCamAnchor[1]) + cameraTranslate[1];
@@ -2214,11 +2218,14 @@ void Renderer::Draw(RenderedObject& ro) {
                         ? (double)ro.starChunks[0].extent / (d * tanV) * 0.5 * 1080.0
                         : 1e9;
         if (radiusPx < 0.5) return;
+        dustLit = radiusPx >= 6.0;
       }
       // Per-cloud dust scale, matching the raster path (see ownDustInfluence).
       const float dInf = ro.ownDustInfluence(dustInfluence);
-      ro.updateCloudDustLight(dInf, dustClumpScale, dustCoverage, dustContrast, dustReddening,
-                              dustSkinDepth, dustSkinContrast);
+      if (dustLit)
+        ro.updateCloudDustLight(dInf, dustClumpScale, dustCoverage, dustContrast, dustReddening,
+                                dustSkinDepth, dustSkinContrast);
+      else ro.dropDustLight();
       ro.renderCloudRaytraced(cameraTranslate, rayTracedObjects,
                               dInf, dustClumpScale, dustCoverage, dustContrast);
       if (dopplerMode) ro.renderCloudRaytracedDoppler(cameraTranslate, rtDopplerObjects,

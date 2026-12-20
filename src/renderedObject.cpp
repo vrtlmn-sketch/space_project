@@ -2770,6 +2770,18 @@ static float LightHold(float edgeR, float boundPx, float tanV, float dist, float
   return std::pow(near, holdT);
 }
 
+// A real galaxy's dot. The lift Distant Galaxies gives is for a deep field
+// billions of light-years off; on real ones a few tens of millions away it made
+// hundreds of dots blaze with spikes and pulled the exposure down on the Milky
+// Way. So most of it is taken back here, by the same ramp it is given by, and
+// under a disc of 2.5 px (where a galaxy's card takes over) the light goes
+// down with the size: a small one is a faint speck, and zooming in brings it up.
+static float RealDotLight(float px) {
+  const float keep = 0.10f;
+  const float t = std::clamp((std::log(std::max(px, 1e-6f)) - std::log(4.0f)) / (std::log(36.0f) - std::log(4.0f)), 0.0f, 1.0f);
+  return std::pow(keep, 1.0f - t * t * (3.0f - 2.0f * t)) * std::pow(std::min(std::max(px, 1e-4f) / 2.5f, 1.0f), 0.8f);
+}
+
 static float NearGalaxyLift(float dim, double want, int drawn, double dist, double ref,
                             float& screenPx, float holdT = 0.0f)
 {
@@ -2978,7 +2990,7 @@ void RenderedObject::drawStarfieldChunks(const float viewRot[9], float fovDeg,
     const float holdF = (isGalaxy && galaxyDesc.radius > 0.0f)
                       ? LightHold(galaxyDesc.radius, spx, std::tan(fovDeg * 3.14159265358979f / 180.0f * 0.5f), distK, 0.0f, true, holdT) : 1.0f;
     const float dimK = NearGalaxyLift(FarFieldDim(vis[k].want, n, cineFarFalloff), vis[k].want, n,
-                                      distK, farRefDist, spx, holdT) * holdF * holdF;
+                                      distK, farRefDist, spx, holdT) * holdF * holdF * ownLight * (realGalaxy ? RealDotLight(vis[k].screenPx) : 1.0f);
     if (lp >= 0) glUniform1f(lp, spx);
     if (ld >= 0) glUniform1f(ld, dimK);
     glDrawArrays(GL_POINTS, sc.first, n);
@@ -4210,7 +4222,7 @@ RenderedObject::FarGalaxyResult RenderedObject::probeFarGalaxy(
   float holdT = 0.0f;
   const float holdF = (isGalaxy && galaxyDesc.radius > 0.0f)
                     ? LightHold(galaxyDesc.radius, spx, std::tan(fovDeg * 3.14159265358979f / 180.0f * 0.5f), (float)dist, 0.0f, true, holdT) : 1.0f;
-  const float dimG = NearGalaxyLift(FarFieldDim(cv.want, n, farFalloff), cv.want, n, dist, farRefDist, spx, holdT) * holdF * holdF;
+  const float dimG = NearGalaxyLift(FarFieldDim(cv.want, n, farFalloff), cv.want, n, dist, farRefDist, spx, holdT) * holdF * holdF * ownLight * (realGalaxy ? RealDotLight(cv.screenPx) : 1.0f);
   g.r0[0] = rm[0]; g.r0[1] = rm[3]; g.r0[2] = rm[6]; g.r0[3] = spx;
   g.r1[0] = rm[1]; g.r1[1] = rm[4]; g.r1[2] = rm[7]; g.r1[3] = dimG;
   g.r2[0] = rm[2]; g.r2[1] = rm[5]; g.r2[2] = rm[8]; g.r2[3] = cachedTemperature;
@@ -4584,10 +4596,10 @@ void RenderedObject::renderCloud(const double cameraTranslate[3], const float vi
       }
       GLint pdLoc = ulocCached(program, "uPointDim");
       if (pdLoc >= 0)
-        glUniform1f(pdLoc, (screenPx > 0.0f)
+        glUniform1f(pdLoc, ownLight * ((screenPx > 0.0f)
                              ? FarFieldDim(16.0 * (double)screenPx * (double)screenPx, std::max(1, (int)std::lround((float)((lightCount > 0) ? lightCount : bufferSize) * tinyK)), cineFarFalloff)
                                  * ((isGalaxy && farRefDist > 0.0) ? std::pow(MidGalaxyDim(screenPx), 1.0f - holdT) : 1.0f)
-                             : 1.0f);
+                             : 1.0f));
     }
   }
 

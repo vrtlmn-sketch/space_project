@@ -24,6 +24,7 @@
 #include "planeObject.h"
 #include "lineObject.h"
 #include "cloudObject.h"
+#include "galaxyCatalog.h"
 #include "universeGen.h"
 #include "gridObject.h"
 #include "projectSerializer.h"
@@ -215,6 +216,23 @@ static void buildScene(
     if (cd.enabled)
       clouds.push_back(buildCloudFromData(cd, baseDir));
   }
+}
+
+// The galaxies of a universe: generated from its seed, or real ones read from
+// its catalogue. `real` is null for a generated universe.
+static void UniverseGalaxies(const UniverseRecord& rec, const UniverseParams& up, std::vector<GalaxyDesc>& out,
+                             const std::vector<RealGalaxy>*& real) {
+  real = nullptr;
+  if (rec.catalog.empty()) { GenerateUniverseGalaxies(up, out); return; }
+  real = &LoadGalaxyCatalog(rec.catalog);
+  out.clear();
+  for (const RealGalaxy& g : *real) out.push_back(g.desc);
+}
+static std::string UniverseGalaxyName(const GalaxyDesc& g, int gi, const std::vector<RealGalaxy>* real) {
+  if (real) return (*real)[(size_t)gi].name;
+  const char* kind = (g.type == GalaxyType::Spiral)     ? "Spiral"
+                   : (g.type == GalaxyType::Elliptical) ? "Elliptical" : "Irregular";
+  return std::string(kind) + " Galaxy " + std::to_string(gi + 1);
 }
 
 // ─── Galaxy level of detail ─────────────────────────────────────
@@ -1762,7 +1780,8 @@ int main(int argc, char** argv) {
     up.liveObjectBudget  = rec.liveObjectBudget;
 
     std::vector<GalaxyDesc> galaxies;
-    GenerateUniverseGalaxies(up, galaxies);
+    const std::vector<RealGalaxy>* real = nullptr;
+    UniverseGalaxies(rec, up, galaxies, real);
     // Harness gate: rotate every galaxy (degrees) so headless captures can
     // verify the chunk path honours cloud rotation. Unset/zero = untouched.
     vec3 testRot{0,0,0};
@@ -1804,9 +1823,7 @@ int main(int argc, char** argv) {
       cloud->simulatePhysics = (gi < testPhys) || (gi == testPhysIdx); // universes never simulate by default
       cloud->rotationDeg = testRot;
       if (testTemp > 0.0f) cloud->temperature = testTemp;
-      const char* kind = (g.type == GalaxyType::Spiral)     ? "Spiral"
-                       : (g.type == GalaxyType::Elliptical) ? "Elliptical" : "Irregular";
-      cloud->name = std::string(kind) + " Galaxy " + std::to_string(gi + 1);
+      cloud->name = UniverseGalaxyName(g, gi, real);
       cloud->universeMember = true;
       cloud->uniRecord = recIdx;
       cloud->uniIndex  = gi;
@@ -1820,7 +1837,16 @@ int main(int argc, char** argv) {
       cloud->renderedObject.baseLook.set(CloudLook::Depth,         0.5f);
       // Its own look, from its own seed, as far as the universe's Variety
       // lets it stray from the project's. Nothing is stored for it.
-      if (rec.variety > 0.0f) {
+      if (real) {
+        // A real one looks as its type does, not as its seed says.
+        const RealGalaxy& rg = (*real)[(size_t)gi];
+        cloud->description = rg.about;
+        cloud->renderedObject.ownLight        = rg.light;
+        cloud->renderedObject.realGalaxy      = true;
+        cloud->renderedObject.seedLook        = rg.look;
+        cloud->renderedObject.seedLookAmount  = 1.0f;
+        cloud->renderedObject.seedTemperature = rg.temperature;
+      } else if (rec.variety > 0.0f) {
         float amount = 0.0f, seedT = 4500.0f;
         cloud->renderedObject.seedLook        = GalaxyLookFromSeed(g.seed, amount, seedT);
         cloud->renderedObject.seedLookAmount  = std::min(rec.variety, 1.0f) * amount;
@@ -2492,16 +2518,15 @@ int main(int argc, char** argv) {
       up.variety           = rec.variety;
       up.liveObjectBudget  = rec.liveObjectBudget;
       std::vector<GalaxyDesc> baseline;
-      GenerateUniverseGalaxies(up, baseline);
+      const std::vector<RealGalaxy>* real = nullptr;
+      UniverseGalaxies(rec, up, baseline, real);
       std::vector<bool> present(baseline.size(), false);
       for (const auto& c : clouds) {
         if (c->uniRecord != r || c->uniIndex < 0 || c->uniIndex >= (int)baseline.size())
           continue;
         present[c->uniIndex] = true;
         const GalaxyDesc& g = baseline[c->uniIndex];
-        const char* kind = (g.type == GalaxyType::Spiral)     ? "Spiral"
-                         : (g.type == GalaxyType::Elliptical) ? "Elliptical" : "Irregular";
-        std::string defName = std::string(kind) + " Galaxy " + std::to_string(c->uniIndex + 1);
+        const std::string defName = UniverseGalaxyName(g, c->uniIndex, real);
         const bool dataIdentity = c->simDirty && !c->renderedObject.particles().empty();
         const bool edited =
           c->position.x != g.position.x || c->position.y != g.position.y ||

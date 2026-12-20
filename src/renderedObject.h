@@ -460,6 +460,10 @@ public:
   // One nearer than this is drawn as bright as a far galaxy can be, and a
   // little larger; further ones fall back to FarFieldDim. 0 = not in a universe.
   double farRefDist{0.0};
+  // A real galaxy's surface brightness against a large spiral's (galaxyCatalog.h):
+  // multiplies its light wherever it is drawn, stand-in or whole. 1 = as it was.
+  float  ownLight{1.0f};
+  bool   realGalaxy{false};       // from the catalogue: its far dot goes by how large it looks (RealDotLight)
   float cineStarFieldGain{0.008661f}; // star field brightness vs planets (2^-6.851; see cloudFrag)
   CloudLook look;                     // this cloud's own values, where it has been set apart from the project
   // A universe galaxy's look from its seed (GalaxyLookFromSeed): drawn blended
@@ -588,6 +592,11 @@ public:
   void uploadRimFactors();
   // Per-particle in-scatter light (Option A): starlight reaching each dust
   // particle from the galactic core, self-shadowed by the dust between them.
+  void dropDustLight() {
+    if (dustLaneCache.empty() && dustLightRGB.empty()) return;
+    std::vector<float>().swap(dustLaneCache);  std::vector<float>().swap(dustGridCache);
+    std::vector<float>().swap(lightGridCache); dustLightRGB.clear(); dustLightDir.clear();
+  }
   void updateCloudDustLight(float dustInfluence, float dustClumpScale,
                             float dustCoverage, float dustContrast, float dustReddening,
                             float skinDepth, float skinContrast);

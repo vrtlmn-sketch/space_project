@@ -360,6 +360,7 @@ bool ProjectSerializer::Save(const std::string& path,
         {"overrides",      ovArr},
         {"bodyEdits",      beArr}
       });
+      if (!u.catalog.empty()) uniArr.back()["catalog"] = u.catalog;
     }
     root["universes"] = uniArr;
   }
@@ -745,6 +746,7 @@ ProjectData ProjectSerializer::Load(const std::string& path)
   if (root.contains("universes") && root["universes"].is_array()) {
     for (const auto& u : root["universes"]) {
       UniverseRecord rec;
+      rec.catalog        = u.value("catalog",        std::string{});
       rec.seed           = u.value("seed",           82947291u);
       rec.radiusGly      = u.value("radiusGly",      46.0f);
       rec.galaxyCount    = u.value("galaxyCount",    200);

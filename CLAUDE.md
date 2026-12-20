@@ -4707,3 +4707,34 @@ planet reading's upload), surface bakes of generated moons at startup (30 to
 build is given 33 ms a frame on purpose. `LAND_TIME=<ms>` prints a land call
 only when it is over that many ms, so its rows are the SLOW frames, not the
 typical ones.
+
+## Real galaxies in the Milky Way project (2026-12-20)
+
+Asked for by the user in place of the 2040 generated ones: real objects, real
+distances and real sizes. `UniverseRecord::catalog` names a file of galaxies
+(`templates/universes/real_galaxies.json`, 2000 of them); empty = generated, as
+before. Everything after the list of galaxies (stand-ins, cards, promotion,
+contents, overrides) is the same code for both.
+
+- **`tools/real_galaxies.py`** makes the file from OpenNGC (CC-BY-SA-4.0) and
+  hand tables for what is near. Order is stable: an override goes by index, so
+  add at the end or the user's edits move to other galaxies.
+- **`src/galaxyCatalog.cpp`** turns a row into a `GalaxyDesc`: place, size and
+  tilt from the row, shape, colour, dust and gas from the Hubble type. The far
+  stars go past the catalogue's edge (spirals 1.15, ellipticals 1.4); what is
+  SEEN came out right in stills (Andromeda 2.9 degrees, the LMC 10.4).
+- Guessed, from the name's hash: which side is near (but Andromeda's), which
+  way the arms wind, where a bar points.
+- The record's `radiusGly` 0.3 and `galaxyCount` 2000 only set `farRefDist`.
+  The furthest galaxy is 487 Mly off; past that there is nothing.
+- **`ownLight`**: surface brightness against a large spiral's.
+  **`RealDotLight`**: Distant Galaxies' lift is for a deep field, and on real
+  galaxies tens of Mly off it made hundreds of blazing dots that pulled the
+  exposure down on the Milky Way's band. Both go into the chunk draw and the
+  far batch alike.
+- **Late types (T >= 8) get one weak arm and no spurs**: spurs all leave an
+  arm, so with one arm they drew it as a solid arc.
+- **The raytraced dust light kept 1.8 MB for every galaxy over half a pixel**,
+  which real ones mostly are: 3.5 GB, killed for memory. Stand-ins under 6 px
+  of radius (at 1080p) no longer get one (`dropDustLight`). This holds for
+  generated universes too.
