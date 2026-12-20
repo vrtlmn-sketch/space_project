@@ -4963,6 +4963,9 @@ in space too (`kFlyBoost`, shared with the ground view's flying).
 - **The Scene list is ONE list in one order** (`Entry`, `before`). It was blocks,
   each sorted by itself, so the Moon came after 2000 galaxies. Bodies of the galaxy
   the camera is in are listed on their own; a galaxy far off keeps its own.
+- **Show planets (or stars, holes, nebulae) lists every one the universe has**
+  (`all`, about 47 000 planets), not just what is loaded. Its order is kept and only
+  the rows in view are made. The list's wheel glide and scroll bar are its own.
 - **A picked galaxy opens into groups by kind** (`contentGroups`), the kinds it has
   only. One of the user's own clouds holds the user's own bodies inside its bounds
   (`homeOf`), and has no arrow with none. The universe picked: its galaxies by type.

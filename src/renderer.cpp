@@ -9813,7 +9813,7 @@ int Renderer::StepSceneOpen(bool settling) {
   const float dt = std::min(g.IO.DeltaTime, 0.034f) / 0.16f;
   sceneOpenT = settling ? 0.0f : std::clamp(sceneOpenT + (open ? dt : -dt), 0.0f, 1.0f);
   // What was picked in the scene is kept in the middle until the list has its size.
-  if (open && SceneScrollWanted() && (sceneOpenT < 1.0f || std::fabs(sceneFitH - std::min(sceneNeedH, sceneFullH)) > 1.5f))
+  if (open && SceneScrollWanted() && (sceneOpenT < 1.0f || std::fabs(sceneFitH - sceneFitTo) > 1.5f))
     gSceneScrollFrame = ImGui::GetFrameCount();
   return pan;
 }
@@ -9967,7 +9967,10 @@ void Renderer::LayoutFloatingPanels(unsigned int oldDockspace) {
       // No taller than its rows need.
       const float most = h;
       sceneFullH = most;
-      const float fit = sceneNeedH > 0.0f ? std::min(sceneNeedH, most) : most;
+      float fit = sceneNeedH > 0.0f ? std::min(sceneNeedH, most) : most;
+      if (sceneNeedH > most + 1.0f && sceneRowPitch > 0.0f && most > sceneAround + sceneRowPitch)      // whole rows only
+        fit = sceneAround + std::floor((most - sceneAround) / sceneRowPitch) * sceneRowPitch;
+      sceneFitTo = fit;
       if (sceneOpenT <= 0.0f || sceneFitH <= 0.0f || std::fabs(fit - sceneFitH) < 1.0f) sceneFitH = fit;
       else if (!sceneShutNow && !(escKeyPressed && escStartedInSearch)) sceneFitH += (fit - sceneFitH) * std::min(1.0f, io.DeltaTime * 18.0f);
       h = std::min(sceneFitH, most);
@@ -10610,7 +10613,37 @@ const char* const kFrameTip = "The camera goes along with it as time plays, here
                                "One thing at a time.";
 
 // A row is two lines tall, its name a little larger than the rest of the UI.
-static float SceneRowH()    { return std::floor(ImGui::GetTextLineHeight() * 2.0f + ImGui::GetStyle().ItemSpacing.y); }
+// Every row and the list round it are laid out from these: one gap between the
+// blocks, one inset at each side of a row, and a slot for the dot or icon.
+static float SceneRowH()    { return std::floor(ImGui::GetTextLineHeight() * 2.0f + Em(6.0f)); }
+static float SceneGap()     { return std::floor(Em(8.0f)); }
+static float SceneInset()   { return std::floor(Em(4.0f)); }         // between the list's surface and a row's highlight
+static constexpr float kSceneRowGap = 2.0f;
+static float SceneFoldW()   { return Em(16.0f); }                    // the arrow of a row that opens
+static float gSceneRowRight = 12.0f;                                 // clear at a row's right end, for the scroll bar
+static float SceneDotX()    { return Em(16.0f); }                    // the middle of the dot
+static float SceneNameX()   { return Em(30.0f); }
+static void SceneRowBack(ImVec2 r0, ImVec2 r1, bool selected, bool gray) {
+  const float r = std::min(ImGui::GetStyle().ChildRounding, Em(7.0f));
+  const ImVec2 a(r0.x, r0.y + 1.0f), b(r1.x, r1.y - 1.0f);
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  if (selected) dl->AddRectFilled(a, b, gray ? ImGui::GetColorU32(ImVec4(0.62f, 0.64f, 0.68f, 0.40f)) : ImGui::GetColorU32(ImGuiCol_Header), r);
+  if (ImGui::IsItemHovered())
+    dl->AddRectFilled(a, b, selected ? ImGui::GetColorU32(ImGuiCol_Text, 0.05f) : ImGui::GetColorU32(ImGuiCol_HeaderHovered), r);
+}
+static bool SceneRowHit(const char* id) {
+  const ImVec4 none(0.0f, 0.0f, 0.0f, 0.0f);
+  ImGui::PushStyleColor(ImGuiCol_Header, none); ImGui::PushStyleColor(ImGuiCol_HeaderHovered, none); ImGui::PushStyleColor(ImGuiCol_HeaderActive, none);
+  const bool hit = ImGui::Selectable(id, false, ImGuiSelectableFlags_SpanAvailWidth, ImVec2(0.0f, SceneRowH()));
+  ImGui::PopStyleColor(3);
+  return hit;
+}
+static void SceneChevron(ImDrawList* dl, ImVec2 c, bool open, ImU32 col) {
+  const float e = Em(3.5f);
+  if (open) { dl->PathLineTo(ImVec2(c.x - e, c.y - e * 0.5f)); dl->PathLineTo(ImVec2(c.x, c.y + e * 0.5f)); dl->PathLineTo(ImVec2(c.x + e, c.y - e * 0.5f)); }
+  else      { dl->PathLineTo(ImVec2(c.x - e * 0.5f, c.y - e)); dl->PathLineTo(ImVec2(c.x + e * 0.5f, c.y)); dl->PathLineTo(ImVec2(c.x - e * 0.5f, c.y + e)); }
+  dl->PathStroke(col, 0, std::max(1.0f, Em(1.4f)));
+}
 static float SceneRowFont() { return std::floor(ImGui::GetFontSize() * 1.15f); }
 
 // Names in the order a reader expects: capitals count as small letters and a
@@ -10636,36 +10669,45 @@ static int NameOrder(const std::string& a, const std::string& b) {
   return a.size() - i < b.size() - j ? -1 : a.size() - i > b.size() - j ? 1 : 0;
 }
 
-static bool SceneRow(const char* id, bool selected, KindRGBf dot, const char* name, const char* detail, bool frame = false) {
-  const bool gray = selected && gSceneRowGray;
-  if (gray) {
-    ImGui::PushStyleColor(ImGuiCol_Header,        ImVec4(0.62f, 0.64f, 0.68f, 0.40f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.62f, 0.64f, 0.68f, 0.50f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive,  ImVec4(0.62f, 0.64f, 0.68f, 0.60f));
-  }
-  const bool clicked = ImGui::Selectable(id, selected, ImGuiSelectableFlags_SpanAvailWidth, ImVec2(0.0f, SceneRowH()));
-  if (gray) ImGui::PopStyleColor(3);
+// fold: -1 a plain row, else a row that opens (0 shut, 1 open); onFold says that
+// the click was on its arrow.
+static bool SceneRow(const char* id, bool selected, KindRGBf dot, const char* name, const char* detail, bool frame = false,
+                     int fold = -1, bool* onFold = nullptr) {
+  const bool clicked = SceneRowHit(id);
   if (selected && SceneScrollWanted()) ImGui::SetScrollHereY(0.5f);
   const ImVec2 r0 = ImGui::GetItemRectMin(), r1 = ImGui::GetItemRectMax();
+  SceneRowBack(r0, r1, selected, gSceneRowGray);
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  const float h = r1.y - r0.y, cy = (r0.y + r1.y) * 0.5f;
-  const float dotR = std::max(2.5f, h * 0.12f), nameF = SceneRowFont();
-  const float in = Em(5.0f);
-  dl->AddCircleFilled(ImVec2(r0.x + in + dotR, cy), dotR,
-                      ImGui::GetColorU32(IM_COL32((int)(dot.r * 255), (int)(dot.g * 255), (int)(dot.b * 255), 255)), 16);
-  float textX = r0.x + in + dotR * 2.0f + Em(8);
-  if (frame) { FrameDot(dl, ImVec2(textX + dotR, cy), dotR); textX += dotR * 2.0f + Em(6); }
-  const float textY = cy - ImGui::GetTextLineHeight() * 0.5f;
-  float nameEnd = r1.x - 4.0f;
-  if (detail && *detail) {
-    const float dw = ImGui::CalcTextSize(detail).x;
-    const float dx = r1.x - dw - Em(8);
-    dl->AddText(ImVec2(dx, textY), ImGui::GetColorU32(ImGuiCol_TextDisabled), detail);
-    nameEnd = dx - Em(10);
+  const float cy = std::floor((r0.y + r1.y) * 0.5f), dotR = Em(4.5f), nameF = SceneRowFont();
+  float x = r0.x;
+  if (fold >= 0) {
+    const bool over = ImGui::IsItemHovered() && ImGui::GetIO().MousePos.x < r0.x + SceneFoldW() + Em(6.0f);
+    SceneChevron(dl, ImVec2(r0.x + Em(13.0f), cy), fold == 1, ImGui::GetColorU32(over ? ImGuiCol_Text : ImGuiCol_TextDisabled));
+    if (onFold) *onFold = clicked && over;
+    x += SceneFoldW();
   }
-  dl->PushClipRect(ImVec2(textX, r0.y), ImVec2(std::max(textX, nameEnd), r1.y), true);
-  dl->AddText(ImGui::GetFont(), nameF, ImVec2(textX, std::floor(cy - nameF * 0.5f)), ImGui::GetColorU32(ImGuiCol_Text), name);
-  dl->PopClipRect();
+  dl->AddCircleFilled(ImVec2(x + SceneDotX(), cy), dotR,
+                      ImGui::GetColorU32(IM_COL32((int)(dot.r * 255), (int)(dot.g * 255), (int)(dot.b * 255), 255)), 16);
+  float textX = x + SceneNameX();
+  if (frame) { FrameDot(dl, ImVec2(textX + dotR, cy), dotR); textX += dotR * 2.0f + Em(6); }
+  const float right = r1.x - gSceneRowRight;
+  float nameEnd = right;
+  if (detail && *detail) {
+    const float dx = std::floor(right - ImGui::CalcTextSize(detail).x);
+    dl->AddText(ImVec2(dx, std::floor(cy - ImGui::GetTextLineHeight() * 0.5f)), ImGui::GetColorU32(ImGuiCol_TextDisabled), detail);
+    nameEnd = dx - Em(12);
+  }
+  // A name too long for its place ends in dots.
+  nameEnd = std::max(textX, nameEnd);
+  const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(nameF, FLT_MAX, 0.0f, name);
+  const ImVec2 at(textX, std::floor(cy - nameF * 0.5f));
+  if (ts.x <= nameEnd - textX) dl->AddText(ImGui::GetFont(), nameF, at, ImGui::GetColorU32(ImGuiCol_Text), name);
+  else {
+    const char* rest = name; const float dots = ImGui::GetFont()->CalcTextSizeA(nameF, FLT_MAX, 0.0f, "...").x;
+    const ImVec2 cutAt = ImGui::GetFont()->CalcTextSizeA(nameF, std::max(nameEnd - textX - dots, 1.0f), 0.0f, name, nullptr, &rest);
+    dl->AddText(ImGui::GetFont(), nameF, at, ImGui::GetColorU32(ImGuiCol_Text), name, rest);
+    dl->AddText(ImGui::GetFont(), nameF, ImVec2(at.x + cutAt.x, at.y), ImGui::GetColorU32(ImGuiCol_Text), "...");
+  }
   return clicked;
 }
 
@@ -10719,21 +10761,20 @@ static void DrawGroupIcon(ImDrawList* dl, ImVec2 c, float r, int icon, ImU32 col
 
 // A row that opens and shuts what is under it. icon < 0: a dot of that colour.
 static bool SceneGroupRow(const char* id, int icon, KindRGBf dot, const char* name, bool open) {
-  const bool clicked = ImGui::Selectable(id, false, ImGuiSelectableFlags_SpanAvailWidth, ImVec2(0.0f, SceneRowH()));
+  const bool clicked = SceneRowHit(id);
   const ImVec2 r0 = ImGui::GetItemRectMin(), r1 = ImGui::GetItemRectMax();
+  SceneRowBack(r0, r1, false, false);
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  const float cy = (r0.y + r1.y) * 0.5f, r = Em(7.0f), nameF = SceneRowFont(), e = Em(3.5f);
+  const float cy = std::floor((r0.y + r1.y) * 0.5f), nameF = SceneRowFont();
   const ImU32 soft = ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_TextDisabled);
-  const ImVec2 c(r0.x + Em(5.0f) + r, cy);
-  if (icon >= 0) DrawGroupIcon(dl, c, r, icon, soft);
-  else           dl->AddCircleFilled(c, std::max(2.5f, (r1.y - r0.y) * 0.12f), ImGui::GetColorU32(ImVec4(dot.r, dot.g, dot.b, 1.0f)), 16);
-  const ImVec2 a(r1.x - Em(14.0f), cy);
-  dl->PushClipRect(r0, ImVec2(a.x - Em(10.0f), r1.y), true);
-  dl->AddText(ImGui::GetFont(), nameF, ImVec2(c.x + r + Em(8.0f), std::floor(cy - nameF * 0.5f)), ImGui::GetColorU32(ImGuiCol_Text), name);
+  const ImVec2 c(r0.x + SceneDotX(), cy);
+  if (icon >= 0) DrawGroupIcon(dl, c, Em(7.0f), icon, soft);
+  else           dl->AddCircleFilled(c, Em(4.5f), ImGui::GetColorU32(ImVec4(dot.r, dot.g, dot.b, 1.0f)), 16);
+  const float ax = r1.x - gSceneRowRight - Em(4.0f);
+  dl->PushClipRect(r0, ImVec2(ax - Em(10.0f), r1.y), true);
+  dl->AddText(ImGui::GetFont(), nameF, ImVec2(r0.x + SceneNameX() + Em(2.0f), std::floor(cy - nameF * 0.5f)), ImGui::GetColorU32(ImGuiCol_Text), name);
   dl->PopClipRect();
-  if (open) { dl->PathLineTo(ImVec2(a.x - e, a.y - e * 0.5f)); dl->PathLineTo(ImVec2(a.x, a.y + e * 0.5f)); dl->PathLineTo(ImVec2(a.x + e, a.y - e * 0.5f)); }
-  else      { dl->PathLineTo(ImVec2(a.x - e * 0.5f, a.y - e)); dl->PathLineTo(ImVec2(a.x + e * 0.5f, a.y)); dl->PathLineTo(ImVec2(a.x - e * 0.5f, a.y + e)); }
-  dl->PathStroke(soft, 0, std::max(1.0f, Em(1.4f)));
+  SceneChevron(dl, ImVec2(ax, cy), open, soft);
   return clicked;
 }
 
@@ -10757,7 +10798,7 @@ static std::string BodyDetail(const PhysicsObject& o) {
 const Renderer::UniSeedList* Renderer::UniSeedListFor(int cloudIdx) {
   const int f = ImGui::GetFrameCount();
   if (f != uniSeedFrame) {
-    if (f - uniSeedFrame > 1 || uniSeedStamp != uniListStamp) { uniSeedCache.clear(); uniSeedStamp = uniListStamp; }
+    if (f - uniSeedFrame > 1 || uniSeedStamp != uniListStamp) { uniSeedCache.clear(); ++uniSeedGen; uniSeedStamp = uniListStamp; }
     uniSeedFrame = f; uniSeedBudget = 48;
   }
   auto it = uniSeedCache.find(cloudIdx);
@@ -10813,7 +10854,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
 
   // One large search box, and a plus to add things. Type and the list narrows to
   // the names that contain it; k puts the cursor here, Esc clears it.
-  const float pad = Em(11.0f), lens = Em(5.0f), gapX = Em(6.0f), big = ImGui::GetStyle().FontSizeBase * 1.15f;
+  const float pad = Em(11.0f), lens = Em(5.0f), gapX = SceneGap(), big = ImGui::GetStyle().FontSizeBase * 1.15f;
   char hint[96]; snprintf(hint, sizeof(hint), "Search %s  [k]", projectNameBuf);
   ImGui::PushFont(nullptr, big);
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, themeModern ? pad : ImGui::GetStyle().FrameRounding);
@@ -10884,15 +10925,22 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
   static const char* kFilter[] = { "everything", "galaxies", "black holes",
                                    "stars", "planets", "nebulae" };
   static const char* kSort[]   = { "nearest", "kind", "name", "size" };
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y + gapX);
   {
-    const float half = std::floor((ImGui::GetContentRegionAvail().x - gapX) * 0.5f);
+    const float all = ImGui::GetContentRegionAvail().x, half = std::floor((all - gapX) * 0.5f);
     auto pick = [&](const char* id, const char* what, int& mode, const char* const* names, int n) {
       char now[48]; snprintf(now, sizeof(now), "%s %s", what, names[mode]);
-      ImGui::SetNextItemWidth(half);
-      ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(Em(10.0f), Em(8.0f)));
-      const bool open = ImGui::BeginCombo(id, now);
-      ImGui::PopStyleVar();
-      if (!open) return;
+      ImGui::SetNextItemWidth(&mode == &uniSortMode ? all - half - gapX : half);
+      ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(Em(12.0f), Em(8.0f)));
+      ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, themeModern ? Em(9.0f) : ImGui::GetStyle().FrameRounding);
+      const bool open = ImGui::BeginCombo(id, now, ImGuiComboFlags_NoArrowButton);
+      ImGui::PopStyleVar(2);
+      if (!open) {
+        const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+        SceneChevron(ImGui::GetWindowDrawList(), ImVec2(b.x - Em(15.0f), std::floor((a.y + b.y) * 0.5f)), true,
+                     ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_TextDisabled));
+        return;
+      }
       for (int i = 0; i < n; ++i) if (ImGui::Selectable(names[i], mode == i)) mode = i;
       ImGui::EndCombo();
     };
@@ -10919,12 +10967,73 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
   };
   auto passes = [&](int kind) { return uniFilterMode == 0 || (uniFilterMode - 1) == kind; };
   // More rows than fit: a line under them says how many.
-  const float listTop = ImGui::GetCursorScreenPos().y - ImGui::GetCurrentWindow()->RootWindowDockTree->Pos.y;
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y + gapX);
+  const float inset = SceneInset(), pitch = SceneRowH() + kSceneRowGap;
+  const float listTop = ImGui::GetCursorScreenPos().y + inset - ImGui::GetCurrentWindow()->RootWindowDockTree->Pos.y;
   const bool  alone = floatPanels[tabPanel[0]].node && std::count(std::begin(tabPanel), std::end(tabPanel), tabPanel[0]) == 1;
   const float tallest = PanelsFloat() && alone && sceneFullH > 0.0f ? sceneFullH : ImGui::GetCurrentWindow()->RootWindowDockTree->Size.y;
-  const float moreH = sceneNeedH > tallest + 1.0f ? ImGui::GetTextLineHeightWithSpacing() : 0.0f;
-  ImGui::BeginChild("##scenelist", ImVec2(0.0f, -moreH), 0, ImGuiWindowFlags_NoScrollbar);      // the wheel still scrolls it
-  if (sceneWasShut) { sceneWasShut = false; ImGui::SetScrollY(0.0f); }     // it opens at the top
+  const float moreH = sceneNeedH > tallest + 1.0f ? std::floor(Em(28.0f)) : 0.0f;
+  sceneRowPitch = pitch;
+  sceneAround = std::ceil(listTop + std::floor(Em(28.0f)) + ImGui::GetStyle().WindowPadding.y + 1.0f);
+  // One surface for the rows, the scroll bar over their right end and that line.
+  const ImVec2 sf0 = ImGui::GetCursorScreenPos(), sfs = ImGui::GetContentRegionAvail();
+  ImGui::GetWindowDrawList()->AddRectFilled(sf0, ImVec2(sf0.x + sfs.x, sf0.y + sfs.y), ImGui::GetColorU32(ImGuiCol_ChildBg),
+                                            themeModern ? Em(11.0f) : ImGui::GetStyle().ChildRounding);
+  ImGui::SetCursorScreenPos(ImVec2(sf0.x + inset, sf0.y + inset));
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+  ImGui::BeginChild("##scenelist", ImVec2(sfs.x - 2.0f * inset, std::max(sfs.y - inset - (moreH > 0.0f ? moreH : inset), 1.0f)), 0,
+                    ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+  ImGui::PopStyleColor();
+  ImGuiWindow* listWin = ImGui::GetCurrentWindow();
+  // The scroll bar, taken before the rows so that the mouse on it is not on them.
+  const float barW = Em(10.0f), barX = listWin->Pos.x + listWin->Size.x - barW - 1.0f;
+  const bool  barOn = moreH > 0.0f && listWin->Size.y > 4.0f * barW;
+  static float barHeld = 0.0f;                               // where on the handle it was taken
+  bool barDown = false, barHot = false;
+  const float barH = listWin->Size.y, barGrab = std::min(barH, std::max(Em(44.0f), barH * barH / (barH + listWin->ScrollMax.y))), barRoom = std::max(barH - barGrab, 1.0f);
+  gSceneRowRight = barOn ? barW + Em(8.0f) : Em(12.0f);
+  if (barOn) {
+    const ImVec2 at = listWin->DC.CursorPos, most = listWin->DC.CursorMaxPos, ideal = listWin->DC.IdealMaxPos;
+    ImGui::SetCursorScreenPos(ImVec2(barX - Em(3.0f), listWin->Pos.y));
+    ImGui::InvisibleButton("##scenebar", ImVec2(barW + Em(3.0f), barH));
+    barDown = ImGui::IsItemActive(); barHot = barDown || ImGui::IsItemHovered();
+    const float y = listWin->ScrollMax.y > 0.0f ? std::clamp(listWin->Scroll.y / listWin->ScrollMax.y, 0.0f, 1.0f) * barRoom : 0.0f;
+    const float m = ImGui::GetIO().MousePos.y - listWin->Pos.y;
+    if (ImGui::IsItemActivated()) barHeld = m >= y && m <= y + barGrab ? m - y : barGrab * 0.5f;      // beside the handle: it comes to the mouse
+    ImGui::SetCursorScreenPos(at);
+    listWin->DC.CursorMaxPos = most; listWin->DC.IdealMaxPos = ideal; listWin->DC.IsSetPos = false;
+    if (barDown) ImGui::SetScrollY(std::clamp(m - barHeld, 0.0f, barRoom) / barRoom * listWin->ScrollMax.y);
+  }
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, kSceneRowGap));
+  {
+    // The wheel pushes the list, and it runs on and comes to rest by itself.
+    static double at = 0.0, speed = 0.0;                     // pixels, pixels a second
+    static int shownAs = -1;
+    constexpr double kSlow = 5.0;                            // speed falls by e in a fifth of a second
+    const int as = uniFilterMode * 16 + uniSortMode;
+    if (sceneWasShut || as != shownAs) {                     // it opens at the top, and another order starts there
+      sceneWasShut = false; shownAs = as;
+      at = speed = 0.0; ImGui::SetScrollY(0.0f);
+    } else {
+      const ImGuiIO& io = ImGui::GetIO();
+      const double now = ImGui::GetScrollY(), end = ImGui::GetScrollMaxY(), dt = std::min(io.DeltaTime, 0.05f);
+      if (std::fabs(now - at) > 1.5) { at = now; speed = 0.0; }      // something else moved it
+      const bool over = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+      if (barDown || (over && ImGui::IsMouseClicked(0))) speed = 0.0;
+      if (over && io.MouseWheel != 0.0f && !io.KeyCtrl) {
+        const double push = -(double)io.MouseWheel * SceneRowH() * 2.5 * kSlow;      // two and a half rows a notch
+        if (push * speed < 0.0) speed = 0.0;
+        speed += push;
+      }
+      if (speed != 0.0) {
+        const double keep = std::exp(-kSlow * dt);
+        at += speed * (1.0 - keep) / kSlow;
+        speed *= keep;
+        if (at <= 0.0 || at >= end || std::fabs(speed) < 4.0) { at = std::clamp(at, 0.0, std::max(end, 0.0)); speed = 0.0; }
+        ImGui::SetScrollY((float)at);
+      }
+    }
+  }
 
   // ── Universe node ──────────────────────────────────────────────────────────
   // Galaxies generated by a universe are its CHILDREN, not loose top-level
@@ -10932,11 +11041,8 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
   // it stays outside and is unaffected (see docs/universe.md).
   int universeCount = 0;
   for (const auto& cl : clouds) if (cl && cl->universeMember) ++universeCount;
-  // Generated bodies (black holes, nebulae) belong to the universe that made
-  // them, so they are listed UNDER it, not loose among the user's objects.
-  int universeBodies = 0;
-  for (const auto& o : physicsObjects) if (o.isUniverseSlot() && o.uniActive) ++universeBodies;
   static bool uniGrouped = false;
+  static double ghostHoverSeen = -1.0;                       // when a row that is not loaded was last under the mouse
   static std::unordered_set<int> openGal;                    // clouds whose contents are shown under them, in groups
   static std::unordered_set<uint64_t> openGroup;             // which of those groups are open
   // Picking a galaxy opens it, and shuts the one opened by the pick before.
@@ -10955,23 +11061,22 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       uniGrouped = false;
     }
   }
-  bool universeOpen = true;                                  // folded, its galaxies are not listed
+  static bool universeShut = false;                          // folded, its galaxies are not listed
+  bool universeOpen = searching || !universeShut;            // (a search looks inside it too)
   auto universeRow = [&]() {
     if (SceneScrollWanted() &&
         ((selectedIdx >= 0 && selectedIdx < (int)physicsObjects.size() && physicsObjects[selectedIdx].isUniverseSlot()) ||
          (selectedIdx <= -2 && selectedIdx > -kCameraSelBase && -(selectedIdx + 2) < (int)clouds.size() &&
           clouds[-(selectedIdx + 2)] && clouds[-(selectedIdx + 2)]->universeMember)))
-      ImGui::SetNextItemOpen(true);                       // what was clicked is in here
-    if (searching) ImGui::SetNextItemOpen(true);          // a search looks inside it too
+      universeShut = false;                                  // what was clicked is in here
     if (selectedIdx != -1 || ghostSelActive) universeSelected = false;
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, std::floor((SceneRowH() - ImGui::GetTextLineHeight()) * 0.5f)));
-    universeOpen = ImGui::TreeNodeEx("##universeNode",
-                       ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow |
-                       (universeSelected ? ImGuiTreeNodeFlags_Selected : 0),
-                       "Universe   %d galaxies, %d bodies", universeCount, universeBodies);
-    ImGui::PopStyleVar();
+    bool onFold = false;
+    const bool hit = SceneRow("##universeNode", universeSelected && !searching, KindRGB(kAkGalaxy), "Universe",
+                              (GroupedCount(universeCount) + " galaxies").c_str(), false, searching || !universeShut ? 1 : 0, &onFold);
+    if (onFold) universeShut = !universeShut;
+    universeOpen = searching || !universeShut;
     // The arrow folds it; the row itself selects it, and its settings are in the inspector.
-    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
+    if (hit && !onFold) {
       uniGrouped = !(uniGrouped && universeSelected);      // picked, its galaxies stand in groups; picked again, in the list
       universeSelected = uniGrouped; selectedIdx = -1; ghostSelActive = false; highlightMode = 0; focusInspectorNext = uniGrouped;
       if (uniGrouped && universeLoadForm) universeLoadForm(universeForm);
@@ -11009,9 +11114,8 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
 
   // Cloud entries. Where a row stands is DISPLAY only, the clouds vector is
   // never reordered (selection sentinels -(2+i) index into it).
-  auto drawCloudRow = [&](int i, bool arrow) {
+  auto drawCloudRow = [&](int i, int fold) {             // fold as in SceneRow
     const bool inUniverse = clouds[i]->universeMember;
-    if (arrow) ImGui::Indent(Em(20.0f));      // past its fold arrow
     int sentinel = -(2 + i);
     bool cloudSel = (selectedIdx == sentinel);
     // A galaxy reports the stars it HAS, not the LOD stand-in currently built.
@@ -11025,7 +11129,11 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     else                          snprintf(cloudName, sizeof(cloudName), "Cloud %d", i);
     const std::string cloudDetail = sortDetail(camDist2(clouds[i]->position, dvec3{0,0,0}), uniSortMode == 3 ? cloudSize(i) : 0.0,
                                                GroupedCount(shownCount) + (cro.isGalaxy ? " stars" : " particles"));
-    if (SceneRow(cloudId, rowLit(sentinel, cloudSel), KindRGB(cro.isGalaxy ? kAkGalaxy : kAkCloud), cloudName, cloudDetail.c_str(), IsFrame(sentinel))) {
+    bool onFold = false;
+    const bool hit = SceneRow(cloudId, rowLit(sentinel, cloudSel), KindRGB(cro.isGalaxy ? kAkGalaxy : kAkCloud), cloudName, cloudDetail.c_str(),
+                              IsFrame(sentinel), fold, &onFold);
+    if (onFold) { if (!openGal.erase(i)) openGal.insert(i); }
+    else if (hit) {
       selectedIdx   = cloudSel ? -1 : sentinel;
       if (cloudSel) openGal.erase(i); else focusInspectorNext = true;
       highlightMode = 0;
@@ -11062,7 +11170,6 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       }
       ImGui::EndPopup();
     }
-    if (arrow) ImGui::Unindent(Em(20.0f));
   };
   {
     // ONE list in one order: the user's own things, cameras, galaxies and what
@@ -11127,6 +11234,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       }
       noteRow(i);
       if (ImGui::IsItemHovered()) {
+        ghostHoverSeen = -1.0;
         if (hoverIdx != i) { hoverIdx = i; hoverStartTime = ImGui::GetTime(); }
         hoverLastSeen = ImGui::GetTime();
         hoverRowY     = ImGui::GetItemRectMin().y;
@@ -11155,6 +11263,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       }
       noteRow(i);
       if (ImGui::IsItemHovered()) {
+        ghostHoverSeen = -1.0;
         if (hoverIdx != i) { hoverIdx = i; hoverStartTime = ImGui::GetTime(); }
         hoverLastSeen = ImGui::GetTime();
         hoverRowY     = ImGui::GetItemRectMin().y;
@@ -11167,7 +11276,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
     // unfolded, and anything named when it is searched for. Dim rows; choosing
     // one shows what is known of it in the inspector.
     static std::vector<UniListed> named; named.clear();
-    static UniListed ghostHover; static double ghostHoverSeen = -1.0, ghostHoverStart = 0.0; static float ghostHoverY = 0.0f;
+    static UniListed ghostHover; static double ghostHoverStart = 0.0; static float ghostHoverY = 0.0f;
     // A number in the search is a star's number: "planet 7421c" lists star
     // 7421's system in the galaxies searched, though nothing offers it yet.
     int qGal = -1, qStar = -1;
@@ -11188,7 +11297,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       char lbl[64];
       snprintf(lbl, sizeof(lbl), "##gh%d_%d_%d", u.rec, u.gal, u.key);
       ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-      const bool hit = SceneRow(lbl, rowLit(id, sel), KindRGBf{0.42f, 0.44f, 0.50f}, u.name.c_str(), "");
+      const bool hit = SceneRow(lbl, rowLit(id, sel), KindRGBf{0.42f, 0.44f, 0.50f}, u.name.c_str(), sortDetail(camDist2(u.origin, u.offset), u.radius, "").c_str());
       ImGui::PopStyleColor();
       (void)hit;                                  // a click does not select what is not loaded: its menu and Enter do
       noteRow(id);
@@ -11196,6 +11305,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       if (ImGui::IsItemHovered()) {
         if (!(ghostHover.rec == u.rec && ghostHover.gal == u.gal && ghostHover.key == u.key)) ghostHoverStart = ImGui::GetTime();
         ghostHover = u; ghostHoverSeen = ImGui::GetTime(); ghostHoverY = ImGui::GetItemRectMin().y;
+        hoverIdx = -1;                             // one menu at a time
       }
     };
 
@@ -11217,19 +11327,6 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       }
       for (int h : homeOf) if (h >= 0) ++homeCount[h];
     }
-    auto foldArrow = [&](int ci, bool open) {
-      const ImVec2 ap = ImGui::GetCursorScreenPos();
-      const float  ah = SceneRowH(), fs = ImGui::GetFontSize(), aw = Em(18.0f);
-      ImGui::PushID(ci);
-      if (ImGui::InvisibleButton("##galfold", ImVec2(aw, ah))) {
-        if (!openGal.erase(ci)) openGal.insert(ci);
-      }
-      ImGui::PopID();
-      ImGui::RenderArrow(ImGui::GetWindowDrawList(), ImVec2(ap.x + (aw - fs) * 0.5f, ap.y + (ah - fs * 0.85f) * 0.5f),
-                         ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_TextDisabled),
-                         open ? ImGuiDir_Down : ImGuiDir_Right, 0.85f);
-      ImGui::SameLine(0.0f, 0.0f);
-    };
     auto groupKey = [](int ci, int group, int sub) { return ((uint64_t)(uint32_t)(ci + 1) << 40) | ((uint64_t)group << 32) | (uint32_t)(sub + 1); };
     auto groupOpen = [&](uint64_t key, int icon, KindRGBf dot, const char* name) {
       char id[40]; snprintf(id, sizeof(id), "##gr%llx", (unsigned long long)key);
@@ -11283,11 +11380,11 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       static const struct { int kind, icon; const char* name; } kGroups[] = {
         {1, kGrHoles, "Black holes"}, {2, kGrStars, "Stars"}, {4, kGrNebulae, "Nebulae"}, {3, kGrSystems, "Planetary systems"}};
       ImGui::PushID("contents"); ImGui::PushID(ci);
-      ImGui::Indent(Em(20.0f));
+      ImGui::Indent(SceneFoldW());
       for (const auto& g : kGroups) {
         if (std::none_of(items.begin(), items.end(), [&](const Item& it) { return it.kind == g.kind; })) continue;
         if (!groupOpen(groupKey(ci, g.kind, -1), g.icon, {}, g.name)) continue;
-        ImGui::Indent(Em(20.0f));
+        ImGui::Indent(SceneFoldW());
         if (g.kind != 3) {
           for (const Item& it : items) if (it.kind == g.kind) itemRow(it);
         } else {
@@ -11298,16 +11395,16 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
             if (std::none_of(items.begin(), items.end(), [&](const Item& it) { return it.kind == 3 && it.sys == sun.sys; })) continue;
             done.push_back(sun.sys);
             if (!groupOpen(groupKey(ci, 3, sun.sys), -1, KindRGB(sun.kind == 1 ? kAkHole : kAkStar), sun.e.name->c_str())) continue;
-            ImGui::Indent(Em(20.0f));
+            ImGui::Indent(SceneFoldW());
             for (const Item& it : items) if (it.kind == 3 && it.sys == sun.sys) itemRow(it);
-            ImGui::Unindent(Em(20.0f));
+            ImGui::Unindent(SceneFoldW());
           }
           for (const Item& it : items)
             if (it.kind == 3 && !std::count(done.begin(), done.end(), it.sys)) itemRow(it);      // with no sun in the list
         }
-        ImGui::Unindent(Em(20.0f));
+        ImGui::Unindent(SceneFoldW());
       }
-      ImGui::Unindent(Em(20.0f));
+      ImGui::Unindent(SceneFoldW());
       ImGui::PopID(); ImGui::PopID();
     };
     auto galaxyRow = [&](int ci) {
@@ -11317,7 +11414,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       // Not loaded, from the seed: what a search matches in the galaxies near
       // the top of the list.
       ghostsHere.clear();
-      const bool seeded = uniListGalaxy && !grouped && (galOpen || (searching && (rowN < kGalaxiesSearched || gc.uniIndex + 1 == qGal)));
+      const bool seeded = uniListGalaxy && searching && (rowN < kGalaxiesSearched || gc.uniIndex + 1 == qGal);
       ++rowN;
       if (seeded) {
         uniListGalaxy(ci, listed, searching ? qStar : -1);
@@ -11358,14 +11455,13 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
         }
       }
       const float rowY0 = ImGui::GetCursorPosY();
-      foldArrow(ci, galOpen || (searching && showGhosts));
-      drawCloudRow(ci, true);
+      drawCloudRow(ci, galOpen || (searching && showGhosts) ? 1 : 0);
       if (plainRow) galRowH = ImGui::GetCursorPosY() - rowY0;
       if (grouped) { if (galOpen) contentGroups(ci); return; }
       // Every match is in the list, but only the rows in view are made: a
       // galaxy's block that is scrolled out of sight is one gap of its height.
       if (showGhosts) {
-        ImGui::Indent(Em(36.0f));
+        ImGui::Indent(SceneFoldW());
         static float ghostRowH = 0.0f;
         const float  rh = ghostRowH > 1.0f ? ghostRowH : ImGui::GetTextLineHeightWithSpacing();
         const ImVec2 p0 = ImGui::GetCursorScreenPos();
@@ -11381,14 +11477,13 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
           }
           ImGui::Dummy(ImVec2(1.0f, std::max(bh - ImGui::GetStyle().ItemSpacing.y, 0.0f)));
         }
-        ImGui::Unindent(Em(36.0f));
+        ImGui::Unindent(SceneFoldW());
       }
     };
     // One of the user's own clouds: it opens only if something is in it.
     auto cloudRow = [&](int ci) {
       const bool has = homeCount[ci] > 0, open = has && openGal.count(ci) != 0;
-      if (has) foldArrow(ci, open);
-      drawCloudRow(ci, has);
+      drawCloudRow(ci, !has ? -1 : open ? 1 : 0);
       if (open) contentGroups(ci);
     };
     // The universe picked: its galaxies by type.
@@ -11397,7 +11492,7 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
       static const struct { GalaxyType type; int icon; const char* name; } kTypes[] = {
         {GalaxyType::Spiral, kGrSpiral, "Spiral galaxies"}, {GalaxyType::Elliptical, kGrElliptical, "Elliptical galaxies"},
         {GalaxyType::Irregular, kGrIrregular, "Irregular galaxies"}};
-      ImGui::Indent(Em(20.0f));
+      ImGui::Indent(SceneFoldW());
       for (const auto& t : kTypes) {
         auto is = [&](const Entry& e) { return e.type == kRowGalaxy && clouds[rows[(size_t)e.idx]]->renderedObject.galaxyDesc.type == t.type; };
         if (std::none_of(order.begin(), order.end(), is)) continue;
@@ -11405,16 +11500,91 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
         if (SceneScrollWanted() && std::any_of(order.begin(), order.end(), [&](const Entry& e) { return is(e) && selectedIdx == -(2 + rows[(size_t)e.idx]); }))
           openGroup.insert(key);                              // what was picked is in here
         if (!groupOpen(key, t.icon, {}, t.name)) continue;
-        ImGui::Indent(Em(20.0f));
+        ImGui::Indent(SceneFoldW());
         for (const Entry& e : order) if (is(e)) galaxyRow(rows[(size_t)e.idx]);
-        ImGui::Unindent(Em(20.0f));
+        ImGui::Unindent(SceneFoldW());
       }
-      ImGui::Unindent(Em(20.0f));
+      ImGui::Unindent(SceneFoldW());
+    };
+
+    // Showing one kind of body: every one the universe's galaxies list, loaded or
+    // not, tens of thousands of them. The order is kept and only made again when
+    // it can have changed; only the rows in view are drawn.
+    static std::vector<Entry> all;
+    static std::vector<const UniListed*> allOf;
+    const bool listAll = bodiesOnly && !searching && uniListGalaxy;
+    static std::unordered_map<uint64_t, int> loadedAt; loadedAt.clear();     // a listed body that is loaded -> the object
+    if (!listAll) { all.clear(); allOf.clear(); }
+    else {
+      size_t have = 0;
+      static std::vector<const UniSeedList*> lists; lists.assign(rows.size(), nullptr);
+      for (size_t r = 0; r < rows.size(); ++r)
+        if (clouds[rows[r]]->uniIndex >= 0 && (lists[r] = UniSeedListFor(rows[r]))) ++have;
+      static int gen = -1, kind = -1, mode = -1; static size_t had = 0; static double madeAt = -1.0, nearest = 0.0; static dvec3 from{};
+      const dvec3 cam{gCamAnchor[0] - cameraTranslate[0], gCamAnchor[1] - cameraTranslate[1], gCamAnchor[2] - cameraTranslate[2]};
+      const double mx = cam.x - from.x, my = cam.y - from.y, mz = cam.z - from.z, since = ImGui::GetTime() - madeAt;
+      const bool moved = uniSortMode <= 1 && std::sqrt(mx*mx + my*my + mz*mz) > 0.02 * nearest;
+      if (gen != uniSeedGen || kind != uniFilterMode || mode != uniSortMode || (since > 0.5 && (had != have || moved))) {
+        gen = uniSeedGen; kind = uniFilterMode; mode = uniSortMode; had = have; madeAt = ImGui::GetTime(); from = cam;
+        all.clear(); allOf.clear(); nearest = 1e300;
+        for (const UniSeedList* l : lists) {
+          if (!l) continue;
+          for (const UniListed& u : l->items) {
+            if (!passes(u.kind)) continue;
+            const double d2 = camDist2(u.origin, u.offset);
+            nearest = std::min(nearest, d2);
+            all.push_back({kRowBody, (int)allOf.size(), uniSortMode == 3 ? -(double)u.radius : 0.0, d2, &u.name});
+            allOf.push_back(&u);
+          }
+        }
+        nearest = all.empty() ? 0.0 : std::sqrt(nearest);
+        std::stable_sort(all.begin(), all.end(), before);
+      }
+      // A loaded body that is listed is not listed twice.
+      order.erase(std::remove_if(order.begin(), order.end(), [&](const Entry& e) {
+        if (e.type == kRowGalaxy) return true;
+        if (e.type != kRowBody) return false;
+        const PhysicsObject& o = physicsObjects[e.idx];
+        const auto it = rowOfGal.find(((uint64_t)(uint32_t)o.uniRecord << 32) | (uint32_t)o.uniGalaxy);
+        const UniSeedList* l = it == rowOfGal.end() ? nullptr : lists[(size_t)it->second];
+        if (!l || std::none_of(l->items.begin(), l->items.end(), [&](const UniListed& u) { return u.key == o.uniContent; })) return false;
+        loadedAt[UniBodyId(o.uniRecord, o.uniGalaxy, o.uniContent)] = e.idx;
+        return true;
+      }), order.end());
+    }
+    size_t allDone = 0;
+    auto allUpTo = [&](size_t to) {
+      if (to <= allDone) return;
+      static float h = 0.0f;
+      if (h <= 1.0f) h = SceneRowH() + ImGui::GetStyle().ItemSpacing.y;
+      auto at = [&](size_t k) -> const UniListed& { return *allOf[(size_t)all[k].idx]; };
+      const size_t n = to - allDone;
+      const ImVec2 p0 = ImGui::GetCursorScreenPos();
+      const float  y0 = ImGui::GetWindowDrawList()->GetClipRectMin().y, y1 = ImGui::GetWindowDrawList()->GetClipRectMax().y;
+      const size_t a = (size_t)std::clamp((double)std::floor((y0 - p0.y) / h), 0.0, (double)n);
+      const size_t b = (size_t)std::clamp((double)std::ceil((y1 - p0.y) / h), (double)a, (double)n);
+      const float  sp = ImGui::GetStyle().ItemSpacing.y;
+      if (SceneScrollWanted() && selectedIdx >= 0 && selectedIdx < (int)physicsObjects.size() && physicsObjects[selectedIdx].isUniverseSlot())
+        for (size_t k = allDone; k < to; ++k) {
+          const UniListed& u = at(k); const PhysicsObject& o = physicsObjects[selectedIdx];
+          if (u.key == o.uniContent && u.gal == o.uniGalaxy && u.rec == o.uniRecord) { ImGui::SetScrollFromPosY(p0.y - ImGui::GetWindowPos().y + h * (float)(k - allDone), 0.5f); break; }
+        }
+      if (a > 0) ImGui::Dummy(ImVec2(1.0f, h * (float)a - sp));
+      for (size_t k = allDone + a; k < allDone + b; ++k) {
+        const UniListed& u = at(k);
+        const auto it = loadedAt.find(UniBodyId(u.rec, u.gal, u.key));
+        const float y = ImGui::GetCursorPosY();
+        if (it != loadedAt.end()) bodyRow(it->second); else ghostRow(u);
+        h = ImGui::GetCursorPosY() - y;
+      }
+      if (b < n) ImGui::Dummy(ImVec2(1.0f, h * (float)(n - b) - sp));
+      allDone = to;
     };
 
     // The universe's own row stands just before the first thing that is in it.
     bool universeSaid = (searching && !nameOk("Universe")) || bodiesOnly;
     for (const Entry& e : order) {
+      if (!all.empty()) allUpTo((size_t)(std::lower_bound(all.begin(), all.end(), e, before) - all.begin()));
       const bool member = e.type == kRowGalaxy || e.type == kRowBody;
       if (member && !universeSaid) { universeSaid = true; universeRow(); if (byType && universeOpen) universeGroups(); }
       if (member && !universeOpen) continue;
@@ -11426,8 +11596,14 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
         default:         objectRow(e.idx);    break;
       }
     }
-    if (rowIds.empty() && !(searching && nameOk("Universe"))) ImGui::TextDisabled(searching ? "nothing found" : "nothing of that kind nearby");
+    allUpTo(all.size());
+    if (rowIds.empty() && all.empty() && !(searching && nameOk("Universe"))) {
+      ImGui::SetCursorPos(ImVec2(Em(12.0f), ImGui::GetCursorPosY() + std::floor((SceneRowH() - ImGui::GetTextLineHeight()) * 0.5f)));
+      ImGui::TextDisabled(searching ? "nothing found" : "nothing of that kind nearby");
+      ImGui::Dummy(ImVec2(1.0f, Em(6.0f)));
+    }
 
+    ImGui::PopStyleVar();                                    // (the rows' spacing)
     // The same quick menu a loaded row gets, beside the row.
     {
       static bool menuHot = false;
@@ -11465,16 +11641,30 @@ void Renderer::DrawSceneHierarchy(std::vector<PhysicsObject>& physicsObjects, st
 
   scenePopup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
   int below = 0;
-  if (const ImGuiWindow* w = ImGui::GetCurrentWindow(); !w->SkipItems) {
+  if (const ImGuiWindow* w = listWin; !w->SkipItems) {
     const float content = w->DC.CursorMaxPos.y - w->DC.CursorStartPos.y;
-    sceneNeedH = std::ceil(listTop + content + ImGui::GetStyle().WindowPadding.y + 3.0f);
-    below = (int)std::ceil((content - w->Scroll.y - w->Size.y) / (SceneRowH() + ImGui::GetStyle().ItemSpacing.y) - 0.35f);
+    sceneNeedH = std::ceil(listTop + content + inset + ImGui::GetStyle().WindowPadding.y + 1.0f);
+    below = (int)std::ceil((content - w->Scroll.y - w->Size.y) / pitch - 0.35f);
+  }
+  if (barOn) {
+    // Seen while the list moves or the mouse is on it, and for a moment after.
+    static float wasAt = 0.0f, seen = 0.0f; static double movedAt = -10.0;
+    if (barHot || std::fabs(listWin->Scroll.y - wasAt) > 0.5f) movedAt = ImGui::GetTime();
+    wasAt = listWin->Scroll.y;
+    const bool show = ImGui::GetTime() - movedAt < 0.7;
+    seen = std::clamp(seen + ImGui::GetIO().DeltaTime / (show ? 0.10f : -0.30f), 0.0f, 1.0f);
+    const float y = listWin->Pos.y + (listWin->ScrollMax.y > 0.0f ? std::clamp(listWin->Scroll.y / listWin->ScrollMax.y, 0.0f, 1.0f) * barRoom : 0.0f);
+    const float in = barHot ? 0.0f : Em(1.5f);
+    if (seen > 0.0f)
+      ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(barX + in, y + in), ImVec2(barX + barW - in, y + barGrab - in),
+                                                ImGui::GetColorU32(ImGuiCol_Text, (barDown ? 0.60f : barHot ? 0.45f : 0.28f) * seen), barW * 0.5f);
   }
   ImGui::EndChild();
   if (moreH > 0.0f && below > 0) {
     const std::string t = GroupedCount(below) + (below == 1 ? " more item" : " more items");
-    ImGui::SetCursorPosX(std::floor((ImGui::GetWindowSize().x - ImGui::CalcTextSize(t.c_str()).x) * 0.5f));
-    ImGui::TextDisabled("%s", t.c_str());
+    const ImVec2 ts = ImGui::CalcTextSize(t.c_str());
+    ImGui::GetWindowDrawList()->AddText(ImVec2(std::floor(sf0.x + (sfs.x - ts.x) * 0.5f), std::floor(sf0.y + sfs.y - (moreH + ts.y) * 0.5f)),
+                                        ImGui::GetColorU32(ImGuiCol_TextDisabled), t.c_str());
   }
   ImGui::PopStyleVar();
 

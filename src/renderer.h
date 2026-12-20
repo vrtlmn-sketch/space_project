@@ -1945,7 +1945,7 @@ public:
   struct UniSeedList { std::vector<UniListed> items; std::vector<std::string> lower; };
   std::unordered_map<int, UniSeedList> uniSeedCache;
   std::unordered_set<uint64_t> uniLoadedKeys;        // what is loaded this frame (UniNoteLoaded)
-  int  uniSeedFrame{-1}, uniSeedBudget{0}, uniSeedStamp{0};
+  int  uniSeedFrame{-1}, uniSeedBudget{0}, uniSeedStamp{0}, uniSeedGen{0};
   const UniSeedList* UniSeedListFor(int cloudIdx);   // null until its turn has come
   void UniNoteLoaded(const std::vector<PhysicsObject>& objects);
   static uint64_t UniBodyId(int rec, int gal, int key) { return ((uint64_t)(uint32_t)rec << 52) ^ ((uint64_t)(uint32_t)gal << 28) ^ (uint64_t)(uint32_t)key; }
@@ -2311,7 +2311,8 @@ public:
   float  sceneOpenT = 1.0f, sceneBoxH = 0.0f;                // the Scene list: 0 only its search box .. 1 open; the box's height
   double sceneOpenSeen = -1.0;                               // when there was last a reason for it to be open
   bool   scenePopup = false, sceneWasShut = true, sceneShutNow = false;
-  float  sceneNeedH = 0.0f, sceneFullH = 0.0f, sceneFitH = 0.0f;    // the open list: what its rows need, the most it gets, what it has
+  float  sceneNeedH = 0.0f, sceneFullH = 0.0f, sceneFitH = 0.0f, sceneFitTo = 0.0f;    // the open list: what its rows need, the most it gets, what it has
+  float  sceneRowPitch = 0.0f, sceneAround = 0.0f;                  // a row with its gap; everything in the panel but the rows
   void   DrawHideButton();
   bool PanelsFloat() const;
   void LayoutFloatingPanels(unsigned int oldDockspace);
