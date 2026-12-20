@@ -4092,10 +4092,16 @@ bool Renderer::UpdateInputs() {
     // Low over a world you can land on, the speed goes by the height above its
     // ground, down to a walk: the same rule the ground view flies by, so the
     // two hand over with no change of pace.
-    if (landFreeHeightM >= 0.0 && !landed) {
+    const bool lowOver = landFreeHeightM >= 0.0 && !landed;
+    if (lowOver) {
       const double mToAU = (double)activeSizeExag() / (units::kKmPerAU * 1000.0);
-      moveStep = std::min(moveStep, (float)(LandFlySpeed(landFreeHeightM) * mToAU / 60.0)) * landFreeSlow;
+      moveStep = std::min(moveStep, (float)(LandFlySpeed(landFreeHeightM) * mToAU / 60.0));
     }
+    // Ctrl = fast, by as much as in the air of the ground view.
+    const bool fastKey = glfwGetKey(window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS;
+    const float plainStep = moveStep;
+    if (fastKey) moveStep *= kFlyBoost;
+    if (lowOver) moveStep *= landFreeSlow;
 
     // ── Zoom-adaptive pan speed ──
     // Rotation scales with FOV: zoomed in = slower panning, so one keypress
@@ -4114,6 +4120,8 @@ bool Renderer::UpdateInputs() {
     // counts for more than 0.1 s, so a hitch cannot throw you across the scene.
     const float frameScale = std::clamp(io.DeltaTime, 0.0f, 0.1f) * 60.0f;
     moveStep *= frameScale;
+    // A boosted step in one long frame must not pass through what is ahead.
+    if (fastKey && focusDistance > 0.0f) moveStep = std::min(moveStep, std::max(plainStep * frameScale, focusDistance * 0.35f));
     rotStep  *= frameScale;
     const float rollStep = cameraRotationSpeed * frameScale;
 
@@ -4353,14 +4361,11 @@ bool Renderer::UpdateInputs() {
       }
     }
 
-    // l = land on the body ahead, or leave it (exploration).
-    if (exploring() && glfwGetKey(window, GLFW_KEY_L) == GLFW_PRESS) {
-      landKeyPressed = true;
-      if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
-          glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS) landKeyShift = true;
-    } else {
-      if (landKeyPressed && exploreFlying() && !exploreTripActive()) landRequest = landKeyShift ? 2 : 1;
-      landKeyPressed = landKeyShift = false;
+    // l = turn time round (exploration; the same key as in the editor).
+    if (exploring() && glfwGetKey(window, GLFW_KEY_L) == GLFW_PRESS) exploreTurnKeyPressed = true;
+    else {
+      if (exploreTurnKeyPressed && exploreFlying()) explorePlayRequest = 3;
+      exploreTurnKeyPressed = false;
     }
 
     // i = show the highlighted object's description (exploration).
@@ -6927,7 +6932,7 @@ void Renderer::DrawExplorationUI(std::vector<PhysicsObject>& physicsObjects,
                                  std::vector<std::unique_ptr<CloudObject>>& clouds,
                                  const SceneCallbacks& cb) {
   if (exploreFont) ImGui::PushFont(exploreFont, 15.0f);
-  StepPlayhead(physicsObjects, clouds);
+  const PlayheadState ph = StepPlayhead(physicsObjects, clouds);
   StepLaunchAnim();
   StepSceneWarmup();
   if (launchMenu || exploreMenuOpen) {   // nothing but the menu: no atlas, labels, hints or date
@@ -7013,6 +7018,7 @@ void Renderer::DrawExplorationUI(std::vector<PhysicsObject>& physicsObjects,
   StepExplorePlay(physicsObjects, clouds);     // before travel: a trip may not start while playing
   StepExploreTravel(physicsObjects, clouds);   // after the labels: they say what is highlighted
   DrawExplorationMap(physicsObjects, clouds);
+  DrawExplorePlayPanel(physicsObjects, clouds, ph.maxBuf, ph.minDomain);
   DrawSettingsPanel();
   DrawQuitDialog(cb);
   if (exploreFont) ImGui::PopFont();
@@ -8612,6 +8618,128 @@ Renderer::PlayheadState Renderer::StepPlayhead(const std::vector<PhysicsObject>&
   }
   playheadMoved = (timelinePlayhead != playheadAtEntry);
   return { maxBuf, minDomain, domain, playheadAtEntry };
+}
+
+// The timeline in exploration: shown while time plays, only to look at. The
+// ruler, the recorded part, the playhead, and a row for each lane the editor
+// has (names and keys, no buttons). Drawn straight on the screen, so it never
+// takes a click.
+void Renderer::DrawExplorePlayPanel(const std::vector<PhysicsObject>& physicsObjects,
+                                    const std::vector<std::unique_ptr<CloudObject>>& clouds,
+                                    unsigned int maxBuf, unsigned int minDomain) {
+  static float  fade = 0.0f;
+  static double span = 300.0;
+  const float dt = ImGui::GetIO().DeltaTime;
+  const float goal = (!paused && exploreFlying()) ? 1.0f : 0.0f;
+  fade += (goal - fade) * (1.0f - std::exp(-dt * 9.0f));
+  if (std::fabs(goal - fade) < 0.004f) fade = goal;
+  // The ruler doubles when the footage outgrows it, gliding to the new length.
+  double wantSpan = 300.0;
+  while (wantSpan < (double)minDomain) wantSpan *= 2.0;
+  span = fade <= 0.0f ? wantSpan : span * std::pow(wantSpan / span, 1.0 - std::exp(-(double)dt * 5.0));
+  const float A = fade * atlasFade;                 // M hides this with everything else over the view
+  explorePanelTop = 0.0f;
+  if (A <= 0.004f) return;
+
+  struct Lane { const char* name; const std::vector<CameraKeyframe>* keys; };
+  std::vector<std::string> cloudNames;
+  cloudNames.reserve(clouds.size());                // the lanes point into it
+  std::vector<Lane> lanes;
+  lanes.push_back({"Freecam", &cameraKeyframes});
+  for (const SceneCamera& c : sceneCameras) lanes.push_back({c.name.c_str(), &c.keyframes});
+  for (const PhysicsObject& o : physicsObjects) {
+    if (o.simulatePhysics || (o.isUniverseSlot() && (o.inertSlot() || o.keyframes.empty()))) continue;
+    lanes.push_back({o.name.c_str(), &o.keyframes});
+  }
+  for (int ci = 0; ci < (int)clouds.size(); ++ci) {
+    const CloudObject* c = clouds[(size_t)ci].get();
+    if (!c || c->simulatePhysics || (c->uniRecord >= 0 && c->keyframes.empty())) continue;
+    cloudNames.push_back(c->name.empty() ? "Cloud " + std::to_string(ci) : c->name);
+    lanes.push_back({cloudNames.back().c_str(), &c->keyframes});
+  }
+  // A handful at most, the ones with keys first.
+  const size_t kMost = 6;
+  size_t more = 0;
+  if (lanes.size() > kMost) {
+    std::stable_partition(lanes.begin() + 1, lanes.end(), [](const Lane& l) { return !l.keys->empty(); });
+    more = lanes.size() - (kMost - 1);
+    lanes.resize(kMost - 1);
+  }
+
+  ImGuiViewport* vp = ImGui::GetMainViewport();
+  ImDrawList* dl = ImGui::GetBackgroundDrawList();
+  ImFont* font = ImGui::GetFont();
+  const float fs = ImGui::GetFontSize() * 0.92f, small = fs * 0.88f;
+  const float padX = Em(18.0f), padY = Em(12.0f), rulerH = Em(20.0f), rowH = Em(20.0f), round = Em(18.0f);
+  auto col = [&](int r, int g, int b, float a) { return IM_COL32(r, g, b, (int)(std::clamp(a * A, 0.0f, 1.0f) * 255.0f)); };
+  auto width = [&](const char* t) { return font->CalcTextSizeA(fs, FLT_MAX, 0.0f, t).x; };
+
+  float nameW = Em(60.0f);
+  for (const Lane& l : lanes) nameW = std::max(nameW, width(l.name));
+  nameW = std::min(nameW, Em(150.0f)) + Em(14.0f);
+
+  const float w = std::floor(std::min(vp->WorkSize.x * 0.56f, Em(760.0f)));
+  const float h = std::floor(padY * 2.0f + rulerH + Em(8.0f) + rowH * (float)(lanes.size() + (more ? 1 : 0)));
+  const ImVec2 p0(std::floor(vp->WorkPos.x + (vp->WorkSize.x - w) * 0.5f),
+                  std::floor(vp->WorkPos.y + vp->WorkSize.y - Em(42.0f) - h + (1.0f - fade) * Em(10.0f)));
+  const ImVec2 p1(p0.x + w, p0.y + h);
+  explorePanelTop = p0.y;
+
+  for (int i = 4; i >= 1; --i) {                    // a soft shadow
+    const float g = Em(2.5f) * (float)i;
+    dl->AddRectFilled(ImVec2(p0.x - g, p0.y - g + Em(3.0f)), ImVec2(p1.x + g, p1.y + g + Em(3.0f)), col(0, 0, 0, 0.05f), round + g);
+  }
+  dl->AddRectFilled(p0, p1, col(22, 24, 31, 0.72f), round);
+  dl->AddRect(p0, p1, col(255, 255, 255, 0.12f), round, 0, 1.0f);
+
+  const float x0 = p0.x + padX + nameW, x1 = p1.x - padX, rw = x1 - x0;
+  const float ry = p0.y + padY, lanesY = ry + rulerH + Em(8.0f);
+  const float lanesEnd = lanesY + rowH * (float)lanes.size();
+  auto X = [&](double f) { return x0 + (float)(f / (span - 1.0)) * rw; };
+
+  // Labelled ticks at a round number of frames about 90 px apart.
+  const double raw = std::max((double)Em(90.0f) * span / (double)rw, 1.0);
+  const double p10 = std::pow(10.0, std::floor(std::log10(raw))), m = raw / p10;
+  const double major = (m <= 1.0 ? 1.0 : m <= 2.0 ? 2.0 : m <= 5.0 ? 5.0 : 10.0) * p10;
+  const double minor = major >= 5.0 ? major / 5.0 : major;
+  for (long long i = 0; (double)i * minor <= span - 1.0; ++i) {
+    const double f = (double)i * minor;
+    const bool big = std::fabs(std::fmod(f + major * 0.5, major) - major * 0.5) < minor * 0.5;
+    const float x = std::floor(X(f)) + 0.5f;
+    dl->AddLine(ImVec2(x, ry + rulerH - (big ? Em(9.0f) : Em(4.0f))), ImVec2(x, ry + rulerH), col(200, 206, 220, big ? 0.55f : 0.28f), 1.0f);
+    if (!big) continue;
+    dl->AddLine(ImVec2(x, lanesY), ImVec2(x, lanesEnd), col(255, 255, 255, 0.06f), 1.0f);
+    char t[24]; std::snprintf(t, sizeof(t), "%lld", (long long)std::llround(f));
+    if (x + Em(4.0f) + font->CalcTextSizeA(small, FLT_MAX, 0.0f, t).x < x1)
+      dl->AddText(font, small, ImVec2(x + Em(4.0f), ry - Em(1.0f)), col(170, 177, 192, 0.85f), t);
+  }
+  // How much has been recorded.
+  const float sy = ry + rulerH + Em(1.0f), sh = Em(3.0f);
+  dl->AddRectFilled(ImVec2(x0, sy), ImVec2(x1, sy + sh), col(255, 255, 255, 0.10f), sh * 0.5f);
+  if (maxBuf > 1) dl->AddRectFilled(ImVec2(x0, sy), ImVec2(std::clamp(X((double)maxBuf - 1.0), x0 + sh, x1), sy + sh), col(90, 170, 120, 0.95f), sh * 0.5f);
+
+  for (size_t i = 0; i < lanes.size(); ++i) {
+    const float y = lanesY + rowH * (float)i, mid = y + rowH * 0.5f;
+    dl->AddRectFilled(ImVec2(x0, y + 1.0f), ImVec2(x1, y + rowH - 1.0f), col(255, 255, 255, 0.045f), Em(5.0f));
+    dl->PushClipRect(ImVec2(p0.x, y), ImVec2(x0 - Em(8.0f), y + rowH), true);
+    dl->AddText(font, fs, ImVec2(p0.x + padX, std::floor(mid - fs * 0.5f)), col(214, 219, 230, 0.92f), lanes[i].name);
+    dl->PopClipRect();
+    for (const CameraKeyframe& k : *lanes[i].keys) {
+      const float x = X((double)k.frame), r = Em(5.0f);
+      if (x > x1 + 1.0f) continue;
+      dl->AddQuadFilled(ImVec2(x, mid - r), ImVec2(x + r, mid), ImVec2(x, mid + r), ImVec2(x - r, mid), col(255, 205, 90, 0.95f));
+    }
+  }
+  if (more) {
+    char t[32]; std::snprintf(t, sizeof(t), "and %zu more", more);
+    dl->AddText(font, small, ImVec2(p0.x + padX, std::floor(lanesEnd + (rowH - small) * 0.5f)), col(150, 157, 172, 0.8f), t);
+  }
+
+  const float px = std::floor(std::clamp(X(continuousPlayhead), x0, x1)) + 0.5f, hw = Em(5.0f);
+  const ImU32 red = col(235, 85, 75, 1.0f);
+  dl->AddLine(ImVec2(px, ry + Em(4.0f)), ImVec2(px, lanesEnd), red, 1.5f);
+  dl->AddRectFilled(ImVec2(px - hw, ry), ImVec2(px + hw, ry + Em(8.0f)), red, 2.0f);
+  dl->AddTriangleFilled(ImVec2(px - hw, ry + Em(8.0f)), ImVec2(px + hw, ry + Em(8.0f)), ImVec2(px, ry + Em(13.0f)), red);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

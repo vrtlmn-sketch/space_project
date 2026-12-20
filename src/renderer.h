@@ -1257,6 +1257,8 @@ public:
   unsigned int simFrameSeen{0};        // SimFrame() at the end of last frame
   bool   simAny{false};                // something in the scene is simulated
   bool   fixedTick{false};             // --compare: a frame is a set number of steps
+  void   DrawExplorePlayPanel(const std::vector<PhysicsObject>& physicsObjects, const std::vector<std::unique_ptr<CloudObject>>& clouds, unsigned int maxBuf, unsigned int minDomain);
+  float  explorePanelTop{0.0f};      // where the timeline shown while playing starts, 0 = not shown
   struct PlayheadState { unsigned int maxBuf, minDomain, domain, entry; };
   PlayheadState StepPlayhead(const std::vector<PhysicsObject>& physicsObjects, const std::vector<std::unique_ptr<CloudObject>>& clouds);
   unsigned int SimFrame(const std::vector<PhysicsObject>& physicsObjects, const std::vector<std::unique_ptr<CloudObject>>& clouds) const;
@@ -1326,7 +1328,8 @@ public:
   unsigned long long landHideStamp{~0ull - 8};
   bool SpaceHiddenNow() const;
   int    landRequest{0};           // 1 = l (fly down, or leave), 2 = L (land at once; on the way down or up: arrive now), 3 = give up the way down
-  bool   landKeyPressed{false}, landKeyShift{false};
+  bool   exploreTurnKeyPressed{false};
+  static constexpr float kFlyBoost = 6.0f;   // Ctrl, flying
   bool   landDescentSkip{false};   // Enter on the way down: set down as soon as the ground is built
   // Flying down to the spot before the ground takes over.
   bool   landDescentActive{false};
@@ -1595,7 +1598,7 @@ public:
   double explorePlayHintAt{-1e9};
   bool   explorePlayKeyPressed{false};
   bool   explorePlayKeyShift{false};
-  int    explorePlayRequest{0};        // 1 play / pause, 2 the other way
+  int    explorePlayRequest{0};        // 1 play / pause, 2 the other way and play, 3 the other way
   bool   exploreKeepPace{false};       // came from the editor: its pace stands until a trip
   // ── Recording what you see in exploration (r; up / down pick the frame rate) ──
   // Gameplay keeps real time and fits the frames you got into a 60 fps video.

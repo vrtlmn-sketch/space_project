@@ -1590,7 +1590,7 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
     auto G = [&](int g) { line.push_back({"", g}); };
     if (canPlay) {
       T(!paused ? "Pause [p]   " : playingForward ? "Play [p]   " : "Play backward [p]   ");
-      if (!playingForward) T("Forward [P]   "); else if (simFrameSeen > 0) T("Backward [P]   ");
+      T(playingForward ? "Reverse [l]   " : "Forward [l]   ");
       T("[ "); G(1); T(std::string(" ") + rateTxt + " "); G(2); T(" ]");
     }
     char buf[160];
@@ -1807,7 +1807,7 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
         const float blockH = lineH * (float)lines.size();
         // Below the object's own lines (distance, then the Travel / Info hint),
         // which hang under it; and never down into "Travel back".
-        float y = std::min(sy + std::max(rpx, 5.0f) + 64.0f, oy + H * 0.87f - blockH);
+        float y = std::min(sy + std::max(rpx, 5.0f) + 64.0f, (explorePanelTop > 0.0f ? std::min(oy + H * 0.87f, explorePanelTop - Em(8.0f)) : oy + H * 0.87f) - blockH);
         y = std::max(y, oy + H * 0.45f);
         for (const std::string& ln : lines) {
           const ImVec2 ts = font->CalcTextSizeA(sz, FLT_MAX, 0.0f, ln.c_str());

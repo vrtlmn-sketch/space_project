@@ -3423,7 +3423,8 @@ and key paths the harness does not reach.
   acts on it). The request used to take off from a landing first and look for
   a target after, so on the ground Enter left the world and went nowhere.
 - **`t` / `T` land too** (2026-12-20), by the same rule as the click: travel, or
-  the ground of the body you are at. `b` undoes either. `l` / `L` still work. The hints on screen name the click, the
+  the ground of the body you are at. `b` undoes either. `l` no longer lands: it
+  turns time round, as in the editor. The hints on screen name the click, the
   right click and Enter.
 
 ## Enter in the search turns the view to the pick and pins it (2026-12-14)
@@ -4929,3 +4930,11 @@ near it. `CameraKeyframe::tie` / `rel`; freecam and scene cameras.
   leaves the key at its place in the scene. A cloud's is its origin, not its
   drift under another cloud's pull.
 - Checked headless: Earth 2.4 AU on, the camera on the path round it exactly.
+
+## The timeline is shown in exploration while time plays (2026-12-20)
+
+`DrawExplorePlayPanel` (renderer.cpp): drawn on the background list, so it takes
+no click. Rows are the lanes the editor has, at most six, ones with keys first.
+Its ruler is its own (`span`, doubling) and leaves the editor's zoom alone.
+`explorePanelTop` is for text that must stay above it. Ctrl flies 6 times as fast
+in space too (`kFlyBoost`, shared with the ground view's flying).

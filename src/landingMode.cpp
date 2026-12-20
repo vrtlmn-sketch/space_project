@@ -2043,7 +2043,7 @@ void Renderer::StepLanding(std::vector<PhysicsObject>& physicsObjects) {
       // just above it, kilometres a second from kilometres up.
       const double h = std::max(landPos[1] - feet0, 0.0);
       double speed = LandFlySpeed(h);
-      if (keyFast) speed *= 6.0;
+      if (keyFast) speed *= (double)kFlyBoost;
       if (FreeOn() && !landHeadless) speed = std::max(speed * gFollow.slow, std::min(speed, 2.0));
       const double cp = std::cos((double)landPitch), sp = std::sin((double)landPitch);
       const double vert = (keyUp ? 1.0 : 0.0) - (keyDown ? 1.0 : 0.0);
@@ -2424,9 +2424,10 @@ void Renderer::DrawLandingHud() {
   const ImVec2 ds = ImGui::GetIO().DisplaySize;
   auto line = [&](const std::string& t, float a) {
     const ImVec2 ts = ImGui::CalcTextSize(t.c_str());
-    dl->AddText(ImVec2((ds.x - ts.x) * 0.5f, ds.y * 0.82f), IM_COL32(235, 235, 235, (int)(a * A * 235.0f)), t.c_str());
+    const float y = explorePanelTop > 0.0f ? std::min(ds.y * 0.82f, explorePanelTop - ts.y * 1.6f) : ds.y * 0.82f;
+    dl->AddText(ImVec2((ds.x - ts.x) * 0.5f, y), IM_COL32(235, 235, 235, (int)(a * A * 235.0f)), t.c_str());
   };
-  // Where l would set you down.
+  // Where t would set you down.
   if (landMarkCount > 1 && !landed) {
     ImVec2 prev; bool havePrev = false;
     for (int i = 0; i < landMarkCount; ++i) {

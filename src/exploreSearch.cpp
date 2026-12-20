@@ -293,9 +293,12 @@ void Renderer::StepExplorePlay(std::vector<PhysicsObject>& physicsObjects,
     }
     exploreRateRequest = 0;
   };
-  // p plays on the way it was playing, P turns it round.
+  // p plays on the way it was playing, P turns it round and plays.
   auto playKeys = [&]() {
     if (req == 1) paused = !paused;
+    else if (req == 3) {                                // l turns it round and leaves it playing or paused; before the first frame there is nothing
+      if (!playingForward || timelinePlayhead > 0 || simFrameSeen > 0) playingForward = !playingForward;
+    }
     else { playingForward = !playingForward; paused = false; }
     explorePlayHintAt = ImGui::GetTime();
   };
