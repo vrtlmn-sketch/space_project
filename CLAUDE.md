@@ -5055,6 +5055,11 @@ ticked become particles when they meet. Test scene: `projects/collision.json`.
   list): one puff along each loose piece's flight, one rising off torn ground, warm
   with its heat. How much of a puff is hidden is worked out per PUFF in the vertex
   shader: cut pixel by pixel, every flake in front was a hard dark hole in it.
+- **Under the crust a planet is already molten, and tearing UNCOVERS it**
+  (`collision_inner.glsl`): drawn heat by how deep in its planet matter came from,
+  not added to the physics. The crust goes in patches of noise fixed in the planet,
+  opening with the damage. `innerHeat` on the body ("Molten inside"), -1 = by size
+  and density (`collision::InnerHeat`), 0 for gas giants.
 - A gap with matter on both sides is closed in the lay pass. Widening the pieces
   instead made the whole planet pebbly.
 - The particle count is read when a collision is prepared: changed before contact

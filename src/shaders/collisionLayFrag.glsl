@@ -108,7 +108,8 @@ void main() {
     // What is here counts most, or its folds are wiped out; not at the edge of
     // something in front, which is to melt into what is behind.
     float own = mix(2.2, 0.5, smoothstep(0.0, 3.0, jump));
-    a += a0 * own; n += n0 * own; other += other0 * own; all += own;
+    n.a = n.a + n0.a * own * 3.0; n.a *= (all + own) / (all + own * 3.0);      // heat less so: what glows between the dark is to be seen
+    a += a0 * own; n.xyz += n0.xyz * own; other += other0 * own; all += own;
   }
   gl_FragDepth = z;
   vec3 albedo = a.rgb / a.a, broken = albedo;

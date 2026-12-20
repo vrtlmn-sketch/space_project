@@ -12029,6 +12029,13 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
         PropSub("Collision particles");
         ui::SliderInt("##icoln", &collisionParticles, 2000, 80000, "%d", ImGuiSliderFlags_Logarithmic);
         PropNote("For both planets together. Used from the next collision on.");
+        PropSub("Molten inside");
+        float heat = collision::InnerHeat(obj) * 100.0f;
+        if (ui::SliderFloat("##icolheat", &heat, 0.0f, 100.0f, "%.0f %%")) obj.innerHeat = std::clamp(heat / 100.0f, 0.0f, 1.0f);
+        if (ImGui::IsItemHovered())
+          ImGui::SetTooltip("How hot the rock under this planet's crust glows where it is torn open.\n"
+                            "Until you set it, it goes by the planet: the Earth all the way, Mars\n"
+                            "about half, small moons little, gas giants not at all.");
       }
     }
     if (!obj.simulatePhysics)

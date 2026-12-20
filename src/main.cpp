@@ -153,6 +153,7 @@ static void buildScene(
     physicsObjects.back().spinRad = pod.spinRad;
     physicsObjects.back().simulatePhysics = pod.simulatePhysics;
     physicsObjects.back().simulateCollision = pod.simulateCollision;
+    physicsObjects.back().innerHeat = pod.innerHeat;
     physicsObjects.back().keyframes       = pod.keyframes;
     if (st == ObjectType::Nebula) {
       auto& po = physicsObjects.back();

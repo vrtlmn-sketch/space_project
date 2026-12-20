@@ -116,6 +116,7 @@ public:
   unsigned int timeframe{};
   unsigned int shownSteps{0};   // steps taken to reach the state shown
   bool  simulateCollision{false};   // comes apart when it meets another that has it (collision.h)
+  float innerHeat{-1.0f};           // how molten under its crust, 0..1; -1 = by its size and density (collision::InnerHeat)
   dvec3 collCom{}, collComVel{};    // in a collision: the pair's centre of mass, at the newest step
   unsigned long long editId{0};   // which body this is to the edit history; 0 = not seen by it yet
   std::string name{"Object"};

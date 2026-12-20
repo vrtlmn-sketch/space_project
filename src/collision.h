@@ -23,4 +23,7 @@ bool MatterAt(const PhysicsObject& o, unsigned int steps, dvec3& offset, dvec3& 
 // The recording is dropped and things go on from where they are shown.
 void CarryOn(std::vector<PhysicsObject>& objects);
 void Cancel();
+// How molten it is under its crust, 0 to 1: as set, or by its size and density.
+// Nothing under a gas giant glows; a small world has cooled.
+float InnerHeat(const PhysicsObject& o);
 }

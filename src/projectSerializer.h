@@ -61,6 +61,7 @@ struct PhysicsObjectData {
   int      nebulaVolumeRes{96}, nebulaSourceCloud{-1};
   bool  simulatePhysics{true};
   bool  simulateCollision{false};
+  float innerHeat{-1.0f};
   std::vector<CameraKeyframe> keyframes;
   std::string meshPath{};  // free object: OBJ mesh path (empty = sphere object)
 };

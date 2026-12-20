@@ -237,6 +237,7 @@ json ObjectToJson(const PhysicsObject& obj)
   }
   o["simulatePhysics"]     = obj.simulatePhysics;
   if (obj.simulateCollision) o["simulateCollision"] = true;
+  if (obj.innerHeat >= 0.0f) o["innerHeat"] = obj.innerHeat;
   o["keyframes"]           = keyframesToJson(obj.keyframes);
   o["meshPath"]            = obj.meshPath;
   o["normalMapPath"]       = obj.normalMapPath;
@@ -529,6 +530,7 @@ PhysicsObjectData ObjectFromJson(const json& o)
   }
   pod.simulatePhysics     = o.value("simulatePhysics", true);
   pod.simulateCollision   = o.value("simulateCollision", false);
+  pod.innerHeat           = o.value("innerHeat", -1.0f);
   if (o.contains("keyframes")) pod.keyframes = jsonToKeyframes(o["keyframes"]);
   pod.meshPath            = o.value("meshPath", std::string{});
   pod.normalMapPath       = o.value("normalMapPath", std::string{});

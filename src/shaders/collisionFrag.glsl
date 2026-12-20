@@ -31,6 +31,7 @@ uniform vec4  uHas;          // has a picture (2), strength of its relief (2)
 uniform vec3  uColor[2];
 #include "collision_light.glsl"
 #include "collision_shock.glsl"
+#include "collision_inner.glsl"
 
 vec3 turnBack(vec4 q, vec3 v) { vec3 a = -q.yzw; return v + 2.0 * cross(a, cross(a, v) + q.x * v); }
 vec3 turn(vec4 q, vec3 v)     { return v + 2.0 * cross(q.yzw, cross(q.yzw, v) + q.x * v); }
@@ -234,6 +235,21 @@ void main() {
   float ground = 300.0 + max(vT - 1250.0, 0.0) * (0.95 + 0.5 * (lump - 0.5));
   T = mix(T, ground, max(top, whole));
   T *= mix(1.0, 0.84 + 0.42 * fold * fold, loose);
+  // Under the crust it is molten, whatever it has been through. The crust goes
+  // in patches as the ground is pulled about: the pattern is fixed in the
+  // planet, and an opening only ever grows.
+  float m = vBody == 0 ? uInner.x : uInner.y;
+  if (m > 0.0 && vBroken > 0.02) {
+    float grain = clamp((n1.x * 0.50 + n2.x * 0.34 + (k3 > 0.0 ? mix(0.5, noiseD(at * f3 + 5.0).x, k3) : 0.5) * 0.16 - 0.5) * 1.9 + 0.5, 0.0, 1.0);
+    float gone = smoothstep(0.02, 0.62, vBroken) * 0.92;
+    float open = (1.0 - smoothstep(gone - 0.10, gone + 0.06, grain)) * smoothstep(0.03, 0.12, vBroken);
+    float from = mix(1.0 - length(vP0), 1.0 - length(at), 0.4);
+    float bared = max(smoothstep(0.05, 0.17, from), open);
+    // Where it has been bare for a while it skins over, dark in places.
+    float Tin = innerHeat(max(from, 0.18), vBody) * (0.80 + 0.40 * grain) * mix(0.80, 1.0, exp(-max(uSince, 0.0) / 25.0));
+    T = max(T, Tin * bared * smoothstep(0.03, 0.20, vBroken));
+    albedo *= mix(1.0, mix(0.55, 0.30, bared), m * smoothstep(0.03, 0.30, vBroken));
+  }
   T = max(T, (4600.0 + 2600.0 * lump) * smoothstep(0.05, 0.34, vShock + 0.10 * (lump - 0.5)) * (1.0 - 0.75 * vSparse) * exp(-max(uSince, 0.0) / 2.5));                      // struck this moment
   // Where in which planet it is from: what the ground's own detail is drawn by.
   outPlace = vec4(at + vec3(vBody == 0 ? 0.0 : 4.0, 0.0, 0.0), vBody == 0 ? whole : -whole) * w;

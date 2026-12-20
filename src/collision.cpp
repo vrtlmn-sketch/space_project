@@ -706,7 +706,7 @@ struct Pair {
   std::deque<Frame> queue;
   bool   quit{false};
   // what is shown
-  struct Skin { GLuint tex{0}, normal{0}; float strength{1}; vec3 color{}; } skin[2];
+  struct Skin { GLuint tex{0}, normal{0}; float strength{1}; vec3 color{}; float inner{0}; } skin[2];
   long   uploaded{-1}, uploadedWas{-1};        // the two recorded frames on the GPU
   // The picture moves on every frame drawn, between two recorded ones, so that
   // uneven steps do not show: how far into the latest step it is, 0 to 1.
@@ -938,6 +938,14 @@ void CarryOn(std::vector<PhysicsObject>& objs) {
   g.frameT = -1.0;          // Pace gives it the step there is now
 }
 
+float InnerHeat(const PhysicsObject& o) {
+  if (o.innerHeat >= 0.0f) return std::min(o.innerHeat, 1.0f);
+  if (o.surface.enabled && o.surface.bands > 0.5f) return 0.0f;
+  const double r = o.visualRadius / 4.26e-5, dense = o.data.mass / units::kEarthMass / std::max(r * r * r, 1e-12);      // against the Earth
+  if (r > 2.5 || (r > 1.2 && dense < 0.35)) return 0.0f;
+  return (float)std::clamp(std::pow(r, 0.9), 0.0, 1.0);
+}
+
 int Pace(std::vector<PhysicsObject>& objs, std::vector<std::unique_ptr<CloudObject>>& clouds, Renderer& r, int wanted) {
   Pair& g = gPair;
   const double dt = units::kDtYears * (double)r.simSpeed;
@@ -950,7 +958,7 @@ int Pace(std::vector<PhysicsObject>& objs, std::vector<std::unique_ptr<CloudObje
     for (int k = 0; k < 2; ++k) {
       const PhysicsObject& o = objs[(size_t)g.obj[k]];
       g.skin[k] = {o.renderedObject.textureLoaded() ? o.renderedObject.textureHandle() : 0,
-                   o.renderedObject.normalMapHandle(), o.normalMapStrength, o.data.color};
+                   o.renderedObject.normalMapHandle(), o.normalMapStrength, o.data.color, InnerHeat(o)};
     }
     if (g.frameT != dt / g.T) {                // a new step: the recording went with the old one
       g.stop();
@@ -1174,6 +1182,7 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
               g.skin[0].normal ? g.skin[0].strength : 0.f, g.skin[1].normal ? g.skin[1].strength : 0.f);
   const float col[6] = {g.skin[0].color.x, g.skin[0].color.y, g.skin[0].color.z, g.skin[1].color.x, g.skin[1].color.y, g.skin[1].color.z};
   glUniform3fv(U("uColor"), 2, col);
+  glUniform2f(U("uInner"), g.skin[0].inner, g.skin[1].inner);
   glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 10, bufFrom);
   glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 11, bufNow);
   glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 12, bufList);

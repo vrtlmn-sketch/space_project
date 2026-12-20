@@ -37,6 +37,7 @@ flat out int   vBody;
 flat out vec4  vLong;          // the way the piece is drawn out, and how far
 
 #include "collision_shock.glsl"
+#include "collision_inner.glsl"
 vec3 turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.yzw, cross(q.yzw, v) + q.x * v); }
 float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 vec4 turnOf(uint a, uint b) {
@@ -179,13 +180,16 @@ void main() {
   // Off to the side of the view its far end leans outward.
   float lean = 1.0 + 0.5 * reach / max(-C.z, 1e-3);
   vE = (lie * k2.x * far + vec2(-lie.y, lie.x) * k2.y * r) * (vLong.w > 1.01 ? lean : 1.0);
-  vC = C; vR = r; vP0 = p0; vQ = q; vT = T; if (uMode != 2) vSparse = sparse;
+  vC = C; vR = r; vP0 = p0; vQ = q; if (uMode != 2) vSparse = sparse;
   // Only what lies at the surface knows which way is out of it. What has been
   // churned up from inside, and what lines a dent, faces anywhere, and came out
   // as black holes: near the planet it faces away from its middle.
   vec3  off = C - uHeart, up = normalize(off + 1e-6), own = uViewRot * (outN / max(expo, 1e-4));
   float near = 1.0 - smoothstep(1.2, 1.8, length(off) / uRadius.x);
   float trust = smoothstep(0.10, 0.45, expo) * mix(1.0, 0.75 * smoothstep(-0.1, 0.8, dot(own, up)), near);
+  // What has come up from under the crust is molten, and small things cool first.
+  if (uMode == 2 || uMode == 4) T = max(T, innerHeat(1.0 - length(p0), vBody) * mix(0.55, 0.85, exp(-max(uSince, 0.0) / 8.0)));
+  vT = T;
   vOut = normalize(mix(up, own, mix(1.0, trust, max(loose, near * smoothstep(0.02, 0.12, broken)))) + 1e-5);
   vec4 clip = uProj * vec4((C + vec3(vE, 0.0)) * uUnit, 1.0);
   // The depth of its nearest point: a pixel only lies further, so what is

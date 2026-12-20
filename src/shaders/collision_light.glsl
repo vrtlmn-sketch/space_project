@@ -11,5 +11,5 @@ vec3 blackbody(float T) {
 }
 vec3 glow(float T) {
   float b = smoothstep(1100.0, 5200.0, T);
-  return blackbody(min(T * 0.60, 3200.0)) * (0.40 * b * b + 0.45 * smoothstep(5200.0, 9000.0, T) + 2.6 * smoothstep(5600.0, 7800.0, T));
+  return blackbody(min(T * mix(0.47, 0.60, smoothstep(4200.0, 6200.0, T)), 3200.0)) * (0.40 * b * b + 0.45 * smoothstep(5200.0, 9000.0, T) + 2.6 * smoothstep(5600.0, 7800.0, T));
 }
