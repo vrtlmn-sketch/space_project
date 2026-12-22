@@ -22,16 +22,15 @@ std::string Clock(double s) {
   return b;
 }
 
-ImU32 Col(float v, float a) { return ImGui::ColorConvertFloat4ToU32(ImVec4(v, v, v, a)); }
 ImU32 Themed(ImGuiCol c, float a = 1.0f) { ImVec4 v = ImGui::GetStyleColorVec4(c); v.w *= a; return ImGui::ColorConvertFloat4ToU32(v); }
 
-void Note(ImDrawList* dl, ImVec2 p, float h, ImU32 c) {   // an eighth note, its head's middle at p
-  const float r = h * 0.22f;
-  dl->AddCircleFilled(p, r, c, 12);
-  const ImVec2 top(p.x + r * 0.85f, p.y - h);
-  dl->AddLine(ImVec2(p.x + r * 0.85f, p.y), top, c, std::max(1.0f, h * 0.09f));
-  dl->AddBezierQuadratic(top, ImVec2(top.x + h * 0.42f, top.y + h * 0.25f), ImVec2(top.x + h * 0.30f, top.y + h * 0.62f),
-                         c, std::max(1.0f, h * 0.09f));
+// An eighth note, h tall, its head's middle at p (the font has no music glyph).
+void Note(ImDrawList* dl, ImVec2 p, float h, ImU32 c) {
+  const float r = h * 0.24f, t = std::max(1.0f, h * 0.10f);
+  dl->AddEllipseFilled(p, ImVec2(r * 1.2f, r * 0.9f), c, -0.35f, 16);
+  const ImVec2 top(p.x + r * 1.05f, p.y - h);
+  dl->AddLine(ImVec2(top.x, p.y - r * 0.2f), top, c, t);
+  dl->AddBezierQuadratic(top, ImVec2(top.x + h * 0.40f, top.y + h * 0.22f), ImVec2(top.x + h * 0.32f, top.y + h * 0.58f), c, t);
 }
 
 // A triangle pointing right (dir 1) or left (-1) whose back edge is at x0: w long, 2h tall.
@@ -53,33 +52,54 @@ void PauseAt(ImDrawList* dl, ImVec2 c, float bar, float gap, float h, ImU32 col)
 }
 ImVec2 Snap(ImVec2 p) { return ImVec2(std::round(p.x), std::round(p.y)); }
 
-void DrawCorner() {
-  if (!Playing()) return;
-  const ImGuiViewport* vp = ImGui::GetMainViewport();
-  ImDrawList* dl = ImGui::GetForegroundDrawList();
+// "Title · Artist" in muted small text, its right end at x and its middle at y.
+void NowPlaying(ImDrawList* dl, float x, float y, float alpha) {
   const Song s = Current();
   const std::string text = s.artist.empty() ? s.title : s.title + "  ·  " + s.artist;
-  const float fs = ImGui::GetFontSize() * 0.85f;
-  const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(fs, 1e9f, 0.0f, text.c_str());
-  const float m = Em(14.0f);
-  const ImVec2 tp = Snap(ImVec2(vp->Pos.x + vp->Size.x - m - ts.x, vp->Pos.y + vp->Size.y - m - ts.y));
-  const ImU32 c = Col(0.85f, 0.28f);
-  dl->AddText(ImGui::GetFont(), fs, tp, c, text.c_str());
-  Note(dl, ImVec2(tp.x - Em(10.0f), tp.y + ts.y * 0.78f), ts.y * 0.8f, c);
+  ImFont* f = ImGui::GetFont();
+  const float fs = std::round(ImGui::GetFontSize() * 0.86f);
+  const ImVec2 ts = f->CalcTextSizeA(fs, 1e9f, 0.0f, text.c_str());
+  dl->AddText(f, fs, Snap(ImVec2(x - ts.x, y - ts.y * 0.5f)), Themed(ImGuiCol_TextDisabled, alpha), text.c_str());
+}
+
+// Where the player's corner is: the bottom-right of the window, m in from it.
+ImVec2 Corner() {
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  const float m = Em(12.0f);
+  return Snap(ImVec2(vp->Pos.x + vp->Size.x - m, vp->Pos.y + vp->Size.y - m));
+}
+
+void DrawCorner() {
+  // Exploration: the song's name alone, right-aligned with the scale bar
+  // (explorationMap.cpp: 18 px in, its line 22 px up) and one line above it,
+  // with the same shadow as the scale bar's text so it reads over a bright sky.
+  if (!Playing()) return;
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  const Song s = Current();
+  const std::string text = s.artist.empty() ? s.title : s.title + "  \u00b7  " + s.artist;
+  ImFont* f = ImGui::GetFont();
+  const float fs = ImGui::GetFontSize() * 1.15f;
+  const ImVec2 ts = f->CalcTextSizeA(fs, 1e9f, 0.0f, text.c_str());
+  const ImVec2 p = Snap(ImVec2(vp->Pos.x + vp->Size.x - 18.0f - ts.x, vp->Pos.y + vp->Size.y - 22.0f - Em(28.0f) - ts.y * 0.5f));
+  ImDrawList* dl = ImGui::GetForegroundDrawList();
+  const ImVec2 n(p.x - ts.y * 0.75f, p.y + ts.y * 0.78f);           // the note, before the name
+  Note(dl, ImVec2(n.x + 1.0f, n.y + 1.0f), ts.y * 0.72f, IM_COL32(0, 0, 0, 120));
+  Note(dl, n, ts.y * 0.72f, IM_COL32(255, 255, 255, 255));
+  dl->AddText(f, fs, ImVec2(p.x + 1.0f, p.y + 1.0f), IM_COL32(0, 0, 0, 120), text.c_str());
+  dl->AddText(f, fs, p, IM_COL32(255, 255, 255, 255), text.c_str());
 }
 
 void DrawEditor() {
   static float open = 0.0f;              // 0 = the round button, 1 = the whole player
   static bool  seeking = false;
   static ImRect last;                    // where it was last frame, for the hover test
-  const ImGuiViewport* vp = ImGui::GetMainViewport();
   const ImGuiIO& io = ImGui::GetIO();
   const ImGuiStyle& st = ImGui::GetStyle();
   ImFont* f = ImGui::GetFont();
   const float fs = ImGui::GetFontSize(), fsSmall = std::round(fs * 0.86f);
 
   // Layout, all from one padding.
-  const float P = Em(14.0f), btn = Em(28.0f), m = Em(12.0f);
+  const float P = Em(14.0f), btn = Em(28.0f);
   const float W = Em(272.0f);
   const float yTitle = P, yArtist = yTitle + fs + Em(3.0f);
   const float yBar = std::round(yArtist + fsSmall + Em(16.0f));
@@ -93,7 +113,7 @@ void DrawEditor() {
   if (std::abs(goal - open) < 0.002f) open = goal;
   const float e = open * open * (3.0f - 2.0f * open);
   const ImVec2 size(std::round(btn + (W - btn) * e), std::round(btn + (H - btn) * e));
-  const ImVec2 br = Snap(ImVec2(vp->Pos.x + vp->Size.x - m, vp->Pos.y + vp->Size.y - m));   // anchored at its bottom-right
+  const ImVec2 br = Corner();            // anchored at its bottom-right
   const ImVec2 tl(br.x - size.x, br.y - size.y);
   last = ImRect(tl, br);
 
@@ -117,7 +137,11 @@ void DrawEditor() {
     const float closed = std::clamp(1.0f - e * 2.5f, 0.0f, 1.0f);
     if (closed > 0.0f) {                                         // the round button
       const ImVec2 c(br.x - btn * 0.5f, br.y - btn * 0.5f);
-      TriAt(dl, c, Em(9.0f), Em(5.5f), Themed(ImGuiCol_Text, closed));
+      if (Playing()) {
+        PauseAt(dl, Snap(c), Em(2.5f), Em(3.0f), Em(9.0f), Themed(ImGuiCol_Text, closed));
+        NowPlaying(ImGui::GetForegroundDrawList(), tl.x - Em(10.0f), c.y, closed);
+      } else
+        TriAt(dl, c, Em(9.0f), Em(5.5f), Themed(ImGuiCol_Text, closed));
       const double len = Length();
       if (Playing() && len > 0.0) {                              // how far the song is, round its edge
         const float a0 = -IM_PI * 0.5f, a1 = a0 + 2.0f * IM_PI * (float)std::clamp(Position() / len, 0.0, 1.0);

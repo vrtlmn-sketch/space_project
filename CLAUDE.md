@@ -5424,10 +5424,13 @@ Not started in `--compare`; with no sound output everything is a no-op.
   once, over the music; a missing file is silent. Nothing calls it yet: it is
   there for button clicks and the like.
 - **The player** (`musicPlayer.cpp`, drawn from main's loop before EndFrame,
-  hidden while recording): in exploration a faint note and "Title · Artist" in
-  the bottom-right corner while a song plays. In the editor a round play
-  button in the bottom-right corner (a ring round it shows how far the song
-  is); with the mouse over it, it opens into the player: title, artist, time,
+  hidden while recording): in exploration "Title · Artist" alone, muted, in
+  the bottom-right corner while a song plays, one line above the scale bar
+  (right-aligned with it: the bar sits exactly where the corner is). In the editor a round button in
+  that corner, a pause sign while playing (with "Title · Artist" beside it and
+  a ring round it showing how far the song is) and a play sign when paused;
+  with the mouse over it, it opens into the player: title, artist, time,
   a bar to click or drag through the song, previous / play-pause / next.
-  Previous restarts the song after its first 3 seconds.
+  Previous restarts the song after its first 3 seconds. Its colours, corners
+  and fonts are the UI theme's (popup background, border, text, muted text).
 - The two test tracks are Satie (public domain and CC0, `assets/music/CREDITS.txt`).
