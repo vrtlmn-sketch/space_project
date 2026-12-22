@@ -8,6 +8,9 @@ out vec3 vNormal;
 out float vU;
 out float vThin;         // 1: a whole ring (ringSheetVert thins a torn one)
 out float vFlat;
+out float vSun;          // 1 / 0 / 0: a whole ring is in no debris (ringSheetVert)
+out float vDust;
+out float vHeat;
 
 uniform mat4 uProj;
 uniform mat4 uWorld;
@@ -57,5 +60,6 @@ void main()
     vNormal = normalize(mat3(uWorld) * n);
     vU      = u;
     vThin   = 1.0;
+    vSun = 1.0; vDust = 0.0; vHeat = 0.0;
     vFlat   = 1.0;
 }

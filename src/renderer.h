@@ -1278,6 +1278,7 @@ public:
   bool   DrawCollision(RenderedObject& ro);                  // false: still whole at the frame shown
   bool   InPieces(const RenderedObject& ro) const;
   bool   DrawCollisionRings(PhysicsObject& obj);
+  bool   DrawRingSheets(PhysicsObject& obj);       // rings a passing body has disturbed (ringDyn.cpp)
   void   DrawImpacts(std::vector<PhysicsObject>& objs);   // rock and vapour thrown out by impacts (impact.cpp)   // a torn planet's rings (collision.cpp); true = handled
   int   framesThisTick{1};
   // Slowest useful playback: every recorded frame is displayed

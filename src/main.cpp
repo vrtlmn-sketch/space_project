@@ -21,6 +21,7 @@
 #include "physicsObject.h"
 #include "renderer.h"
 #include "collision.h"
+#include "ringDyn.h"
 #include "dynamics.h"
 #include "units.h"
 #include "planeObject.h"
@@ -133,6 +134,7 @@ static void buildScene(
 {
   collision::Cancel();
   collision::ForgetImpacts(physicsObjects);
+  rings::Forget();
   physicsObjects.clear();
   lineObjects.clear();
   clouds.clear();
@@ -2107,6 +2109,7 @@ int main(int argc, char** argv) {
   cb.clearSimulation = [&]() {
     collision::Cancel();
     collision::ForgetImpacts(physicsObjects);
+    rings::Forget();
     if (renderer.stepBeforeCollision > 0.0f && renderer.simSpeed == renderer.stepForCollision)
       renderer.simSpeed = renderer.pendingSimSpeed = renderer.stepBeforeCollision;
     renderer.stepBeforeCollision = 0.0f;
@@ -2141,6 +2144,7 @@ int main(int argc, char** argv) {
     }
     if (physicsObjects[(size_t)index].renderedObject.collisionPart >= 0) collision::Cancel();
     collision::ForgetImpacts(physicsObjects);         // they hold indices
+    rings::Forget();
     history.Bury(std::move(physicsObjects[(size_t)index]));
     physicsObjects.erase(physicsObjects.begin() + index);
     renderer.FrameListErased(false, index);
@@ -3259,6 +3263,7 @@ int main(int argc, char** argv) {
       cb.spawnPhysicsObject(renderer.spawnForm);
     }
 
+    rings::Step(physicsObjects, units::kDtYears * (double)renderer.simSpeed, renderer.paused);
     collision::gHotSqueeze = 1.0f - renderer.hotMatterRange;
     collision::Dress(physicsObjects, renderer.simClockYears, std::exp2(renderer.hotMatterStops));
     // Collect star positions + blackbody colours for planet lighting

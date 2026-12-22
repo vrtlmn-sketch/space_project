@@ -5247,3 +5247,47 @@ Tunguska at 12 km (5 to 10), a 1 m stone stops at 38 km.
 - **Check a collision right after contact, not long after**: the first headless
   check looked minutes past it, where the shell had already gone, and wrongly
   reported nothing was there.
+
+## Rings respond to what passes by, and a ring sheet is joined by where its points ARE (2026-12-22)
+
+**A planet's rings become points when something raises a tide on them**
+(`src/ringDyn.{h,cpp}`, `rings::Step` once a frame before `collision::Dress`).
+Only planets with Simulate collision ticked. Trigger: a body's tide across the
+ring's outer edge, 2 (m/M)(r/d)^3, over 1e-4, from the newest recorded step.
+Then about 12 000 points laid out as the drawn ring, on circular orbits with
+J2 (from the spin: 0.12 w^2 R^3 / GM, Saturn 0.0168, real 0.0163), pulled by
+every body near enough (direct minus indirect term), leapfrog, one recorded
+record per planet step. Drawn by the collision's sheet shader
+(`Renderer::DrawRingSheets`); a collision that follows takes the points over
+as they are (`rings::Take` in collision.cpp). Dropped when the planet's
+recording is cleared back past where they began, so a reset gives the drawn
+ring back.
+
+- **True sizes are small.** An Earth-mass body at 3.5 Saturn radii moves the
+  ring 0.025 radii in and 0.011 out of the plane: under a pixel. The test
+  project `projects/ring_flyby.json` uses a 10-Earth-mass body at 3.2 radii
+  (0.2 radii out of the plane, visible). Saturn is at rest in it: at its real
+  orbital speed it leaves the saved camera in the time of the pass.
+- Not on a worker thread: the step is cheap at the time steps the trigger
+  accepts (it refuses a step that would need over 400 substeps).
+- Exploration's change of step (`ForgetRecording`) drops the points: the ring
+  goes back to its drawn shape there.
+
+**Joined by where the points started, a ring sheet wound itself up.** Inner
+rows orbit faster, so after a few orbits each triangle reached round the ring
+and every pixel was covered dozens of times: a flat opaque sheet with no gaps.
+That was the bright white wedge in collisions. `rings::RowShifts` measures how
+far each row has slid round against the first (circular mean over its points),
+and ringSheetVert builds its triangles from the vertex number and looks
+neighbours up through that shift (`rShift`, binding 17, `uRow0`). Both draws
+use it; there is no index buffer any more. Stretch is still measured against
+the point's own starting neighbours.
+
+**Ring light.** Measured on Saturn in milky_way at 8 degrees phase: B ring 0.87
+to 0.96 of the disc's median, which is what real photometry says, so the
+reflectance was left alone (an opposition surge would only show within a few
+degrees). Added: **planetshine** in ringFrag, the planet as a Lambert sphere of
+albedo 0.45 by phase. Its middle is in the ring's plane, so a point source there
+lights nothing; the light comes from the half disc above (and below) the plane,
+as from a height of 0.21 x its angular radius, on both faces. About +5% on
+Saturn's inner ring by day; it is what lights the night side.

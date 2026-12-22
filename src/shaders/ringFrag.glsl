@@ -6,6 +6,12 @@ in vec3  vNormal;
 in float vU;
 in float vThin;
 in float vFlat;
+in float vSun;
+in float vDust;
+in float vHeat;
+uniform vec3  uDustCol;      // the debris a torn ring is coated by
+uniform float uHotGain;      // Hot Matter (0 on a whole ring: nothing glows)
+uniform float uHotSqueeze;   // Hot Matter Range
 
 uniform vec3  uCamera;
 uniform vec3  uPointCoordinates;   // planet centre (camera-relative world)
@@ -62,6 +68,7 @@ void main()
     vec3  tint = mix(uRingColorInner, uRingColorOuter, clamp(vU, 0.0, 1.0));
     float grey = dot(tint, vec3(0.299, 0.587, 0.114));
     tint = mix(vec3(grey) * 0.82, tint, smoothstep(0.0, 0.55, min(dens, 1.0)));
+    tint = mix(tint, uDustCol, vDust);
 
     float ndv = dot(N, V);
     vec3  Lo  = vec3(0.0);
@@ -88,7 +95,32 @@ void main()
         // to come THROUGH the ring, so it arrives attenuated by the ring's own
         // optical depth — thin ringlets glow, thick ones go dark.
         float scat = (ndl * ndv > 0.0) ? 1.0 : exp(-tau * 1.5) * 0.75;
-        Lo += uLightColors[i] * tint * ringLayer(abs(ndl), abs(ndv)) * scat / max(dot(toL, toL), 1e-9);
+        Lo += uLightColors[i] * tint * ringLayer(abs(ndl), abs(ndv)) * scat * vSun / max(dot(toL, toL), 1e-9);
+    }
+
+    // The planet's day side lights the ring too (planetshine): a sphere of
+    // albedo 0.45 seen at the phase its sun makes from here. Near the planet it
+    // is a fifth of the sunlight, and it is what the night side is lit by.
+    if (uPlanetRadius > 0.0) {
+        vec3  toP = uPointCoordinates - vPos;
+        float dP2 = max(dot(toP, toP), uPlanetRadius * uPlanetRadius);
+        vec3  P   = toP * inversesqrt(dP2);
+        float ndp = dot(N, P);
+        // The planet's middle is in the ring's plane, so its light comes from the
+        // half of its disc above the plane onto the top face and the half below
+        // onto the bottom one: a flat face lit by half a disc of angular radius
+        // th on its horizon gets as much as from a height of 0.21 th.
+        float th  = asin(min(uPlanetRadius * inversesqrt(dP2), 1.0));
+        float mu0 = max(abs(ndp), 0.21 * th);
+        float sP  = (abs(ndp) < 0.21 * th || ndp * ndv > 0.0) ? 1.0 : exp(-tau * 1.5) * 0.75;
+        for (int i = 0; i < nL; i++) {
+            vec3  toS = uLightPositions[i] - uPointCoordinates;
+            float ca  = clamp(dot(normalize(toS), -P), -1.0, 1.0);
+            float a   = acos(ca);
+            float phase = (sin(a) + (3.14159265 - a) * ca) / 3.14159265;
+            vec3  E   = uLightColors[i] / max(dot(toS, toS), 1e-9) * 0.45 * phase * uPlanetRadius * uPlanetRadius / dP2;
+            Lo += E * tint * ringLayer(mu0, abs(ndv)) * sP * vSun;
+        }
     }
 
     // A little ambient so the shadowed side reads as dark rather than as a hole.
@@ -98,6 +130,14 @@ void main()
     // shadow all but vanished. Unchanged at 1 AU, where the level is 1.
     Lo += tint * ((uRealistic != 0) ? 0.015 : 0.05) * lightLevel;
 
+    // Grains heated by the vapour they went through glow, as hot rock does.
+    if (vHeat > 650.0 && uHotGain > 0.0) {
+        float t = clamp(vHeat, 1000.0, 6600.0) / 100.0;
+        vec3  c = vec3(1.0, clamp(0.39008 * log(t) - 0.63184, 0.0, 1.0), t <= 19.0 ? 0.0 : clamp(0.54321 * log(t - 10.0) - 1.19625, 0.0, 1.0));
+        float L = min(4.8e6 * exp(-25924.0 / vHeat), 2.0e4);
+        if (L > 1.0) L = pow(L, 1.0 - uHotSqueeze);
+        Lo += c / max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-3) * L * uHotGain;
+    }
     // Premultiplied: blend is (ONE, ONE_MINUS_SRC_ALPHA).
     FragColor = vec4(Lo * alpha, alpha);
 }

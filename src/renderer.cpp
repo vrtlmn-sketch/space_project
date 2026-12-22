@@ -2838,6 +2838,7 @@ void Renderer::DrawRings(PhysicsObject& obj) {
   if (obj.inertSlot()) return;
   if (rayTracerView) return;
   if (obj.shaderType != ObjectType::Planet || !obj.hasVisibleRings()) return;
+  if (obj.simulateCollision && DrawRingSheets(obj)) return;
   const float r = obj.renderRadius() * activeSizeExag();
   {
     float outer = 0.0f;
