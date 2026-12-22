@@ -236,7 +236,7 @@ json ObjectToJson(const PhysicsObject& obj)
     };
   }
   o["simulatePhysics"]     = obj.simulatePhysics;
-  if (obj.simulateCollision) o["simulateCollision"] = true;
+  if (!obj.simulateCollision) o["simulateCollision"] = false;       // on unless turned off
   if (obj.innerHeat >= 0.0f) o["innerHeat"] = obj.innerHeat;
   if (obj.airDensity >= 0.0f) o["airDensity"] = obj.airDensity;
   o["keyframes"]           = keyframesToJson(obj.keyframes);
@@ -532,7 +532,7 @@ PhysicsObjectData ObjectFromJson(const json& o)
     }
   }
   pod.simulatePhysics     = o.value("simulatePhysics", true);
-  pod.simulateCollision   = o.value("simulateCollision", false);
+  pod.simulateCollision   = o.value("simulateCollision", true);
   pod.innerHeat           = o.value("innerHeat", -1.0f);
   pod.airDensity          = o.value("airDensity", -1.0f);
   if (o.contains("keyframes")) pod.keyframes = jsonToKeyframes(o["keyframes"]);

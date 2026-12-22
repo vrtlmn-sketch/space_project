@@ -1599,18 +1599,13 @@ int Pace(std::vector<PhysicsObject>& objs, std::vector<std::unique_ptr<CloudObje
     gJobOn = true; gJobCount = r.collisionParticles; gJobObj[0] = at[0]; gJobObj[1] = at[1];
     gJob = std::async(std::launch::async, prepare, u, r.collisionParticles);
   }
-  // A collision is over in hours: at a step of days they would pass through
-  // each other, so the pace comes down to one it can be seen at.
-  const double fine = 0.025 * u.T;
-  if (dt > 1.5 * fine && bestD - bestS < std::max(6.0 * bestS, 3.0 * bestV * dt * wanted)) {
-    r.ForgetRecording(objs, clouds, true);
-    if (r.stepBeforeCollision <= 0.0f) r.stepBeforeCollision = r.simSpeed;
-    r.simSpeed = r.pendingSimSpeed = r.stepForCollision = (float)(fine / units::kDtYears);
-    return 0;
-  }
+  // The step is the user's: it is never brought down. The simulation divides
+  // each recorded step as finely as it needs. What must not happen is a step
+  // that carries the two past each other, so once the next one would bring
+  // them within reach the collision begins from where they are.
   if (bestD > 1.25 * bestS) {
     const double room = (bestD - 1.15 * bestS) / std::max(bestV * dt, 1e-30);
-    return std::clamp(wanted, 1, std::max(1, (int)room));
+    if (room >= 1.0) return std::clamp(wanted, 1, (int)std::min(room, 1e9));
   }
   if (gJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return 0;
   g.obj[0] = at[0]; g.obj[1] = at[1];

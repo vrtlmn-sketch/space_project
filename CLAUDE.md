@@ -5073,8 +5073,10 @@ ticked become particles when they meet. Test scene: `projects/collision.json`.
 - Outside the pair, the centre of mass goes by everything else's gravity
   (`PhysicsObject::Update`, `collCom`); where each planet is from there, its
   particles say. Frames are recorded, so scrubbing and reset work as for any body.
-- The time step comes down by itself when two ticked planets are about to meet,
-  and a reset puts it back.
+- **The time step is the user's and is never changed** (2026-12-22, at the
+  user's word; it used to come down by itself before a collision). The worker
+  divides each recorded step as finely as the physics needs. A step that would
+  carry two planets past each other begins the collision from where they are.
 - Not there yet: more than two bodies, the raytracer.
 - **A planet in pieces cannot be landed on** (`CanLand`), so it has no ground
   sky either (`skyBand` goes by `CanLand`). Standing on one when it starts to
@@ -5159,7 +5161,7 @@ or none. `collision::Pace` hands such a pair to `ImpactPace`. Test scene:
 - **Scaling laws** (Collins, Melosh and Marcus 2005): transient and final
   crater from size, speed, angle, both densities and the planet's gravity;
   simple or complex past 3.2 km x 9.81/g; time to open 0.8 sqrt(D/g). The step
-  comes down to a fortieth of that, as for a planet collision.
+  is left as the user set it.
 - **At contact** the impactor's momentum goes into the planet and it is part of
   it from that recorded step (`absorbedInto`, `absorbedStep`; `inertSlot()` is
   true from there, so it is not drawn, felt or stepped, and scrubbing back
@@ -5218,7 +5220,8 @@ Tunguska at 12 km (5 to 10), a 1 m stone stops at 38 km.
 - **A sprite over 400 px gives up coverage by the area it lost** (both
   shaders). Capped at full strength, a 50 km impact's vapour plume around the
   camera was thousands of capped sprites in one flat disc.
-- The step comes down to a three-hundredth of the time through the air.
+- The step is left alone (it used to come down to a three-hundredth of the
+  time through the air): entry and contact are found within a step exactly.
 - Projects: `projects/impacts.json` (Earth: 1 m, 19 m at 18 degrees, 60 m,
   50 m iron, 2 km, 50 km, 25 s apart, right to left across the view) and
   `projects/impacts_moon.json` (the same bodies, no air: all craters).
@@ -5353,3 +5356,11 @@ planet. Recorded per frame (`blankRecs`, RGBA16, log thickness) and restored by
   not on rings, atmospheres, or matter in collision mode.
 - Hot Matter defaults are now **-9.5 stops** and Range **93%** (the user's
   values). No project stores its own.
+
+## Every planet simulates collision (2026-12-22)
+
+`simulateCollision` is on by default (PhysicsObject, PodObject, the loader's
+fallback), at the user's word: every planet and small body in every project,
+generated ones included, since no project stored the key as false. It is saved
+only when turned OFF. It still needs `simulatePhysics`, and only planets and
+small bodies are ever paired (`usable`).

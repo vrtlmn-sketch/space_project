@@ -392,11 +392,6 @@ int ImpactPace(std::vector<PhysicsObject>& objs, std::vector<std::unique_ptr<Clo
   if (vv <= 0.0) return wanted;
   const double V = std::sqrt(vv);
   const double Ri = (double)I.visualRadius * kAUm, MI = I.data.mass * kMsunKg, rhoI = MI / (4.18879 * Ri * Ri * Ri);
-  auto slowTo = [&](double fine) {
-    r.ForgetRecording(objs, clouds, true);
-    if (r.stepBeforeCollision <= 0.0f) r.stepBeforeCollision = r.simSpeed;
-    r.simSpeed = r.pendingSimSpeed = r.stepForCollision = (float)(fine / units::kDtYears);
-  };
 
   // Into the air first, where it has any.
   const double rho0 = airRho0(T);
@@ -410,9 +405,6 @@ int ImpactPace(std::vector<PhysicsObject>& objs, std::vector<std::unique_ptr<Clo
     const double tauE = std::max((-dv - std::sqrt(discT)) / vv, 0.0);
     const dvec3 cE = normalize(d + v * tauE);
     const double sinT = std::clamp(-dot3(v, cE) / V, 0.0, 1.0);
-    // Through the air in seconds: a three-hundredth of that a step.
-    const double fine = top / (V * kAUm / kYrS * std::max(sinT, 0.15)) / 300.0 / kYrS;
-    if (dt > 1.5 * fine && tauE < std::max(6.0 * St / V, 3.0 * dt * wanted)) { slowTo(fine); return 0; }
     if (tauE >= dt) return std::clamp((int)(tauE / dt), 1, std::max(wanted, 1));
     // It comes into the air within this step.
     Entry e;
@@ -455,10 +447,6 @@ int ImpactPace(std::vector<PhysicsObject>& objs, std::vector<std::unique_ptr<Clo
   const double tau = std::max((-dv - std::sqrt(disc)) / vv, 0.0);        // years to contact
   const dvec3 c = normalize(d + v * tau);
   const Model m = modelFor(T, Ri, MI, V * kAUm / kYrS, rhoI, -dot3(v, c) / V);
-  // Over in minutes: at a step of hours it would never be seen, so the pace
-  // comes down to a fortieth of the time the crater takes to open.
-  const double fine = m.tForm / 40.0 / kYrS;
-  if (dt > 1.5 * fine && tau < std::max(6.0 * S / V, 3.0 * dt * wanted)) { slowTo(fine); return 0; }
   if (tau >= dt) return std::clamp((int)(tau / dt), 1, std::max(wanted, 1));
   // It strikes within this step.
   double R[9]; EulerDegToMat3d(T.renderedObject.rotationDeg, R);

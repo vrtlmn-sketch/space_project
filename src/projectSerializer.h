@@ -60,7 +60,7 @@ struct PhysicsObjectData {
   float    nebulaExtent[3]{1.0f, 1.0f, 1.0f};
   int      nebulaVolumeRes{96}, nebulaSourceCloud{-1};
   bool  simulatePhysics{true};
-  bool  simulateCollision{false};
+  bool  simulateCollision{true};
   float innerHeat{-1.0f};
   float airDensity{-1.0f};
   std::vector<CameraKeyframe> keyframes;
