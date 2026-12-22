@@ -5364,3 +5364,21 @@ fallback), at the user's word: every planet and small body in every project,
 generated ones included, since no project stored the key as false. It is saved
 only when turned OFF. It still needs `simulatePhysics`, and only planets and
 small bodies are ever paired (`usable`).
+
+## A planet collision's shock goes by the blow (2026-12-22)
+
+One strength rule, `shockStrength(a, D)` in collision_shock.glsl and its CPU
+mirror `collision::ShockStrength`: (1.15 a / (a + 0.55 D))^1.5, capped at 1,
+where a = `Pair::blow(k)` = how hard x the striking planet's radius over this
+one's, D the straight distance from where it struck (radii; 2 = far side).
+
+- **Speed**: `Pair::front(k)` is the planet's own pace times
+  0.5 + 0.5 sqrt(min(1, blow)): a planet-sized blow at full speed is as before,
+  a small or slow one runs at about half.
+- **Reach**: ground damage already went by strength; now the clouds (lay pass)
+  and the air (atmosphereFrag, `uCollS`) are only taken where the strength is
+  over ~0.1-0.3, and the air's flare dims with it. The whole shell fades after
+  the blast (renderer.cpp DrawAtmosphere) only when the strength at the far
+  side (D = 2) is over ~0.12-0.30, i.e. the blast swept the whole planet.
+- The ^1.5 makes every collision's shock weaker away from where it struck than
+  before, the large ones too (equal planets: 0.41 at the far side, was 0.55).

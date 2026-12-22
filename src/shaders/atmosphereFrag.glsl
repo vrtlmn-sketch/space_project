@@ -27,6 +27,7 @@ uniform vec3  uCollOther;
 uniform float uCollOtherR;
 uniform vec3  uCollHit;
 uniform vec4  uCollT;
+uniform float uCollS;       // a planet collision: how hard this planet was struck (collision_shock.glsl)
 uniform float uHotSqueeze;   // Hot Matter Range (collision_light.glsl)
 uniform vec3  uCollP;       // a small body's impact: plasma band, plasma heat, how far the blast stays hot (0 / -1 / 0 = a planet)
 
@@ -92,14 +93,18 @@ vec4 airShock(vec3 p)
         // met, by the straight distance through the planet, at its speed (rate,
         // radii a unit of time). As the wall of ground comes by, the air over it
         // flares and is thrown up and off: nothing of it is left behind.
+        // How strong it still is here decides whether it takes the air: a
+        // small or slow blow clears it only near where it struck.
         float D    = length(r * inversesqrt(max(dot(r, r), 1e-30)) - uCollHit);
         float age  = since - D / rate;
-        if (age > -0.02) {
+        float y    = pow(min(1.0, 1.15 * uCollS / (uCollS + 0.55 * D)), 1.5);       // shockStrength (collision_shock.glsl)
+        float take = smoothstep(0.10, 0.30, y);
+        if (age > -0.02 && y > 0.03) {
             float a    = max(age, 0.0);
-            float peak = mix(9000.0, 2400.0, smoothstep(0.0, 1.6, D)) * (0.45 + 0.55 * hard);
+            float peak = mix(9000.0, 2400.0, smoothstep(0.0, 1.6, D)) * (0.45 + 0.55 * hard) * smoothstep(0.03, 0.30, y);
             T = max(T, peak * exp(-a / 0.25) * smoothstep(-0.02, 0.01, age));
-            left  = exp(-a / 0.3);
-            clear = 1.0 - smoothstep(-0.02, 0.04, age);
+            left  = mix(1.0, exp(-a / 0.3), take);
+            clear = 1.0 - smoothstep(-0.02, 0.04, age) * take;
         }
     } else if (since > 0.0) {
         float ang   = acos(clamp(dot(r, uCollHit) * inversesqrt(max(dot(r, r), 1e-30)), -1.0, 1.0));

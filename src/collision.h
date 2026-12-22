@@ -29,7 +29,7 @@ bool Glow(const PhysicsObject& o, dvec3& offset, vec3& colour);
 // where they touched (unit, world axes), `since` is the time since (sim units;
 // below 0 before), `rate` how fast the shock in the ground runs (its radii a
 // unit of time, straight through the planet), `torn` how much of it is torn.
-struct Air { dvec3 centre, other; float otherR{0}; vec3 hit{}; float since{-1}, rate{1}, hard{1}, torn{0}; };
+struct Air { dvec3 centre, other; float otherR{0}; vec3 hit{}; float since{-1}, rate{1}, hard{1}, torn{0}, blow{1}; };
 bool AirOf(const PhysicsObject& o, int lockObj, Air& a);   // lockObj: the object the camera goes along with
 // The recording is dropped and things go on from where they are shown.
 void CarryOn(std::vector<PhysicsObject>& objects);
@@ -49,6 +49,9 @@ void Cancel();
 // How molten it is under its crust, 0 to 1: as set, or by its size and density.
 // Nothing under a gas giant glows; a small world has cooled.
 float InnerHeat(const PhysicsObject& o);
+// How strong a planet collision's shock is a straight distance D (radii) from
+// where it struck, for a blow a (collision_shock.glsl's shockStrength).
+inline float ShockStrength(float a, float D) { return std::pow(std::min(1.0f, 1.15f * a / (a + 0.55f * D)), 1.5f); }
 // Hot Matter Range: 0 = true brightness. A brightness against sunlit white
 // ground above 1 is raised to the power (1 - squeeze), so the brightest parts
 // come down most and dim red is as it was. The shaders do the same

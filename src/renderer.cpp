@@ -2518,7 +2518,11 @@ void Renderer::DrawAtmosphere(PhysicsObject& obj) {
     // As the planet loses its shape, and once the blast in it has run round
     // and cooled: a sphere of air over matter that is no longer a sphere only
     // dims the fire behind it. The haze round the matter is what is left of it.
-    const float u = std::clamp((air.torn - 0.30f) / 0.40f, 0.0f, 1.0f), w = std::clamp((air.since - 1.5f) / 2.5f, 0.0f, 1.0f);
+    // The blast only takes the whole shell when it was strong enough to sweep
+    // the whole planet (to the far side, a straight distance of 2); a smaller
+    // one clears the air near where it struck and leaves the rest (atmosphereFrag).
+    const float s2 = collision::ShockStrength(air.blow, 2.0f), all = std::clamp((s2 - 0.12f) / 0.18f, 0.0f, 1.0f);
+    const float u = std::clamp((air.torn - 0.30f) / 0.40f, 0.0f, 1.0f), w = std::clamp((air.since - 1.5f) / 2.5f, 0.0f, 1.0f) * all * all * (3.0f - 2.0f * all);
     keep = (1.0f - u * u * (3.0f - 2.0f * u)) * (1.0f - w * w * (3.0f - 2.0f * w));
   }
   if (keep <= 0.0f) return;
@@ -2540,7 +2544,7 @@ void Renderer::DrawAtmosphere(PhysicsObject& obj) {
     sh.on = 1.0f;
     sh.other = vec3(air.other - air.centre);
     sh.otherR = air.otherR * activeSizeExag();
-    sh.hit = air.hit; sh.since = air.since; sh.rate = air.rate; sh.hard = air.hard;
+    sh.hit = air.hit; sh.since = air.since; sh.rate = air.rate; sh.hard = air.hard; sh.blow = air.blow;
     sh.hotGain = std::exp2(hotMatterStops); sh.hotSqueeze = 1.0f - hotMatterRange;
   } else if (obj.impactAir.on) {
     // A small body striking it (impact.cpp): the same shock, kept near the crater.

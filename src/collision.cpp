@@ -904,7 +904,14 @@ struct Pair {
   vec3   metAt[2]{};                           // in each planet's own axes, radius 1
   vec3   hitDir[2]{};                          // from each planet's middle toward where they touched, as they met
   float  hard{1};
-  float  front(int k) const { const float m = k == 0 ? massOf[0] : massOf[1]; return 2.1f * std::sqrt(std::max(m / R[k], 0.3f)) / R[k]; }
+  // How fast the shock runs over planet k, its radii a unit of time: the
+  // planet's own pace for a planet-sized blow at full speed, down to half of it
+  // for a small or slow one.
+  float  front(int k) const {
+    const float m = k == 0 ? massOf[0] : massOf[1];
+    return 2.1f * std::sqrt(std::max(m / R[k], 0.3f)) / R[k] * (0.5f + 0.5f * std::sqrt(std::min(1.0f, blow(k))));
+  }
+  float  blow(int k) const { return hard * R[1 - k] / R[k]; }       // how hard planet k was struck (collision_shock.glsl)
   float  massOf[2]{1, 1};
   void keep(const Frame& f, double t = -1.0) {
     Meta m = f.meta;
@@ -1429,6 +1436,7 @@ bool AirOf(const PhysicsObject& o, int lockObj, Air& a) {
   a.rate = g.front(k);                          // the shock in the ground: its radii a unit of time (collision_shock.glsl)
   a.hard = g.met ? g.hard : std::clamp((float)getLength(g.metas[next].vel[1] - g.metas[next].vel[0]) / 1.2f, 0.15f, 1.0f);
   a.torn = g.metas[was].torn[k] + (g.metas[next].torn[k] - g.metas[was].torn[k]) * (float)mixT;
+  a.blow = a.hard * g.R[1 - k] / g.R[k];
   return true;
 }
 
@@ -1773,7 +1781,7 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
     float h[8];
     for (int b = 0; b < 2; ++b) {
       h[b*4] = g.metAt[b].x; h[b*4+1] = g.metAt[b].y; h[b*4+2] = g.metAt[b].z;
-      h[b*4+3] = g.hard * g.R[1 - b] / g.R[b];
+      h[b*4+3] = g.blow(b);
     }
     glUniform4fv(U("uHit"), 2, h);
     glUniform2f(U("uFront"), g.front(0), g.front(1));

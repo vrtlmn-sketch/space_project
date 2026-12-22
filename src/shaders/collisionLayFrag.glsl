@@ -261,7 +261,7 @@ void main() {
     if (uSince > 0.0 && cloudCov > 0.002) {
       vec3 s = shockAt(at, body);
       float n = noise(at * 7.0) * 0.6 + noise(at * 19.0 + 4.0) * 0.4;
-      cloudCov *= 1.0 - smoothstep(-0.02, 0.04, s.x + 0.05 * (n - 0.5));
+      cloudCov *= 1.0 - smoothstep(-0.02, 0.04, s.x + 0.05 * (n - 0.5)) * smoothstep(0.10, 0.30, s.y + 0.04 * (n - 0.5));      // only where it is still strong
     }
     T *= 1.0 - 0.7 * cloudCov;                         // heat under it is seen through it, dimmed
   }
