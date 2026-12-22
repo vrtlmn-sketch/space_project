@@ -32,6 +32,7 @@
 #include "gridObject.h"
 #include "projectSerializer.h"
 #include "proceduralGen.h"
+#include "audio.h"
 
 // ─── Helper: build scene from ProjectData ────────────────────────────────────
 
@@ -3023,6 +3024,7 @@ int main(int argc, char** argv) {
 
   // ── Main game loop ─────────────────────────────────────────────────────────
   history.Reset("Opened " + std::string(renderer.projectNameBuf));
+  if (!compareMode && audio::Init()) std::atexit(audio::Shutdown);   // the music starts once the world is loaded
   while (true) {
     if (!renderer.BeginFrame()) continue;
     if (!compareMode) history.BeginFrame();      // before anything acts on this frame's input
@@ -4791,6 +4793,8 @@ cp.planetsPerSystem = 4;
       renderer.paused = true;
     }
 
+    audio::Update();
+    if (!renderer.IsRecording() && !renderer.ExploreRecording()) audio::DrawPlayer(renderer.exploring());
     renderer.EndFrame();
   }
 

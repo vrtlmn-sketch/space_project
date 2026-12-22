@@ -26,7 +26,7 @@ IMGUI_SRCS := \
 
 ALL_SRCS := $(SRCS) $(IMGUI_SRCS)
 # Wayland protocol glue made by wayland-scanner from vendor/protocols (trackpad gestures).
-C_SRCS   := $(SRC_DIR)/wl/pointer-gestures-unstable-v1-protocol.c
+C_SRCS   := $(SRC_DIR)/wl/pointer-gestures-unstable-v1-protocol.c $(SRC_DIR)/miniaudio_impl.c
 OBJS     := $(ALL_SRCS:.cpp=.o) $(C_SRCS:.c=.o)
 DEPS     := $(OBJS:.o=.d)
 BIN_DIR  := bin
@@ -35,7 +35,7 @@ OUT      := $(BIN_DIR)/$(APP)
 VENDOR_LIB_DIR := vendor/lib
 # Static libs first, then system libs GLFW typically needs on X11
 LDLIBS := $(VENDOR_LIB_DIR)/libglfw3.a $(VENDOR_LIB_DIR)/libglad.a \
-          -ldl -lpthread -lX11 -lXrandr -lwayland-client
+          -ldl -lpthread -lm -lX11 -lXrandr -lwayland-client
 
 .PHONY: all build debug run clean
 

@@ -5407,3 +5407,27 @@ over 1.6 radii out) still places its name: over its matter's middle and
 extent, where the old circle sat on the sphere it was, at the pair's common
 centre of mass (a planet in pieces has its position there). Exploration keeps
 the hulls in `gPiecesHull`. Editor picking still uses the old circle.
+
+## Sound: music and effects (audio.h, 2026-12-22)
+
+`src/audio.{h,cpp}` on miniaudio (`vendor/include/miniaudio.h`, public domain,
+one header; its implementation is compiled once as C in `src/miniaudio_impl.c`).
+It reaches PipeWire / PulseAudio / ALSA at run time, nothing to install.
+Not started in `--compare`; with no sound output everything is a no-op.
+
+- **Music** is every .mp3 / .flac / .wav in `assets/music` (no OGG: that would
+  need stb_vorbis). The name is the tag: "Artist - Title.mp3", no dash = title
+  only. The list plays in name order from the moment the world has loaded, one
+  song after another; each time it has all been played it is shuffled (never
+  the same song twice across the seam). Streamed, music at 0.6 volume.
+- **Effects**: `audio::Effect("name")` plays `assets/sounds/name.wav|mp3|flac`
+  once, over the music; a missing file is silent. Nothing calls it yet: it is
+  there for button clicks and the like.
+- **The player** (`musicPlayer.cpp`, drawn from main's loop before EndFrame,
+  hidden while recording): in exploration a faint note and "Title · Artist" in
+  the bottom-right corner while a song plays. In the editor a round play
+  button in the bottom-right corner (a ring round it shows how far the song
+  is); with the mouse over it, it opens into the player: title, artist, time,
+  a bar to click or drag through the song, previous / play-pause / next.
+  Previous restarts the song after its first 3 seconds.
+- The two test tracks are Satie (public domain and CC0, `assets/music/CREDITS.txt`).
