@@ -1043,6 +1043,7 @@ public:
   // recaptured whenever the camera moves by any OTHER means (fly, rotate,
   // keyframe playback, Locate) via invalidateZoomAnchor().
   double zoomScrollAccum{0.0};    // pending scroll ticks, eased in over frames
+  unsigned scrollEvents{0};       // every wheel tick, UI or not: the idle drift watches it
   float  forwardTargetDist{-1.0f};// distance to what the camera looks at (screen centre); <0 = nothing ahead
   float  forwardTargetRad{0.0f};  // radius of that target
   bool   zoomAnchorValid{false};
@@ -1998,6 +1999,26 @@ public:
   double    aimFromRot[9]{1,0,0, 0,1,0, 0,0,1};
   void      StartExploreAim(int obj, int cloud, const std::string& name, const UniListed* ghost);
   void      StepExploreAim(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds);
+  // Idle drift (exploreDrift.cpp): left alone in exploration with time paused,
+  // the camera starts to drift round what is nearest, with the UI put away.
+  struct ExploreDrift {
+    bool   on{false};
+    double idle{0.0};               // seconds with no input
+    double t{0.0};                  // seconds since it began
+    int    mode{0};                 // 1 = round a body, 2 = round a cloud, 3 = look round in place
+    int    obj{-1}, cloud{-1};
+    dvec3  axis{0, 1, 0};           // what it turns about (the view's up when it began)
+    dvec3  off{0, 0, 0};            // camera from the subject's middle, now
+    double dist{0.0}, minDist{0.0}; // the distance it began at, and the least it may come to
+    double dir{1.0};                // which way round: turned back by anything in the way
+    double rate{0.0};               // radians a second round it, at full speed
+    double rot0[9]{};               // the view when it began
+    bool   atlasWas{true};          // the UI was on: it comes back after
+    double cx{-1e9}, cy{-1e9};      // the mouse, to tell it moved
+    unsigned scroll{0};
+  } drift;
+  bool      ExploreInputNow();     // any key, button, wheel or mouse movement this frame
+  void      StepExploreDrift(std::vector<PhysicsObject>& physicsObjects, std::vector<std::unique_ptr<CloudObject>>& clouds);
   bool      uniPinActive{false}, uniPinTravel{false};
   int       uniPinWait{0};
   bool      universeSelected{false};   // the Universe row itself: the inspector shows its settings button

@@ -5438,3 +5438,25 @@ Not started in `--compare`; with no sound output everything is a no-op.
   (`audio::TakeVolumeDirty`, polled in main's loop). Its colours, corners
   and fonts are the UI theme's (popup background, border, text, muted text).
 - The two test tracks are Satie (public domain and CC0, `assets/music/CREDITS.txt`).
+
+## Idle drift in exploration (2026-12-22)
+
+`src/exploreDrift.cpp`, `Renderer::StepExploreDrift` (called in
+`DrawExplorationUI` after the trip step). Twenty seconds with no key, button,
+wheel or mouse movement (`ExploreInputNow`: GLFW directly, plus `scrollEvents`,
+which the scroll callback counts BEFORE ImGui can take the event), while time is
+paused, flying, not landed and with no trip, aim, search or menu, puts the UI
+away (`atlasVisible`) and drifts the camera. Any input stops it where it is and
+gives the UI back only if it was on when the drift began (`drift.atlasWas`).
+
+- **What it drifts round is picked once**: the body largest in the view, if
+  over about 1.5 degrees of radius (a turn in 4 minutes); else a cloud filling a
+  good share of the view, round its middle (7 minutes); else, or within 5% of a
+  body's radius of its surface, a slow sway of the view in place, no movement.
+- **The view turns WITH the orbit**, so what was in the frame stays there; a
+  subject further than half the view from the middle is eased in, no further.
+  Turning it to centre the subject made the start a big swing.
+- **No clipping**: the distance never goes under where it began, and a step
+  that would come within 1.6 radii of another body turns the orbit round.
+- The harness cannot test it as-is: the Esc menu is open in a harness
+  exploration run, and the harness runs at ~140 fps, so 20 s is ~3000 frames.

@@ -54,6 +54,7 @@ static Renderer* g_scrollReceiver = nullptr;
 static void scrollCallback(GLFWwindow* /*window*/, double /*xoffset*/, double yoffset) {
   // Let ImGui handle scroll first if it wants it
   ImGuiIO& io = ImGui::GetIO();
+  if (g_scrollReceiver) ++g_scrollReceiver->scrollEvents;
   if (io.WantCaptureMouse) return;
 
   if (g_scrollReceiver) {
@@ -7188,6 +7189,7 @@ void Renderer::DrawExplorationUI(std::vector<PhysicsObject>& physicsObjects,
   DrawLandingHud();
   StepExplorePlay(physicsObjects, clouds);     // before travel: a trip may not start while playing
   StepExploreTravel(physicsObjects, clouds);   // after the labels: they say what is highlighted
+  StepExploreDrift(physicsObjects, clouds);    // after travel: a trip just begun stops it
   DrawExplorationMap(physicsObjects, clouds);
   DrawExplorePlayPanel(physicsObjects, clouds, ph.maxBuf, ph.minDomain);
   DrawSettingsPanel();
