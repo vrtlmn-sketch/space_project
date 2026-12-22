@@ -21,8 +21,11 @@ uniform vec2  uMistShare;
 uniform sampler2D uBlank0, uBlank1;   // what has fallen back (collision.cpp fallout): two recorded frames
 uniform float uBlankOn, uBlankMix;
 uniform vec3  uRock[2];               // each planet's rock
+uniform vec4  uCloudP[4];             // each planet's clouds: (P0, P1) of the first, then the second
+uniform vec3  uPlanetCol[2];
 #include "collision_light.glsl"
 #include "collision_shock.glsl"
+#include "clouds_common.glsl"
 
 float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float noise(vec3 x) {
@@ -246,6 +249,22 @@ void main() {
     }
   }
   T = max(T, hotHere);
+  // ── Its clouds ─────────────────────────────────────────────────────────────
+  // The deck the planet was drawn with, over ground that is still whole. The
+  // shock clears it as it clears the air (atmosphereFrag): where the front
+  // has come by, with a ragged edge. Lit below exactly as defaultFrag lights it.
+  vec4  cP0 = uCloudP[body * 2], cP1 = uCloudP[body * 2 + 1];
+  vec3  cDir = normalize(at);
+  float cloudCov = 0.0;
+  if (uRealistic != 0 && cP0.x > 0.001 && solid > 0.01) {
+    cloudCov = cloudField(cDir, cP0, cP1) * solid;
+    if (uSince > 0.0 && cloudCov > 0.002) {
+      vec3 s = shockAt(at, body);
+      float n = noise(at * 7.0) * 0.6 + noise(at * 19.0 + 4.0) * 0.4;
+      cloudCov *= 1.0 - smoothstep(-0.02, 0.04, s.x + 0.05 * (n - 0.5));
+    }
+    T *= 1.0 - 0.7 * cloudCov;                         // heat under it is seen through it, dimmed
+  }
   // Broken ground is grainy down to the pixel, fixed in the ground. Torn matter
   // is not: it stretches, and anything drawn on it would smear into threads.
   if (rough > 0.02) {
@@ -271,6 +290,35 @@ void main() {
     Lo += albedo * uLightCol[i] * (max(nl, 0.0) * 0.97);
   }
   vec3 c = (Lo + albedo * glowOn(P, N) + albedo * 0.015 * smoothstep(-0.10, 0.12, day) * level) * mix(0.5, 1.0, smoothstep(0.0, 0.35, NdV));
+  if (cloudCov > 0.002) {
+    // As defaultFrag: the sphere's own normal for the terminator, the deck's
+    // pseudo-normal for its light, its self-shadow and the sunset band, and
+    // the ground under it shaded.
+    vec3  geoN = normalize(P - uMid[body]);
+    float cd = cloudCov / max(solid, 1e-3);
+    vec3  base = mix(uPlanetCol[body] * cloudBandTone(cDir, cP0), vec3(1.0), cP1.z);
+    vec3  Ncw = normalize(geoN + (cloudPseudoNormal(cDir, cd, cP0, cP1) - cDir));
+    float dayMax = -1.0;
+    vec3  cLo = vec3(0.0);
+    if (uLightCount == 0) {
+      vec3 L = normalize(uViewRot * vec3(0.0, 1.0, 1.0));
+      dayMax = dot(geoN, L); cLo = base * max(dot(Ncw, L), 0.0);
+    }
+    for (int i = 0; i < min(uLightCount, 8); ++i) {
+      vec3 L = uViewRot * uLightDir[i];
+      dayMax = max(dayMax, dot(geoN, L));
+      cLo += base * uLightCol[i] * max(dot(Ncw, L), 0.0);
+    }
+    float gDay = smoothstep(-0.10, 0.12, dayMax);
+    float band = exp(-pow(dayMax * 6.0, 2.0)) * gDay;
+    float selfSh = cloudField(normalize(cDir * 0.985 + vec3(0.0, 0.12, 0.0)), cP0, cP1);
+    cLo *= mix(1.0, 0.55, clamp(selfSh - cd, 0.0, 1.0) * 2.0);
+    cLo *= mix(vec3(1.0), vec3(1.0, 0.55, 0.28), band * 0.7);
+    float dayC = smoothstep(-0.10 - cP1.y * 3.0, 0.12, dayMax);
+    float limb = mix(0.5, 1.0, smoothstep(0.0, 0.35, max(dot(geoN, V), 1e-3)));
+    c *= mix(1.0, 0.55, cloudCov * 0.8 * gDay);
+    c = mix(c, cLo * dayC * limb, cloudCov);
+  }
   // The glare of the contact on everything round it.
   if (fresh > 0.01) {
     vec3  L = uFlash - P;

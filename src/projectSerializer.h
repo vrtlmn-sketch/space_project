@@ -331,8 +331,8 @@ struct SceneSettings {
   // then auto exposure. Mirrors Renderer's members of the same names.
   float starFieldStops{-6.851f};
   float pointObjectStops{1.7f};
-  float hotMatterStops{0.0f};
-  float hotMatterRange{1.0f};
+  float hotMatterStops{-9.5f};
+  float hotMatterRange{0.93f};
   float farGalaxyStops{5.8f};
   float realStarStops{3.0f};
   float nearGalaxyStops{-2.0f};

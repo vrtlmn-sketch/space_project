@@ -27,6 +27,26 @@ uniform int       uTwoSided;         // 1 = flip back-facing normals (free OBJ m
 uniform int       uRealistic;        // 0 = nav look (LDR), 1 = HDR PBR (Cinematic Performant)
 uniform vec4      uCloudP0;          // procedural clouds: (coverage, scale, bandedness, turbulence)
 uniform vec4      uCloudP1;          // (softness, altitude, whiteness, driftPhase); coverage 0 = off
+uniform int       uOccN;             // bodies that may shade this one from its first light (main.cpp)
+uniform vec4      uOcc[4];           // centre (as vPos), radius
+uniform float     uSunR;             // the first light's radius
+// How much of the first light's disc is left, seen from P: each body in the way
+// covers it by the overlap of two discs of their angular sizes.
+float occShadow(vec3 P, vec3 toL) {
+  float D = length(toL), s = 1.0;
+  vec3  Ld = toL / D;
+  float aS = max(uSunR / D, 1e-7);
+  for (int k = 0; k < uOccN; ++k) {
+    vec3  o = uOcc[k].xyz - P;
+    float t = dot(o, Ld);
+    if (t <= 0.0 || t >= D) continue;
+    float aO = uOcc[k].w / t;
+    float sep = length(o - Ld * t) / t;
+    float cover = (1.0 - smoothstep(abs(aO - aS), aO + aS, sep)) * min(1.0, (aO * aO) / (aS * aS));
+    s *= 1.0 - cover;
+  }
+  return s;
+}
 uniform float     uCloudShow;        // how much of the layer is drawn here: less where the ground view's sky draws the clouds
 
 const float PI = 3.14159265359;
@@ -193,6 +213,7 @@ void main() {
         // Rings block the light but must not move the terminator, so the shadow
         // scales the radiance only — dayMax stays geometric.
         vec3  radiance = uLightColors[i] * (ringShadowFactor(vPos, L, uPointCoordinates)
+                                            * (i == 0 && uOccN > 0 ? occShadow(vPos, toL) : 1.0)
                                             / max(dist2, 1e-9));
         float D = distributionGGX(N, H, rough);
         float G = geometrySmith(N, V, L, rough);
@@ -267,6 +288,7 @@ void main() {
             vec3  L     = normalize(toL);
             cloudLo += cloudBase * uLightColors[i]
                      * (max(dot(Ncw, L), 0.0) * ringShadowFactor(vPos, L, uPointCoordinates)
+                        * (i == 0 && uOccN > 0 ? occShadow(vPos, toL) : 1.0)
                         / max(dist2, 1e-9));
           }
         }
@@ -305,6 +327,7 @@ void main() {
       vec3  lightDir    = normalize(toLight);
       // Inverse square, normalised: full brightness at 1 AU from a star
       float attenuation = ringShadowFactor(vPos, lightDir, uPointCoordinates)
+                        * (i == 0 && uOccN > 0 ? occShadow(vPos, toLight) : 1.0)
                         / max(dist2, 1e-9);
 
       float diff  = max(dot(norm, lightDir), 0.0);

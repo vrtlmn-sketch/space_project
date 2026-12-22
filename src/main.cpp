@@ -3269,6 +3269,7 @@ int main(int argc, char** argv) {
     // Collect star positions + blackbody colours for planet lighting
     std::vector<vec3> starPositions;
     std::vector<vec3> starColors;
+    std::vector<float> starRadii;
     static unsigned hostTick = 0; ++hostTick;
     PerfMark("d0: skybox, ghost");
     renderer.hostedStars.clear();
@@ -3319,6 +3320,7 @@ int main(int argc, char** argv) {
           b = 1.0f;
         }
         starColors.push_back(vec3{r, g, b});
+        starRadii.push_back(sro.sphereRadius());
       }
     }
     // Planets coming apart shine by their heat: for the bodies round them, a star.
@@ -3333,6 +3335,7 @@ int main(int argc, char** argv) {
         (float)((obj.data.position.z - gCamAnchor[2]) + renderer.cameraTranslate[2] + off.z)});
       col = col * std::exp2(renderer.hotMatterStops);
       starColors.push_back(col);
+      starRadii.push_back(0.0f);
     }
     // An impact's fireball lights the planet it is on too, and everything round it.
     for (auto& obj : physicsObjects) {
@@ -3344,6 +3347,18 @@ int main(int argc, char** argv) {
         (float)((obj.data.position.y - gCamAnchor[1]) + renderer.cameraTranslate[1] + obj.localOffset.y + off.y),
         (float)((obj.data.position.z - gCamAnchor[2]) + renderer.cameraTranslate[2] + obj.localOffset.z + off.z)});
       starColors.push_back(c * std::exp2(renderer.hotMatterStops));
+      starRadii.push_back(0.0f);
+    }
+    // What may cast a shadow on another body: planets and small bodies, camera-relative.
+    static std::vector<vec4> casters; static std::vector<const PhysicsObject*> casterOf;
+    casters.clear(); casterOf.clear();
+    for (auto& obj : physicsObjects) {
+      if (obj.inertSlot() || !(obj.shaderType == ObjectType::Planet || obj.shaderType == ObjectType::SmallBody)) continue;
+      casters.push_back(vec4{(float)((obj.data.position.x - gCamAnchor[0]) + renderer.cameraTranslate[0] + obj.localOffset.x),
+                             (float)((obj.data.position.y - gCamAnchor[1]) + renderer.cameraTranslate[1] + obj.localOffset.y),
+                             (float)((obj.data.position.z - gCamAnchor[2]) + renderer.cameraTranslate[2] + obj.localOffset.z),
+                             obj.renderedObject.sphereRadius()});
+      casterOf.push_back(&obj);
     }
     PerfMark("d1: star list");
     // Upload to all lit surfaces (planets AND free models use the same shader)
@@ -3386,6 +3401,41 @@ int main(int argc, char** argv) {
           if (ranked.size() > 8) ranked.pop_back();
         }
         litPos.clear(); litCol.clear();
+        // Shadows from other bodies, for the first (strongest) light only, and
+        // only those that can fall on this body and be seen: in front of it
+        // toward the light, near enough to the line that their penumbra
+        // reaches it, covering a visible share of the light, and over half a
+        // pixel across where they fall.
+        obj.renderedObject.litOcc.clear();
+        obj.renderedObject.litSunR = 0.0f;
+        if (!ranked.empty() && obj.shaderType != ObjectType::Star) {
+          const int li = ranked.front().second;
+          const float Rl = li < (int)starRadii.size() ? starRadii[li] : 0.0f;
+          const double lx = starPositions[li].x - ox, ly = starPositions[li].y - oy, lz = starPositions[li].z - oz;
+          const double D = std::sqrt(lx * lx + ly * ly + lz * lz);
+          const double Rb = obj.renderedObject.sphereRadius();
+          if (D > 0.0 && Rb > 0.0) {
+            const double ux = lx / D, uy = ly / D, uz = lz / D, aS = std::max((double)Rl / D, 1e-9);
+            static std::vector<std::pair<double, vec4>> found; found.clear();
+            for (size_t c = 0; c < casters.size(); ++c) {
+              if (casterOf[c] == &obj) continue;
+              const double cx = casters[c].x - ox, cy = casters[c].y - oy, cz = casters[c].z - oz, Ro = casters[c].w;
+              const double t = cx * ux + cy * uy + cz * uz;
+              if (t <= Rb || t >= D) continue;                                      // not between it and the light
+              const double px = cx - ux * t, py = cy - uy * t, pz = cz - uz * t;
+              const double perp = std::sqrt(px * px + py * py + pz * pz);
+              const double spot = Ro + t * aS;                                      // the penumbra's radius where it falls
+              if (perp > Rb + spot) continue;                                       // misses it
+              const double aO = Ro / t;
+              if (std::min(1.0, aO * aO / (aS * aS)) < 1e-3) continue;              // hardly dims the light
+              if (renderer.BodyOutOfView(obj.renderedObject, std::min(spot, Rb), 0.5f)) continue;
+              found.push_back({std::min(1.0, aO * aO / (aS * aS)) / (1.0 + perp / Rb), casters[c]});
+            }
+            std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+            for (size_t k = 0; k < found.size() && k < 4; ++k) obj.renderedObject.litOcc.push_back(found[k].second);
+            obj.renderedObject.litSunR = Rl;
+          }
+        }
         for (const auto& r : ranked) {
           if (litPos.size() >= 8 || r.first < ranked.front().first * 1e-4f) break;
           litPos.push_back(starPositions[r.second]);

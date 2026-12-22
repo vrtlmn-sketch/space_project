@@ -1117,10 +1117,10 @@ public:
   float pointObjectStops{1.7f};
   // Hot matter (planets coming apart) shines by its heat as a black body does;
   // 0 = as in life, in stops from that. Saved in projects.
-  float hotMatterStops{0.0f};
+  float hotMatterStops{-9.5f};
   // Hot Matter Range: 1 = true; lower squeezes what is brighter than sunlit ground
   // toward it by that power (collision::HotSqueeze). Saved in projects.
-  float hotMatterRange{1.0f};
+  float hotMatterRange{0.93f};
   float farGalaxyStops{5.8f};    // Distant Galaxies, stops
   float realStarStops{3.0f};     // Real Stars, stops
   float nearGalaxyStops{-2.0f};  // Nearby Galaxies, stops

@@ -578,6 +578,10 @@ public:
   // with it, so it must read the SAME numbers, not recompute them.
   std::vector<vec3> litPositions;
   std::vector<vec3> litColors;
+  // Bodies between this one and its strongest light that may shade it (main.cpp):
+  // camera-relative centre and radius, and that light's radius.
+  std::vector<vec4> litOcc;
+  float litSunR = 0.0f;
   // Area-weighted average of the surface texture, or {0,0,0} if untextured.
   // The impostor's albedo: a textured planet's own `color` is normally the
   // spawn default, because the shader never reads it.

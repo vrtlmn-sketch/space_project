@@ -863,7 +863,7 @@ struct Pair {
   std::deque<Frame> queue;
   bool   quit{false};
   // what is shown
-  struct Skin { GLuint tex{0}, normal{0}; float strength{1}; vec3 color{}; float inner{0}; } skin[2];
+  struct Skin { GLuint tex{0}, normal{0}; float strength{1}; vec3 color{}; float inner{0}; vec4 cloud0{}, cloud1{}; } skin[2];
   long   uploaded{-1}, uploadedWas{-1};        // the two recorded frames on the GPU
   // The picture moves on every frame drawn, between two recorded ones, so that
   // uneven steps do not show: how far into the latest step it is, 0 to 1.
@@ -1514,6 +1514,22 @@ float InnerHeat(const PhysicsObject& o) {
   return (float)std::clamp(std::pow(r, 0.9), 0.0, 1.0);
 }
 
+// What the pair is drawn with from each planet: its pictures, clouds and rock.
+// Set on the frame a collision begins too, or that frame is drawn with what
+// was left from before (flat colours, or another collision's pictures).
+static void dress(Pair& g, const std::vector<PhysicsObject>& objs) {
+  for (int k = 0; k < 2; ++k) {
+    const PhysicsObject& o = objs[(size_t)g.obj[k]];
+    g.skin[k] = {o.renderedObject.textureLoaded() ? o.renderedObject.textureHandle() : 0,
+                 o.renderedObject.normalMapHandle(), o.normalMapStrength, o.data.color, InnerHeat(o),
+                 o.renderedObject.rtCloudP0, o.renderedObject.rtCloudP1};
+    // Its rock: the picture's average, but basalt for a world of sea.
+    vec3 c = o.renderedObject.meanColor;
+    if (c.x + c.y + c.z <= 0.0f) c = o.data.color;
+    g.rock[k] = c.z > std::max(c.x, c.y) ? vec3{0.22f, 0.21f, 0.20f} : c * 0.8f;
+  }
+}
+
 int Pace(std::vector<PhysicsObject>& objs, std::vector<std::unique_ptr<CloudObject>>& clouds, Renderer& r, int wanted) {
   Pair& g = gPair;
   const double dt = units::kDtYears * (double)r.simSpeed;
@@ -1523,15 +1539,7 @@ int Pace(std::vector<PhysicsObject>& objs, std::vector<std::unique_ptr<CloudObje
       Cancel();
       return wanted;
     }
-    for (int k = 0; k < 2; ++k) {
-      const PhysicsObject& o = objs[(size_t)g.obj[k]];
-      g.skin[k] = {o.renderedObject.textureLoaded() ? o.renderedObject.textureHandle() : 0,
-                   o.renderedObject.normalMapHandle(), o.normalMapStrength, o.data.color, InnerHeat(o)};
-      // Its rock: the picture's average, but basalt for a world of sea.
-      vec3 c = o.renderedObject.meanColor;
-      if (c.x + c.y + c.z <= 0.0f) c = o.data.color;
-      g.rock[k] = c.z > std::max(c.x, c.y) ? vec3{0.22f, 0.21f, 0.20f} : c * 0.8f;
-    }
+    dress(g, objs);
     if (g.frameT != dt / g.T) {                // a new step: the recording went with the old one
       g.stop();
       g.frameT = dt / g.T;
@@ -1608,6 +1616,7 @@ int Pace(std::vector<PhysicsObject>& objs, std::vector<std::unique_ptr<CloudObje
   g.obj[0] = at[0]; g.obj[1] = at[1];
   gJobOn = false;
   begin(objs, gJob.get(), u, dt);
+  dress(g, objs);
   return 0;
 }
 
@@ -1997,6 +2006,14 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   glActiveTexture(GL_TEXTURE0);
   glUniform1i(V("uTex0"), 4); glUniform1i(V("uTex1"), 5);
   glUniform2f(V("uHasTex"), g.skin[0].tex ? 1.f : 0.f, g.skin[1].tex ? 1.f : 0.f);
+  {
+    // Its clouds, as the planet drew them (defaultFrag): kept until the shock clears the air.
+    const vec4& a0 = g.skin[0].cloud0; const vec4& a1 = g.skin[0].cloud1; const vec4& b0 = g.skin[1].cloud0; const vec4& b1 = g.skin[1].cloud1;
+    const float cp[16] = {a0.x, a0.y, a0.z, a0.w, a1.x, a1.y, a1.z, a1.w, b0.x, b0.y, b0.z, b0.w, b1.x, b1.y, b1.z, b1.w};
+    glUniform4fv(V("uCloudP"), 4, cp);
+    const float pc[6] = {g.skin[0].color.x, g.skin[0].color.y, g.skin[0].color.z, g.skin[1].color.x, g.skin[1].color.y, g.skin[1].color.z};
+    glUniform3fv(V("uPlanetCol"), 2, pc);
+  }
   glUniform2f(V("uRadius"), g.R[0], g.R[1]);
   {
     // What has fallen back on each planet, the two recorded frames either side.

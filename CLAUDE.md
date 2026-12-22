@@ -5322,3 +5322,34 @@ planet. Recorded per frame (`blankRecs`, RGBA16, log thickness) and restored by
   the map with unit 0 active, which holds the picture being laid (`uAlbedo`):
   on every frame a step arrived the planets took their colour from the map.
   It flickered from the moment collision mode began. Fixed; not looked at since.
+
+## Clouds stay through a collision; bodies shade each other (2026-12-22)
+
+- **A planet in collision mode keeps its clouds.** It is drawn by
+  collisionLayFrag, not defaultFrag, so its deck used to vanish the moment the
+  pair went into collision mode. The lay pass now draws the same deck
+  (`cloudField` from clouds_common.glsl, the planet's own `rtCloudP0/P1` in
+  `Pair::Skin`, `uCloudP[4]`) over ground that is still whole, and clears it
+  where the shock front has come by, on the same timing the air uses
+  (`1 - smoothstep(-0.02, 0.04, age)`), with a ragged edge. It is lit as
+  defaultFrag lights it (a layer over the lit ground: its own pseudo-normal,
+  self-shadow, terminator reaching past the ground's, sunset band, and the
+  ground under it shaded), so the deck does not change at the switch.
+- **A collision's first frame was drawn without the planets' pictures.**
+  `begin` set up the pair but the skins (pictures, clouds, rock) were only
+  filled at the top of the NEXT `Pace`, so the frame the pair switched to the
+  collision drawing showed flat colours (or a previous collision's pictures):
+  the planets jumped 11% brighter for one frame. `dress()` now runs right
+  after `begin` too. What is left at the switch is a steady ~3% (the two
+  shaders light whole ground slightly differently).
+- **Shadows of one body on another** (`occShadow` in defaultFrag; `litOcc`,
+  `litSunR` on RenderedObject, chosen in main.cpp's light loop). Only the
+  strongest light; at most four casters a body (planets and small bodies). A
+  caster is kept only if it is between the body and the light, its penumbra
+  reaches the body, it covers over a thousandth of the light's disc, and the
+  shadow is over half a pixel on screen. The shader works out the overlap of
+  the light's disc and the caster's, so umbra, penumbra and a transit's dimming
+  come from the two angular sizes. On the planet's surface and its cloud deck;
+  not on rings, atmospheres, or matter in collision mode.
+- Hot Matter defaults are now **-9.5 stops** and Range **93%** (the user's
+  values). No project stores its own.

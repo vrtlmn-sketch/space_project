@@ -3701,6 +3701,15 @@ void RenderedObject::applyStarLighting()
     glUniform3fv(lightPositionsUniform, count, &litPositions[0].x);
   if (lightColorsUniform != (unsigned int)-1 && count > 0 && (int)litColors.size() >= count)
     glUniform3fv(lightColorsUniform, count, &litColors[0].x);
+  {
+    GLint l = ulocCached(program, "uOccN");
+    if (l >= 0) {
+      const int n = (int)std::min(litOcc.size(), (size_t)4);
+      glUniform1i(l, n);
+      if (n > 0) glUniform4fv(ulocCached(program, "uOcc"), n, &litOcc[0].x);
+      glUniform1f(ulocCached(program, "uSunR"), litSunR);
+    }
+  }
 }
 
 void RenderedObject::uploadTemperature(float kelvin)
