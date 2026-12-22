@@ -5,7 +5,7 @@
 uniform int  uCraterN;
 uniform vec4 uCraterA[4];   // centre (world axes), angular radius so far
 uniform vec4 uCraterB[4];   // depth / diameter, rim height / diameter, melt heat (K), ejecta heat (K)
-uniform vec4 uCraterC[4];   // complex (0, 1), seed, Hot Matter gain, unused
+uniform vec4 uCraterC[4];   // complex (0, 1), seed, Hot Matter gain, Hot Matter Range squeeze
 
 float crHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float crNoise(vec3 p) {
@@ -21,12 +21,13 @@ float crHeight(float s, vec4 B, float cx) {
   return h;
 }
 // Black-body light against sunlit white ground (= 1), as for hot rock in a collision.
-vec3 crGlow(float T, float gain) {
+float L0(float T) { return min(4.8e6 * exp(-25924.0 / T), 2.0e4); }
+vec3 crGlow(float T, float gain, float squeeze) {
   if (T < 650.0) return vec3(0.0);
   float t = clamp(min(T * mix(0.47, 0.60, smoothstep(4200.0, 6200.0, T)), 3200.0), 1000.0, 6600.0) / 100.0;
   vec3 c = vec3(1.0, clamp(0.39008 * log(t) - 0.63184, 0.0, 1.0), t <= 19.0 ? 0.0 : clamp(0.54321 * log(t - 10.0) - 1.19625, 0.0, 1.0));
   c.g *= mix(0.34, 1.0, smoothstep(2800.0, 5900.0, T));
-  return c / max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-3) * min(4.8e6 * exp(-25924.0 / T), 2.0e4) * gain;
+  return c / max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-3) * (L0(T) > 1.0 ? pow(L0(T), 1.0 - squeeze) : L0(T)) * gain;
 }
 // dir: where on the planet (unit, world axes). Changes the ground's colour and
 // slope, and gives the light it sends out.
@@ -54,8 +55,8 @@ vec3 craterApply(vec3 dir, inout vec3 base, inout vec3 N) {
     base = mix(base, vec3(0.33, 0.31, 0.28) * (0.75 + 0.5 * n2), 0.78 * bl);
     base = mix(base, vec3(0.46, 0.44, 0.41), 0.4 * ray);
     // Heat: the melt sheet in cracks and pools, the blanket near the rim.
-    emit += crGlow(B.z * (0.72 + 0.4 * n * n2), C.z) * fl;
-    emit += crGlow(B.w * (1.0 - 0.6 * smoothstep(1.0, 2.2, s)) * (0.8 + 0.3 * n2), C.z) * bl;
+    emit += crGlow(B.z * (0.72 + 0.4 * n * n2), C.z, C.w) * fl;
+    emit += crGlow(B.w * (1.0 - 0.6 * smoothstep(1.0, 2.2, s)) * (0.8 + 0.3 * n2), C.z, C.w) * bl;
   }
   return emit;
 }

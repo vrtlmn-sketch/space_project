@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <string>
 #include <vector>
 
 GLuint compileShaderFromFile(const std::string& path, GLenum type);   // renderer.cpp
@@ -41,14 +42,15 @@ struct Model {
   bool complex{false};
 };
 
-Model modelFor(const PhysicsObject& T, const PhysicsObject& I, double vAUyr, double sinT) {
+// Ri metres, MI kg, v m/s: what is left of the impactor when it reaches the ground.
+Model modelFor(const PhysicsObject& T, double Ri, double MI, double v, double rhoI, double sinT) {
   Model m;
-  m.Rm = (double)T.visualRadius * kAUm; m.Ri = (double)I.visualRadius * kAUm;
-  const double MT = T.data.mass * kMsunKg, MI = I.data.mass * kMsunKg;
+  m.Rm = (double)T.visualRadius * kAUm; m.Ri = Ri;
+  const double MT = T.data.mass * kMsunKg;
   m.mI = MI;
   m.g = kGsi * MT / (m.Rm * m.Rm);
-  const double rhoT = MT / (4.18879 * m.Rm * m.Rm * m.Rm), rhoI = MI / (4.18879 * m.Ri * m.Ri * m.Ri);
-  m.v = vAUyr * kAUm / kYrS;
+  const double rhoT = MT / (4.18879 * m.Rm * m.Rm * m.Rm);
+  m.v = v;
   m.sinT = std::clamp(sinT, 0.1, 1.0);
   // Transient crater, then the final one: a simple bowl widened a quarter, or
   // past the simple-to-complex size (3.2 km on the Earth, by gravity) one whose
@@ -143,6 +145,234 @@ void throwOut(Impact& im, const dvec3& c, const dvec3& down) {
 // The heat of the melt on the crater's floor and of the rock thrown round it.
 double meltHeat(double age, const Model& m) { return 2100.0 * std::pow(1.0 + age / 600.0, -0.25) + 3000.0 * std::exp(-age / (0.5 * m.tForm)); }
 double blanketHeat(double age) { return 1400.0 * std::pow(1.0 + age / 300.0, -0.4); }
+
+// ---- Through the air ----------------------------------------------------
+// The fall is worked out once, when the body reaches the top of the air, as in
+// Collins, Melosh and Marcus (2005) with ablation added: drag slows it, the heat
+// of the air in front of it boils its surface away (Ceplecha's ablation
+// coefficient), and once the pressure in front of it beats its strength it
+// breaks up and the pieces spread sideways as one pancake (up to 7 times as
+// wide), which the air stops quickly. What is left at the ground makes the
+// crater; what stops in the air is an airburst; what boils away is a meteor.
+// Every glowing and smoking piece of its trail is a function of time alone.
+constexpr double kLsun = 3.828e26, kLumShare = 0.1;          // a tenth of the energy it leaves in the air is light
+constexpr double kTauFast = 0.1, kTauTrain = 3.0;            // seconds: the head's wake and the train that glows after it
+constexpr double kSmokeLife = 3600.0;                        // seconds before its dust has spread to nothing
+constexpr int    kGlowPts = 2000, kSmokePts = 2000;
+
+double airRho0(const PhysicsObject& T) { return T.atmosphereEnabled ? (T.airDensity >= 0.0f ? (double)T.airDensity : 1.225) : 0.0; }
+double gravityOf(const PhysicsObject& T) { const double Rm = (double)T.visualRadius * kAUm; return kGsi * T.data.mass * kMsunKg / (Rm * Rm); }
+double scaleHeight(double g) { return 7200.0 * 9.81 / g; }  // the Earth's mean from 0 to 100 km, by gravity
+double airTop(double g) { return 12.0 * scaleHeight(g); }    // where it starts to count, metres
+double strengthOf(double rho) { return std::pow(10.0, 2.107 + 0.0624 * std::sqrt(rho)); }   // Pa (Collins et al.)
+double plasmaHeat(double v) { return std::clamp(3500.0 + 0.2 * v, 4000.0, 8000.0); }       // K, for its colour
+
+struct Fall {
+  std::vector<double> t, phi, h, v, m, r, P;    // P: power left in the air, W
+  bool ground{false};
+  double vG{0}, mG{0}, sinG{1};
+  double E{0}, tPeak{0};
+};
+
+Fall fallThrough(double Rm, double g, double rho0, double r0, double m0, double rhoI, double v0, double sinT0) {
+  Fall f;
+  // Stone boils away readily and its pieces spread to 7 times its width; iron
+  // keeps more of itself and its pieces stay closer (fitted to Meteor Crater:
+  // about 12 km/s at the ground, Melosh and Collins 2005).
+  const double ir = std::clamp((rhoI - 4000.0) / 3000.0, 0.0, 1.0);
+  const double H = scaleHeight(g), Y = strengthOf(rhoI), sig = 1.4e-8 + (0.3e-8 - 1.4e-8) * ir, Cd = 1.0, rMax = (7.0 - 3.0 * ir) * r0;
+  struct S { double h, phi, v, th, m, r, rd; };
+  bool broken = false;
+  auto deriv = [&](const S& s, double& P) {
+    const double ra = rho0 * std::exp(-std::max(s.h, 0.0) / H), A = kPi * s.r * s.r, F = 0.5 * Cd * ra * A * s.v * s.v;
+    const double dm = -sig * F * s.v;
+    const double gh = g * (Rm / (Rm + s.h)) * (Rm / (Rm + s.h));
+    S d;
+    d.h = -s.v * std::sin(s.th);
+    d.phi = s.v * std::cos(s.th) / (Rm + s.h);
+    d.v = -F / s.m + gh * std::sin(s.th);
+    d.th = gh * std::cos(s.th) / s.v - s.v * std::cos(s.th) / (Rm + s.h);
+    d.m = dm;
+    d.r = s.rd;
+    d.rd = broken && s.r < rMax ? Cd * ra * s.v * s.v / (rhoI * s.r) : 0.0;
+    P = F * s.v - 0.5 * s.v * s.v * dm;
+    return d;
+  };
+  S s{airTop(g), 0.0, v0, std::asin(std::clamp(sinT0, 0.02, 1.0)), m0, r0, 0.0};
+  double t = 0.0, P = 0.0;
+  deriv(s, P);
+  auto push = [&] { f.t.push_back(t); f.phi.push_back(s.phi); f.h.push_back(s.h); f.v.push_back(s.v); f.m.push_back(s.m); f.r.push_back(s.r); f.P.push_back(P); };
+  push();
+  for (int it = 0; it < 400000; ++it) {
+    const double ra = rho0 * std::exp(-std::max(s.h, 0.0) / H);
+    if (!broken && ra * s.v * s.v > Y) broken = true;
+    const double dt = std::clamp(30.0 / s.v, 1e-4, 0.01);
+    double P1, P2;
+    const S k1 = deriv(s, P1);
+    S mid{s.h + 0.5 * dt * k1.h, s.phi + 0.5 * dt * k1.phi, s.v + 0.5 * dt * k1.v, s.th + 0.5 * dt * k1.th,
+          std::max(s.m + 0.5 * dt * k1.m, 1e-9 * m0), s.r + 0.5 * dt * k1.r, s.rd + 0.5 * dt * k1.rd};
+    const S k2 = deriv(mid, P2);
+    S n{s.h + dt * k2.h, s.phi + dt * k2.phi, s.v + dt * k2.v, s.th + dt * k2.th,
+        std::max(s.m + dt * k2.m, 1e-9 * m0), std::min(s.r + dt * k2.r, rMax), s.r + dt * k2.r >= rMax ? 0.0 : s.rd + dt * k2.rd};
+    if (n.h <= 0.0) {                                         // it reaches the ground
+      const double a = s.h / std::max(s.h - n.h, 1e-9);
+      s = S{0.0, s.phi + a * (n.phi - s.phi), s.v + a * (n.v - s.v), s.th + a * (n.th - s.th), s.m + a * (n.m - s.m), s.r + a * (n.r - s.r), 0.0};
+      t += a * dt; P = P2; push();
+      f.ground = true; f.vG = s.v; f.mG = s.m; f.sinG = std::sin(s.th);
+      break;
+    }
+    s = n; t += dt; P = P2; push();
+    // Slowed to the speed of a falling stone (what is left falls dark, as meteorites),
+    // boiled away, or back out into space.
+    if (s.v < 1500.0 || s.m < 1e-6 * m0 || s.h > airTop(g) * 1.001 || t > 600.0) break;
+  }
+  double pk = 0.0;
+  for (size_t k = 1; k < f.t.size(); ++k) {
+    f.E += 0.5 * (f.P[k] + f.P[k - 1]) * (f.t[k] - f.t[k - 1]);
+    if (f.P[k] > pk) { pk = f.P[k]; f.tPeak = f.t[k]; }
+  }
+  return f;
+}
+
+struct TrailPt { float P[3], tb, E, s0, w0, Tg, m, kind, pad0, pad1; };
+static_assert(sizeof(TrailPt) == 12 * sizeof(float), "three vec4 attributes");
+
+struct Entry {
+  int target{-1}, impactor{-1};
+  unsigned step{0};                 // the impactor's step it came in on (for one that flies on whole)
+  double clock0{0};                 // the simulation clock as it came in, years
+  dvec3 e0{}, u{};                  // in the target's own axes: where it came in, and the way it goes over the ground
+  double Rm{0}, g{0}, rho0{0};
+  Fall f;
+  std::vector<double> Ls;           // light at each of f.t, W (smoothed as the wake glows on)
+  double yFast{0}, yTrain{0};       // the two parts of it at the end
+  bool burst{false};                // stopped in the air with enough to make a blast
+  double life{0};
+  std::vector<TrailPt> pts;
+  GLuint vbo{0}, vao{0};
+};
+std::vector<Entry> gEntries;
+
+dvec3 entryPlace(const Entry& e, double phi, double h) {      // target's axes, planet radii
+  return (e.e0 * std::cos(phi) + e.u * std::sin(phi)) * (1.0 + h / e.Rm);
+}
+
+double sampleAt(const std::vector<double>& t, const std::vector<double>& y, double x) {
+  if (x <= t.front()) return y.front();
+  if (x >= t.back()) return y.back();
+  const size_t k = (size_t)(std::upper_bound(t.begin(), t.end(), x) - t.begin());
+  const double a = (x - t[k - 1]) / std::max(t[k] - t[k - 1], 1e-12);
+  return y[k - 1] + a * (y[k] - y[k - 1]);
+}
+
+// The glowing head's radius at time t, metres (as its trail points are made).
+double headSize(const Entry& e, double t) {
+  const Fall& f = e.f;
+  const double H = scaleHeight(e.g), h = sampleAt(f.t, f.h, t), p = e.rho0 * std::exp(-h / H) * e.g * H;
+  const double v = std::max(sampleAt(f.t, f.v, t), 1.0);
+  return std::max({3.0 * sampleAt(f.t, f.r, t), 0.05 * std::sqrt(std::max(sampleAt(f.t, f.P, t) / v, 0.0) / std::max(p, 1e-6)), 2.0});
+}
+
+void buildTrail(Entry& e, double rho0) {
+  e.rho0 = rho0;
+  const Fall& f = e.f;
+  const size_t n = f.t.size();
+  const double H = scaleHeight(e.g);
+  // The light, as the points will give it out: each part of the energy glows
+  // on for a moment in the wake and a little longer in the train.
+  e.Ls.assign(n, 0.0);
+  double y1 = 0.0, y2 = 0.0;
+  for (size_t k = 1; k < n; ++k) {
+    const double dt = f.t[k] - f.t[k - 1], P = kLumShare * 0.5 * (f.P[k] + f.P[k - 1]);
+    const double a1 = std::exp(-dt / kTauFast), a2 = std::exp(-dt / kTauTrain);
+    y1 = y1 * a1 + P * (1.0 - a1); y2 = y2 * a2 + P * (1.0 - a2);
+    e.Ls[k] = 0.85 * y1 + 0.15 * y2;
+  }
+  e.yFast = y1; e.yTrain = y2;
+  // Where it starts to show: from a millionth of what it leaves in the air in all.
+  double cum = 0.0; size_t k0 = 0;
+  for (size_t k = 1; k < n; ++k) { cum += 0.5 * (f.P[k] + f.P[k - 1]) * (f.t[k] - f.t[k - 1]); if (cum < 1e-6 * f.E) k0 = k; }
+  const double t0 = f.t[k0], t1 = f.t.back();
+  std::vector<double> cumE(n, 0.0), cumM(n, 0.0), cumS(n, 0.0);
+  for (size_t k = 1; k < n; ++k) {
+    cumE[k] = cumE[k - 1] + 0.5 * (f.P[k] + f.P[k - 1]) * (f.t[k] - f.t[k - 1]);
+    cumM[k] = cumM[k - 1] + std::max(f.m[k - 1] - f.m[k], 0.0);
+    cumS[k] = cumS[k - 1] + 0.5 * (f.v[k] + f.v[k - 1]) * (f.t[k] - f.t[k - 1]);
+  }
+  auto at = [&](const std::vector<double>& y, double x) { return sampleAt(f.t, y, x); };
+  auto place = [&](double x) { return entryPlace(e, at(f.phi, x), at(f.h, x)); };
+  // The size of the hot wake round it: the line of energy it leaves, against the air's pressure there.
+  auto wake = [&](double x) {
+    const double h = at(f.h, x), p = rho0 * std::exp(-h / H) * e.g * H, v = std::max(at(f.v, x), 1.0);
+    return 0.1 * std::sqrt(std::max(at(f.P, x) / v, 0.0) / std::max(p, 1e-6));
+  };
+  e.pts.clear(); e.pts.reserve(kGlowPts + kSmokePts);
+  const double dtG = (t1 - t0) / kGlowPts;
+  for (int i = 0; i < kGlowPts; ++i) {
+    const double ta = t0 + i * dtG, tb = ta + dtG, tm = 0.5 * (ta + tb);
+    const dvec3 p = place(tm);
+    TrailPt q{};
+    q.P[0] = (float)p.x; q.P[1] = (float)p.y; q.P[2] = (float)p.z; q.tb = (float)tm;
+    q.E = (float)(kLumShare * (at(cumE, tb) - at(cumE, ta)));
+    q.s0 = (float)std::max({3.0 * at(f.r, tm), 0.5 * wake(tm), 0.6 * at(f.v, tm) * dtG, 2.0});
+    q.Tg = (float)plasmaHeat(at(f.v, tm));
+    q.kind = 0.0f;
+    e.pts.push_back(q);
+  }
+  // Its dust, by length along the way: what boiled off it.
+  const double s0 = at(cumS, t0), s1 = cumS.back(), dS = (s1 - s0) / kSmokePts;
+  std::vector<double> tOfS(kSmokePts + 1);
+  for (int i = 0; i <= kSmokePts; ++i) {
+    const double want = s0 + i * dS;
+    const size_t k = (size_t)(std::lower_bound(cumS.begin(), cumS.end(), want) - cumS.begin());
+    if (k == 0) { tOfS[i] = f.t.front(); continue; }
+    if (k >= n) { tOfS[i] = f.t.back(); continue; }
+    const double a = (want - cumS[k - 1]) / std::max(cumS[k] - cumS[k - 1], 1e-12);
+    tOfS[i] = f.t[k - 1] + a * (f.t[k] - f.t[k - 1]);
+  }
+  for (int i = 0; i < kSmokePts; ++i) {
+    const double ta = tOfS[i], tb = tOfS[i + 1], tm = 0.5 * (ta + tb);
+    const dvec3 p = place(tm);
+    TrailPt q{};
+    q.P[0] = (float)p.x; q.P[1] = (float)p.y; q.P[2] = (float)p.z; q.tb = (float)tm;
+    q.m = (float)(at(cumM, tb) - at(cumM, ta));
+    q.w0 = (float)std::max({at(f.r, tm), wake(tm), 0.6 * dS, 1.0});
+    q.kind = 1.0f;
+    if (q.m > 0.0f) e.pts.push_back(q);
+  }
+  e.life = std::max(t1 + 8.0 * kTauTrain, t1 + kSmokeLife);
+}
+
+void deleteGl(GLuint& vbo, GLuint& vao) {
+  if (vbo) glDeleteBuffers(1, &vbo);
+  if (vao) glDeleteVertexArrays(1, &vao);
+  vbo = vao = 0;
+}
+
+// The crater and what it throws out, at the clock it strikes. c: where, world
+// axes; down: along the ground the way it was going; dirBody: c in the target's axes.
+void strike(std::vector<PhysicsObject>& objs, int i, int j, const Model& m, const dvec3& c, const dvec3& down,
+            const dvec3& dirBody, double clock0) {
+  Impact im;
+  im.target = i; im.impactor = j; im.m = m;
+  im.clock0 = clock0;
+  im.seed = (float)std::fmod(std::abs(c.x * 913.7 + c.y * 271.3 + c.z * 577.1), 97.0);
+  im.dirBody = dirBody;
+  throwOut(im, c, down);
+  std::cerr << "[impact] " << objs[(size_t)j].name << " into " << objs[(size_t)i].name << ": " << m.v / 1000.0 << " km/s at "
+            << std::asin(m.sinT) * 180.0 / kPi << " deg, crater " << m.Df / 1000.0 << " km (transient " << m.Dtc / 1000.0
+            << "), " << m.E << " J, opens in " << m.tForm << " s\n";
+  gImpacts.push_back(std::move(im));
+}
+
+// It is part of the planet from now on, its momentum with it.
+void absorb(PhysicsObject& T, PhysicsObject& I, int i) {
+  T.data.velocity += (I.data.velocity - T.data.velocity) * (I.data.mass / (T.data.mass + I.data.mass));
+  I.absorbedInto = i; I.absorbedStep = I.shownSteps;
+}
+
+dvec3 toWorld(const double R[9], const dvec3& b) { return dvec3{R[0]*b.x + R[1]*b.y + R[2]*b.z, R[3]*b.x + R[4]*b.y + R[5]*b.z, R[6]*b.x + R[7]*b.y + R[8]*b.z}; }
+dvec3 toBody(const double R[9], const dvec3& w) { return dvec3{R[0]*w.x + R[3]*w.y + R[6]*w.z, R[1]*w.x + R[4]*w.y + R[7]*w.z, R[2]*w.x + R[5]*w.y + R[8]*w.z}; }
 }  // namespace
 
 namespace collision {
@@ -158,43 +388,99 @@ int ImpactPace(std::vector<PhysicsObject>& objs, std::vector<std::unique_ptr<Clo
   if (I.absorbedInto >= 0) return wanted;            // played again: it is put inside at its recorded step
   const double dt = units::kDtYears * (double)r.simSpeed;
   const dvec3 d = I.physPos() - T.physPos(), v = I.data.velocity - T.data.velocity;
-  const double S = (double)T.visualRadius + (double)I.visualRadius, vv = dot3(v, v), dv = dot3(d, v);
-  const double disc = dv * dv - vv * (dot3(d, d) - S * S);
-  if (vv <= 0.0 || disc < 0.0) return wanted;
-  const double tau = std::max((-dv - std::sqrt(disc)) / vv, 0.0);        // years to contact
-  const dvec3 c = normalize(d + v * tau);
+  const double vv = dot3(v, v), dv = dot3(d, v);
+  if (vv <= 0.0) return wanted;
   const double V = std::sqrt(vv);
-  const Model m = modelFor(T, I, V, -dot3(v, c) / V);
-  // Over in minutes: at a step of hours it would never be seen, so the pace
-  // comes down to a fortieth of the time the crater takes to open.
-  const double fine = m.tForm / 40.0 / kYrS;
-  if (dt > 1.5 * fine && tau < std::max(6.0 * S / V, 3.0 * dt * wanted)) {
+  const double Ri = (double)I.visualRadius * kAUm, MI = I.data.mass * kMsunKg, rhoI = MI / (4.18879 * Ri * Ri * Ri);
+  auto slowTo = [&](double fine) {
     r.ForgetRecording(objs, clouds, true);
     if (r.stepBeforeCollision <= 0.0f) r.stepBeforeCollision = r.simSpeed;
     r.simSpeed = r.pendingSimSpeed = r.stepForCollision = (float)(fine / units::kDtYears);
-    return 0;
+  };
+
+  // Into the air first, where it has any.
+  const double rho0 = airRho0(T);
+  bool entered = false;
+  for (const Entry& e : gEntries) if (e.target == i && e.impactor == j) entered = true;
+  if (rho0 > 0.0 && !entered) {
+    const double g = gravityOf(T), top = airTop(g);
+    const double St = (double)T.visualRadius + top / kAUm + (double)I.visualRadius;
+    const double discT = dv * dv - vv * (dot3(d, d) - St * St);
+    if (discT < 0.0) return wanted;                   // it misses the air, and the planet with it
+    const double tauE = std::max((-dv - std::sqrt(discT)) / vv, 0.0);
+    const dvec3 cE = normalize(d + v * tauE);
+    const double sinT = std::clamp(-dot3(v, cE) / V, 0.0, 1.0);
+    // Through the air in seconds: a three-hundredth of that a step.
+    const double fine = top / (V * kAUm / kYrS * std::max(sinT, 0.15)) / 300.0 / kYrS;
+    if (dt > 1.5 * fine && tauE < std::max(6.0 * St / V, 3.0 * dt * wanted)) { slowTo(fine); return 0; }
+    if (tauE >= dt) return std::clamp((int)(tauE / dt), 1, std::max(wanted, 1));
+    // It comes into the air within this step.
+    Entry e;
+    e.target = i; e.impactor = j; e.step = I.shownSteps;
+    e.clock0 = r.simClockYears + tauE;
+    e.Rm = (double)T.visualRadius * kAUm; e.g = g;
+    double R[9]; EulerDegToMat3d(T.renderedObject.rotationDeg, R);
+    dvec3 hz = v * (1.0 / V) - cE * (dot3(v, cE) / V);
+    if (dot3(hz, hz) < 1e-12) hz = cross3(cE, std::abs(cE.y) < 0.9 ? dvec3{0, 1, 0} : dvec3{1, 0, 0});
+    hz = normalize(hz);
+    e.e0 = toBody(R, cE); e.u = toBody(R, hz);
+    e.f = fallThrough(e.Rm, g, rho0, Ri, MI, rhoI, V * kAUm / kYrS, sinT);
+    buildTrail(e, rho0);
+    const Fall& f = e.f;
+    const bool whole = f.ground && f.vG > 0.9 * f.v.front() && f.mG > 0.9 * MI;
+    std::cerr << "[entry] " << I.name << " into the air of " << T.name << ": " << V * kAUm / kYrS / 1000.0 << " km/s at "
+              << std::asin(sinT) * 180.0 / kPi << " deg, strength " << strengthOf(rhoI) << " Pa, "
+              << (f.ground ? "reaches the ground at " + std::to_string(f.vG / 1000.0) + " km/s with " + std::to_string(100.0 * f.mG / MI) + "% of its mass"
+                           : "stops at " + std::to_string(sampleAt(f.t, f.h, f.t.back()) / 1000.0) + " km")
+              << ", " << f.E << " J left in the air, brightest at " << sampleAt(f.t, f.h, f.tPeak) / 1000.0 << " km\n";
+    if (!whole) {
+      // The air has it: it is drawn by its glow from now on, and the planet has its momentum.
+      absorb(T, I, i);
+      if (f.ground && f.vG > 2000.0) {
+        const dvec3 b = normalize(entryPlace(e, f.phi.back(), 0.0));
+        const dvec3 down = normalize(e.u * std::cos(f.phi.back()) - e.e0 * std::sin(f.phi.back()));
+        const Model m = modelFor(T, Ri, f.mG, f.vG, rhoI, f.sinG);
+        strike(objs, i, j, m, toWorld(R, b), toWorld(R, down), b, e.clock0 + f.t.back() / kYrS);
+      }
+      e.burst = !f.ground && f.E > 4e13;
+    }
+    gEntries.push_back(std::move(e));
+    return wanted;
   }
+
+  // At the ground: an airless world, or one large enough that the air hardly touched it.
+  const double S = (double)T.visualRadius + (double)I.visualRadius;
+  const double disc = dv * dv - vv * (dot3(d, d) - S * S);
+  if (disc < 0.0) return wanted;
+  const double tau = std::max((-dv - std::sqrt(disc)) / vv, 0.0);        // years to contact
+  const dvec3 c = normalize(d + v * tau);
+  const Model m = modelFor(T, Ri, MI, V * kAUm / kYrS, rhoI, -dot3(v, c) / V);
+  // Over in minutes: at a step of hours it would never be seen, so the pace
+  // comes down to a fortieth of the time the crater takes to open.
+  const double fine = m.tForm / 40.0 / kYrS;
+  if (dt > 1.5 * fine && tau < std::max(6.0 * S / V, 3.0 * dt * wanted)) { slowTo(fine); return 0; }
   if (tau >= dt) return std::clamp((int)(tau / dt), 1, std::max(wanted, 1));
   // It strikes within this step.
-  Impact im;
-  im.target = i; im.impactor = j; im.m = m;
-  im.clock0 = r.simClockYears + tau;
-  im.seed = (float)std::fmod(std::abs(c.x * 913.7 + c.y * 271.3 + c.z * 577.1), 97.0);
   double R[9]; EulerDegToMat3d(T.renderedObject.rotationDeg, R);
-  im.dirBody = dvec3{R[0]*c.x + R[3]*c.y + R[6]*c.z, R[1]*c.x + R[4]*c.y + R[7]*c.z, R[2]*c.x + R[5]*c.y + R[8]*c.z};
   dvec3 down = v * (1.0 / V) - c * (dot3(v, c) / V);
   if (dot3(down, down) < 1e-8) down = cross3(c, std::abs(c.y) < 0.9 ? dvec3{0, 1, 0} : dvec3{1, 0, 0});
-  throwOut(im, c, normalize(down));
-  // Its momentum goes into the planet; it is part of it from now on.
-  T.data.velocity += (I.data.velocity - T.data.velocity) * (I.data.mass / (T.data.mass + I.data.mass));
-  I.absorbedInto = i; I.absorbedStep = I.shownSteps;
-  std::cerr << "[impact] " << I.name << " into " << T.name << ": " << m.v / 1000.0 << " km/s at " << std::asin(m.sinT) * 180.0 / kPi
-            << " deg, crater " << m.Df / 1000.0 << " km (transient " << m.Dtc / 1000.0 << "), " << m.E << " J, opens in " << m.tForm << " s\n";
-  gImpacts.push_back(std::move(im));
+  strike(objs, i, j, m, c, normalize(down), toBody(R, c), r.simClockYears + tau);
+  absorb(T, I, i);
   return wanted;
 }
 
 void ImpactsCarryOn(std::vector<PhysicsObject>& objs) {
+  // What came into the air: kept if it came in by the step shown, else it has not happened.
+  for (size_t k = 0; k < gEntries.size();) {
+    Entry& e = gEntries[k];
+    if (e.impactor < 0 || e.impactor >= (int)objs.size()) { ++k; continue; }
+    PhysicsObject& I = objs[(size_t)e.impactor];
+    const bool keep = I.absorbedInto >= 0 ? I.shownSteps >= I.absorbedStep : I.shownSteps >= e.step;
+    if (keep) { e.step = 0; if (I.absorbedInto >= 0) I.absorbedStep = 0; ++k; continue; }
+    I.absorbedInto = -1;
+    deleteGl(e.vbo, e.vao);
+    gEntries.erase(gEntries.begin() + (long)k);
+  }
   for (size_t k = 0; k < gImpacts.size();) {
     Impact& im = gImpacts[k];
     if (im.impactor < 0 || im.impactor >= (int)objs.size()) { ++k; continue; }
@@ -214,6 +500,8 @@ void ForgetImpacts(std::vector<PhysicsObject>& objs) {
     if (im.vao) glDeleteVertexArrays(1, &im.vao);
   }
   gImpacts.clear();
+  for (Entry& e : gEntries) deleteGl(e.vbo, e.vao);
+  gEntries.clear();
   for (auto& o : objs) o.absorbedInto = -1;
 }
 
@@ -226,8 +514,8 @@ void Dress(std::vector<PhysicsObject>& objs, double clockYears, float hotGain) {
   // On the way in: the air in front of it is squeezed into a glowing plasma.
   for (size_t i = 0; i < objs.size(); ++i) {
     PhysicsObject& T = objs[i];
-    if (!T.simulateCollision || !T.atmosphereEnabled || T.inertSlot()) continue;
-    const double top = (double)T.visualRadius * (1.0 + (double)T.atmosphereHeight);
+    if (!T.simulateCollision || airRho0(T) <= 0.0 || T.inertSlot()) continue;
+    const double top = (double)T.visualRadius + airTop(gravityOf(T)) / kAUm;
     for (size_t j = 0; j < objs.size(); ++j) {
       const PhysicsObject& I = objs[j];
       if (j == i || !I.simulateCollision || I.inertSlot() || I.physGroup() != T.physGroup() || !ImpactSized(T, I) || I.visualRadius >= T.visualRadius) continue;
@@ -253,7 +541,7 @@ void Dress(std::vector<PhysicsObject>& objs, double clockYears, float hotGain) {
       A[0] = (float)im.dirBody.x; A[1] = (float)im.dirBody.y; A[2] = (float)im.dirBody.z;
       A[3] = (float)(m.alpha * std::min(1.0, std::sqrt(age / m.tForm)));
       B[0] = (float)m.depth; B[1] = (float)m.rim; B[2] = (float)meltHeat(age, m); B[3] = (float)blanketHeat(age);
-      C[0] = m.complex ? 1.0f : 0.0f; C[1] = im.seed; C[2] = hotGain; C[3] = 0.0f;
+      C[0] = m.complex ? 1.0f : 0.0f; C[1] = im.seed; C[2] = hotGain; C[3] = gHotSqueeze;
     }
     double R[9]; EulerDegToMat3d(ro.rotationDeg, R);
     const dvec3 c{R[0]*im.dirBody.x + R[1]*im.dirBody.y + R[2]*im.dirBody.z,
@@ -270,7 +558,8 @@ void Dress(std::vector<PhysicsObject>& objs, double clockYears, float hotGain) {
     // The fireball: the vapour's heat over a hemisphere that grows as it rises.
     const double Tv = 300.0 + (7000.0 * std::clamp(m.v / 15e3, 0.4, 1.0) - 300.0) / (1.0 + age / (0.3 * m.tForm));
     const double rf = 0.5 * m.Dtc * std::min(0.6 + age / m.tForm, 4.0);
-    const double L = 2.0 * kPi * rf * rf / kSunArea * std::exp(-25924.0 / Tv + 25924.0 / 5772.0);   // its visible light against the Sun's
+    const double L = 2.0 * kPi * rf * rf / kSunArea * std::exp(-25924.0 / Tv + 25924.0 / 5772.0)    // its visible light against the Sun's
+                   * HotSqueezeShare(std::min(4.8e6 * std::exp(-25924.0 / Tv), 2.0e4));
     if (L > 0.0) {
       const vec3 col = bodyColour(Tv) * (float)L;
       if (col.x + col.y + col.z > T.impactLightCol.x + T.impactLightCol.y + T.impactLightCol.z) {
@@ -279,28 +568,63 @@ void Dress(std::vector<PhysicsObject>& objs, double clockYears, float hotGain) {
       }
     }
   }
+  // Through the air: the head's light, where it is; the blast of one that burst.
+  for (const Entry& e : gEntries) {
+    if (e.target < 0 || e.target >= (int)objs.size()) continue;
+    PhysicsObject& T = objs[(size_t)e.target];
+    const double age = (clockYears - e.clock0) * kYrS;
+    const Fall& f = e.f;
+    if (age < 0.0 || age > e.life || f.t.size() < 2) continue;
+    double R[9]; EulerDegToMat3d(T.renderedObject.rotationDeg, R);
+    const double tEnd = f.t.back();
+    const double W = age <= tEnd ? sampleAt(f.t, e.Ls, age)
+                                 : 0.85 * e.yFast * std::exp(-(age - tEnd) / kTauFast) + 0.15 * e.yTrain * std::exp(-(age - tEnd) / kTauTrain);
+    const double ta = std::min(age, tEnd), hs = headSize(e, ta);
+    const double L = W / kLsun * HotSqueezeShare(W / (4.0 * kPi * hs * hs * 1361.0));
+    if (L > 0.0) {
+      const vec3 col = bodyColour(plasmaHeat(sampleAt(f.t, f.v, ta))) * (float)L;
+      if (col.x + col.y + col.z > T.impactLightCol.x + T.impactLightCol.y + T.impactLightCol.z) {
+        T.impactLightCol = col;
+        T.impactLightOff = toWorld(R, entryPlace(e, sampleAt(f.t, f.phi, ta), sampleAt(f.t, f.h, ta))) * (double)T.visualRadius;
+      }
+    }
+    const double since = age - f.tPeak;
+    if (e.burst && T.atmosphereEnabled && since >= 0.0 && since < 1200.0) {
+      const double Ts = std::sqrt(e.Rm / e.g);
+      const dvec3 c = normalize(toWorld(R, entryPlace(e, sampleAt(f.t, f.phi, f.tPeak), 0.0)));
+      const double Rb = 15e3 * std::cbrt(f.E / 4.184e15);      // what it flattens: 15 km for a megaton
+      auto& a = T.impactAir;
+      a.on = true; a.other = vec3(c * (20.0 * T.visualRadius)); a.otherR = 0.0f; a.hit = vec3(c);
+      a.since = (float)(since / Ts); a.rate = (float)(2000.0 / e.Rm * Ts); a.hard = 0.6f;
+      a.band = 0.0f; a.plasma = 0.0f; a.scale = (float)std::clamp(Rb / e.Rm, 0.002, 1.0);
+    }
+  }
 }
 
 }  // namespace collision
 
 // The rock and vapour thrown out, as soft sprites lit by the Sun and glowing by their heat.
 void Renderer::DrawImpacts(std::vector<PhysicsObject>& objs) {
-  if (gImpacts.empty() || rayTracerView) return;
-  static GLuint prog = 0; static bool failed = false;
-  if (failed) return;
-  if (!prog) {
-    GLuint vs = compileShaderFromFile("src/shaders/impactVert.glsl", GL_VERTEX_SHADER);
-    GLuint fs = compileShaderFromFile("src/shaders/impactFrag.glsl", GL_FRAGMENT_SHADER);
+  if ((gImpacts.empty() && gEntries.empty()) || rayTracerView) return;
+  auto build = [](const char* v, const char* f) -> GLuint {
+    GLuint vs = compileShaderFromFile(v, GL_VERTEX_SHADER), fs = compileShaderFromFile(f, GL_FRAGMENT_SHADER), p = 0;
     GLint ok = 0;
     if (vs && fs) {
-      prog = glCreateProgram();
-      glAttachShader(prog, vs); glAttachShader(prog, fs); glLinkProgram(prog);
-      glGetProgramiv(prog, GL_LINK_STATUS, &ok);
-      if (!ok) { char log[2048]; glGetProgramInfoLog(prog, sizeof log, nullptr, log); std::cerr << "[impact] " << log << "\n"; glDeleteProgram(prog); prog = 0; }
+      p = glCreateProgram();
+      glAttachShader(p, vs); glAttachShader(p, fs); glLinkProgram(p);
+      glGetProgramiv(p, GL_LINK_STATUS, &ok);
+      if (!ok) { char log[2048]; glGetProgramInfoLog(p, sizeof log, nullptr, log); std::cerr << "[impact] " << log << "\n"; glDeleteProgram(p); p = 0; }
     }
     if (vs) glDeleteShader(vs);
     if (fs) glDeleteShader(fs);
-    if (!prog) { failed = true; return; }
+    return p;
+  };
+  static GLuint prog = 0, trailProg = 0; static bool failed = false;
+  if (failed) return;
+  if (!prog) {
+    prog = build("src/shaders/impactVert.glsl", "src/shaders/impactFrag.glsl");
+    trailProg = build("src/shaders/trailVert.glsl", "src/shaders/trailFrag.glsl");
+    if (!prog || !trailProg) { failed = true; return; }
   }
   GLint vp[4]; glGetIntegerv(GL_VIEWPORT, vp);
   float proj[16];
@@ -331,6 +655,7 @@ void Renderer::DrawImpacts(std::vector<PhysicsObject>& objs) {
       glUniformMatrix3fv(glGetUniformLocation(prog, "uViewRot"), 1, GL_TRUE, camMatrix);
       glUniform1f(glGetUniformLocation(prog, "uPxPerRad"), (float)((double)vp[3] / (2.0 * std::tan((double)zoom * M_PI / 360.0))));
       glUniform1f(glGetUniformLocation(prog, "uHotGain"), std::exp2(hotMatterStops));
+      glUniform1f(glGetUniformLocation(prog, "uHotSqueeze"), 1.0f - hotMatterRange);
       glEnable(GL_PROGRAM_POINT_SIZE);
       glEnable(GL_BLEND);
       glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -354,6 +679,56 @@ void Renderer::DrawImpacts(std::vector<PhysicsObject>& objs) {
     if (nl > 0) { glUniform3fv(U("uLightPositions"), nl, &ro.litPositions[0].x); glUniform3fv(U("uLightColors"), nl, &ro.litColors[0].x); }
     glBindVertexArray(im.vao);
     glDrawArrays(GL_POINTS, 0, (GLsizei)im.ej.size());
+  }
+  // The trails of what came through the air.
+  for (Entry& e : gEntries) {
+    if (e.target < 0 || e.target >= (int)objs.size() || e.pts.empty()) continue;
+    PhysicsObject& T = objs[(size_t)e.target];
+    const double age = (simClockYears - e.clock0) * kYrS;
+    if (age < 0.0 || age > e.life) continue;
+    if (!e.vbo) {
+      glGenVertexArrays(1, &e.vao); glGenBuffers(1, &e.vbo);
+      glBindVertexArray(e.vao);
+      glBindBuffer(GL_ARRAY_BUFFER, e.vbo);
+      glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(e.pts.size() * sizeof(TrailPt)), e.pts.data(), GL_STATIC_DRAW);
+      for (int a = 0; a < 3; ++a) {
+        glEnableVertexAttribArray((GLuint)a);
+        glVertexAttribPointer((GLuint)a, 4, GL_FLOAT, GL_FALSE, sizeof(TrailPt), (const void*)(sizeof(float) * 4 * a));
+      }
+      glBindVertexArray(0);
+    }
+    const RenderedObject& ro = T.renderedObject;
+    if (!setUp) {
+      setUp = true;
+      T.renderedObject.perspective((float)(zoom * M_PI / 180.0), fbHeight > 0 ? (float)fbWidth / (float)fbHeight : 1.0f,
+                                   RenderedObject::sZNear, RenderedObject::sZFar, proj);
+      glEnable(GL_PROGRAM_POINT_SIZE);
+      glEnable(GL_BLEND);
+      glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+      glDepthMask(GL_FALSE);
+    }
+    glUseProgram(trailProg);
+    auto U = [&](const char* n) { return glGetUniformLocation(trailProg, n); };
+    glUniformMatrix4fv(U("uProj"), 1, GL_FALSE, proj);
+    glUniformMatrix3fv(U("uViewRot"), 1, GL_TRUE, camMatrix);
+    double R[9]; EulerDegToMat3d(ro.rotationDeg, R);
+    const float Rf[9]{(float)R[0], (float)R[1], (float)R[2], (float)R[3], (float)R[4], (float)R[5], (float)R[6], (float)R[7], (float)R[8]};
+    glUniformMatrix3fv(U("uBodyRot"), 1, GL_TRUE, Rf);
+    glUniform1f(U("uPxPerRad"), (float)((double)vp[3] / (2.0 * std::tan((double)zoom * M_PI / 360.0))));
+    glUniform1f(U("uHotGain"), std::exp2(hotMatterStops));
+    glUniform1f(U("uHotSqueeze"), 1.0f - hotMatterRange);
+    const double rad = (double)T.renderRadius() * (double)activeSizeExag();
+    glUniform3f(U("uCentre"), (float)((ro.coordinates.x - gCamAnchor[0]) + cameraTranslate[0] + ro.localOffset.x),
+                              (float)((ro.coordinates.y - gCamAnchor[1]) + cameraTranslate[1] + ro.localOffset.y),
+                              (float)((ro.coordinates.z - gCamAnchor[2]) + cameraTranslate[2] + ro.localOffset.z));
+    glUniform1f(U("uRad"), (float)rad);
+    glUniform1f(U("uRadM"), (float)e.Rm);
+    glUniform1f(U("uAge"), (float)age);
+    const int nl = (int)std::min({ro.litPositions.size(), ro.litColors.size(), (size_t)8});
+    glUniform1i(U("uLightCount"), nl);
+    if (nl > 0) { glUniform3fv(U("uLightPositions"), nl, &ro.litPositions[0].x); glUniform3fv(U("uLightColors"), nl, &ro.litColors[0].x); }
+    glBindVertexArray(e.vao);
+    glDrawArrays(GL_POINTS, 0, (GLsizei)e.pts.size());
   }
   if (setUp) {
     glBindVertexArray(0);

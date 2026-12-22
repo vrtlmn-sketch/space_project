@@ -238,6 +238,7 @@ json ObjectToJson(const PhysicsObject& obj)
   o["simulatePhysics"]     = obj.simulatePhysics;
   if (obj.simulateCollision) o["simulateCollision"] = true;
   if (obj.innerHeat >= 0.0f) o["innerHeat"] = obj.innerHeat;
+  if (obj.airDensity >= 0.0f) o["airDensity"] = obj.airDensity;
   o["keyframes"]           = keyframesToJson(obj.keyframes);
   o["meshPath"]            = obj.meshPath;
   o["normalMapPath"]       = obj.normalMapPath;
@@ -344,6 +345,7 @@ json SettingsToJson(const SceneSettings& settings)
   s["starFieldStops"]    = settings.starFieldStops;
   s["pointObjectStops"]  = settings.pointObjectStops;
   s["hotMatterStops"]    = settings.hotMatterStops;
+  s["hotMatterRange"]    = settings.hotMatterRange;
   s["farGalaxyStops"]    = settings.farGalaxyStops;
   s["realStarStops"]     = settings.realStarStops;
   s["nearGalaxyStops"]   = settings.nearGalaxyStops;
@@ -532,6 +534,7 @@ PhysicsObjectData ObjectFromJson(const json& o)
   pod.simulatePhysics     = o.value("simulatePhysics", true);
   pod.simulateCollision   = o.value("simulateCollision", false);
   pod.innerHeat           = o.value("innerHeat", -1.0f);
+  pod.airDensity          = o.value("airDensity", -1.0f);
   if (o.contains("keyframes")) pod.keyframes = jsonToKeyframes(o["keyframes"]);
   pod.meshPath            = o.value("meshPath", std::string{});
   pod.normalMapPath       = o.value("normalMapPath", std::string{});
@@ -639,6 +642,7 @@ void SettingsFromJson(const json& s, SceneSettings& st)
   st.starFieldStops     = s.value("starFieldStops",     SceneSettings{}.starFieldStops);
   st.pointObjectStops   = s.value("pointObjectStops",   SceneSettings{}.pointObjectStops);
   st.hotMatterStops     = s.value("hotMatterStops",     SceneSettings{}.hotMatterStops);
+  st.hotMatterRange     = s.value("hotMatterRange",     SceneSettings{}.hotMatterRange);
   st.farGalaxyStops     = s.value("farGalaxyStops",     SceneSettings{}.farGalaxyStops);
   st.realStarStops      = s.value("realStarStops",      SceneSettings{}.realStarStops);
   st.nearGalaxyStops    = s.value("nearGalaxyStops",    SceneSettings{}.nearGalaxyStops);

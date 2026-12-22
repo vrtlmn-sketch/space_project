@@ -1,0 +1,80 @@
+#version 460 core
+// The trail of something falling through a planet's air (impact.cpp): its
+// glowing head and wake, and the dust it boiled off, which hangs in the air
+// lit by the Sun and spreads out. Places are in the planet's own axes, in
+// planet radii, so the dust turns with the planet; time is seconds from when
+// it came into the air.
+layout(location = 0) in vec4 aP;   // place, time it was made there
+layout(location = 1) in vec4 aE;   // light it gives out (J), glow radius (m), dust radius (m), heat (K)
+layout(location = 2) in vec4 aM;   // dust mass (kg), 1 = dust
+
+uniform mat4  uProj;
+uniform mat3  uViewRot;
+uniform mat3  uBodyRot;    // the planet's axes to the world's
+uniform vec3  uCentre;     // the planet's middle, camera-relative (AU)
+uniform float uRad;        // AU a planet radius
+uniform float uRadM;       // metres a planet radius
+uniform float uAge;        // seconds since it came into the air
+uniform float uPxPerRad;
+uniform float uHotGain;
+uniform float uHotSqueeze;   // Hot Matter Range (collision_light.glsl)
+uniform int   uLightCount;
+uniform vec3  uLightPositions[8];
+uniform vec3  uLightColors[8];
+
+out vec3  vLit;
+out vec3  vEmit;
+out float vA;
+
+const float kTauFast = 0.1, kTauTrain = 3.0, kSmokeLife = 3600.0;
+
+void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vLit = vEmit = vec3(0.0); vA = 0.0; }
+
+vec3 hue(float T) {                 // the colour of hot matter, of unit brightness (collision_light.glsl)
+  float t = clamp(min(T * mix(0.47, 0.60, smoothstep(4200.0, 6200.0, T)), 3200.0), 1000.0, 6600.0) / 100.0;
+  vec3 c = vec3(1.0, clamp(0.39008 * log(t) - 0.63184, 0.0, 1.0), t <= 19.0 ? 0.0 : clamp(0.54321 * log(t - 10.0) - 1.19625, 0.0, 1.0));
+  c.g *= mix(0.34, 1.0, smoothstep(2800.0, 5900.0, T));
+  return c / max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
+}
+
+void main() {
+  float a = uAge - aP.w;
+  bool dust = aM.y > 0.5;
+  if (a < 0.0 || a > (dust ? kSmokeLife : 8.0 * kTauTrain)) { none(); return; }
+  vec3 W = uCentre + (uBodyRot * aP.xyz) * uRad;
+  vec3 V = uViewRot * W;
+  if (V.z > -1e-14) { none(); return; }
+  gl_Position = uProj * vec4(V, 1.0);
+
+  float sm, alpha = 0.0;
+  vec3 emit = vec3(0.0), lit = vec3(0.0);
+  if (!dust) {
+    // Glow: what this piece of the way gives out, a moment in the wake and a little longer in the train.
+    sm = aE.y * sqrt(1.0 + a / 0.3);
+    float P = aE.x * (0.85 / kTauFast * exp(-a / kTauFast) + 0.15 / kTauTrain * exp(-a / kTauTrain));
+    // As bright to the eye as that much light from a ball of that size, against sunlit white ground (1361 W/m2).
+    float rel = P / (4.0 * 3.14159265 * sm * sm * 1361.0);
+    if (rel > 1.0) rel = pow(rel, 1.0 - uHotSqueeze);
+    emit = hue(aE.w) * rel * 4.394 * uHotGain;
+  } else {
+    // Dust: spreads by the turbulence of the wake, then slowly; as thick as its mass over its width.
+    sm = aE.z * sqrt(1.0 + a / 30.0) + sqrt(100.0 * a);
+    float tau = 100.0 * aM.x / (3.14159265 * sm * sm);
+    alpha = (1.0 - exp(-tau)) * smoothstep(0.0, 0.3, a) * (1.0 - smoothstep(0.6 * kSmokeLife, kSmokeLife, a));
+    for (int i = 0; i < min(uLightCount, 8); ++i) {
+      vec3 L = uLightPositions[i] - W;
+      vec3 Ld = L * inversesqrt(max(dot(L, L), 1e-30));
+      vec3 oc = W - uCentre;
+      float b = dot(oc, Ld), c = dot(oc, oc) - uRad * uRad;
+      if (c > 0.0 && b < 0.0 && b * b > c) continue;        // the planet is in the way
+      float near = 2.0 * sm / uRadM * uRad;                  // a light inside the dust lights it as a whole, not to infinity
+      lit += uLightColors[i] / max(dot(L, L), near * near);
+    }
+    lit *= vec3(0.62, 0.60, 0.57);
+  }
+  float px = sm / uRadM * uRad / -V.z * uPxPerRad;
+  if (px < 1.0) { float k = px * px; emit *= k; alpha *= k; px = 1.0; }
+  if (px > 400.0) { float k = (400.0 / px) * (400.0 / px); emit *= k; alpha *= k; px = 400.0; }
+  gl_PointSize = 2.0 * px;
+  vEmit = emit; vLit = lit; vA = alpha;
+}

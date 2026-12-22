@@ -36,7 +36,9 @@ vec3 blackbody(float T) {
 // at 2000 K, 850 at 3000 K and 60 000 at the heat of the Sun's surface: the
 // exposure is what makes it look like anything. Held under what a 16-bit float
 // can add up.
-float glowLight(float T) { return T < 650.0 ? 0.0 : min(4.8e6 * exp(-25924.0 / T), 2.0e4); }
+uniform float uHotSqueeze;   // Hot Matter Range: 0 = true; what is over sunlit white goes to the power (1 - this)
+float hotSqueeze(float L) { return L > 1.0 ? pow(L, 1.0 - uHotSqueeze) : L; }
+float glowLight(float T) { return T < 650.0 ? 0.0 : hotSqueeze(min(4.8e6 * exp(-25924.0 / T), 2.0e4)); }
 vec3 glow(float T) {                                  // red, then orange, then yellow, then white
   vec3  c = blackbody(min(T * mix(0.47, 0.60, smoothstep(4200.0, 6200.0, T)), 3200.0));
   c.g *= mix(0.34, 1.0, smoothstep(2800.0, 5900.0, T));

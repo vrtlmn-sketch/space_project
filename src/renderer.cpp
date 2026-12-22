@@ -2541,7 +2541,7 @@ void Renderer::DrawAtmosphere(PhysicsObject& obj) {
     sh.other = vec3(air.other - air.centre);
     sh.otherR = air.otherR * activeSizeExag();
     sh.hit = air.hit; sh.since = air.since; sh.rate = air.rate; sh.hard = air.hard;
-    sh.hotGain = std::exp2(hotMatterStops);
+    sh.hotGain = std::exp2(hotMatterStops); sh.hotSqueeze = 1.0f - hotMatterRange;
   } else if (obj.impactAir.on) {
     // A small body striking it (impact.cpp): the same shock, kept near the crater.
     const auto& a = obj.impactAir;
@@ -2549,7 +2549,7 @@ void Renderer::DrawAtmosphere(PhysicsObject& obj) {
     sh.on = 1.0f; sh.other = a.other * ex; sh.otherR = a.otherR * ex; sh.hit = a.hit;
     sh.since = a.since; sh.rate = a.rate; sh.hard = a.hard;
     sh.band = a.band * ex; sh.plasma = a.plasma; sh.scale = a.scale;
-    sh.hotGain = std::exp2(hotMatterStops);
+    sh.hotGain = std::exp2(hotMatterStops); sh.hotSqueeze = 1.0f - hotMatterRange;
   }
   obj.atmosphereObject.renderAtmosphere(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight,
                                         r, r * (1.0f + obj.atmosphereHeight),
@@ -7979,6 +7979,18 @@ void Renderer::DrawRenderingSettings(const SceneCallbacks& cb) {
       ImGui::SetTooltip("How bright glowing matter is when planets come apart. 0 = as in life:\n"
                         "molten rock outshines sunlit ground ten to tens of thousands of times\n"
                         "over, by its heat. Below 0 is dimmer than that.");
+    PropLabel("Hot Matter Range");
+    {
+      float pct = hotMatterRange * 100.0f;
+      if (ui::SliderFloat("##hotmatterrange", &pct, 15.0f, 100.0f, pct >= 99.95f ? "true" : "%.0f %%", ImGuiSliderFlags_NoRoundToFormat))
+        hotMatterRange = std::clamp(pct / 100.0f, 0.15f, 1.0f);
+    }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Brings the brightest glowing matter down toward the rest, so a collision\n"
+                        "or an impact can be seen into. 100%% = as in life. Lower squeezes all that\n"
+                        "is brighter than sunlit ground: at 50%%, white-hot rock 10 000 times\n"
+                        "brighter shows as 100 times; dim red rock is left as it is. The light it\n"
+                        "casts on other things comes down with it.");
     PropLabel("Distant Galaxies");
     {
       char lbl[48];
@@ -12078,6 +12090,15 @@ void Renderer::DrawInspector(std::vector<PhysicsObject>& physicsObjects, std::ve
           ImGui::SetTooltip("How hot the rock under this planet's crust glows where it is torn open.\n"
                             "Until you set it, it goes by the planet: the Earth all the way, Mars\n"
                             "about half, small moons little, gas giants not at all.");
+        if (obj.atmosphereEnabled) {
+          PropSub("Air at the ground");
+          float rho = obj.airDensity >= 0.0f ? obj.airDensity : 1.225f;
+          if (ui::SliderFloat("##icolair", &rho, 0.001f, 100.0f, "%.3f kg/m3", ImGuiSliderFlags_Logarithmic)) obj.airDensity = rho;
+          if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("How thick this planet's air is for what falls through it: the Earth 1.225,\n"
+                              "Mars 0.02, Venus 65. Small rocks burn up in it or explode high up;\n"
+                              "only large or iron ones reach the ground.");
+        }
       }
     }
     if (!obj.simulatePhysics)

@@ -18,6 +18,7 @@ uniform float uMu;         // GM / R^3, per s^2
 uniform float uRadM;       // metres a planet radius
 uniform float uAtm;        // how high the air reaches, in planet radii (0 = none)
 uniform float uHotGain;
+uniform float uHotSqueeze;   // Hot Matter Range (collision_light.glsl)
 uniform vec3  uAlbedo;
 uniform int   uLightCount;
 uniform vec3  uLightPositions[8];
@@ -29,12 +30,13 @@ out float vA;
 
 void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vLit = vEmit = vec3(0.0); vA = 0.0; }
 
+float hs(float L) { return L > 1.0 ? pow(L, 1.0 - uHotSqueeze) : L; }
 vec3 glowOf(float T) {
   if (T < 650.0) return vec3(0.0);
   float t = clamp(min(T * mix(0.47, 0.60, smoothstep(4200.0, 6200.0, T)), 3200.0), 1000.0, 6600.0) / 100.0;
   vec3 c = vec3(1.0, clamp(0.39008 * log(t) - 0.63184, 0.0, 1.0), t <= 19.0 ? 0.0 : clamp(0.54321 * log(t - 10.0) - 1.19625, 0.0, 1.0));
   c.g *= mix(0.34, 1.0, smoothstep(2800.0, 5900.0, T));
-  return c / max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-3) * min(4.8e6 * exp(-25924.0 / T), 2.0e4) * uHotGain;
+  return c / max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-3) * hs(min(4.8e6 * exp(-25924.0 / T), 2.0e4)) * uHotGain;
 }
 
 void main() {
@@ -59,7 +61,10 @@ void main() {
   a *= 1.0 - smoothstep(0.92, 1.0, t / max(life, 1e-3));           // into the ground, or gone at the end
   a *= smoothstep(0.0, 0.04 * uTForm, t);                            // out of the ground
   if (px < 1.5) { a *= (px / 1.5) * (px / 1.5); px = 1.5; }
-  gl_PointSize = min(2.0 * px, 1024.0);
+  // Larger than a sprite can be drawn (next to the camera): what it covers is
+  // spread thinner over the size it has, not a solid disc of the largest size.
+  if (px > 400.0) { a *= (400.0 / px) * (400.0 / px); px = 400.0; }
+  gl_PointSize = 2.0 * px;
 
   // Its heat: it cools as it flies, and coming back down through the air at
   // kilometres a second it is heated again.

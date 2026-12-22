@@ -27,6 +27,7 @@ uniform vec3  uCollOther;
 uniform float uCollOtherR;
 uniform vec3  uCollHit;
 uniform vec4  uCollT;
+uniform float uHotSqueeze;   // Hot Matter Range (collision_light.glsl)
 uniform vec3  uCollP;       // a small body's impact: plasma band, plasma heat, how far the blast stays hot (0 / -1 / 0 = a planet)
 
 const int VIEW_SAMPLES  = 24;
@@ -68,8 +69,10 @@ float opticalDepth(vec3 ro, vec3 rd, float len, float thickness)
 }
 
 // The air at p as the planets meet: x how hot, y how much of it is left, z the
-// plasma pushed up in front of the other planet.
-vec3 airShock(vec3 p)
+// plasma pushed up in front of the other planet, w how much of it is still a
+// clear sky (behind the blast it is lofted and full of dust and vapour: it
+// glows, it no longer scatters blue light as a sky).
+vec4 airShock(vec3 p)
 {
     vec3  r     = p - uPointCoordinates;
     float since = uCollT.x, rate = uCollT.y, hard = uCollT.z;
@@ -82,13 +85,28 @@ vec3 airShock(vec3 p)
     float band   = uCollP.x > 0.0 ? uCollP.x : 0.4 * thick;
     float plasma = exp(-dO * dO / (band * band)) * facing * (uCollP.y >= 0.0 ? uCollP.y : hard) * (since < 0.0 ? 1.0 : exp(-since / 0.6));
     float T = 11000.0 * plasma;
-    float left = 1.0;
-    if (since > 0.0) {
+    float left = 1.0, clear = 1.0;
+    if (since > 0.0 && uCollP.y < 0.0) {
+        // Planets meeting: the air goes with the shock in the ground, the same
+        // front the ground is drawn with (collision_shock.glsl): from where they
+        // met, by the straight distance through the planet, at its speed (rate,
+        // radii a unit of time). As the wall of ground comes by, the air over it
+        // flares and is thrown up and off: nothing of it is left behind.
+        float D    = length(r * inversesqrt(max(dot(r, r), 1e-30)) - uCollHit);
+        float age  = since - D / rate;
+        if (age > -0.02) {
+            float a    = max(age, 0.0);
+            float peak = mix(9000.0, 2400.0, smoothstep(0.0, 1.6, D)) * (0.45 + 0.55 * hard);
+            T = max(T, peak * exp(-a / 0.25) * smoothstep(-0.02, 0.01, age));
+            left  = exp(-a / 0.3);
+            clear = 1.0 - smoothstep(-0.02, 0.04, age);
+        }
+    } else if (since > 0.0) {
         float ang   = acos(clamp(dot(r, uCollHit) * inversesqrt(max(dot(r, r), 1e-30)), -1.0, 1.0));
         float reach = since * rate;
-        // A blast runs round the planet through the air, faster than the
-        // ground's; behind it the air is hot, hottest near where they met, and
-        // cools: fast from a white heat, then slowly from red.
+        // A small body's blast runs out through the air from the crater; behind
+        // it the air is hot, hottest near the crater, and cools: fast from a
+        // white heat, then slowly from red.
         if (ang < reach) {
             float age  = since - ang / rate;
             float peak = mix(9000.0, 2400.0, smoothstep(0.0, 2.4, ang)) * (0.45 + 0.55 * hard);
@@ -96,11 +114,15 @@ vec3 airShock(vec3 p)
             if (uCollP.z > 0.0) t *= exp(-ang / uCollP.z);
             T = max(T, t * (1.0 + 0.25 * exp(-age / 0.12)));
         }
-        // Over where they met the air is thrown off into space.
+        // The sky goes with the blast, a soft edge round its front.
+        float behind = smoothstep(-0.12, 0.05, reach - ang) * (1.0 - exp(-max(since - ang / rate, 0.0) / 0.2));
+        if (uCollP.z > 0.0) behind *= exp(-ang / uCollP.z);
+        clear = 1.0 - behind;
+        // Over the crater the air is thrown off into space.
         float strip = min(reach, (0.35 + 0.6 * hard) * (uCollP.z > 0.0 ? min(3.0 * uCollP.z, 1.0) : 1.0));
         left = 1.0 - hard * smoothstep(strip, strip * 0.4, ang) * smoothstep(0.0, 0.4, since);
     }
-    return vec3(T, left, plasma);
+    return vec4(T, left, plasma, clear);
 }
 
 // Hot air gives off light: cool air hardly any, as it is thin; past a few
@@ -114,7 +136,9 @@ vec3 airGlow(float T)
     vec3  c  = mix(bb, vec3(0.95, 0.78, 1.0), smoothstep(5500.0, 10000.0, T));
     float L  = min(4.8e6 * exp(-25924.0 / T), 2.0e4);
     float e  = 0.04 + 0.5 * smoothstep(3500.0, 9000.0, T);
-    return c / max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-3) * (L * e * uCollT.w);
+    float Le = L * e;
+    if (Le > 1.0) Le = pow(Le, 1.0 - uHotSqueeze);
+    return c / max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-3) * (Le * uCollT.w);
 }
 
 void main()
@@ -161,11 +185,12 @@ void main()
     {
         float dens = densityAt(p);
         if (uColl > 0.0) {
-            vec3 sh = airShock(p);
+            vec4 sh = airShock(p);
             dens *= sh.y;
             float hot = dens + sh.z * 0.3;
             if (sh.x > 900.0) emit += airGlow(sh.x) * hot * (stepLen / thickness) * exp(-viewOD * coeffs);
             viewOD += sh.z * 0.3 * stepLen / thickness;
+            dens *= sh.w;
         }
         viewOD += dens * stepLen / thickness;
 

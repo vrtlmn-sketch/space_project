@@ -1,4 +1,5 @@
 #pragma once
+#include <cmath>
 #include <memory>
 #include <vector>
 #include "mathStructs.h"
@@ -26,8 +27,8 @@ bool Glow(const PhysicsObject& o, dvec3& offset, vec3& colour);
 // A planet's air while it comes apart. Offsets in AU from where the body is
 // drawn: its matter's middle and the other planet's. `hit` points from it to
 // where they touched (unit, world axes), `since` is the time since (sim units;
-// below 0 before), `rate` how many radians round the planet the blast in the
-// air runs in that time, `torn` how much of the planet is torn.
+// below 0 before), `rate` how fast the shock in the ground runs (its radii a
+// unit of time, straight through the planet), `torn` how much of it is torn.
 struct Air { dvec3 centre, other; float otherR{0}; vec3 hit{}; float since{-1}, rate{1}, hard{1}, torn{0}; };
 bool AirOf(const PhysicsObject& o, int lockObj, Air& a);   // lockObj: the object the camera goes along with
 // The recording is dropped and things go on from where they are shown.
@@ -48,4 +49,11 @@ void Cancel();
 // How molten it is under its crust, 0 to 1: as set, or by its size and density.
 // Nothing under a gas giant glows; a small world has cooled.
 float InnerHeat(const PhysicsObject& o);
+// Hot Matter Range: 0 = true brightness. A brightness against sunlit white
+// ground above 1 is raised to the power (1 - squeeze), so the brightest parts
+// come down most and dim red is as it was. The shaders do the same
+// (uHotSqueeze), and so does the light the hot matter casts.
+inline float gHotSqueeze = 0.0f;
+inline double HotSqueeze(double white) { return white > 1.0 ? std::pow(white, 1.0 - (double)gHotSqueeze) : white; }
+inline double HotSqueezeShare(double white) { return white > 1.0 ? HotSqueeze(white) / white : 1.0; }
 }

@@ -62,6 +62,7 @@ struct PhysicsObjectData {
   bool  simulatePhysics{true};
   bool  simulateCollision{false};
   float innerHeat{-1.0f};
+  float airDensity{-1.0f};
   std::vector<CameraKeyframe> keyframes;
   std::string meshPath{};  // free object: OBJ mesh path (empty = sphere object)
 };
@@ -331,6 +332,7 @@ struct SceneSettings {
   float starFieldStops{-6.851f};
   float pointObjectStops{1.7f};
   float hotMatterStops{0.0f};
+  float hotMatterRange{1.0f};
   float farGalaxyStops{5.8f};
   float realStarStops{3.0f};
   float nearGalaxyStops{-2.0f};

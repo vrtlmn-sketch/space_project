@@ -679,7 +679,7 @@ struct Meta { dvec3 off[2], vel[2]; double t{0}; float torn[2]{0, 0}; };   // ea
 // The hot matter's light as a few lamps, each where a patch of it is and as
 // wide as that patch, so ground beside a burning edge is lit by it.
 constexpr int kLamps = 8;
-struct Shine { vec3 at[kLamps]{}; vec3 col[kLamps]{}; float s2[kLamps]{}; };
+struct Shine { vec3 at[kLamps]{}; vec3 col[kLamps]{}; float s2[kLamps]{}; float white[kLamps]{}; };   // white: how bright its matter is against sunlit white ground
 struct Frame { std::vector<Rec> rec; Meta meta; Shine shine; std::vector<int16_t> ring; };
 constexpr float kRingBox = 12.0f;              // ring points are kept within this many radii of the centre of mass
 
@@ -868,7 +868,7 @@ struct Pair {
     const double peak = std::max({col.x, col.y, col.z, 1e-30}), k = A / sunA / peak;
     // Lamps: a few rounds of k-means over the glowing matter, each starting from
     // where the last frame's lamps were, so they move smoothly with it.
-    struct H { vec3 p; float e; vec3 c; };
+    struct H { vec3 p; float e; vec3 c; float white; };
     std::vector<H> hot; hot.reserve(4096);
     for (size_t i = 0; i < sim.pt.size(); ++i) {
       const Particle& a = sim.pt[i];
@@ -883,7 +883,8 @@ struct Pair {
       const double e = std::clamp(std::max(1.5 * getLength(a.n), (double)a.bs), 0.0, 1.0) * std::exp(4.491 - 25924.0 / T);
       if (e <= 0) continue;
       const float t = std::min(T, 6600.0f) / 100.0f;
-      hot.push_back({a.p, (float)e, vec3{1.0f, (float)std::clamp(0.39008 * std::log(t) - 0.63184, 0.0, 1.0), t <= 19.0f ? 0.0f : (float)std::clamp(0.54321 * std::log(t - 10.0) - 1.19625, 0.0, 1.0)}});
+      hot.push_back({a.p, (float)e, vec3{1.0f, (float)std::clamp(0.39008 * std::log(t) - 0.63184, 0.0, 1.0), t <= 19.0f ? 0.0f : (float)std::clamp(0.54321 * std::log(t - 10.0) - 1.19625, 0.0, 1.0)},
+                     (float)std::min(4.8e6 * std::exp(-25924.0 / T), 2.0e4)});
     }
     vec3 cen[kLamps];
     if (lampWarm) for (int q = 0; q < kLamps; ++q) cen[q] = lampWas[q];
@@ -912,7 +913,8 @@ struct Pair {
       }
       for (int q = 0; q < kLamps; ++q) if (we[q] > 0) cen[q] = vec3(ap[q] * (1.0 / we[q]));
     }
-    for (size_t i = 0; i < hot.size(); ++i) { const vec3 d = hot[i].p - cen[who[i]]; sp[who[i]] += hot[i].e * (d.x*d.x + d.y*d.y + d.z*d.z); }
+    double wh[kLamps]{};
+    for (size_t i = 0; i < hot.size(); ++i) { const vec3 d = hot[i].p - cen[who[i]]; sp[who[i]] += hot[i].e * (d.x*d.x + d.y*d.y + d.z*d.z); wh[who[i]] += hot[i].e * hot[i].white; }
     for (int q = 0; q < kLamps; ++q) {
       f.shine.at[q] = cen[q];
       if (we[q] <= 0) continue;
@@ -920,6 +922,7 @@ struct Pair {
       const double cp = std::max({c.x, c.y, c.z, 1e-30});
       f.shine.col[q] = vec3(c * (we[q] * k * peak / cp));
       f.shine.s2[q] = (float)(sp[q] / we[q]) + spacing * spacing;
+      f.shine.white[q] = (float)(wh[q] / we[q]);
     }
     for (int q = 0; q < kLamps; ++q) lampWas[q] = cen[q];
     lampWarm = true;
@@ -931,14 +934,14 @@ struct Pair {
     for (int q = 0; q <= kLamps; ++q) { p[q] = dvec3{}; c[q] = dvec3{}; s2[q] = 1.0; }
     if (at >= shines.size()) return;
     const Shine& s = shines[at];
-    for (int q = 0; q < kLamps; ++q) { p[q] = dvec3(s.at[q]); c[q] = dvec3(s.col[q]); s2[q] = s.s2[q]; }
+    for (int q = 0; q < kLamps; ++q) { p[q] = dvec3(s.at[q]); c[q] = dvec3(s.col[q]) * collision::HotSqueezeShare(s.white[q]); s2[q] = s.s2[q]; }
     const Meta& m = metas[at];
     const double S = (double)R[0] + R[1];
     p[kLamps] = m.off[0] + (m.off[1] - m.off[0]) * ((double)R[0] / S);
     s2[kLamps] = 0.0625 * R[0] * R[0] + spacing * spacing;
     if (met && m.t >= metT) {
       const double fresh = std::exp(-(m.t - metT) / 1.3) * hard, a = 0.25 * R[0] * L * 1.495978707e11;
-      c[kLamps] = dvec3{1.0, 0.93, 0.86} * (fresh * M_PI * a * a / (4.0 * M_PI * 6.957e8 * 6.957e8) * std::exp(4.491 - 25924.0 / 5900.0));
+      c[kLamps] = dvec3{1.0, 0.93, 0.86} * (fresh * M_PI * a * a / (4.0 * M_PI * 6.957e8 * 6.957e8) * std::exp(4.491 - 25924.0 / 5900.0) * collision::HotSqueezeShare(2.0e4));
     }
   }
   // The light of recorded frame `at`: where its middle is (sim units, from the
@@ -949,13 +952,16 @@ struct Pair {
     const Meta& m = metas[at];
     c = dvec3{}; where = dvec3{};
     double w = 0;
-    for (int q = 0; q < kLamps; ++q) { const double l = std::max({s.col[q].x, s.col[q].y, s.col[q].z}); c += dvec3(s.col[q]); where += dvec3(s.at[q]) * l; w += l; }
+    for (int q = 0; q < kLamps; ++q) {
+      const double k = collision::HotSqueezeShare(s.white[q]), l = k * std::max({s.col[q].x, s.col[q].y, s.col[q].z});
+      c += dvec3(s.col[q]) * k; where += dvec3(s.at[q]) * l; w += l;
+    }
     // Where they meet, the first moments: rock at the heat of the Sun's surface,
     // over a patch a quarter of the larger one's radius across.
     if (met && m.t >= metT) {
       const double fresh = std::exp(-(m.t - metT) / 1.3) * hard;
       const double S = (double)R[0] + R[1], a = 0.25 * R[0] * L * 1.495978707e11;
-      const double l = fresh * M_PI * a * a / (4.0 * M_PI * 6.957e8 * 6.957e8) * std::exp(4.491 - 25924.0 / 5900.0);
+      const double l = fresh * M_PI * a * a / (4.0 * M_PI * 6.957e8 * 6.957e8) * std::exp(4.491 - 25924.0 / 5900.0) * collision::HotSqueezeShare(2.0e4);
       c += dvec3{1.0, 0.93, 0.86} * l;
       where += (m.off[0] + (m.off[1] - m.off[0]) * ((double)R[0] / S)) * l;
       w += l;
@@ -1170,7 +1176,7 @@ bool AirOf(const PhysicsObject& o, int lockObj, Air& a) {
   a.otherR = (float)(g.R[1 - k] * g.L);
   a.hit = g.met ? g.hitDir[k] : vec3(normalize(now[1 - k] - now[k]));
   a.since = g.met ? (float)(g.metas[was].t + (g.metas[next].t - g.metas[was].t) * mixT - g.metT) : -1.0f;
-  a.rate = 1.6f * g.front(k) * g.R[k];           // radians a unit of time: faster than the shock in the ground
+  a.rate = g.front(k);                          // the shock in the ground: its radii a unit of time (collision_shock.glsl)
   a.hard = g.met ? g.hard : std::clamp((float)getLength(g.metas[next].vel[1] - g.metas[next].vel[0]) / 1.2f, 0.15f, 1.0f);
   a.torn = g.metas[was].torn[k] + (g.metas[next].torn[k] - g.metas[was].torn[k]) * (float)mixT;
   return true;
@@ -1704,6 +1710,7 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
     glUniform3fv(U("uLightCol"), 8, lc);
     glUniform1i(U("uRealistic"), realisticRasterView ? 1 : 0);
     glUniform1f(U("uHotGain"), std::exp2(hotMatterStops));
+    glUniform1f(U("uHotSqueeze"), 1.0f - hotMatterRange);
     glUniform3fv(U("uGlowAt"), kLamps + 1, glowAt);
     glUniform3fv(U("uGlowCol"), kLamps + 1, glowCol);
     glUniform1fv(U("uGlowS2"), kLamps + 1, glowS2);

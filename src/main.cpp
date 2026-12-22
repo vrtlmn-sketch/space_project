@@ -155,6 +155,7 @@ static void buildScene(
     physicsObjects.back().simulatePhysics = pod.simulatePhysics;
     physicsObjects.back().simulateCollision = pod.simulateCollision;
     physicsObjects.back().innerHeat = pod.innerHeat;
+    physicsObjects.back().airDensity = pod.airDensity;
     physicsObjects.back().keyframes       = pod.keyframes;
     if (st == ObjectType::Nebula) {
       auto& po = physicsObjects.back();
@@ -2216,6 +2217,7 @@ int main(int argc, char** argv) {
     renderer.starFieldStops     = s.starFieldStops;
     renderer.pointObjectStops   = s.pointObjectStops;
     renderer.hotMatterStops     = s.hotMatterStops;
+    renderer.hotMatterRange     = s.hotMatterRange;
     renderer.farGalaxyStops     = s.farGalaxyStops;
     renderer.realStarStops      = s.realStarStops;
     renderer.nearGalaxyStops    = s.nearGalaxyStops;
@@ -2598,6 +2600,7 @@ int main(int argc, char** argv) {
     s.starFieldStops     = renderer.starFieldStops;
     s.pointObjectStops   = renderer.pointObjectStops;
     s.hotMatterStops     = renderer.hotMatterStops;
+    s.hotMatterRange     = renderer.hotMatterRange;
     s.farGalaxyStops     = renderer.farGalaxyStops;
     s.realStarStops      = renderer.realStarStops;
     s.nearGalaxyStops    = renderer.nearGalaxyStops;
@@ -3256,6 +3259,7 @@ int main(int argc, char** argv) {
       cb.spawnPhysicsObject(renderer.spawnForm);
     }
 
+    collision::gHotSqueeze = 1.0f - renderer.hotMatterRange;
     collision::Dress(physicsObjects, renderer.simClockYears, std::exp2(renderer.hotMatterStops));
     // Collect star positions + blackbody colours for planet lighting
     std::vector<vec3> starPositions;

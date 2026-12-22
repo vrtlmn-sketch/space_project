@@ -5187,3 +5187,63 @@ or none. `collision::Pace` hands such a pair to `ImpactPace`. Test scene:
   the ground view over a crater (no hollow in the landing ground yet), an
   airless world, a grazing hit.
 
+
+### Through the air first: meteors, airbursts, and what is left at the ground (2026-12-22)
+
+On a world with air (`airDensity` on the body, kg/m^3 at the ground, -1 =
+the Earth's 1.225; slider "Air at the ground" under Simulate collision) a small
+body is caught at the top of the air (12 scale heights, H = 7.2 km x 9.81/g)
+and its fall is worked out ONCE (`fallThrough`, impact.cpp): drag, ablation
+(Ceplecha, sigma 1.4e-8 s^2/m^2), break-up when the air's pressure beats its
+strength (Collins: 10^(2.107 + 0.0624 sqrt(rho)) Pa), then a pancake that
+spreads to 7 times its width. Iron ablates a fifth as much and spreads to 4
+(fitted to Meteor Crater: 12.6 km/s at the ground, a 1.18 km crater; the
+real one is 1.2 km). Checked: Chelyabinsk brightest at 34 km (measured 30),
+Tunguska at 12 km (5 to 10), a 1 m stone stops at 38 km.
+
+- Stopped in the air: a meteor, or past 4e13 J an airburst with the blast
+  in the air (`e.burst`). Reaches the ground over 2 km/s: a crater from what
+  is left (`modelFor` takes the leftover mass and speed). Hardly touched (90%
+  of speed and mass left): the body flies on, drawn, with a trail only.
+- A tenth of the energy left in the air is light, as a light like the
+  fireball's, at the head (`Entry::Ls`, smoothed as the wake glows on).
+- **The trail** (trailVert/Frag.glsl, `buildTrail`): 2000 glow points by
+  time and 2000 dust points by length, every one a function of the clock.
+  Glow radiance = power / (4 pi s^2 1361), against sunlit white. Dust is the
+  mass that boiled off, tau = 100 m^2/kg x mass / area, lit by the Sun and
+  spreading for an hour. Stored in the planet's own axes, so it turns with it.
+- **A light next to dust must be floored at the dust's size** (also in
+  impactVert): without it the dust at the light's own place came out ~1e30
+  and held the exposure down for minutes.
+- **A sprite over 400 px gives up coverage by the area it lost** (both
+  shaders). Capped at full strength, a 50 km impact's vapour plume around the
+  camera was thousands of capped sprites in one flat disc.
+- The step comes down to a three-hundredth of the time through the air.
+- Projects: `projects/impacts.json` (Earth: 1 m, 19 m at 18 degrees, 60 m,
+  50 m iron, 2 km, 50 km, 25 s apart, right to left across the view) and
+  `projects/impacts_moon.json` (the same bodies, no air: all craters).
+  Made by a script not kept; at 0.02 s a step and Playback 4, about real time.
+- Not looked at closely: each trail at its own moment (the harness runs the
+  clock unevenly); the flashes darken the Earth for seconds, by the meter.
+
+### Hot Matter Range, and the air goes WITH the ground's shock (2026-12-22)
+
+- **Hot Matter Range** (`hotMatterRange`, Light & Exposure -> Advanced, saved,
+  1 = true): a brightness against sunlit white above 1 is raised to the power
+  `range`, so white-hot rock comes down most and dim red not at all. Every glow
+  site does it (`hotSqueeze` in collision_light.glsl, impactVert, trailVert,
+  impact_crater via `uCraterC.w`, atmosphereFrag's `airGlow`), and so does the
+  light the matter casts (`collision::HotSqueezeShare`: lamps carry the mean
+  brightness of their matter, `Shine::white`; the flash, the fireball, the
+  meteor head). A new glow site needs it too.
+- **A planet's air in a collision rides the ground's own shock front**
+  (atmosphereFrag, `uCollP.y < 0`): same start, straight distance through the
+  planet, `rate` = `Pair::front(k)`. As the wall passes the air flares, stops
+  being a blue sky, and is thrown off behind it. It used to be a separate blast
+  1.6 times faster, glowing for minutes behind: a sphere of the planet's old
+  shape standing over matter that had torn out from under it, the thing the
+  user kept seeing. Timed fades were tried and rejected ("not timed together,
+  actually with it"). Impacts keep their own blast near the crater.
+- **Check a collision right after contact, not long after**: the first headless
+  check looked minutes past it, where the shell had already gone, and wrongly
+  reported nothing was there.
