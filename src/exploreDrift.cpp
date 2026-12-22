@@ -49,7 +49,8 @@ void LookRows(dvec3 f, dvec3 up, double m[9]) {
 bool Renderer::ExploreInputNow() {
   if (!window) return false;
   bool any = false;
-  for (int k = GLFW_KEY_SPACE; k <= GLFW_KEY_LAST && !any; ++k) any = glfwGetKey(window, k) == GLFW_PRESS;
+  // M only shows or hides the UI: it is not a move, and the drift goes on.
+  for (int k = GLFW_KEY_SPACE; k <= GLFW_KEY_LAST && !any; ++k) any = k != GLFW_KEY_M && glfwGetKey(window, k) == GLFW_PRESS;
   for (int b = 0; b <= GLFW_MOUSE_BUTTON_LAST && !any; ++b) any = glfwGetMouseButton(window, b) == GLFW_PRESS;
   double x = 0.0, y = 0.0;
   glfwGetCursorPos(window, &x, &y);
@@ -83,6 +84,9 @@ void Renderer::StepExploreDrift(std::vector<PhysicsObject>& physicsObjects,
   drift.idle += dt;
   if (arrived) drift.idle = 0.0;
 
+  // The UI shown again by hand (M) while drifting: it is the user's now, and
+  // stopping leaves it as they set it.
+  if (drift.on && drift.hid && atlasVisible) drift.hid = false;
   // Left alone long enough, a drift begun by a trip puts the UI away too.
   if (drift.on && !drift.hid && paused && drift.idle >= kIdleSeconds) {
     drift.hid = true; drift.atlasWas = atlasVisible; atlasVisible = false;
@@ -118,7 +122,7 @@ void Renderer::StepExploreDrift(std::vector<PhysicsObject>& physicsObjects,
       } else if (FrameCloud() >= 0 && FrameCloud() < (int)clouds.size() && clouds[(size_t)FrameCloud()] &&
                  ExploreTarget(physicsObjects, clouds, -1, FrameCloud(), origin, offset, effR) && effR > 0.0f) {
         const dvec3 rel = CameraRelative(origin, offset);
-        if (Len(rel) > (double)effR) { drift.mode = 2; drift.cloud = FrameCloud(); drift.obj = -1; bestRel = rel; chosen = true; }
+        if (Len(rel) > 0.0) { drift.mode = 2; drift.cloud = FrameCloud(); drift.obj = -1; bestRel = rel; chosen = true; }
       }
     }
     // Low over a world (the ground view's reach) a circle at one height could

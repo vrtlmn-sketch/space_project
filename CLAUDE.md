@@ -5465,3 +5465,14 @@ gives the UI back only if it was on when the drift began (`drift.atlasWas`).
   time paused, it puts the UI away as the idle one does.
 - The harness cannot test it as-is: the Esc menu is open in a harness
   exploration run, and the harness runs at ~140 fps, so 20 s is ~3000 frames.
+
+## A trip to a galaxy stops 2.8 of its radii out (2026-12-22)
+
+Travel, fast travel, the search's jump and Take in all stopped at 5.7 x the
+target's radius, and a galaxy's radius there (`ExploreTarget`) is its chunks'
+bounding box, well past its stars. So a galaxy trip ended past 4 of its own
+radii, where it is shown as a card (`GalaxyCardState`): a picture, not the live
+galaxy. `TripRadius` (exploreSearch.cpp) frames a galaxy by
+`galaxyDesc.radius` instead, so the trip ends 2.8 radii out, the disc filling a
+45-degree view, under the card line. Bodies and the user's own clouds are as
+before. `ExploreTarget` itself is unchanged (labels and the drift use it).

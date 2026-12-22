@@ -137,6 +137,17 @@ bool Renderer::ExploreTarget(std::vector<PhysicsObject>& physicsObjects,
   return false;
 }
 
+// A trip's framing radius (it stops 5.7 of these out). A galaxy's bounds are
+// its chunks' box, well past its stars, and 5.7 of those left it a distant
+// picture (a card, past 4 of its radii): framed by its own radius instead, it
+// stops 2.8 radii out, with the disc filling the view, drawn live.
+static float TripRadius(const std::vector<std::unique_ptr<CloudObject>>& clouds, int cloud, float effR) {
+  if (cloud < 0 || cloud >= (int)clouds.size() || !clouds[(size_t)cloud]) return effR;
+  const RenderedObject& ro = clouds[(size_t)cloud]->renderedObject;
+  if (!ro.isGalaxy || !(ro.galaxyDesc.radius > 0.0f)) return effR;
+  return (float)(2.8 / 5.7) * ro.galaxyDesc.radius;
+}
+
 // ── Travel to the highlighted object ──
 // Rotations as quaternions (w, x, y, z) so the turn toward the target is one
 // smooth arc whatever the camera's roll was.
@@ -513,12 +524,12 @@ void Renderer::ApplyExploreLock(std::vector<PhysicsObject>& physicsObjects,
       // away from it together, which they do when another cloud pulls on it.
       int sims = 0;
       for (const auto& k : clouds) if (k && k->simulatePhysics) ++sims;
-      dvec3 drift{0.0, 0.0, 0.0};
-      if (step == 0) drift = frameCloudDrift * -1.0;                           // put back where the recording began
+      dvec3 slide{0.0, 0.0, 0.0};
+      if (step == 0) slide = frameCloudDrift * -1.0;                           // put back where the recording began
       else if (sims > 1 && c.simulatePhysics && !c.dynRigid && !c.dynStill)
-        drift = c.dynComVel * (((double)step - (double)frameSeenStep) * simClockStep);
-      frameCloudDrift += drift;
-      carry(d + drift);
+        slide = c.dynComVel * (((double)step - (double)frameSeenStep) * simClockStep);
+      frameCloudDrift += slide;
+      carry(d + slide);
     }
     frameCloudLast = c.position; frameSeenStep = step; frameSeenClock = simClockYears;
     exploreLockHasLast = true;
@@ -763,6 +774,7 @@ void Renderer::StepExploreTravel(std::vector<PhysicsObject>& physicsObjects,
   dvec3 origin, offset; float effR = 0.0f;
   if (req != 0 && (wantObj >= 0 || wantCloud >= 0) &&
       ExploreTarget(physicsObjects, clouds, wantObj, wantCloud, origin, offset, effR)) {
+    effR = TripRadius(clouds, wantCloud, effR);
     travelBackActive = false;
     PushTravelBack();                                 // b comes back here
     // Play is now from this body, at its own pace. Something that cannot play
@@ -810,6 +822,7 @@ void Renderer::StepExploreTravel(std::vector<PhysicsObject>& physicsObjects,
     exploreTravelActive = false;
     return;
   }
+  effR = TripRadius(clouds, travelCloud, effR);
 
   // Do not outrun the stars: while a galaxy of visible size is still behind
   // the detail its size calls for, hold position. Normally a frame or two;
@@ -1485,7 +1498,7 @@ void Renderer::DrawExploreSearch(std::vector<PhysicsObject>& physicsObjects,
       exploreGalaxyView = (exploreSelObj < 0);
       if (exploreGalaxyView) { exploreLockObj = -1; SetExplorePlayCloud(physicsObjects, clouds, exploreSelCloud); }     // as in StepExploreTravel
       ShowArrivalDescription(physicsObjects, clouds, exploreSelObj, exploreSelCloud);
-      LocateCameraOn(origin, offset, effR);
+      LocateCameraOn(origin, offset, TripRadius(clouds, exploreSelCloud, effR));
       CloseExploreSearch();
     }
   }
