@@ -246,18 +246,19 @@ void DrawEditor() {
           if (Volume() > 0.0f) { before = Volume(); SetVolume(0.0f); } else SetVolume(before > 0.02f ? before : 0.775f);
           MarkVolumeDirty();
         }
-        const bool muteHot = ImGui::IsItemHovered();
-        Speaker(dl, sc, Em(16.0f), Volume(), muteHot ? textA : mutedA);
+        if (ImGui::IsItemHovered()) dl->AddCircleFilled(sc, Em(11.0f), Themed(ImGuiCol_ButtonHovered, a), 24);
+        Speaker(dl, sc, Em(15.0f), Volume(), textA);              // the same white as the other controls
         ImGui::SetCursorScreenPos(ImVec2(vx0 - Em(5.0f), vy - Em(9.0f)));
         ImGui::InvisibleButton("##volume", ImVec2(vx1 - vx0 + Em(10.0f), Em(18.0f)));
         const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
         if (ImGui::IsItemActive()) { SetVolume((io.MousePos.x - vx0) / (vx1 - vx0)); dragging = true; }
         else if (dragging) { dragging = false; MarkVolumeDirty(); }
         if (ImGui::IsItemHovered() && io.MouseWheel != 0.0f) { SetVolume(Volume() + io.MouseWheel * 0.05f); MarkVolumeDirty(); }
-        const float vk = vx0 + (vx1 - vx0) * Volume(), vt = Em(1.5f);
-        dl->AddRectFilled(ImVec2(vx0, vy - vt), ImVec2(vx1, vy + vt), Themed(ImGuiCol_FrameBgHovered, a), vt);
-        dl->AddRectFilled(ImVec2(vx0, vy - vt), ImVec2(vk, vy + vt), hot ? textA : mutedA, vt);
-        if (hot) dl->AddCircleFilled(ImVec2(vk, vy), Em(4.5f), textA, 12);
+        // Drawn exactly as the song's bar: same track, fill and ball.
+        const float vk = vx0 + (vx1 - vx0) * Volume();
+        dl->AddRectFilled(ImVec2(vx0, vy - th), ImVec2(vx1, vy + th), Themed(ImGuiCol_FrameBgHovered, a), th);
+        dl->AddRectFilled(ImVec2(vx0, vy - th), ImVec2(vk, vy + th), textA, th);
+        dl->AddCircleFilled(ImVec2(vk, vy), hot ? Em(6.0f) : Em(5.0f), textA, 16);
         volHold = ImGui::IsItemActive();                  // keeps it open while dragging off it
       }
       dl->PopClipRect();
