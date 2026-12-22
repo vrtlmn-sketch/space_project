@@ -33,6 +33,24 @@ void Note(ImDrawList* dl, ImVec2 p, float h, ImU32 c) {
   dl->AddBezierQuadratic(top, ImVec2(top.x + h * 0.40f, top.y + h * 0.22f), ImVec2(top.x + h * 0.32f, top.y + h * 0.58f), c, t);
 }
 
+// A speaker, its box's middle at c, with as many sound waves as the level says
+// (none and a cross when silent).
+void Speaker(ImDrawList* dl, ImVec2 c, float h, float level, ImU32 col) {
+  const float t = std::max(1.0f, h * 0.11f);
+  const ImVec2 b0(c.x - h * 0.50f, c.y - h * 0.18f), b1(c.x - h * 0.28f, c.y + h * 0.18f);
+  dl->AddRectFilled(b0, b1, col);
+  dl->AddQuadFilled(ImVec2(b1.x, b0.y), ImVec2(c.x + h * 0.02f, c.y - h * 0.40f), ImVec2(c.x + h * 0.02f, c.y + h * 0.40f), ImVec2(b1.x, b1.y), col);
+  const ImVec2 o(c.x + h * 0.06f, c.y);
+  if (level <= 0.001f) {
+    const float x = c.x + h * 0.38f, r = h * 0.15f;
+    dl->AddLine(ImVec2(x - r, c.y - r), ImVec2(x + r, c.y + r), col, t);
+    dl->AddLine(ImVec2(x - r, c.y + r), ImVec2(x + r, c.y - r), col, t);
+    return;
+  }
+  dl->PathArcTo(o, h * 0.26f, -0.75f, 0.75f, 10); dl->PathStroke(col, 0, t);
+  if (level > 0.5f) { dl->PathArcTo(o, h * 0.46f, -0.80f, 0.80f, 12); dl->PathStroke(col, 0, t); }
+}
+
 // A triangle pointing right (dir 1) or left (-1) whose back edge is at x0: w long, 2h tall.
 void TriFrom(ImDrawList* dl, float x0, float cy, float w, float h, float dir, ImU32 col) {
   dl->AddTriangleFilled(ImVec2(x0 + dir * w, cy), ImVec2(x0, cy - h), ImVec2(x0, cy + h), col);
@@ -92,6 +110,7 @@ void DrawCorner() {
 void DrawEditor() {
   static float open = 0.0f;              // 0 = the round button, 1 = the whole player
   static bool  seeking = false;
+  static bool  volHold = false;
   static ImRect last;                    // where it was last frame, for the hover test
   const ImGuiIO& io = ImGui::GetIO();
   const ImGuiStyle& st = ImGui::GetStyle();
@@ -108,7 +127,7 @@ void DrawEditor() {
   const float H = std::round(yCtl + R + P);
 
   const bool over = last.Contains(io.MousePos) && ImGui::IsMousePosValid(&io.MousePos);
-  const float goal = (over || seeking) ? 1.0f : 0.0f;
+  const float goal = (over || seeking || volHold) ? 1.0f : 0.0f;
   open += (goal - open) * (1.0f - std::exp(-io.DeltaTime * 16.0f));
   if (std::abs(goal - open) < 0.002f) open = goal;
   const float e = open * open * (3.0f - 2.0f * open);
@@ -160,7 +179,7 @@ void DrawEditor() {
       const std::string title = HasMusic() ? s.title : "No music";
       const std::string artist = HasMusic() ? (s.artist.empty() ? std::string("Unknown artist") : s.artist)
                                             : std::string("Put songs in assets/music");
-      const ImVec4 clip(o.x + P, o.y, o.x + W - P, o.y + H);     // a long name is cut at the padding
+      const ImVec4 clip(o.x + P, o.y, o.x + W - P - Em(76.0f), o.y + H);     // a long name is cut before the volume
       dl->AddText(f, fs, Snap(ImVec2(o.x + P, o.y + yTitle)), textA, title.c_str(), nullptr, 0.0f, &clip);
       dl->AddText(f, fsSmall, Snap(ImVec2(o.x + P, o.y + yArtist)), mutedA, artist.c_str(), nullptr, 0.0f, &clip);
 
@@ -213,9 +232,37 @@ void DrawEditor() {
       if (prev) Previous();
       if (play) TogglePlay();
       if (next) Next();
+
+      // Volume, at the right of the controls: the speaker mutes and unmutes,
+      // the short bar beside it sets the level (drawn like the song's bar).
+      {
+        static float before = 0.775f;            // the level to come back to after a mute
+        static bool  dragging = false;
+        const float vy = std::round(o.y + yTitle + fs * 0.5f);          // level with the title, at its right
+        const float vx1 = std::round(o.x + W - P), vx0 = std::round(vx1 - Em(44.0f));
+        const ImVec2 sc = Snap(ImVec2(vx0 - Em(14.0f), vy));
+        ImGui::SetCursorScreenPos(ImVec2(sc.x - Em(10.0f), sc.y - Em(10.0f)));
+        if (ImGui::InvisibleButton("##mute", ImVec2(Em(20.0f), Em(20.0f)))) {
+          if (Volume() > 0.0f) { before = Volume(); SetVolume(0.0f); } else SetVolume(before > 0.02f ? before : 0.775f);
+          MarkVolumeDirty();
+        }
+        const bool muteHot = ImGui::IsItemHovered();
+        Speaker(dl, sc, Em(16.0f), Volume(), muteHot ? textA : mutedA);
+        ImGui::SetCursorScreenPos(ImVec2(vx0 - Em(5.0f), vy - Em(9.0f)));
+        ImGui::InvisibleButton("##volume", ImVec2(vx1 - vx0 + Em(10.0f), Em(18.0f)));
+        const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
+        if (ImGui::IsItemActive()) { SetVolume((io.MousePos.x - vx0) / (vx1 - vx0)); dragging = true; }
+        else if (dragging) { dragging = false; MarkVolumeDirty(); }
+        if (ImGui::IsItemHovered() && io.MouseWheel != 0.0f) { SetVolume(Volume() + io.MouseWheel * 0.05f); MarkVolumeDirty(); }
+        const float vk = vx0 + (vx1 - vx0) * Volume(), vt = Em(1.5f);
+        dl->AddRectFilled(ImVec2(vx0, vy - vt), ImVec2(vx1, vy + vt), Themed(ImGuiCol_FrameBgHovered, a), vt);
+        dl->AddRectFilled(ImVec2(vx0, vy - vt), ImVec2(vk, vy + vt), hot ? textA : mutedA, vt);
+        if (hot) dl->AddCircleFilled(ImVec2(vk, vy), Em(4.5f), textA, 12);
+        volHold = ImGui::IsItemActive();                  // keeps it open while dragging off it
+      }
       dl->PopClipRect();
     } else {
-      seeking = false;
+      seeking = volHold = false;
     }
   }
   ImGui::End();

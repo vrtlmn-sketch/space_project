@@ -5431,6 +5431,10 @@ Not started in `--compare`; with no sound output everything is a no-op.
   a ring round it showing how far the song is) and a play sign when paused;
   with the mouse over it, it opens into the player: title, artist, time,
   a bar to click or drag through the song, previous / play-pause / next.
-  Previous restarts the song after its first 3 seconds. Its colours, corners
+  Previous restarts the song after its first 3 seconds. Volume sits level with
+  the title at the top right: the speaker mutes and unmutes, the short bar sets
+  the level (drag or wheel). The bar is the slider's position and the gain its
+  square; saved as `musicVolume` in settings.json when it is let go
+  (`audio::TakeVolumeDirty`, polled in main's loop). Its colours, corners
   and fonts are the UI theme's (popup background, border, text, muted text).
 - The two test tracks are Satie (public domain and CC0, `assets/music/CREDITS.txt`).

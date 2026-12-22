@@ -1,6 +1,7 @@
 #include "renderer.h"
 #include "collision.h"
 #include "history.h"
+#include "audio.h"
 #include "landing.h"
 #include "gestureInput.h"
 #include "lensForward.h"
@@ -213,6 +214,7 @@ void Renderer::LoadAppSettings() {
     nlohmann::json root;
     f >> root;
     std::string theme = root.value("theme", std::string{"Mercury smooth (Gray)"});
+    audio::SetVolume(root.value("musicVolume", audio::Volume()));
     std::strncpy(appTheme, theme.c_str(), sizeof(appTheme) - 1);
     appTheme[sizeof(appTheme) - 1] = '\0';
     vimMode = root.value("vimMode", false);
@@ -250,6 +252,7 @@ void Renderer::SaveAppSettings() {
   nlohmann::json root;
   root["theme"]   = std::string(appTheme);
   root["vimMode"] = vimMode;
+  root["musicVolume"] = audio::Volume();
   root["exploreResolution"] = exploreResolutionH;
   {
     nlohmann::json tabs = nlohmann::json::object(), list = nlohmann::json::array();

@@ -25,6 +25,8 @@ ma_sound           gSound;
 bool               gLoaded = false;
 bool               gPaused = false;
 std::mt19937       gRng{std::random_device{}()};
+float              gVolume = 0.775f;  // slider position; gain = its square (0.6)
+bool               gVolumeDirty = false;
 
 bool Playable(const fs::path& p) {
   std::string e = p.extension().string();
@@ -83,7 +85,7 @@ bool Init() {
   }
   ma_sound_group_init(&gEngine, 0, nullptr, &gMusicGroup);
   ma_sound_group_init(&gEngine, 0, nullptr, &gFxGroup);
-  ma_sound_group_set_volume(&gMusicGroup, 0.6f);
+  ma_sound_group_set_volume(&gMusicGroup, gVolume * gVolume);
   gOn = true;
 
   std::error_code ec;
@@ -162,5 +164,15 @@ void Seek(double seconds) {
   if (!HasMusic()) return;
   ma_sound_seek_to_second(&gSound, (float)std::max(seconds, 0.0));
 }
+
+float Volume() { return gVolume; }
+
+void SetVolume(float v) {
+  gVolume = std::clamp(v, 0.0f, 1.0f);
+  if (gOn) ma_sound_group_set_volume(&gMusicGroup, gVolume * gVolume);
+}
+
+bool TakeVolumeDirty() { const bool d = gVolumeDirty; gVolumeDirty = false; return d; }
+void MarkVolumeDirty() { gVolumeDirty = true; }
 
 }  // namespace audio

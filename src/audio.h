@@ -27,6 +27,13 @@ double Position();           // seconds
 double Length();
 void   Seek(double seconds);
 
+// Music volume as the slider shows it, 0..1 (the gain is its square, so the
+// slider's middle sounds like the middle). Kept in settings.json.
+float  Volume();
+void   SetVolume(float v);
+bool   TakeVolumeDirty();
+void   MarkVolumeDirty();    // true once after the slider was let go: time to save
+
 // The player: a corner note in exploration, a small round button in the
 // editor that opens into a player when the mouse is over it.
 void DrawPlayer(bool exploring);

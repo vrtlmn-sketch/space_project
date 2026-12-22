@@ -4794,6 +4794,7 @@ cp.planetsPerSystem = 4;
     }
 
     audio::Update();
+    if (audio::TakeVolumeDirty()) renderer.SaveAppSettings();
     if (!renderer.IsRecording() && !renderer.ExploreRecording()) audio::DrawPlayer(renderer.exploring());
     renderer.EndFrame();
   }
