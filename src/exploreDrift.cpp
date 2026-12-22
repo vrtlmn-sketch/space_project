@@ -63,21 +63,33 @@ void Renderer::StepExploreDrift(std::vector<PhysicsObject>& physicsObjects,
                                 std::vector<std::unique_ptr<CloudObject>>& clouds) {
   const double dt = std::clamp((double)ImGui::GetIO().DeltaTime, 0.0, 0.1);
   const bool input = ExploreInputNow();
-  // Only while there is nothing to watch or wait for: time stopped, no trip,
-  // no turn to a pick, nothing open, not on the ground, not recording.
-  const bool allowed = exploring() && paused && exploreFlying() && !landed && !exploreTripActive() &&
-                       !aimActive && !exploreSearchOpen && !exploreMenuOpen && !launchMenu &&
-                       !recording && !ExploreRecording();
+  // Only while there is nothing to wait for: no trip, no turn to a pick,
+  // nothing open, not on the ground, not recording, keys not flying the camera.
+  const bool trip = exploreTripActive();
+  const bool arrived = drift.tripWas && !trip;   // a trip (there or back) ended this frame
+  drift.tripWas = trip;
+  const bool base = exploring() && exploreFlying() && !landed && !trip && !frameCamKeyed &&
+                    !aimActive && !exploreSearchOpen && !exploreMenuOpen && !launchMenu &&
+                    !recording && !ExploreRecording();
+  // The drift after a trip keeps going with time playing; the idle one (which
+  // hides the UI) is only for a still scene.
+  const bool allowed = base && (paused || (drift.on && !drift.hid) || arrived);
   auto stop = [&] {
     if (!drift.on) return;
     drift.on = false;
-    if (drift.atlasWas && !atlasVisible) { atlasVisible = true; atlasShownAt = ImGui::GetTime(); }
+    if (drift.hid && drift.atlasWas && !atlasVisible) { atlasVisible = true; atlasShownAt = ImGui::GetTime(); }
   };
-  if (input || !allowed) { stop(); drift.idle = 0.0; return; }
+  if ((input && !arrived) || !allowed) { stop(); drift.idle = 0.0; return; }
   drift.idle += dt;
+  if (arrived) drift.idle = 0.0;
+
+  // Left alone long enough, a drift begun by a trip puts the UI away too.
+  if (drift.on && !drift.hid && paused && drift.idle >= kIdleSeconds) {
+    drift.hid = true; drift.atlasWas = atlasVisible; atlasVisible = false;
+  }
 
   if (!drift.on) {
-    if (drift.idle < kIdleSeconds) return;
+    if (!arrived && (drift.idle < kIdleSeconds || !paused)) return;
     // The subject: what looks largest. A body as wide as a degree and a half
     // is circled; else the cloud whose reach is around or near the camera;
     // else (or inside a cloud) the view turns slowly where it is.
@@ -94,9 +106,25 @@ void Renderer::StepExploreDrift(std::vector<PhysicsObject>& physicsObjects,
       else if (k > bestK) { bestK = k; bestObj = i; bestRel = rel; }
     }
     drift.mode = 3;
+    // Just arrived: what the trip went to, whatever else is in the view.
+    bool chosen = false;
+    if (arrived && !lowOver) {
+      dvec3 origin, offset; float effR = 0.0f;
+      if (exploreLockObj >= 0 && exploreLockObj < (int)physicsObjects.size() &&
+          LiveBody(physicsObjects[(size_t)exploreLockObj]) &&
+          ExploreTarget(physicsObjects, clouds, exploreLockObj, -1, origin, offset, effR) && effR > 0.0f) {
+        const dvec3 rel = CameraRelative(origin, offset);
+        if (Len(rel) > (double)effR * 1.05) { drift.mode = 1; drift.obj = exploreLockObj; drift.cloud = -1; bestRel = rel; chosen = true; }
+      } else if (FrameCloud() >= 0 && FrameCloud() < (int)clouds.size() && clouds[(size_t)FrameCloud()] &&
+                 ExploreTarget(physicsObjects, clouds, -1, FrameCloud(), origin, offset, effR) && effR > 0.0f) {
+        const dvec3 rel = CameraRelative(origin, offset);
+        if (Len(rel) > (double)effR) { drift.mode = 2; drift.cloud = FrameCloud(); drift.obj = -1; bestRel = rel; chosen = true; }
+      }
+    }
     // Low over a world (the ground view's reach) a circle at one height could
     // meet a mountain: sway in place there instead.
-    if (lowOver) drift.mode = 3;
+    if (chosen) {}
+    else if (lowOver) drift.mode = 3;
     else if (bestK > 0.026) { drift.mode = 1; drift.obj = bestObj; drift.cloud = -1; }
     else {
       double cK = 0.0; int ci = -1; dvec3 cRel{0, 0, 0};
@@ -127,8 +155,8 @@ void Renderer::StepExploreDrift(std::vector<PhysicsObject>& physicsObjects,
     } else {
       drift.rate = 2.0 * M_PI / 360.0;          // looking round in place: a turn in six minutes
     }
-    drift.atlasWas = atlasVisible;
-    atlasVisible = false;
+    drift.hid = !arrived;                         // a trip's drift leaves the UI as it is
+    if (drift.hid) { drift.atlasWas = atlasVisible; atlasVisible = false; }
   }
 
   drift.t += dt;

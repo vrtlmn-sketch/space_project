@@ -5458,5 +5458,10 @@ gives the UI back only if it was on when the drift began (`drift.atlasWas`).
   Turning it to centre the subject made the start a big swing.
 - **No clipping**: the distance never goes under where it began, and a step
   that would come within 1.6 radii of another body turns the orbit round.
+- **It also starts the moment a trip ends** (there or back: `tripWas`), round
+  what the trip went to (`exploreLockObj`, else `FrameCloud()`), with the UI
+  left as it is (`drift.hid` false) and with time playing too (not while keys
+  fly the camera: `frameCamKeyed`). Any input stops it. Left alone 20 s with
+  time paused, it puts the UI away as the idle one does.
 - The harness cannot test it as-is: the Esc menu is open in a harness
   exploration run, and the harness runs at ~140 fps, so 20 s is ~3000 frames.

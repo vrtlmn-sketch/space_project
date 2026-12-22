@@ -2014,6 +2014,8 @@ public:
     double rate{0.0};               // radians a second round it, at full speed
     double rot0[9]{};               // the view when it began
     bool   atlasWas{true};          // the UI was on: it comes back after
+    bool   hid{false};              // this drift put the UI away (the idle one; a trip's does not)
+    bool   tripWas{false};          // a trip was under way last frame
     double cx{-1e9}, cy{-1e9};      // the mouse, to tell it moved
     unsigned scroll{0};
   } drift;
