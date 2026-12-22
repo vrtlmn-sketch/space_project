@@ -446,6 +446,9 @@ private:
   bool LensWeak(const RenderedObject& ro, const double c[3], double shown[3]) const;
   bool DrawGalaxyCard(const GalaxyCard& gc, const double c[3], int what = 0);
   bool DrawCardFace(const GalaxyCard::Face& f, const double c[3], float weight, int what);
+  float cardWeightMul{1.0f};   // a card fading into or out of its live galaxy: its share
+  float StepCardMix(RenderedObject& ro, float target);
+  bool  ShowCardMixed(RenderedObject& ro, GalaxyCard& g, const double c[3]);
 
   // ── The sky picture ────────────────────────────────────────────────────────
   // The glow, gas and dust of the cloud the camera is in (or close beside) are

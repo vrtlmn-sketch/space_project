@@ -5476,3 +5476,24 @@ galaxy. `TripRadius` (exploreSearch.cpp) frames a galaxy by
 `galaxyDesc.radius` instead, so the trip ends 2.8 radii out, the disc filling a
 45-degree view, under the card line. Bodies and the user's own clouds are as
 before. `ExploreTarget` itself is unchanged (labels and the drift use it).
+
+## A galaxy's card and its live drawing CROSSFADE (2026-12-22)
+
+The switch at 4 reaches (and at a card's largest size) used to be a cut.
+`RenderedObject::cardMix[slot]` (per live view) is how much of what shows is
+the card, eased toward 1 or 0 over 0.6 s by `Renderer::StepCardMix`; the card is
+laid at that share (`cardWeightMul` into `DrawCardFace`'s weight) and the live
+galaxy drawn with the rest (`cardLiveGain`, multiplied into the star-field gain
+in `PrepCloudLook` and the dust strength in `UploadCloudLook`, so light and dust
+fade together, in both phases and the density pass). Both are drawn only for
+the 0.6 s of a fade.
+
+- Fading out: `GalaxyCardState`'s near exit draws a still valid card at the
+  share. Fading in: its card path, and `GalaxyCardBake`'s two display points
+  (`ShowCardMixed`): a redraw in steps used to show the card whole mid-fade.
+- Only for a real galaxy (promotion keeps one that large real); a stand-in or
+  a cluster card switches as before. Unset, or unseen for 120 frames, the mix
+  is the target at once, so a galaxy first seen far away is simply a card.
+- Checked once, flying out across the line (`UNIVERSE_TEST=200
+  UNIVERSE_CAM_DIST=6e9 CAM_FLY=0,0,-1.5e8 CAM_FLY_VIEW=1`): the mix ran 0 to 1
+  over 9 frames there with no jump, and the stills show no step.

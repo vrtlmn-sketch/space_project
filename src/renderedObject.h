@@ -388,6 +388,9 @@ public:
   bool         cardSplit{false};     // set by its cloud: a cluster inside a galaxy, whose card is laid on in the two phases
   bool         cardDustDue{false};   // its split card's light is down: the dust part goes on in the dust loop
   bool         cardRealShown{false}; // its card is what is on screen: the stand-in under it need not be refined
+  float        cardMix[2]{-1.0f, -1.0f};   // per live view: how much of what shows is the card (0 = the live galaxy), eased across the switch
+  unsigned long long cardMixAt[2]{0, 0};   // the frame it was last stepped
+  float        cardLiveGain{1.0f};   // this frame: the live galaxy's light and dust, the rest being its card fading out or in
   bool         skySeed{false};      // ...and this frame they start an in-turns run (gSkySeed)
   bool         skyShow{false};      // this frame its soft layers come from the sky picture (set in the light phase, read in the dust phase)
   bool         cardOk{false};       // set by its cloud: nothing but the camera changes how it looks

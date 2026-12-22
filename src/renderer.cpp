@@ -869,7 +869,7 @@ void Renderer::PrepCloudLook(RenderedObject& ro) {
   ro.cineResolvedCut  = LookValue(ro, CloudLook::ResolvedCut);
   ro.cineGasStrength  = LookValue(ro, CloudLook::GasStrength);
   ro.cineFarFalloff   = LookValue(ro, CloudLook::FarFalloff);
-  ro.cineStarFieldGain = StarScaleGain() * std::pow(2.0f, LookValue(ro, CloudLook::StarFieldOffset));
+  ro.cineStarFieldGain = StarScaleGain() * std::pow(2.0f, LookValue(ro, CloudLook::StarFieldOffset)) * ro.cardLiveGain;
   ro.cineStarSize     = LookValue(ro, CloudLook::StarSize);
   ro.cineBlazeMax     = std::pow(2.0f, LookValue(ro, CloudLook::NearStarStops));
   ro.cineDepth        = LookValue(ro, CloudLook::Depth);
@@ -919,7 +919,7 @@ void Renderer::UploadCloudLook(RenderedObject& ro) {
   ro.cineKnots = LookValue(ro, CloudLook::Knots);
   ro.cineArmBias = LookValue(ro, CloudLook::ArmBias);
   ro.cineStarsFront = LookValue(ro, CloudLook::StarsFront);
-  ro.uploadDustParams(LookValue(ro, CloudLook::DustStrength), LookValue(ro, CloudLook::DustReddening),
+  ro.uploadDustParams(LookValue(ro, CloudLook::DustStrength) * ro.cardLiveGain, LookValue(ro, CloudLook::DustReddening),
                       LookValue(ro, CloudLook::DustDarkest),  LookValue(ro, CloudLook::DustSettle),
                       LookValue(ro, CloudLook::PopColour),    spread,
                       starLumPivot(true, spread), starLumPivot(false, spread),
@@ -1629,6 +1629,7 @@ int Renderer::GalaxyCardState(RenderedObject& ro) {
   if (!on || galaxyCardBaking || farCacheSlot < 0 || rayTracerView || !realisticRasterView) return 0;
   ro.cardRealShown = false;
   ro.cardDustDue = false;
+  ro.cardLiveGain = 1.0f;
   if (ro.meshType != MeshType::cloud || !ro.cardOk) return 0;
   if (!ro.cardSplit && (!ro.isGalaxy || ro.look.any())) return 0;
   const double reach = CardReach(ro);
@@ -1641,10 +1642,32 @@ int Renderer::GalaxyCardState(RenderedObject& ro) {
   double cs[3] = {c[0], c[1], c[2]};
   if (gLfCount > 0 && LensTouches(ro) && !LensWeak(ro, c, cs)) return 0;
   const double d = std::sqrt(c[0]*c[0] + c[1]*c[1] + c[2]*c[2]);
-  if (!(d > 4.0 * reach)) return 0;
   const double tanV = std::tan((double)zoom * 3.14159265358979 / 360.0);
   const double rpx  = reach / d * (double)fbHeight / (2.0 * tanV);
-  if (rpx < 2.5 || 2.4 * rpx + 34.0 > (double)fbHeight) return 0;    // up to the whole view: it is how FAR it is that makes a card good, not how small
+  // The switch between the card and the live galaxy is a crossfade, not a
+  // cut: how much of what shows is the card (cardMix) is eased toward 1 or 0
+  // over kCardMixSec, the card laid at that share and the live galaxy drawn
+  // with the rest of its light and dust. Only for a REAL galaxy (the promotion
+  // keeps one that large real); a galaxy not seen for a few frames jumps.
+  const int mixSlot = farCacheSlot;
+  auto stepMix = [&](float target) { return StepCardMix(ro, target); };
+  auto shownMix = [](float m) { return m * m * (3.0f - 2.0f * m); };
+  // Near or large enough to be drawn live: an old card fades out over it.
+  if (!(d > 4.0 * reach) || 2.4 * rpx + 34.0 > (double)fbHeight) {
+    const float m = stepMix(0.0f);
+    if (m > 0.0f) {
+      auto& cs0 = galaxyCards[mixSlot];
+      auto ci = cs0.find(&ro);
+      if (ci != cs0.end() && ci->second.valid && !ci->second.split && ci->second.seed == ro.galaxyDesc.seed &&
+          ci->second.pos.x == ro.coordinates.x && ci->second.pos.y == ro.coordinates.y && ci->second.pos.z == ro.coordinates.z) {
+        cardWeightMul = shownMix(m);
+        if (DrawGalaxyCard(ci->second, cs)) { ci->second.used = aeFrameCounter; ro.cardLiveGain = 1.0f - shownMix(m); }
+        cardWeightMul = 1.0f;
+      } else ro.cardMix[mixSlot] = 0.0f;
+    }
+    return 0;
+  }
+  if (rpx < 2.5) return 0;
   if (ro.cardSplit && rpx > 160.0) return 0;            // a cluster's card is three pictures with a wide rim: a near one is drawn live
   // Behind the camera or well off to one side: the ordinary path's own
   // culling deals with it.
@@ -1718,6 +1741,17 @@ int Renderer::GalaxyCardState(RenderedObject& ro) {
           if (isReal && galaxyCardBakes < cardBakesAFrame) return 2;
           ro.cardWantsReal = true;
         }
+      }
+      // Coming from the live galaxy: the card fades in over it, which is
+      // drawn meanwhile with what is left of its light (the caller draws it).
+      if (ro.cardMix[mixSlot] < 0.0f) ro.cardMix[mixSlot] = 1.0f;   // first seen as a card: no fade
+      const float m = stepMix(1.0f);
+      if (m < 1.0f && isReal && !g.split) {
+        cardWeightMul = shownMix(m);
+        const bool drew = DrawGalaxyCard(g, cs);
+        cardWeightMul = 1.0f;
+        if (drew) { g.used = aeFrameCounter; ro.cardLiveGain = 1.0f - shownMix(m); }
+        return 0;
       }
       if (DrawGalaxyCard(g, cs)) {
         g.used = aeFrameCounter;
@@ -1925,6 +1959,7 @@ void Renderer::GalaxyCardBake(RenderedObject& ro) {
   if (!staged) ++galaxyCardBakes;
   else { cardStageFrame = aeFrameCounter; cardStagingSeen = aeFrameCounter; }
   auto showOld = [&]() {                       // the card as it was, while its redraw is in hand
+    if (ShowCardMixed(ro, g, cs)) return;
     g.used = aeFrameCounter;
     if (!DrawGalaxyCard(g, cs)) { Draw(ro); return; }
     ro.farBatched = false;
@@ -1962,6 +1997,7 @@ void Renderer::GalaxyCardBake(RenderedObject& ro) {
   g.used = aeFrameCounter;
   g.valid = true;
   if (-((double)camMatrix[6]*c[0] + (double)camMatrix[7]*c[1] + (double)camMatrix[8]*c[2]) < 0.5 * d) return;   // made ahead, out of view: nothing to lay down yet
+  if (ShowCardMixed(ro, g, cs)) return;
   if (!DrawGalaxyCard(g, cs)) { g.valid = false; Draw(ro); return; }
   ro.farBatched = false;
   ro.cardRealShown = true;
@@ -1971,6 +2007,39 @@ void Renderer::GalaxyCardBake(RenderedObject& ro) {
 
 // what: 0 = the light phase (a galaxy's whole card; of a split card its light
 // under the dust only), 1 = a split card's dust and the light over it.
+// How much of a galaxy's picture is its card, eased toward the target over
+// kCardMixSec (see GalaxyCardState). Unset, or unseen for two seconds, it is
+// the target at once; a stand-in or a cluster never fades.
+float Renderer::StepCardMix(RenderedObject& ro, float target) {
+  constexpr float kCardMixSec = 0.6f;
+  const int slot = std::clamp(farCacheSlot, 0, 1);
+  float& m = ro.cardMix[slot];
+  unsigned long long& at = ro.cardMixAt[slot];
+  if (m < 0.0f || at + 120 < aeFrameCounter || ro.isStarfield || ro.cardSplit) m = target;
+  else if (at != aeFrameCounter) {
+    const float step = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f) / kCardMixSec;
+    m = target > m ? std::min(target, m + step) : std::max(target, m - step);
+  }
+  at = aeFrameCounter;
+  return m;
+}
+
+// A card still fading in over its live galaxy, as GalaxyCardBake shows it:
+// the card at its share, the galaxy drawn with the rest. False = not fading.
+bool Renderer::ShowCardMixed(RenderedObject& ro, GalaxyCard& g, const double c[3]) {
+  if (ro.isStarfield || g.split || !g.valid || ro.cardMix[std::clamp(farCacheSlot, 0, 1)] < 0.0f) return false;
+  const float m = StepCardMix(ro, 1.0f);
+  if (!(m < 1.0f)) return false;
+  const float k = m * m * (3.0f - 2.0f * m);
+  cardWeightMul = k;
+  const bool drew = DrawGalaxyCard(g, c);
+  cardWeightMul = 1.0f;
+  if (drew) g.used = aeFrameCounter;
+  ro.cardLiveGain = drew ? 1.0f - k : 1.0f;
+  Draw(ro);                                     // the gain stays for its dust phase; GalaxyCardState puts it back next frame
+  return true;
+}
+
 bool Renderer::DrawGalaxyCard(const GalaxyCard& g, const double c[3], int what) {
   PerfScope perfScope("card draw");
   const GalaxyCard::Face& now = g.face[g.cur];
@@ -2039,7 +2108,7 @@ bool Renderer::DrawCardFace(const GalaxyCard::Face& g, const double c[3], float 
   glUniform1i(glGetUniformLocation(prog, "uLight"), 0);
   glUniform1i(glGetUniformLocation(prog, "uWhite"), 1);
   const GLint modeLoc = glGetUniformLocation(prog, "uMode");
-  glUniform1f(glGetUniformLocation(prog, "uW"), weight);
+  glUniform1f(glGetUniformLocation(prog, "uW"), weight * cardWeightMul);
   // Its light at today's star-field gain. The gain is a plain multiply on
   // everything a cloud emits and touches none of its dust, so a change of it
   // (a dim planet coming into view) needs no redraw.
