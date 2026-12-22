@@ -5291,3 +5291,34 @@ albedo 0.45 by phase. Its middle is in the ring's plane, so a point source there
 lights nothing; the light comes from the half disc above (and below) the plane,
 as from a height of 0.21 x its angular radius, on both faces. About +5% on
 Saturn's inner ring by day; it is what lights the night side.
+
+## What a collision throws out falls back as a blanket (2026-12-22)
+
+`Pair::fallout` (collision.cpp, on the worker, every recorded frame). A torn
+particle that has been over 1.25 radii from both planets and comes within 1.06
+of one has LANDED. Where on that planet is said by the starting places
+(`Origin::p`) of the unbroken surface particles within 3 spacings of it, so the
+spot is in the planet's own axes whatever its spin or squeeze. Its mass is laid
+on a 128 x 64 map per planet: a third round where it came down (1.5 spacings
+wide), two thirds spread wide (0.7 rad), standing for the fine matter the vapour
+carries. One SPH particle is hundreds of km; the blanket is what it stands for.
+Each cell keeps kg a steradian, heat (at least 900 K on landing, then cooling as
+exposed rock does, slower the thicker it lies) and how much came from the other
+planet. Recorded per frame (`blankRecs`, RGBA16, log thickness) and restored by
+`CarryOn`, so scrubbing and going on from a rewind work.
+
+- The lay pass (`uBlank0/1`, units 10 and 11, mixed by `uBlankMix`) tints the
+  unbroken ground toward the rock of where it came from (`Pair::rock`: the
+  picture's mean colour, basalt for a world whose mean is blue), keeping the
+  ground's own light and dark, at most 85%. It adds NO glow. The first version
+  replaced the colour and glowed by the map's heat: on a wrecked planet that
+  was one flat smooth red sheet over everything (the map is ~300 km a cell),
+  with black holes where a noise threshold left it thin. Sea under hot ground
+  goes white as steam. The worker still records the coat's heat; nothing reads
+  it now.
+- Torn sea floor is rock now (collisionFrag): torn Earth matter used to keep
+  the ocean's dark blue.
+- **Upload a texture on its OWN unit.** The first build sent each new frame of
+  the map with unit 0 active, which holds the picture being laid (`uAlbedo`):
+  on every frame a step arrived the planets took their colour from the map.
+  It flickered from the moment collision mode began. Fixed; not looked at since.

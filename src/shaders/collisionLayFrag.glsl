@@ -18,6 +18,9 @@ uniform int   uStage;         // 1: only the mist, laid over everything
 uniform sampler2D uMist;
 uniform sampler2D uFar;       // half the size: is there matter, and how far off times that
 uniform vec2  uMistShare;
+uniform sampler2D uBlank0, uBlank1;   // what has fallen back (collision.cpp fallout): two recorded frames
+uniform float uBlankOn, uBlankMix;
+uniform vec3  uRock[2];               // each planet's rock
 #include "collision_light.glsl"
 #include "collision_shock.glsl"
 
@@ -216,6 +219,30 @@ void main() {
       vec3  run = P - uMid[body]; run = normalize(run - normalize(uFlash - uMid[body]) * dot(run, normalize(uFlash - uMid[body])) + 1e-6);
       run = normalize(run - N * dot(run, N) + 1e-6);
       N = normalize(N - run * slope * 0.10 * solid);
+    }
+  }
+  // ── What has come back down ───────────────────────────────────────────────
+  // Thrown-out matter falls back over the whole planet as a thin coat of its
+  // rock (the other planet's where it came from there). Thin against the
+  // planet: it follows the ground and lets its light and dark show through,
+  // and adds no glow of its own (the matter's own heat is drawn already).
+  // Sea under it boils off where the ground is hot.
+  if (uBlankOn > 0.0 && solid > 0.01) {
+    vec3 dir = normalize(at);
+    vec2 bu = vec2(atan(dir.z, dir.x) / 6.2831853, acos(clamp(dir.y, -1.0, 1.0)) / 3.14159265);
+    bu.y = (clamp(bu.y, 0.5 / 64.0, 1.0 - 0.5 / 64.0) + float(body)) * 0.5;
+    vec4 bk = mix(texture(uBlank0, bu), texture(uBlank1, bu), uBlankMix);
+    if (bk.r > 0.0) {
+      float thick = pow(10.0, bk.r * 9.0 - 3.0);
+      float cov = 0.85 * (1.0 - exp(-thick / 0.05));
+      vec3  rock = mix(uRock[body], uRock[1 - body], bk.b);
+      float lum = dot(albedo, vec3(0.299, 0.587, 0.114)), rl = max(dot(rock, vec3(0.299, 0.587, 0.114)), 1e-3);
+      vec3  coat = rock * clamp(0.45 + 0.9 * lum / rl, 0.3, 1.6);      // its rock, lit and shaded as the ground under it is
+      float blue = albedo.b - max(albedo.r, albedo.g);
+      float sea = smoothstep(0.10, 0.40, blue / max(albedo.b, 1e-3));
+      float steam = sea * cov * smoothstep(380.0, 900.0, max(T, hotHere)) * 0.5;
+      albedo = mix(albedo, coat, solid * cov);
+      albedo = mix(albedo, vec3(0.80, 0.81, 0.83), solid * steam);
     }
   }
   T = max(T, hotHere);

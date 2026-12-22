@@ -20,6 +20,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 
 GLuint compileShaderFromFile(const std::string& path, GLenum type);   // renderer.cpp
 
@@ -715,7 +716,12 @@ struct Meta { dvec3 off[2], vel[2]; double t{0}; float torn[2]{0, 0}; };   // ea
 // wide as that patch, so ground beside a burning edge is lit by it.
 constexpr int kLamps = 8;
 struct Shine { vec3 at[kLamps]{}; vec3 col[kLamps]{}; float s2[kLamps]{}; float white[kLamps]{}; };   // white: how bright its matter is against sunlit white ground
-struct Frame { std::vector<Rec> rec; Meta meta; Shine shine; std::vector<int16_t> ring; };
+struct Frame { std::vector<Rec> rec; Meta meta; Shine shine; std::vector<int16_t> ring; std::vector<uint16_t> blanket; };
+
+// What has come back down on each planet, in its own axes (Origin::p): a
+// map kBW x kBH per planet, the two one above the other, RGBA16 a cell:
+// thickness (log10 m + 3) / 9, heat / 6000 K, the share from the other planet.
+constexpr int kBW = 128, kBH = 64;
 constexpr float kRingBox = 12.0f;              // ring points are kept within this many radii of the centre of mass
 constexpr int   kRingRec = 8;                  // int16 a ring point a frame: x y z, life, sunlight, dust, heat (K / 2), unused
 
@@ -843,7 +849,11 @@ struct Pair {
   std::vector<Shine> shines;
   mutable vec3 lampWas[kLamps]{}; mutable bool lampWarm{false};
   float  innerOf[2]{0, 0};
-  // the worker's
+  vec3   rock[2]{};                            // the colour of each planet's rock, for what falls back
+  std::unique_ptr<FrameStore> blankRecs;
+  // the worker's: what has fallen back (kg a steradian, K, kg of it from the other planet)
+  struct Blanket { std::vector<float> kg, T, other; } bl[2];
+  std::vector<uint8_t> aloft;                  // well clear of both planets since it was last on one
   Sph    sim;
   vec3   at[2]{};
   double frameT{0.02};
@@ -883,6 +893,7 @@ struct Pair {
         }
         Frame f = record(sim, at, R);
         shine(f);
+        fallout(f);
         { std::lock_guard<std::mutex> l(mx); queue.push_back(std::move(f)); }
       }
     });
@@ -919,6 +930,138 @@ struct Pair {
     }
     recs->push(f.rec.data()); metas.push_back(m); shines.push_back(f.shine);
     if (ringRecs) ringRecs->push(f.ring.data());
+    if (blankRecs && !f.blanket.empty()) blankRecs->push(f.blanket.data());
+  }
+  // A particle's heat (K) as the glow has it, the molten inside included.
+  float heatOf(size_t i) const {
+    const Particle& a = sim.pt[i];
+    float T = std::max(a.us, 0.0f) * volt / kHeatCap;
+    T = T / (1.0f + T / 9000.0f);
+    const float m = innerOf[a.body];
+    if (m > 0.0f && a.bs > 0.3f) {
+      const float deep = 1.0f - getLength(from[i].p), s0 = std::clamp((deep - 0.05f) / 0.12f, 0.0f, 1.0f), s1 = std::clamp((deep - 0.1f) / 0.7f, 0.0f, 1.0f);
+      T = std::max(T, 0.7f * s0 * s0 * (3 - 2 * s0) * (4300.0f + 1500.0f * s1 * s1 * (3 - 2 * s1)) * (0.55f + 0.45f * m));
+    }
+    return T;
+  }
+  // Thrown-out matter coming back down. A torn particle that has been well
+  // clear of both planets and comes within the surface of one has landed;
+  // where on that planet is said by the unbroken ground round it (their
+  // starting places), so it holds however the planet has turned or been
+  // squeezed. Each particle stands for far more fine matter than it is: a
+  // third of it lies round where it came down, the rest is carried far by
+  // the vapour, which is how a giant impact buries a whole planet in hours.
+  void fallout(Frame& f) {
+    const size_t N = sim.pt.size();
+    if (aloft.size() != N) aloft.assign(N, 0);
+    static std::vector<vec3> dirs; static std::vector<float> sr;
+    if (dirs.empty()) {
+      for (int y = 0; y < kBH; ++y) for (int x = 0; x < kBW; ++x) {
+        const double th = (y + 0.5) / kBH * M_PI, ph = (x + 0.5) / kBW * 2.0 * M_PI;
+        dirs.push_back(vec3{(float)(std::sin(th) * std::cos(ph)), (float)std::cos(th), (float)(std::sin(th) * std::sin(ph))});
+        sr.push_back((float)(2.0 * M_PI / kBW * M_PI / kBH * std::sin(th)));
+      }
+    }
+    const size_t C = (size_t)kBW * kBH;
+    for (int b = 0; b < 2; ++b) if (bl[b].kg.size() != C) { bl[b].kg.assign(C, 0.0f); bl[b].T.assign(C, 250.0f); bl[b].other.assign(C, 0.0f); }
+    const double toM = L * 1.495978707e11, toKg = M * 1.98847e30;
+    // It cools as rock facing space does (16 units for a thin layer), slower the thicker it lies.
+    for (int b = 0; b < 2; ++b) {
+      const double Rm = R[b] * toM;
+      for (size_t c = 0; c < C; ++c) {
+        if (bl[b].kg[c] <= 0.0f) continue;
+        const double thick = bl[b].kg[c] / (Rm * Rm) / 2500.0;
+        const double tau = 16.0 * std::clamp(thick / 1000.0, 1.0, 10.0);
+        bl[b].T[c] = 250.0f + (bl[b].T[c] - 250.0f) * (float)std::exp(-frameT / tau);
+      }
+    }
+    // The unbroken surface of each planet, by grid cell.
+    const float cell = 2.0f * spacing;
+    auto key = [&](const vec3& p) { return ((int64_t)std::floor(p.x / cell) * 73856093) ^ ((int64_t)std::floor(p.y / cell) * 19349663) ^ ((int64_t)std::floor(p.z / cell) * 83492791); };
+    std::unordered_map<int64_t, std::vector<uint32_t>> surf[2];
+    for (size_t i = 0; i < N; ++i) {
+      const Particle& a = sim.pt[i];
+      if (a.bs < 0.5f && getLength(from[i].p) > 0.85f) surf[a.body][key(a.p)].push_back((uint32_t)i);
+    }
+    for (size_t i = 0; i < N; ++i) {
+      const Particle& a = sim.pt[i];
+      if (a.bs < 0.5f) { aloft[i] = 0; continue; }
+      float d[2];
+      for (int b = 0; b < 2; ++b) d[b] = getLength(a.p - vec3(f.meta.off[b])) / R[b];
+      if (std::min(d[0], d[1]) > 1.25f) { aloft[i] = 1; continue; }
+      if (!aloft[i]) continue;
+      const int b = d[0] <= d[1] ? 0 : 1;
+      if (d[b] > 1.06f) continue;
+      // Where on it: the starting places of the unbroken ground round it.
+      vec3 place{}; float wsum = 0.0f;
+      for (int dx = -1; dx <= 1; ++dx) for (int dy = -1; dy <= 1; ++dy) for (int dz = -1; dz <= 1; ++dz) {
+        auto it = surf[b].find(key(a.p + vec3{dx * cell, dy * cell, dz * cell}));
+        if (it == surf[b].end()) continue;
+        for (uint32_t j : it->second) {
+          const float r = getLength(sim.pt[j].p - a.p);
+          if (r > 3.0f * spacing) continue;
+          const float w = 1.0f / (r + 0.3f * spacing);
+          place += from[j].p * w; wsum += w;
+        }
+      }
+      if (wsum <= 0.0f) continue;
+      aloft[i] = 0;
+      const vec3 at = normalize(place);
+      const double kg = (double)a.m * toKg;
+      const float T = std::max(heatOf(i), 900.0f);            // what falls back is still hot from its flight
+      const bool fromOther = a.body != b;
+      const float sig[2] = {std::max(1.5f * spacing / R[b], 0.05f), 0.7f}, share[2] = {0.35f, 0.65f};
+      for (int k = 0; k < 2; ++k) {
+        static std::vector<float> w; w.resize(C);
+        double sum = 0.0;
+        for (size_t c = 0; c < C; ++c) {
+          const float a2 = 2.0f * (1.0f - (dirs[c].x * at.x + dirs[c].y * at.y + dirs[c].z * at.z));
+          w[c] = std::exp(-a2 / (2.0f * sig[k] * sig[k]));
+          sum += w[c] * sr[c];
+        }
+        if (!(sum > 0.0)) continue;
+        const double per = kg * share[k] / sum;             // kg a steradian at weight 1
+        for (size_t c = 0; c < C; ++c) {
+          const float add = (float)(per * w[c]);
+          if (add <= 0.0f) continue;
+          float& m = bl[b].kg[c];
+          bl[b].T[c] = (bl[b].T[c] * m + T * add) / (m + add);
+          if (fromOther) bl[b].other[c] += add;
+          m += add;
+        }
+      }
+    }
+    f.blanket.assign(C * 2 * 4, 0);
+    for (int b = 0; b < 2; ++b) {
+      const double Rm = R[b] * toM;
+      for (size_t c = 0; c < C; ++c) {
+        uint16_t* o = &f.blanket[((size_t)b * C + c) * 4];
+        const float m = bl[b].kg[c];
+        if (m <= 0.0f) continue;
+        const double thick = m / (Rm * Rm) / 2500.0;
+        o[0] = (uint16_t)std::max(1L, std::lround(std::clamp((std::log10(std::max(thick, 1e-9)) + 3.0) / 9.0, 0.0, 1.0) * 65535.0));
+        o[1] = (uint16_t)std::lround(std::clamp(bl[b].T[c] / 6000.0f, 0.0f, 1.0f) * 65535.0f);
+        o[2] = (uint16_t)std::lround(std::clamp(bl[b].other[c] / m, 0.0f, 1.0f) * 65535.0f);
+        o[3] = 65535;
+      }
+    }
+  }
+  // Back to the blanket a recorded frame shows (CarryOn), to go on from.
+  void blanketFrom(const uint16_t* rec) {
+    const size_t C = (size_t)kBW * kBH;
+    const double toM = L * 1.495978707e11;
+    for (int b = 0; b < 2; ++b) {
+      bl[b].kg.assign(C, 0.0f); bl[b].T.assign(C, 250.0f); bl[b].other.assign(C, 0.0f);
+      const double Rm = R[b] * toM;
+      for (size_t c = 0; c < C; ++c) {
+        const uint16_t* o = rec + ((size_t)b * C + c) * 4;
+        if (o[0] == 0) continue;
+        const double thick = std::pow(10.0, o[0] / 65535.0 * 9.0 - 3.0);
+        bl[b].kg[c] = (float)(thick * 2500.0 * Rm * Rm);
+        bl[b].T[c] = o[1] / 65535.0f * 6000.0f;
+        bl[b].other[c] = bl[b].kg[c] * (o[2] / 65535.0f);
+      }
+    }
   }
   // Every bit of matter that faces space shines by its heat: its area times what
   // a black body at that heat gives in visible light (the Sun's surface = 1).
@@ -1222,7 +1365,9 @@ void begin(std::vector<PhysicsObject>& objs, Ready&& r, const Units& u, double f
     }
   }
   g.recs = std::make_unique<FrameStore>(sizeof(Rec) * g.from.size());
-  { Frame f = record(g.sim, g.at, g.R); g.shine(f); g.keep(std::move(f)); }
+  g.blankRecs = std::make_unique<FrameStore>((size_t)kBW * kBH * 2 * 4 * sizeof(uint16_t));
+  g.bl[0] = g.bl[1] = Pair::Blanket{}; g.aloft.clear();
+  { Frame f = record(g.sim, g.at, g.R); g.shine(f); g.fallout(f); g.keep(std::move(f)); }
   g.frameT = frameYears / g.T;
   g.active = true;
   ++g.gen; g.uploaded = -1; g.part = 1.0; g.rate = -1.0; g.expect = -1; g.ahead = true;
@@ -1340,6 +1485,13 @@ void CarryOn(std::vector<PhysicsObject>& objs) {
     f.ring.assign(a, a + g.sim.rp.size() * kRingRec);
     g.ringRecs->clear();
   }
+  if (g.blankRecs && at < g.blankRecs->totalFrames()) {
+    const uint16_t* b = (const uint16_t*)g.blankRecs->get(at);
+    g.blanketFrom(b);
+    f.blanket.assign(b, b + (size_t)kBW * kBH * 2 * 4);
+    g.blankRecs->clear();
+  }
+  g.aloft.clear();
   if (f.meta.t < g.metT) g.met = false;
   g.recs->clear(); g.metas.clear(); g.shines.clear(); g.lampWarm = false;
   g.keep(f, f.meta.t);
@@ -1375,6 +1527,10 @@ int Pace(std::vector<PhysicsObject>& objs, std::vector<std::unique_ptr<CloudObje
       const PhysicsObject& o = objs[(size_t)g.obj[k]];
       g.skin[k] = {o.renderedObject.textureLoaded() ? o.renderedObject.textureHandle() : 0,
                    o.renderedObject.normalMapHandle(), o.normalMapStrength, o.data.color, InnerHeat(o)};
+      // Its rock: the picture's average, but basalt for a world of sea.
+      vec3 c = o.renderedObject.meanColor;
+      if (c.x + c.y + c.z <= 0.0f) c = o.data.color;
+      g.rock[k] = c.z > std::max(c.x, c.y) ? vec3{0.22f, 0.21f, 0.20f} : c * 0.8f;
     }
     if (g.frameT != dt / g.T) {                // a new step: the recording went with the old one
       g.stop();
@@ -1842,6 +1998,38 @@ bool Renderer::DrawCollision(RenderedObject& ro) {
   glUniform1i(V("uTex0"), 4); glUniform1i(V("uTex1"), 5);
   glUniform2f(V("uHasTex"), g.skin[0].tex ? 1.f : 0.f, g.skin[1].tex ? 1.f : 0.f);
   glUniform2f(V("uRadius"), g.R[0], g.R[1]);
+  {
+    // What has fallen back on each planet, the two recorded frames either side.
+    static GLuint bt[2] = {0, 0}; static long bAt[2] = {-1, -1}; static unsigned bGen = ~0u;
+    if (!bt[0]) {
+      glGenTextures(2, bt);
+      for (int i = 0; i < 2; ++i) {
+        glActiveTexture(GL_TEXTURE10 + i);              // never on unit 0: that holds the picture being laid
+        glBindTexture(GL_TEXTURE_2D, bt[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16, kBW, 2 * kBH, 0, GL_RGBA, GL_UNSIGNED_SHORT, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      }
+    }
+    if (bGen != g.gen) { bAt[0] = bAt[1] = -1; bGen = g.gen; }
+    const long want[2] = {(long)was, (long)next};
+    const bool have = g.blankRecs && (size_t)next < g.blankRecs->totalFrames();
+    for (int i = 0; i < 2 && have; ++i) {
+      if (bAt[i] == want[i]) continue;
+      glActiveTexture(GL_TEXTURE10 + i);
+      glBindTexture(GL_TEXTURE_2D, bt[i]);
+      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kBW, 2 * kBH, GL_RGBA, GL_UNSIGNED_SHORT, g.blankRecs->get((size_t)want[i]));
+      bAt[i] = want[i];
+    }
+    glActiveTexture(GL_TEXTURE10); glBindTexture(GL_TEXTURE_2D, bt[0]);
+    glActiveTexture(GL_TEXTURE11); glBindTexture(GL_TEXTURE_2D, bt[1]);
+    glActiveTexture(GL_TEXTURE0);
+    glUniform1i(V("uBlank0"), 10); glUniform1i(V("uBlank1"), 11);
+    glUniform1f(V("uBlankOn"), have ? 1.0f : 0.0f);
+    glUniform1f(V("uBlankMix"), (float)mixT);
+    const float rk[6] = {g.rock[0].x, g.rock[0].y, g.rock[0].z, g.rock[1].x, g.rock[1].y, g.rock[1].z};
+    glUniform3fv(V("uRock"), 2, rk);
+  }
   glUniform2i(V("uOrigin"), vp[0], vp[1]);
   glUniform4f(V("uView"), (float)vp[2], (float)vp[3], proj[0], proj[5]);
   glUniform1i(V("uMode"), 3); glUniform1i(V("uStage"), 0); glUniform1i(V("uMist"), 6);

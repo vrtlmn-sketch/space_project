@@ -192,7 +192,7 @@ void main() {
   }
   float lum = dot(crust, vec3(0.299, 0.587, 0.114));
   float sea = smoothstep(0.02, 0.14, crust.b - max(crust.r, crust.g)) * (1.0 - smoothstep(0.32, 0.60, lum));
-  crust *= mix(1.0, 0.32, sea);
+  crust = mix(crust, mix(crust * 0.32, vec3(0.20, 0.19, 0.18), loose), sea);      // torn sea floor is rock: the water goes up as steam
   vec3 skinN = dir;
   float relief = first ? uHas.z : uHas.w;
   if (relief > 0.0 && loose < 1.0) {
