@@ -2637,6 +2637,23 @@ void RenderedObject::renderAtmosphere(const double cameraTranslate[3], const flo
   const AirShock none;
   const AirShock& sh = shock ? *shock : none;
   glUniform1f(ulocCached(program, "uColl"), sh.on);       // every draw: the program is shared
+  {
+    // The shape of the air: the planet's stretch (identity when round), and its inverse.
+    const float* q = sh.shape;
+    const double M[3][3] = {{q[0], q[3], q[4]}, {q[3], q[1], q[5]}, {q[4], q[5], q[2]}};
+    const double det = M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0]) + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]);
+    float S[9], Si[9];
+    for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) S[r * 3 + c] = (float)M[r][c];
+    if (std::abs(det) > 1e-9) {
+      const double inv[9] = {
+        (M[1][1] * M[2][2] - M[1][2] * M[2][1]) / det, (M[0][2] * M[2][1] - M[0][1] * M[2][2]) / det, (M[0][1] * M[1][2] - M[0][2] * M[1][1]) / det,
+        (M[1][2] * M[2][0] - M[1][0] * M[2][2]) / det, (M[0][0] * M[2][2] - M[0][2] * M[2][0]) / det, (M[0][2] * M[1][0] - M[0][0] * M[1][2]) / det,
+        (M[1][0] * M[2][1] - M[1][1] * M[2][0]) / det, (M[0][1] * M[2][0] - M[0][0] * M[2][1]) / det, (M[0][0] * M[1][1] - M[0][1] * M[1][0]) / det};
+      for (int i = 0; i < 9; ++i) Si[i] = (float)inv[i];
+    } else for (int i = 0; i < 9; ++i) Si[i] = (i % 4 == 0) ? 1.0f : 0.0f;
+    glUniformMatrix3fv(ulocCached(program, "uShape"), 1, GL_TRUE, S);
+    glUniformMatrix3fv(ulocCached(program, "uShapeInv"), 1, GL_TRUE, Si);
+  }
   if (sh.on > 0.0f) {
     glUniform3f(ulocCached(program, "uCollOther"), sh.other.x, sh.other.y, sh.other.z);
     glUniform1f(ulocCached(program, "uCollOtherR"), sh.otherR);

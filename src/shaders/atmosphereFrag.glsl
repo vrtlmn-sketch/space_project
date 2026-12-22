@@ -27,6 +27,7 @@ uniform vec3  uCollOther;
 uniform float uCollOtherR;
 uniform vec3  uCollHit;
 uniform vec4  uCollT;
+uniform mat3  uShape, uShapeInv;   // a planet coming apart: the stretch of its air about its middle (identity when round)
 uniform float uCollS;       // a planet collision: how hard this planet was struck (collision_shock.glsl)
 uniform float uHotSqueeze;   // Hot Matter Range (collision_light.glsl)
 uniform vec3  uCollP;       // a small body's impact: plasma band, plasma heat, how far the blast stays hot (0 / -1 / 0 = a planet)
@@ -148,9 +149,12 @@ vec3 airGlow(float T)
 
 void main()
 {
-    vec3 camPos = -uCamera;
-    vec3 rd     = normalize(vPos - camPos);
+    // Everything below is worked out where the planet is round again: a planet
+    // drawn out or squashed (collision.cpp shapeOf) has its air the same shape.
     vec3 center = uPointCoordinates;
+    vec3 camW   = -uCamera;
+    vec3 camPos = center + uShapeInv * (camW - center);
+    vec3 rd     = normalize(center + uShapeInv * (vPos - center) - camPos);
 
     // Segment of the view ray inside the atmosphere shell
     vec2 hit = raySphere(camPos, rd, center, uAtmosphereRadius);
@@ -171,7 +175,7 @@ void main()
     // the shell the entry point is the camera, which clamps to the near plane.
     // The floor stays just ABOVE 0: the buffer is cleared to 0 and the test is
     // GL_GREATER, so a far atmosphere sitting exactly at 0 would vanish.
-    float dView = -(uViewRot * (rd * t0)).z;
+    float dView = -(uViewRot * (center + uShape * (camPos + rd * t0 - center) - camW)).z;
     gl_FragDepth = (dView > 0.0) ? clamp(uProj[3][2] / dView - uProj[2][2], 1e-7, 1.0) : 1.0;
 
     float thickness = uAtmosphereRadius - uPlanetRadius;
@@ -213,7 +217,7 @@ void main()
         }
         for (int L = 0; L < nl; L++)
         {
-            vec3 ldir = normalize(uLightPositions[L] - p);
+            vec3 ldir = normalize(center + uShapeInv * (uLightPositions[L] - center) - p);
 
             // Planet shadow: skip when the light ray hits the planet body
             vec2 lp = raySphere(p, ldir, center, uPlanetRadius);

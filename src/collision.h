@@ -29,8 +29,11 @@ bool Glow(const PhysicsObject& o, dvec3& offset, vec3& colour);
 // where they touched (unit, world axes), `since` is the time since (sim units;
 // below 0 before), `rate` how fast the shock in the ground runs (its radii a
 // unit of time, straight through the planet), `torn` how much of it is torn.
-struct Air { dvec3 centre, other; float otherR{0}; vec3 hit{}; float since{-1}, rate{1}, hard{1}, torn{0}, blow{1}; };
-bool AirOf(const PhysicsObject& o, int lockObj, Air& a);   // lockObj: the object the camera goes along with
+struct Air { dvec3 centre, other; float otherR{0}; vec3 hit{}; float since{-1}, rate{1}, hard{1}, torn{0}, blow{1}; float shape[6]{1, 1, 1, 0, 0, 0}; };
+bool AirOf(const PhysicsObject& o, int lockObj, Air& a);
+// A planet in pieces: its matter as drawn now (up to ~600 points), as offsets
+// from its position, for the outline round it. False when it is whole.
+bool Outline(const PhysicsObject& o, int lockObj, std::vector<dvec3>& off);   // lockObj: the object the camera goes along with
 // The recording is dropped and things go on from where they are shown.
 void CarryOn(std::vector<PhysicsObject>& objects);
 

@@ -2531,6 +2531,7 @@ void Renderer::DrawAtmosphere(PhysicsObject& obj) {
   // Off screen, or a shell under half a pixel: every generated planet with
   // air was drawing its shell every frame, wherever it was.
   if (!torn && BodyOutOfView(obj.renderedObject, (double)r * (1.0 + (double)obj.atmosphereHeight), 0.5f)) return;
+  obj.atmosphereGrow = torn ? 2.0f : 1.0f;              // room for the air of a drawn-out planet (uShape)
   obj.EnsureAtmosphere(activeSizeExag());
   obj.atmosphereObject.coordinates = obj.data.position;
   obj.atmosphereObject.localOffset = obj.localOffset + (torn ? air.centre : dvec3{});
@@ -2545,6 +2546,7 @@ void Renderer::DrawAtmosphere(PhysicsObject& obj) {
     sh.other = vec3(air.other - air.centre);
     sh.otherR = air.otherR * activeSizeExag();
     sh.hit = air.hit; sh.since = air.since; sh.rate = air.rate; sh.hard = air.hard; sh.blow = air.blow;
+    for (int i = 0; i < 6; ++i) sh.shape[i] = air.shape[i];
     sh.hotGain = std::exp2(hotMatterStops); sh.hotSqueeze = 1.0f - hotMatterRange;
   } else if (obj.impactAir.on) {
     // A small body striking it (impact.cpp): the same shock, kept near the crater.
@@ -6755,7 +6757,10 @@ void Renderer::DrawGizmoAndPick(std::vector<PhysicsObject>& physicsObjects,
               float ddx = esx - sx, ddy = esy - sy;
               projR = std::max(std::sqrt(ddx*ddx + ddy*ddy), 8.0f);
             }
-            dl->AddCircle({sx, sy}, projR + 4.0f, IM_COL32(255, 220, 120, 150), 32, 1.2f);
+            static std::vector<ImVec2> hull; float hx, hy, hrad;
+            if (PiecesOutline(*hObj, hull, hx, hy, hrad, 4.0f)) {}     // a planet in pieces has no ring
+            else
+              dl->AddCircle({sx, sy}, projR + 4.0f, IM_COL32(255, 220, 120, 150), 32, 1.2f);
           }
         } else if (hCloud) {
           DrawCloudHighlight(*hCloud);
@@ -13140,6 +13145,8 @@ bool Renderer::UpdateGhostDrag(SpawnFormState& form) {
 // the screen — subsampled to ~400 points, pure CPU. Hugs the cloud's actual
 // silhouette (a tilted galaxy yields its ellipse), and doubles as an exact
 // pick region so clicks on empty sky near the cloud don't select it.
+static std::vector<ImVec2> ScreenHull(std::vector<ImVec2>& pts);
+
 std::vector<ImVec2> Renderer::CloudScreenHull(CloudObject& c) {
   std::vector<ImVec2> pts;
 
@@ -13200,6 +13207,11 @@ std::vector<ImVec2> Renderer::CloudScreenHull(CloudObject& c) {
   if (pts.size() < 3) { pts.clear(); return pts; }
   }
 
+  return ScreenHull(pts);
+}
+
+// Convex hull of points on screen (monotone chain).
+static std::vector<ImVec2> ScreenHull(std::vector<ImVec2>& pts) {
   std::sort(pts.begin(), pts.end(), [](const ImVec2& a, const ImVec2& b) {
     return a.x < b.x || (a.x == b.x && a.y < b.y);
   });
@@ -13228,6 +13240,29 @@ void Renderer::DrawCloudHighlight(CloudObject& c) {
                   ImDrawFlags_Closed, 1.5f);
 }
 
+bool Renderer::PiecesOutline(const PhysicsObject& obj, std::vector<ImVec2>& out, float& cx, float& cy, float& rad, float pad) {
+  out.clear();
+  if (!InPieces(obj.renderedObject)) return false;
+  static std::vector<dvec3> off;
+  if (!collision::Outline(obj, exploreLockObj, off)) return false;
+  const dvec3 rel = CameraRelative(obj.data.position, obj.localOffset);
+  std::vector<ImVec2> pts; pts.reserve(off.size());
+  for (const dvec3& d : off) { float sx, sy; if (RelToScreen(rel + d, sx, sy)) pts.push_back(ImVec2(sx, sy)); }
+  if (pts.size() < 3) return false;
+  out = ScreenHull(pts);
+  if (out.size() < 3) return false;
+  cx = cy = 0.0f;
+  for (const ImVec2& p : out) { cx += p.x; cy += p.y; }
+  cx /= (float)out.size(); cy /= (float)out.size();
+  rad = 0.0f;
+  for (ImVec2& p : out) {          // a few pixels out from the matter, as the circle stood off a whole planet
+    const float dx = p.x - cx, dy = p.y - cy, d = std::sqrt(dx * dx + dy * dy);
+    if (d > 1e-3f) { p.x += dx / d * pad; p.y += dy / d * pad; }
+    rad = std::max(rad, d + pad);
+  }
+  return true;
+}
+
 void Renderer::DrawObjectHighlight(PhysicsObject& obj, bool frame) {
   // The BODY, not its frame origin: a planet's origin is its star, so reading
   // data.position drew the planet's name and selection ring on top of the star
@@ -13242,6 +13277,10 @@ void Renderer::DrawObjectHighlight(PhysicsObject& obj, bool frame) {
   if (obj.shaderType == ObjectType::BlackHole)
     effR = std::max(effR, obj.schwarzschildRadius * 2.6f);
 
+  // A planet in pieces: round its matter as it is now, not the sphere it was.
+  static std::vector<ImVec2> hull;
+  float hx, hy, hr;
+  const bool pieces = PiecesOutline(obj, hull, hx, hy, hr, 6.0f);
   // Screen radius: project a point one visual radius along camera-right
   float circR = 14.0f;
   float esx, esy;
@@ -13251,7 +13290,10 @@ void Renderer::DrawObjectHighlight(PhysicsObject& obj, bool frame) {
     float dx = esx - bx, dy = esy - by;
     circR = std::max(std::sqrt(dx*dx + dy*dy) + 6.0f, 14.0f);
   }
-  dl->AddCircle({bx, by}, circR, IM_COL32(255, 255, 255, 200), 48, 1.5f);
+  if (pieces) {
+    bx = hx; by = hy; circR = std::max(hr, 14.0f);     // no ring round a planet in pieces: its name over its matter
+  } else
+    dl->AddCircle({bx, by}, circR, IM_COL32(255, 255, 255, 200), 48, 1.5f);
 
   // Live camera distance (display scale: 1 world unit = 200,000 km,
   // which makes the default Earth ~5,600 km in radius)

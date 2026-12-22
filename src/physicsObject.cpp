@@ -55,7 +55,7 @@ void ApplyShaderForType(RenderedObject& ro, ObjectType t)
 
 void PhysicsObject::EnsureAtmosphere(float sizeExag)
 {
-  float want = renderRadius() * sizeExag * (1.0f + atmosphereHeight);
+  float want = renderRadius() * sizeExag * (1.0f + atmosphereHeight) * atmosphereGrow;
   if (atmosphereObject.meshType == MeshType::sphere &&
       std::abs(atmosphereObject.sphereRadius() - want) < 1e-7f &&
       atmosphereObject.shadersReady())

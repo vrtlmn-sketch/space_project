@@ -5382,3 +5382,28 @@ one's, D the straight distance from where it struck (radii; 2 = far side).
   side (D = 2) is over ~0.12-0.30, i.e. the blast swept the whole planet.
 - The ^1.5 makes every collision's shock weaker away from where it struck than
   before, the large ones too (equal planets: 0.41 at the far side, was 0.55).
+
+## A planet's air takes the planet's shape in a collision (2026-12-22)
+
+`Pair::shapeOf` (worker, every recorded frame) measures each planet's whole
+matter (bs < 0.5): its spread about its middle along its three axes (Jacobi),
+against the spread when the collision began (`base`), as a symmetric stretch
+in `Meta::shape` (clamped 0.5 to 1.9 an axis). `AirOf` interpolates it,
+renderAtmosphere sends `uShape` and its inverse (identity on every other draw:
+the program is shared), and atmosphereFrag works out the whole shell where the
+planet is round again: camera, ray, lights into that space, the entry point
+back out for depth. So a drawn-out or squashed planet has its air drawn out or
+squashed with it. The shell's mesh is twice the radius while in pieces
+(`PhysicsObject::atmosphereGrow`) so the stretched air is not cut off.
+Torn matter does not count; the air still fades as the planet tears.
+
+## A planet in pieces has no selection ring (2026-12-22)
+
+At the user's word, once a planet is in collision mode no ring is drawn round
+it: not the editor's selection or find-my-thing ring, not exploration's focus
+ring. `Renderer::PiecesOutline` (the screen hull of its matter,
+`collision::Outline`, placed as `AirOf` places the air, without matter flung
+over 1.6 radii out) still places its name: over its matter's middle and
+extent, where the old circle sat on the sphere it was, at the pair's common
+centre of mass (a planet in pieces has its position there). Exploration keeps
+the hulls in `gPiecesHull`. Editor picking still uses the old circle.

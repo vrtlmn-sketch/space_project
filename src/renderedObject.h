@@ -626,6 +626,7 @@ public:
   // Air of a planet coming apart (collision.cpp): `other` is the other planet's
   // middle from this one's, `hit` where they touched, `since` sim time since.
   struct AirShock { float on{0}; vec3 other{}; float otherR{0}; vec3 hit{}; float since{-1}, rate{1}, hard{1}, hotGain{1}, hotSqueeze{0}, blow{1};
+                    float shape[6]{1, 1, 1, 0, 0, 0};       // a planet collision: its stretch (xx yy zz xy xz yz)
                     // An impact of a small body, where 0 / -1 mean a planet: how thick the plasma
                     // round it is, how hot (in place of `hard`), how far from the crater the blast stays hot (radians)
                     float band{0}, plasma{-1}, scale{0}; };

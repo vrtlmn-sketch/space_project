@@ -550,6 +550,9 @@ private:
   // Projected convex hull of a cloud's particles (screen space, subsampled).
   // Powers both the shape outline and exact click-picking. CPU-only, ~400 pts.
   std::vector<ImVec2> CloudScreenHull(CloudObject& c);
+  // A planet in pieces (collision): the outline of its matter on screen, a few
+  // pixels out from it, and its middle and size for the name. False when whole.
+  bool   PiecesOutline(const PhysicsObject& obj, std::vector<ImVec2>& out, float& cx, float& cy, float& rad, float pad);
   void DrawCloudHighlight(CloudObject& c);
   int  highlightMode{0};  // 0 = what is selected, 2 = nothing (the Hide All button)
 

@@ -711,7 +711,10 @@ void unpackQ(const uint16_t* o, float* q) {
 }
 constexpr float kVMax = 24.0f, kUMax = 16.0f, kXMax = 8.0f;
 
-struct Meta { dvec3 off[2], vel[2]; double t{0}; float torn[2]{0, 0}; };   // each planet's matter, from the common centre of mass, the time (sim units), and how much of it is torn
+struct Meta { dvec3 off[2], vel[2]; double t{0}; float torn[2]{0, 0};
+              // each planet's shape: the stretch that takes its starting sphere to its
+              // whole matter now (symmetric: xx yy zz xy xz yz; identity = still round)
+              float shape[2][6]{{1, 1, 1, 0, 0, 0}, {1, 1, 1, 0, 0, 0}}; };   // each planet's matter, from the common centre of mass, the time (sim units), and how much of it is torn
 // The hot matter's light as a few lamps, each where a patch of it is and as
 // wide as that patch, so ground beside a burning edge is lit by it.
 constexpr int kLamps = 8;
@@ -894,6 +897,7 @@ struct Pair {
         Frame f = record(sim, at, R);
         shine(f);
         fallout(f);
+        shapeOf(f);
         { std::lock_guard<std::mutex> l(mx); queue.push_back(std::move(f)); }
       }
     });
@@ -1051,6 +1055,45 @@ struct Pair {
         o[2] = (uint16_t)std::lround(std::clamp(bl[b].other[c] / m, 0.0f, 1.0f) * 65535.0f);
         o[3] = 65535;
       }
+    }
+  }
+  // Each planet's shape, measured from its matter that is still whole: the
+  // spread of it about its middle along its three axes, against what it was
+  // when the collision began. A planet drawn out or squashed has its air drawn
+  // the same (atmosphereFrag, uShape); torn matter does not count.
+  float base[2]{0, 0};
+  void shapeOf(Frame& f) {
+    for (int b = 0; b < 2; ++b) {
+      double n = 0, m[3] = {0, 0, 0}, c[6] = {0, 0, 0, 0, 0, 0};
+      for (size_t i = 0; i < sim.pt.size(); ++i) {
+        const Particle& a = sim.pt[i];
+        if (a.body != b || a.bs >= 0.5f) continue;
+        const double x = a.p.x, y = a.p.y, z = a.p.z;
+        n += 1; m[0] += x; m[1] += y; m[2] += z;
+        c[0] += x * x; c[1] += y * y; c[2] += z * z; c[3] += x * y; c[4] += x * z; c[5] += y * z;
+      }
+      if (n < 50) continue;
+      for (double& v : m) v /= n;
+      for (double& v : c) v /= n;
+      double A[3][3] = {{c[0] - m[0] * m[0], c[3] - m[0] * m[1], c[4] - m[0] * m[2]},
+                        {c[3] - m[0] * m[1], c[1] - m[1] * m[1], c[5] - m[1] * m[2]},
+                        {c[4] - m[0] * m[2], c[5] - m[1] * m[2], c[2] - m[2] * m[2]}};
+      if (base[b] <= 0.0f) { base[b] = (float)((A[0][0] + A[1][1] + A[2][2]) / 3.0); continue; }
+      // Its axes (Jacobi), each scaled by how far its spread has gone from the start.
+      double V[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+      for (int sweep = 0; sweep < 12; ++sweep)
+        for (int p = 0; p < 2; ++p) for (int q = p + 1; q < 3; ++q) {
+          if (std::abs(A[p][q]) < 1e-14) continue;
+          const double th = 0.5 * std::atan2(2.0 * A[p][q], A[q][q] - A[p][p]), cs = std::cos(th), sn = std::sin(th);
+          for (int k = 0; k < 3; ++k) { const double akp = A[k][p], akq = A[k][q]; A[k][p] = cs * akp - sn * akq; A[k][q] = sn * akp + cs * akq; }
+          for (int k = 0; k < 3; ++k) { const double apk = A[p][k], aqk = A[q][k]; A[p][k] = cs * apk - sn * aqk; A[q][k] = sn * apk + cs * aqk; }
+          for (int k = 0; k < 3; ++k) { const double vkp = V[k][p], vkq = V[k][q]; V[k][p] = cs * vkp - sn * vkq; V[k][q] = sn * vkp + cs * vkq; }
+        }
+      double s[3];
+      for (int k = 0; k < 3; ++k) s[k] = std::clamp(std::sqrt(std::max(A[k][k], 0.0) / base[b]), 0.5, 1.9);
+      auto S = [&](int r, int q) { return (float)(V[r][0] * s[0] * V[q][0] + V[r][1] * s[1] * V[q][1] + V[r][2] * s[2] * V[q][2]); };
+      float* o = f.meta.shape[b];
+      o[0] = S(0, 0); o[1] = S(1, 1); o[2] = S(2, 2); o[3] = S(0, 1); o[4] = S(0, 2); o[5] = S(1, 2);
     }
   }
   // Back to the blanket a recorded frame shows (CarryOn), to go on from.
@@ -1374,7 +1417,7 @@ void begin(std::vector<PhysicsObject>& objs, Ready&& r, const Units& u, double f
   g.recs = std::make_unique<FrameStore>(sizeof(Rec) * g.from.size());
   g.blankRecs = std::make_unique<FrameStore>((size_t)kBW * kBH * 2 * 4 * sizeof(uint16_t));
   g.bl[0] = g.bl[1] = Pair::Blanket{}; g.aloft.clear();
-  { Frame f = record(g.sim, g.at, g.R); g.shine(f); g.fallout(f); g.keep(std::move(f)); }
+  { g.base[0] = g.base[1] = 0.0f; Frame f = record(g.sim, g.at, g.R); g.shine(f); g.fallout(f); g.shapeOf(f); g.keep(std::move(f)); }
   g.frameT = frameYears / g.T;
   g.active = true;
   ++g.gen; g.uploaded = -1; g.part = 1.0; g.rate = -1.0; g.expect = -1; g.ahead = true;
@@ -1437,7 +1480,41 @@ bool AirOf(const PhysicsObject& o, int lockObj, Air& a) {
   a.hard = g.met ? g.hard : std::clamp((float)getLength(g.metas[next].vel[1] - g.metas[next].vel[0]) / 1.2f, 0.15f, 1.0f);
   a.torn = g.metas[was].torn[k] + (g.metas[next].torn[k] - g.metas[was].torn[k]) * (float)mixT;
   a.blow = a.hard * g.R[1 - k] / g.R[k];
+  for (int i = 0; i < 6; ++i) a.shape[i] = g.metas[was].shape[k][i] + (g.metas[next].shape[k][i] - g.metas[was].shape[k][i]) * (float)mixT;
   return true;
+}
+
+bool Outline(const PhysicsObject& o, int lockObj, std::vector<dvec3>& off) {
+  off.clear();
+  Pair& g = gPair;
+  const int held = lockObj >= 0 ? (lockObj == g.obj[0] ? 0 : lockObj == g.obj[1] ? 1 : -1) : -1;
+  const int k = o.renderedObject.collisionPart;
+  if (!g.active || k < 0 || g.metas.empty() || !g.recs || o.renderedObject.collisionSteps < g.start[k]) return false;
+  const size_t at = std::min((size_t)(o.renderedObject.collisionSteps - g.start[k]), g.metas.size() - 1);
+  const double shownAt = g.shown(at);
+  const size_t was = (size_t)shownAt, next = std::min(was + 1, g.metas.size() - 1);
+  const double mixT = shownAt - (double)was;
+  if (next >= g.recs->totalFrames()) return false;
+  dvec3 now[2];
+  for (int b = 0; b < 2; ++b) now[b] = g.metas[was].off[b] + (g.metas[next].off[b] - g.metas[was].off[b]) * mixT;
+  // Placed as AirOf places the air, so outline, air and matter agree.
+  const dvec3 com = g.metas[at].off[k] + (held >= 0 ? now[held] - g.metas[at].off[held] : dvec3{});
+  const Rec* r0 = (const Rec*)g.recs->get(was);
+  const Rec* r1 = (const Rec*)g.recs->get(next);
+  const size_t N = g.body.size();
+  const double reach2 = 1.6 * 1.6 * (double)g.R[k] * g.R[k];      // flung matter well clear of it is not the planet
+  size_t n = 0;
+  for (size_t i = 0; i < N; ++i) n += g.body[i] == k;
+  const size_t step = std::max<size_t>(n / 600, 1);
+  size_t seen = 0;
+  for (size_t i = 0; i < N; ++i) {
+    if (g.body[i] != k || (seen++ % step) != 0) continue;
+    const dvec3 p{r0[i].p[0] + (r1[i].p[0] - r0[i].p[0]) * mixT, r0[i].p[1] + (r1[i].p[1] - r0[i].p[1]) * mixT, r0[i].p[2] + (r1[i].p[2] - r0[i].p[2]) * mixT};
+    const dvec3 d = p - now[k];
+    if (d.x * d.x + d.y * d.y + d.z * d.z > reach2) continue;
+    off.push_back((p - com) * g.L);
+  }
+  return off.size() >= 3;
 }
 
 bool Glow(const PhysicsObject& o, dvec3& off, vec3& col) {

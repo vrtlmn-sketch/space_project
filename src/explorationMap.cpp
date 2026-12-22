@@ -130,6 +130,9 @@ std::unordered_map<long long, LabelState> gLabelState;
 // In a system (within a star's reach) it is Solar; near or inside a galaxy,
 // Galaxy; otherwise Universe. Hysteresis keeps it from flipping at a border.
 // A breadcrumb segment clicked in the menu overrides it (mapKindManual).
+// The outline of each planet in pieces this frame, by label key (Renderer::PiecesOutline).
+static std::unordered_map<long long, std::vector<ImVec2>> gPiecesHull;
+
 void Renderer::DrawExplorationMap(std::vector<PhysicsObject>& physicsObjects,
                                   std::vector<std::unique_ptr<CloudObject>>& clouds) {
   if (atlasFade <= 0.001f) return;
@@ -993,6 +996,7 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
   double nearHomeKey = 1e300;
   std::vector<Cand> cands;
   cands.reserve(256);
+  gPiecesHull.clear();
   // A trip stops 5.7 radii out (ComputeLocatePose); within a little more than
   // that there is nowhere left to travel to.
   auto add = [&](long long key, int kind, const dvec3& rel, double dist, float t, const char* name, RGB rgb,
@@ -1024,8 +1028,15 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
     const int k = BodyKind(o);
     if (k == kAkStar && dist < nearestStarD) { nearestStarD = dist; nearestStar = i; }
     const float t = (k == kAkPlanet || k == kAkModel) ? band(dist, 0.05, 3.5) : band(dist, 100.0, 5.0);
+    const size_t before = cands.size();
     add((long long)i, k, rel, dist, t, o.name.c_str(), BodyRGB(o), (double)ro.sphereRadius(),
         (float)std::asin(std::min((double)ro.sphereRadius() / std::max(dist, 1e-30), 1.0)) * focalPx);
+    // A planet in pieces: its name, dot and ring go by its matter as drawn, not
+    // by the sphere it was at the pair's common centre (its position meanwhile).
+    float hx, hy, hr;
+    if (cands.size() > before && PiecesOutline(o, gPiecesHull[(long long)i], hx, hy, hr, 0.0f)) {
+      cands.back().x = hx; cands.back().y = hy; cands.back().rpx = hr;
+    }
   }
   for (int i = 0; i < (int)clouds.size(); ++i) {
     if (!clouds[(size_t)i] || clouds[(size_t)i]->name.empty()) continue;
@@ -1450,7 +1461,9 @@ void Renderer::DrawExplorationLabels(std::vector<PhysicsObject>& physicsObjects,
       const float  rot = (float)now * 1.4f;
       // Up close the turning arcs are too much round a whole disc: a single
       // thin line says "this one" quietly enough.
-      if (close) {
+      if (gPiecesHull.count(c.key)) {
+        // A planet in pieces has no ring: no outline says its shape.
+      } else if (close) {
         if (r < H * 0.6f) dl->AddCircle(cp, r + 4.0f, C(Lighten(c.rgb, 0.4f), 0.30f * f), 0, 1.0f);
       } else {
         dl->AddCircle(cp, r + 3.5f, C(Lighten(c.rgb, 0.4f), 0.40f * f), 24, 1.0f);
