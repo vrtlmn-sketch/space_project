@@ -34,6 +34,7 @@ uniform float uPlOn;
 uniform vec3  uDown;       // downrange along the ground
 uniform vec4  uPl;         // cos^2 of the impact angle, lean (tan), fall-back glow, top of the air (local)
 uniform float uJet;        // how much of the jet is left
+uniform vec2  uBolt;       // lightning: seconds since it went off, the size of a cell (local units, about 3 km)
 float gFall = 0.0;
 uniform mat3  uBodyR;      // world = this x body
 uniform sampler2D uPic;
@@ -50,6 +51,25 @@ vec3 glowOf(float T) {
   vec3 c = vec3(1.0, clamp(0.39008 * log(t) - 0.63184, 0.0, 1.0), t <= 19.0 ? 0.0 : clamp(0.54321 * log(t - 10.0) - 1.19625, 0.0, 1.0));
   c.g *= mix(0.34, 1.0, smoothstep(2800.0, 5900.0, T));
   return c / max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-3) * hs(min(4.8e6 * exp(-25924.0 / T), 2.0e4)) * uHotGain;
+}
+
+// Lightning in the dust (volcanic plumes, and the clouds of large blasts):
+// grains rubbing in the rising cloud charge it, and cells of it discharge now
+// and then, each lit from inside for a moment by the flicker of a few strokes.
+// p: from ground zero. Returns how bright, against sunlit white.
+float bh(vec3 c) { return fract(sin(dot(c, vec3(127.1, 311.7, 74.7)) + uSeed * 13.7) * 43758.5453); }
+float bolt(vec3 p) {
+  if (uPlOn > 0.5 || uBolt.x < 4.0) return 0.0;        // in a mushroom's rising dust, once it has had time to charge
+  vec3 c = floor(p / uBolt.y);
+  float h = bh(c), h2 = bh(c + 17.0), h3 = bh(c + 41.0);
+  if (h3 > 0.3) return 0.0;                            // most cells are quiet
+  float per = 3.0 + 9.0 * h2, ph = mod(uBolt.x + h * per, per);
+  if (ph > 0.35) return 0.0;                           // a flash of a few strokes, a third of a second
+  float strokes = step(0.4, fract(ph * 23.0 + h)) * (1.0 - ph / 0.35);
+  // brightest along the channel (a line through the cell), lighting the cloud round it
+  vec3 o = (c + 0.5) * uBolt.y, ax = normalize(vec3(h - 0.5, 1.0, h2 - 0.5));
+  vec3 q = p - o; float r = length(q - ax * dot(q, ax)) / uBolt.y;
+  return strokes * (6.0 * exp(-r * r / 0.002) + 0.8 * exp(-r / 0.25));
 }
 
 float smin(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
@@ -228,7 +248,9 @@ void main() {
     if (uPlOn > 0.5) {                  // its rock's colour and brightness
       alb = min(rockH * 1.35, vec3(0.9));         // powdered rock is a little lighter than the ground it was
     }
-    col += T * a * (L * alb + glowOf(Tk));
+    float fl = dn > 0.3 && heat < 0.3 ? bolt(p) : 0.0;
+    vec3 flash = fl > 0.0 ? vec3(0.80, 0.86, 1.0) * hs(fl * 40.0) * uHotGain * smoothstep(0.3, 0.6, dn) : vec3(0.0);
+    col += T * a * (L * alb + glowOf(Tk) + flash);
     T *= 1.0 - a;
     if (T < 0.5 && tFront < 0.0) tFront = t;
     if (T < 0.01) break;

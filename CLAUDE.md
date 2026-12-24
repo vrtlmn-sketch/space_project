@@ -5792,3 +5792,24 @@ compiled and linked on the driver; **not run or looked at by me.**
   second thermal pulse (Glasstone and Dolan), where it was 3 Y^0.3 (Mt). Same
   at a kiloton; the 50 m iron's (2.4 Mt in the air) 16 s where it was 4,
   100 Mt 100 s where it was 12. The scorch's timing goes with it.
+
+### Lightning in the mushroom, and a body the air hardly touches strikes (2026-12-25)
+
+- **Lightning** (`bolt()` in fireballFrag, `uBolt`): from 4 s after it went
+  off, cells of about 3 km of a mushroom's dusty, cooled cloud (density over
+  0.3, heat under 0.3) discharge now and then: a flash a third of a second
+  long, a few strokes, every 3 to 12 s per cell, three cells in ten. Bright
+  along a channel through the cell and lighting the cloud round it, blue-white,
+  through Hot Matter like any glow. Not in a plume. Not looked at.
+- **A body big enough to pass through the air untouched flew through the
+  planet.** The entry step handed out a whole frame of steps (`return wanted`),
+  the body crossed the last 86 km of air and the ground within it, and the
+  next call saw it moving away. Found at the 15% handover (an 890 km body on
+  the Earth never struck). Such an entry now goes straight on to the ground
+  test in the same call. Probably also the 50 m iron that "did not strike" with
+  the camera 160 km off.
+- **The handover does not match yet** (harness stills, 890 km impact against
+  a 1020 km collision, the same camera): the impact is a flat orange veil over
+  a hemisphere with the plume as a small beige ball on the limb; the collision
+  is blazing white fire with sparks and torn matter. The big impact's plume and
+  heat are far too tame at that end.

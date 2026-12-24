@@ -767,7 +767,9 @@ int ImpactPace(std::vector<PhysicsObject>& objs, std::vector<std::unique_ptr<Clo
                           (float)std::fmod(std::abs(e.e0.x * 913.7 + e.e0.y * 271.3), 97.0));
     }
     gEntries.push_back(std::move(e));
-    return wanted;
+    // Hardly touched, it reaches the ground a few seconds later: test for that
+    // now, or a whole frame's steps carry it through the planet.
+    if (!whole) return wanted;
   }
 
   // At the ground: an airless world, or one large enough that the air hardly touched it.
@@ -1055,7 +1057,7 @@ void Renderer::DrawImpacts(std::vector<PhysicsObject>& objs) {
                  (ro.coordinates.y - gCamAnchor[1]) + cameraTranslate[1] + ro.localOffset.y,
                  (ro.coordinates.z - gCamAnchor[2]) + cameraTranslate[2] + ro.localOffset.z};
   };
-  struct Vol { MushNow n; PhysicsObject* T; double Rm; float seed; double dist; };
+  struct Vol { MushNow n; PhysicsObject* T; double Rm; float seed; double dist; double t; };
   std::vector<Vol> vols;
   auto drawMush = [&](Mush& M, PhysicsObject& T, double t, double Rm) {
     double R[9]; EulerDegToMat3d(T.renderedObject.rotationDeg, R);
@@ -1063,7 +1065,7 @@ void Renderer::DrawImpacts(std::vector<PhysicsObject>& objs) {
     if (!n.on) return;
     const double rad = (double)T.renderRadius() * (double)activeSizeExag();
     const dvec3 g = centreOf(T.renderedObject) + n.up * rad;
-    vols.push_back({n, &T, Rm, M.seed, std::sqrt(dot3(g, g)) * Rm / rad});
+    vols.push_back({n, &T, Rm, M.seed, std::sqrt(dot3(g, g)) * Rm / rad, t});
   };
   for (Impact& im : gImpacts) {
     if (im.target < 0 || im.target >= (int)objs.size()) continue;
@@ -1141,6 +1143,8 @@ void Renderer::DrawImpacts(std::vector<PhysicsObject>& objs) {
     glUniform3f(V("uDown"), (float)n.down.x, (float)n.down.y, (float)n.down.z);
     glUniform4f(V("uPl"), (float)n.asym, (float)n.shear, (float)n.fall, (float)(n.airTop / L));
     glUniform1f(V("uJet"), (float)n.jet);
+    // Lightning: cells of about 3 km of the dusty cloud, in seconds since it went off.
+    glUniform2f(V("uBolt"), (float)std::fmod(v.t, 3600.0), (float)std::clamp(3000.0 / L, 0.08, 0.6));
     {   // what it is made of: the ground round where it struck
       double Rb[9]; EulerDegToMat3d(ro.rotationDeg, Rb);
       float Rf[9]; for (int q = 0; q < 9; ++q) Rf[q] = (float)Rb[q];
@@ -1375,3 +1379,4 @@ void Renderer::DrawImpacts(std::vector<PhysicsObject>& objs) {
   }
   EndNebulaPass();
 }
+
