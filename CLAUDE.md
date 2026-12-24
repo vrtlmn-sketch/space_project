@@ -5748,19 +5748,47 @@ atmosphereFrag; times in sqrt(R/g), angles from the site):
 - **Air thrown off over the site** out to sqrt(2H/R) x (vapour / air above the
   horizon)^(1/4), at most 1 rad (Vickery and Melosh). It replaces the old
   guessed cap for ground impacts; bursts keep the old one.
-- An impact strong enough keeps `impactAir` on past 40 time units
-  (`airFront`'s `keep`), so the veil lasts.
-- **A planet has ONE air state**, and every blast used to write over it in
-  turn, bursts last. So the strongest impact's whole-planet terms were drawn at
-  the last blast's place and time: in impacts.json the 2 km body's air-stripped
-  hole sat on the Tunguska burst (the user: "the third one looks different").
-  Once an impact holds it, `airFront` skips every other blast. The price: while
-  a large impact's effects last (up to months), a smaller blast on that planet
-  draws no blast in the air of its own (its clouds, crater and fireball are
-  unaffected). Giving each its own air state is the real fix; not done.
+- An impact strong enough keeps `impactAir` on (with no blast of its own
+  drawn) after its blast in the air is over, so the veil lasts.
+- **The whole-planet air terms carry their own site and clock** (`impS`,
+  `uImpS`), apart from the blast fields, which are whichever blast came last.
+  Sharing them drew the strongest impact's terms at the last blast's place: in
+  impacts.json the 50 km body's air-stripped hole sat on the Tunguska burst
+  (the user: "the third one looks different"). The thrown-off air is a term of
+  its own in the march now; the blast keeps its old cap round its own site.
 
 Not done: lightning in plumes (offered as optional), the ground view (from
 below about 1000 km the air shell fades out and its sky has none of this), an
 airless world's vapour, the check at the handover against a real collision.
 All of this is at true brightness, so Hot Matter at -9.5 stops shows the 2300 K
 glows faintly.
+
+### Trail, jets, base surge and a longer fireball (2026-12-25)
+
+The four items left over from the close-up round. Built, the changed shaders
+compiled and linked on the driver; **not run or looked at by me.**
+
+- **The meteor's dust trail** (trailVert, `buildTrail`) was an even straight
+  rope. Now: it starts at half the hot wake's width (the dust is the wake's
+  core); the wind blows it, with speed and direction changing with height
+  (a few sines of height, ~10 to 35 m/s, per entry by `uSeed`), so it bends
+  into a zigzag over minutes as Chelyabinsk's did; in the first minute it
+  splits into two strands twisting round each other (side by a hash of the
+  point, angle by metres along the way, `TrailPt::pad0`, over 7 dust widths);
+  past 20 s it clumps along its length (1D noise, mass kept on average); and
+  its lower end is drawn up into the fireball rising where it ended
+  (`uRise`: the mushroom's height now, falling off over 4 dust widths or
+  2 km from the end). Not for a plume.
+- **Sparks and clods** (impactStreakVert) are strips of 10 segments along their
+  own curved paths, not one straight quad. A spark's tail is as hot as it
+  was there (cooling); a clod leaves dust 3 x as far back, widening as
+  0.03 of the transient crater x sqrt(time since it passed), up to 40 px,
+  thinning as it widens: radial dust jets. 22 vertices an instance, 3 orbit
+  solves each.
+- **Base surge**: the mushroom's skirt is a ring of billows rolling out over
+  a thin carpet of dust, out to 2.2 cap radii (it stopped at 1.5), fast at
+  first, slowing (time constant 0.3 of the rise time), and growing taller.
+- **The fireball glows longer**: `tGlow` = 0.32 sqrt(kt) s, ten times the
+  second thermal pulse (Glasstone and Dolan), where it was 3 Y^0.3 (Mt). Same
+  at a kiloton; the 50 m iron's (2.4 Mt in the air) 16 s where it was 4,
+  100 Mt 100 s where it was 12. The scorch's timing goes with it.

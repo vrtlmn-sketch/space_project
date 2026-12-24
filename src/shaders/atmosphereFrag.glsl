@@ -36,6 +36,7 @@ uniform vec3  uCollP;       // a small body's impact: plasma band, plasma heat, 
 uniform vec4  uImpG;        // time since (sqrt(R/g) units), the crater's angle, how bright the rain of rock is, air thrown off over the site (rad)
 uniform vec4  uImpH;        // the vapour and dust: optical depth over the planet, how long it holds its heat, the height the rain glows at, the air's scale height (radii)
 uniform vec4  uImpK;        // the planet's circular speed (m/s), how long the dust takes to settle (time units)
+uniform vec4  uImpS;        // its site (unit, world axes): its own, not the last blast's (uCollHit)
 
 #include "impact_global.glsl"
 
@@ -132,7 +133,7 @@ vec4 airShock(vec3 p)
         if (uCollP.z > 0.0) behind *= exp(-ang / uCollP.z);
         clear = 1.0 - behind;
         // Over the crater the air is thrown off into space.
-        float strip = min(reach, uImpG.w > 0.0 ? uImpG.w : (0.35 + 0.6 * hard) * (uCollP.z > 0.0 ? min(3.0 * uCollP.z, 1.0) : 1.0));
+        float strip = min(reach, (0.35 + 0.6 * hard) * (uCollP.z > 0.0 ? min(3.0 * uCollP.z, 1.0) : 1.0));
         left = 1.0 - hard * smoothstep(strip, strip * 0.4, ang) * smoothstep(0.0, 0.4, since);
         // The front itself: a band of squeezed air running out over the planet,
         // denser, so it scatters more light (and, where it is moist, condenses).
@@ -217,6 +218,12 @@ void main()
             viewOD += sh.z * 0.3 * stepLen / thickness;
             dens *= sh.w;
         }
+        // A large impact throws off the air over its site, out to where it had
+        // more vapour than air above the horizon.
+        if (global && uImpG.w > 0.0) {
+            float ag = acos(clamp(dot(normalize(p - center), uImpS.xyz), -1.0, 1.0));
+            dens *= 1.0 - smoothstep(uImpG.w, 0.4 * uImpG.w, ag) * smoothstep(0.0, 0.4, uImpG.x);
+        }
         viewOD += dens * stepLen / thickness;
 
         // A large impact, over the whole planet: the thrown-out rock coming
@@ -226,7 +233,7 @@ void main()
         if (global) {
             vec3  rn  = (p - center) / uPlanetRadius;
             float rl  = length(rn), alt = rl - 1.0;
-            float phi = acos(clamp(dot(rn / rl, uCollHit), -1.0, 1.0)), s = uImpG.x;
+            float phi = acos(clamp(dot(rn / rl, uImpS.xyz), -1.0, 1.0)), s = uImpG.x;
             float tr  = exp(-vapOD);
             if (uImpG.z > 0.0 && phi > uImpG.y) {
                 float B = uImpG.z * igRainDens(phi, uImpG.y) * igRainRate(phi, s) * igRainHot(phi, uImpK.x);

@@ -84,7 +84,12 @@ float shape(vec3 p, out float y, out vec3 hz) {
     float f = clamp(y / max(hc, 1e-3), 0.0, 1.0);
     float Rs = uShape1.x * (1.0 + 1.5 * pow(1.0 - f, 3.0));
     d = smin(d, max(rho - Rs, y - hc), 0.3);
-    d = smin(d, (length(vec2(rho / uShape1.z, y / uShape1.w)) - 1.0) * uShape1.w, 0.3);
+    // the dust at its foot rolls out over the ground: a ring of billows (its
+    // head) round a thin carpet of dust
+    float Rk = uShape1.z, hk = uShape1.w;
+    float carpet = (length(vec2(rho / Rk, y / (0.45 * hk))) - 1.0) * 0.45 * hk;
+    float ring = length(vec2(rho - max(Rk - hk, 0.0), y - 0.8 * hk)) - hk;
+    d = smin(d, smin(carpet, ring, 0.15), 0.3);
   }
   return d;
 }

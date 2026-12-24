@@ -107,7 +107,8 @@ Mush makeMush(const dvec3& upBody, double E, double h0, double g, double Rm, flo
   M.Rc = std::max(M.Rc, 1.5 * M.Rf);
   M.on = true; M.up = upBody; M.h0 = std::max(h0, 0.0); M.H = H;
   M.tRise = std::clamp(300.0 * std::pow(Y, 0.1), 90.0, 1800.0);
-  M.tGlow = std::clamp(3.0 * std::pow(Y, 0.3), 0.3, 300.0);
+  // Luminous for about ten times its second thermal pulse, 0.032 sqrt(kt) s (Glasstone and Dolan).
+  M.tGlow = std::clamp(0.32 * std::sqrt(1000.0 * Y), 0.3, 300.0);
   M.stem = h0 <= 0.0 ? 1.0 : std::clamp(1.0 - h0 / (0.8 * H), 0.0, 1.0);
   M.life = 14.0 * M.tRise;
   M.seed = seed;
@@ -197,8 +198,9 @@ MushNow mushNow(const Mush& M, double t, const double R[9]) {
   n.Rr = 0.55 * n.Rh * flat;
   const double grow = ss((tau - 0.03) / 0.22);
   n.Rs = M.stem > 0.0 && n.hc - n.Rv > 0.0 ? 0.2 * n.Rh * M.stem * grow : 0.0;
-  n.skirtR = n.Rs > 0.0 ? n.Rh * (0.5 + 1.0 * ss(tau / 0.4)) : 0.0;
-  n.skirtH = 0.12 * n.Rh;
+  // The base surge: dust thrown out low rolls over the ground, fast at first, slowing.
+  n.skirtR = n.Rs > 0.0 ? n.Rh * (0.5 + 1.7 * (1.0 - std::exp(-tau / 0.3))) : 0.0;
+  n.skirtH = 0.12 * n.Rh * (1.0 + 0.6 * ss(tau / 0.5));
   n.Tc = 300.0 + 5700.0 / (1.0 + std::pow(t / M.tGlow, 1.3));
   n.surf = 1.0 / (1.0 + std::pow(t / M.tGlow, 2.0));      // the young fireball glows all over; smoke comes as it cools
   n.fade = ss(t / (0.5 * tf)) * (1.0 - ss((tau - 5.0) / 9.0));
@@ -512,8 +514,9 @@ void buildTrail(Entry& e, double rho0) {
     q.P[0] = (float)p.x; q.P[1] = (float)p.y; q.P[2] = (float)p.z; q.tb = (float)tm;
     q.m = (float)(at(cumM, tb) - at(cumM, ta));
     // A wake wider than the air is deep blows out upward (that is the plume),
-    // it does not spread the dust sideways.
-    q.w0 = (float)std::max({at(f.r, tm), std::min(wake(tm), 2.0 * H), 0.6 * dS, 1.0});
+    // it does not spread the dust sideways. The dust is the wake's core.
+    q.w0 = (float)std::max({at(f.r, tm), std::min(0.5 * wake(tm), 2.0 * H), 0.6 * dS, 1.0});
+    q.pad0 = (float)(at(cumS, tm) - s0);                // metres along the way (trailVert: twist and clumps)
     q.kind = 1.0f;
     if (q.m > 0.0f) e.pts.push_back(q);
   }
@@ -627,16 +630,13 @@ void scorch(float* D, bool air, double Eth, double hB, double top, double tGlow,
 // still over 0.3% of an atmosphere, hot air behind it out to half an
 // atmosphere. The shader takes a constant speed, so it is given the mean speed
 // that puts the front where it is now. c: world axes.
-void airFront(PhysicsObject& T, const dvec3& c, double Eair, double age, double Rm, double g, double rho0, double hotMin, bool keep = false) {
+void airFront(PhysicsObject& T, const dvec3& c, double Eair, double age, double Rm, double g, double rho0, double hotMin) {
   if (Eair <= 0.0 || age <= 0.0) return;
-  // One air state a planet: once a large impact holds it for its whole-planet
-  // effects (globalOf), a smaller blast must not move them to its own place and time.
-  if (!keep && T.impactAir.impK[2] > 0.0f) return;
   const Front fr = blastFront(Eair, age, rho0);
   const double ang = fr.R / Rm, hot = std::max(fr.Rhot / Rm, hotMin);
   const bool front = ang < kPi && fr.p > 0.003;
   const double Ts = std::sqrt(Rm / g);
-  if (!front && age > 40.0 * Ts && !keep) return;
+  if (!front && age > 40.0 * Ts) return;
   auto& a = T.impactAir;
   a.on = true; a.other = vec3(c * (20.0 * T.visualRadius)); a.otherR = 0.0f; a.hit = vec3(c);
   a.since = (float)(age / Ts); a.rate = (float)(std::min(ang, kPi) / (age / Ts)); a.hard = 0.6f;
@@ -885,10 +885,14 @@ void Dress(std::vector<PhysicsObject>& objs, double clockYears, float hotGain) {
     if (T.atmosphereEnabled) {
       const Global gl = globalOf(m, im.dirBody, age, airRho0(T));
       auto& a = T.impactAir;
-      const bool strongest = gl.air && (double)a.impK[2] < m.E;
-      airFront(T, c, 0.1 * m.E, age, m.Rm, m.g, airRho0(T), std::max(3.0 * m.alpha, 0.0), strongest);
-      if (strongest)
+      airFront(T, c, 0.1 * m.E, age, m.Rm, m.g, airRho0(T), std::max(3.0 * m.alpha, 0.0));
+      // The strongest impact's whole-planet terms, with their own site and
+      // clock: the blast fields above are whichever blast came last.
+      if (gl.air && (double)a.impK[2] < m.E) {
         for (int k = 0; k < 4; ++k) { a.impG[k] = gl.airG[k]; a.impH[k] = gl.airH[k]; a.impK[k] = gl.airK[k]; }
+        a.impS[0] = (float)c.x; a.impS[1] = (float)c.y; a.impS[2] = (float)c.z;
+        if (!a.on) { a.on = true; a.since = -1.0f; a.plasma = 0.0f; a.band = 0.0f; }   // no blast of its own drawn: nothing but these
+      }
     }
     // The fireball: the vapour's heat over a hemisphere that grows as it rises.
     const double Tv = 300.0 + (7000.0 * std::clamp(m.v / 15e3, 0.4, 1.0) - 300.0) / (1.0 + age / (0.3 * m.tForm));
@@ -1296,8 +1300,10 @@ void Renderer::DrawImpacts(std::vector<PhysicsObject>& objs) {
       auto S = common(streakProg);
       glUniform1f(S("uBlur"), (float)(0.2 * im.m.tForm));
       glUniform2f(S("uRes"), (float)vp[2], (float)vp[3]);
+      glUniform1f(S("uPxPerRad"), (float)((double)vp[3] / (2.0 * std::tan((double)zoom * M_PI / 360.0))));
+      glUniform1f(S("uDust"), (float)(0.03 * im.m.Dtc));
       glBindVertexArray(im.spVao);
-      glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, (GLsizei)im.sp.size());
+      glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 2 * (10 + 1), (GLsizei)im.sp.size());   // kN segments (impactStreakVert.glsl)
     }
   }
   // The trails of what came through the air.
@@ -1338,6 +1344,23 @@ void Renderer::DrawImpacts(std::vector<PhysicsObject>& objs) {
     glUniform1f(Ut("uRad"), (float)rad);
     glUniform1f(Ut("uRadM"), (float)e.Rm);
     glUniform1f(Ut("uAge"), (float)age);
+    glUniform3f(Ut("uAlong"), (float)e.u.x, (float)e.u.y, (float)e.u.z);
+    glUniform1f(Ut("uSeed"), (float)std::fmod(std::abs(e.e0.x * 913.7 + e.e0.z * 271.3), 97.0));
+    glUniform1f(Ut("uEndS"), e.pts.empty() ? 0.0f : e.pts.back().pad0);
+    // The end of the trail is drawn up into the fireball that rises there.
+    {
+      double rise = 0.0;
+      if (e.mush.on && !e.mush.plume) {
+        const MushNow mn = mushNow(e.mush, age - e.f.tPeak, R);
+        if (mn.on) rise = std::max(mn.hc - e.mush.h0, 0.0);
+      }
+      for (const Impact& im : gImpacts)
+        if (im.target == e.target && im.impactor == e.impactor && im.mush.on && !im.mush.plume) {
+          const MushNow mn = mushNow(im.mush, (simClockYears - im.clock0) * kYrS, R);
+          if (mn.on) rise = std::max(rise, mn.hc);
+        }
+      glUniform1f(Ut("uRise"), (float)rise);
+    }
     const int nl = (int)std::min({ro.litPositions.size(), ro.litColors.size(), (size_t)8});
     glUniform1i(Ut("uLightCount"), nl);
     if (nl > 0) { glUniform3fv(Ut("uLightPositions"), nl, &ro.litPositions[0].x); glUniform3fv(Ut("uLightColors"), nl, &ro.litColors[0].x); }

@@ -126,7 +126,7 @@ public:
   // air, and the light of its fireball (AU from the body, colour x light
   // against the Sun's).
   struct ImpactAirState { bool on{false}; vec3 other{}; float otherR{0}; vec3 hit{}; float since{-1}, rate{1}, hard{1}, band{0}, plasma{-1}, scale{0}, front{0};
-                          float impG[4]{}, impH[4]{}, impK[4]{}; } impactAir;   // impK[2]: how strong, to keep the strongest
+                          float impG[4]{}, impH[4]{}, impK[4]{}, impS[4]{}; } impactAir;   // a large impact's whole-planet terms, own site (impS) and clock; impK[2]: how strong
   dvec3 impactLightOff{}; vec3 impactLightCol{};
   unsigned long long editId{0};   // which body this is to the edit history; 0 = not seen by it yet
   std::string name{"Object"};

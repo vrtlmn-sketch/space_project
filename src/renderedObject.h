@@ -638,7 +638,7 @@ public:
                     // An impact of a small body, where 0 / -1 mean a planet: how thick the plasma
                     // round it is, how hot (in place of `hard`), how far from the crater the blast stays hot (radians)
                     float band{0}, plasma{-1}, scale{0}, front{0};      // front: how strong the squeezed band at an impact's blast front is
-                    float impG[4]{}, impH[4]{}, impK[4]{}; };           // a large impact over the whole planet (atmosphereFrag uImpG/H/K)
+                    float impG[4]{}, impH[4]{}, impK[4]{}, impS[4]{}; }; // a large impact over the whole planet (atmosphereFrag uImpG/H/K/S)
   void renderAtmosphere(const double cameraTranslate[3], const float viewRot[9], float fovDeg, int fbWidth, int fbHeight,
                         float planetRadius, float atmoRadius, float falloff, float intensity, vec3 scatter, float show = 1.0f,
                         const AirShock* shock = nullptr);

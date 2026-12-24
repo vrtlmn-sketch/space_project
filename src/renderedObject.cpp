@@ -2682,6 +2682,7 @@ void RenderedObject::renderAtmosphere(const double cameraTranslate[3], const flo
     glUniform4fv(ulocCached(program, "uImpG"), 1, sh.impG);
     glUniform4fv(ulocCached(program, "uImpH"), 1, sh.impH);
     glUniform4fv(ulocCached(program, "uImpK"), 1, sh.impK);
+    glUniform4fv(ulocCached(program, "uImpS"), 1, sh.impS);
   }
 
   // Back faces only so the shell renders from inside the atmosphere too.
