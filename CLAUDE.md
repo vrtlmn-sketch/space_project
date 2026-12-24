@@ -5173,7 +5173,7 @@ or none. `collision::Pace` hands such a pair to `ImpactPace`. Test scene:
   before it shows it again). `CarryOn` drops impacts not yet reached; a reset,
   a project load and a delete forget them all (`ForgetImpacts`: they hold
   indices). Not saved in a project.
-- **Thrown-out rock and vapour** (14 000 + 2 500 points) are on Kepler orbits
+- **(Replaced 2026-12-24, see "Impacts rebuilt" below.)** Thrown-out rock and vapour (14 000 + 2 500 points) were on Kepler orbits
   round the planet's middle, worked out once in double (Housen and Holsapple:
   faster and earlier near the middle, about 45 degrees, more downrange when
   oblique) and solved in the vertex shader (impactVert.glsl), so a frame is a
@@ -5564,6 +5564,16 @@ the 0.6 s of a fade.
   the front where it is now), hot out to where it was half an atmosphere
   (`Rhot`), and a band of squeezed, denser air rides the front while it is over
   0.3% of an atmosphere (`front`, `uCollF`).
+- **Small pieces fly out as streaks** (`kFrag` 4000, `Impact::sp`,
+  impactStreakVert/Frag): from the inner part of the crater, faster and lower
+  than the rock, on the same Kepler orbits; about half are sparks of melt that
+  cool as they go, the rest dark clods. Each is a thin quad from where it was
+  0.06 x the crater's opening time ago to where it is now, one instance each.
+- **Smoke is thick**: the volume's optical depth is 26 a cap radius (was 9,
+  which read as see-through), vapour puffs 0.75 / grow (was 0.35 / grow^2).
+- Cheaper: the volume draws only the screen rectangle its bounds can cover
+  (`uRect`; whole pass if a corner is behind the camera) and looks toward the
+  sun on every other sample; a puff under 4 px skips its billow lookups.
 - **The fireball burns the land it can see** (`scorch`, `uCraterD`, in the
   crater slots; a burst takes a slot with no bowl): out to 0.42 MJ/m^2 of its
   light (0.3% of the blow for a ground hit, Collins et al.; a tenth for a
@@ -5576,3 +5586,120 @@ the 0.6 s of a fade.
   impactFrag too (trailFrag.glsl is gone): billows, per-pixel depth, the
   ground fade; its glow points are a plain soft glow (`vHeat < 0`).
 - Not built yet: the trail splitting into vortices, base surge.
+
+### Impacts rebuilt from what each piece stands for (2026-12-24)
+
+The user: the small stuff too big with no trails, 4 fps at the blast, the big
+dust dome covering the fireball, "somehow wrong fundamentally". It was, three
+ways. Built and compiled on the driver; not run or looked at by me.
+
+- **A mushroom cloud is a buoyant fireball, and only exists while the fireball
+  is smaller than the air is deep** (about 100 Mt: a fireball a scale height
+  across). Bigger, it blows out of the top of the air; airless, there is
+  nothing to float in. `makeVolume` picks: `makeMush` under 100 Mt x
+  (H/7.2 km)^2.5 with air, else `makePlume`: hot vapour expanding at 0.3 of
+  the impact speed (2 km/s to 0.9 escape), rising until gravity turns it
+  (`tTop` = vp / g), spreading to 0.55 of the planet's radius, falling back.
+  The 2 km and 50 km bodies used to get the mushroom with its height and cap
+  held at caps: a 640 km dome.
+- **Opacity follows mass**: the plume's `uK` is kappa x 3 impactor masses /
+  (pi Rh Rv), 0.6 to 26, so it thins as it spreads. **A young fireball glows
+  all over** (`uSurf`, both kinds): smoke takes over the outside as it cools.
+  At a constant optical depth of 26 a cap radius the fire was hidden behind
+  cold grey smoke from the first frame.
+- **The ejecta are a CURTAIN, drawn as one sheet** (`throwOut`, kCurtX 48
+  rings log-spaced by launch distance x kCurtP 256 azimuths, impactCurtainVert/
+  Frag, the points read from SSBO binding 23, one index buffer for every
+  impact). Each grid point has its own orbit; one still in the ground or come
+  down is not drawn. Optical depth = `uTau0` (6) x the patch's area at launch
+  over its area now, so it thins and tears where it is drawn out; tears are a
+  fixed pattern on the sheet (billow texture at its grid coordinates), so they
+  stretch into rays. Lit as a particle layer on the lit side, forward-scattered
+  from behind. 14 000 rock + 2 500 vapour sprites, each kilometres wide, stood
+  for that sheet as DOTS, and with 50x overdraw and per-pixel depth they were
+  the 4 fps. impactVert.glsl is gone.
+- **Sparks and clods** (streaks, kFrag 4000): 0.6 px wide, trail 0.2 x the
+  opening time, and they glow again coming back down through the air.
+- **Everything of an impact is drawn in ONE reduced-size pass** (the nebulae's,
+  `BeginNebulaPass` at the top of `DrawImpacts`): the fireballs first, each
+  pixel writing the depth where it has hidden half of what is behind it (else
+  where its ray ends; `uNF`, `uLen`), then the curtain, streaks and trails,
+  depth-tested against that, blended premultiplied-over with transmittance as
+  alpha (`GL_ONE, ONE_MINUS_SRC_ALPHA, ZERO, ONE_MINUS_SRC_ALPHA`). The volume
+  used to be laid over the scene LAST, so dust in front of a fireball showed
+  the fireball through it ("a dust cloud and then I see the explosion through
+  it"). A body in front of a fireball now hides it too. Sizes in pixels go by
+  the pass's own viewport. The pass opens only while something is in flight
+  (craters stay in `gImpacts` for good). Light toward the sun: the nearest look
+  reads the billows, the three further ones only the smooth shape.
+
+
+### A big impact's plume is a FAN, and the round ball was the meteor trail (2026-12-24)
+
+The user asked whether "the round one" was what a big impact looks like. Found
+by switching each part off in turn in harness stills (Earth, 50 km body at
+20 km/s, 20 s a frame, side-on and from above at 85, 46 and 21 degrees):
+
+- **The round brown ball was the TRAIL's dust**, not the explosion. Its width
+  came from the hot wake (`wake()`: 160 km for this body) and then grew by
+  `sqrt(1 + a/30)` times that, so 2000 puffs of 700 km piled into a ball
+  thousands of km across. A wake wider than the air is deep blows out upward
+  (that is the plume) and does not spread dust sideways: the dust's start
+  width is held to 2 scale heights (never under the body), and the turbulent
+  growth is in metres (`min(w0, 2 km)`), so small meteors are unchanged.
+- **The plume is ballistic, cut to a cone** (`makePlume`, `mushNow`,
+  fireballFrag `uPlOn`): the air stops what goes sideways, so the vapour leaves
+  up the hole the body bored (a column, as wide as the fireball, up to 5 scale
+  heights, `hB`) and fans out above it. At t every bit is inside a ball of
+  radius vp t round a centre fallen 1/2 g t^2 below `hB`, within 38 degrees of
+  the axis (Shoemaker-Levy 9's plumes). Most of the mass is slow, so density
+  goes as (1 - e^2)^2.5 of the speed share and the outer half is rays, fixed
+  by the direction thrown (they stretch as it flies). Material in free flight
+  does not billow: billows of a fixed size made it read as a boulder.
+- **It leans by the impact angle** (`Mush::down`, `asym` = cos^2 of the angle,
+  from `strike`'s new `downBody`): the axis tilts downrange by
+  `0.8 asym` (tan) and stretches that way (1 + 0.6 asym), squeezed uprange.
+  The crater stays round: the shock evens out once the body is buried, the
+  vapour leaves before that (Pierazzo and Melosh 2000).
+- **What comes back down glows** where it is falling (below 2 hB - hc) and in
+  the air (under 120 km on an Earth), most downrange (`gFall`, ~2600 K).
+- **Thrown-out matter is made of the ground** (`impact_rock.glsl`, `rockAt`):
+  the planet's picture, read at the spot each part of the curtain left from
+  and each ray of the plume points to, over a patch about 0.04 rad round the
+  site (the crater itself is too small to show the ground's patterns). Sea
+  gives pale spray and steam. The curtain's tears are pushed about by a wider
+  pattern and thinned where the ground is dark, so rays are not evenly spaced.
+  `Impact::R0` is the target's turn at contact (from the two frames `c, down`
+  and `dirBody, downBody`).
+- A first build made the plume a hollow shell; that is a blast in air, not a
+  free expansion, and at this mass (optical depth in the thousands) it would
+  not show anyway. Gone.
+- Not looked at: the 2 km body, a world without air, the ground view.
+
+### Close up: the plume's shading, impacts under the ground view's sky, fire in the creases (2026-12-24)
+
+- **The plume went dark from close by** (the user: "the dark part gets less
+  visible when I get closer"). Its look toward the sun counted the whole
+  cone's outline as full smoke, though most of it is thin rays, so all but its
+  skin sat in shadow: dark brown, visible only over bright ground, gone
+  against space. The far looks now read `plumeSmooth` (the plume's own density
+  without rays). From close it is sunlit tan dust; from far the fan is lighter.
+- **Impacts were invisible below about 1000 km**: the ground view's sky over
+  the globe (`LandSkyShare`) is drawn after them and covered them.
+  `DrawImpacts` is now called after `DrawLanding` at the four sites that have
+  both. They are no longer hazed by that air.
+- **Fire lies under the smooth shape, billows stand out of it** (fireballFrag,
+  `gD0`): the heat goes by the distance before billows, so it is just under
+  the surface in the creases and deep under the heads. Soot near the fire is
+  lit by it (`glowOf(core) x 0.25`, through the smoke between). A third,
+  finer billow size near the surface (mushroom only).
+- **Seen**: a 50 m iron at 15 km/s from 400 km (FOV 3.5): an orange fireball
+  with dark heads in it at 2 s, dark by 6 s.
+- **What hides the fire is Hot Matter at -9.5 stops**: under it nothing below
+  about 3000 K shows (2000 K is 11x sunlit white at true brightness, 0.015
+  with the dial). A fireball is fire-coloured for only its first few seconds.
+  Not changed: it is the user's setting.
+- Seen and not explained: with the camera 160 km from the site the iron did
+  not strike at all in the harness (no entry, no impact); at 400 km it did.
+- The meteor's dust trail of a 50 m body draws as a thick even rope as wide
+  as the fireball (the wake, capped at 2 scale heights). Not changed yet.

@@ -3752,7 +3752,6 @@ int main(int argc, char** argv) {
       renderer.DrawAtmosphere(obj);
       renderer.DrawRings(obj);
     }
-    renderer.DrawImpacts(physicsObjects);
     PerfMark("k: atmospheres + rings");
     if (const std::vector<int> nebOrder = NebulaDrawOrder(physicsObjects, renderer); !nebOrder.empty()) {
     renderer.BeginNebulaPass();
@@ -3769,6 +3768,7 @@ int main(int argc, char** argv) {
     renderer.landMainPass = true;
     renderer.DrawLanding(physicsObjects);
     renderer.landMainPass = false;
+    renderer.DrawImpacts(physicsObjects);     // after the ground view's sky, or its air covers them
     PerfMark("m: landing");
 
     // ── Two-pass black-hole lensing (viewport): the back field is now in the cine
@@ -3878,7 +3878,6 @@ int main(int argc, char** argv) {
           renderer.DrawAtmosphere(obj);
           renderer.DrawRings(obj);
         }
-        renderer.DrawImpacts(physicsObjects);
         renderer.BeginNebulaPass();
         for (int ni : NebulaDrawOrder(physicsObjects, renderer)) {
           PhysicsObject& obj = physicsObjects[ni];
@@ -3889,6 +3888,7 @@ int main(int argc, char** argv) {
         }
         renderer.EndNebulaPass();
         renderer.DrawLanding(physicsObjects);
+        renderer.DrawImpacts(physicsObjects);     // after the ground view's sky, or its air covers them
         renderer.CaptureRecordRasterVideo(rw, rh);
         renderer.EndRecordRaster();
       } else {
@@ -3942,7 +3942,6 @@ int main(int argc, char** argv) {
         renderer.DrawAtmosphere(obj);
         renderer.DrawRings(obj);
       }
-      renderer.DrawImpacts(physicsObjects);
       renderer.BeginNebulaPass();
       for (int ni : NebulaDrawOrder(physicsObjects, renderer)) {
         PhysicsObject& obj = physicsObjects[ni];
@@ -3953,6 +3952,7 @@ int main(int argc, char** argv) {
       }
       renderer.EndNebulaPass();
       renderer.DrawLanding(physicsObjects);
+      renderer.DrawImpacts(physicsObjects);     // after the ground view's sky, or its air covers them
       renderer.CaptureRecordRasterImage(rw, rh);
       renderer.EndRecordRaster();
       renderer.rayTracerView = sRt; renderer.realisticRasterView = sRR;
@@ -4366,7 +4366,6 @@ int main(int argc, char** argv) {
           renderer.DrawAtmosphere(obj);
           renderer.DrawRings(obj);
         }
-        renderer.DrawImpacts(physicsObjects);
         renderer.BeginNebulaPass();
         for (int ni : NebulaDrawOrder(physicsObjects, renderer)) {
           PhysicsObject& obj = physicsObjects[ni];
@@ -4377,6 +4376,7 @@ int main(int argc, char** argv) {
         }
         renderer.EndNebulaPass();
         renderer.DrawLanding(physicsObjects);
+        renderer.DrawImpacts(physicsObjects);     // after the ground view's sky, or its air covers them
         renderer.SetImagePath("/tmp/cmp_raster.png");
         renderer.CaptureRecordRasterImage(RW, RH);
         renderer.EndRecordRaster();

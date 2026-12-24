@@ -26,7 +26,7 @@ GLuint compileShaderFromFile(const std::string& path, GLenum type);   // rendere
 namespace {
 constexpr double kAUm = 1.495978707e11, kMsunKg = 1.98892e30, kGsi = 6.674e-11, kYrS = 3.15576e7, kPi = 3.14159265358979323846;
 constexpr double kSunArea = 6.0872e18;              // the Sun's surface, m^2
-constexpr int    kRock = 14000, kVapour = 2500;
+constexpr int    kCurtX = 48, kCurtP = 256, kFrag = 4000;   // the curtain's grid (rings x azimuths); small fast pieces drawn as streaks
 
 vec3 bodyColour(double T) {                          // the colour hot matter is drawn with (collision_light.glsl)
   const double t = std::clamp(std::min(T * (T < 4200 ? 0.47 : T > 6200 ? 0.60 : 0.47 + 0.13 * (T - 4200) / 2000), 3200.0), 1000.0, 6600.0) / 100.0;
@@ -77,12 +77,20 @@ static_assert(sizeof(Ej) == 16 * sizeof(float), "four vec4 attributes");
 // ray-marched volume (fireballFrag.glsl) in the nebulae's reduced-size pass.
 // Nuclear-test scaling, by energy left in the air: fireball 70 m x kt^0.4, cloud
 // top 20 km x Mt^0.25 (1 Mt 20 km, 10 Mt 36, 50 Mt 53), rising for ~5 minutes.
-// Past what the air can hold the top is held at 120 km and the cap at a tenth
-// of the planet's radius: a giant's plume as a dome over the ground.
+// That holds only while the fireball is smaller than the air is deep: past
+// about 100 Mt (a fireball a scale height across) it does not float up, it
+// BLOWS OUT of the top of the air, and on a world without air there is nothing
+// to float in at all. Then it is a plume: hot rock vapour expanding at
+// kilometres a second, rising above the air and spreading over the planet as
+// it thins, then falling back. Its optical depth goes with its mass over the
+// area it covers, so it thins as it spreads.
 struct Mush {
-  bool on{false};
+  bool on{false}, plume{false};
   dvec3 up{};                                   // ground zero, the body's own axes
   double h0{0}, H{0}, Rf{0}, Rc{0}, tRise{1}, tGlow{1}, stem{0}, life{0};   // metres, seconds
+  double vp{0}, tTop{1}, kM{0}, Rm{1}, g{1}, T0{6000};   // plume: speed, time to its top, kappa x mass / pi (m^2)
+  dvec3 down{};                                 // plume: downrange along the ground, the body's own axes
+  double asym{0};                               // plume: cos^2 of the impact angle, 0 straight down
   float seed{0};
 };
 
@@ -105,15 +113,79 @@ Mush makeMush(const dvec3& upBody, double E, double h0, double g, double Rm, flo
   M.seed = seed;
   return M;
 }
+// The plume of a blow too large for the air (or on an airless world). R0: the
+// impactor's radius; mV: its mass; v: how fast it struck; tForm: the crater's
+// opening time.
+Mush makePlume(const dvec3& upBody, const dvec3& downBody, double sinT, double E, double R0, double mV, double v, double g, double Rm, double tForm, float seed) {
+  Mush M;
+  if (!(E / 4.184e15 > 1e-3)) return M;
+  M.on = M.plume = true; M.up = upBody; M.seed = seed; M.Rm = Rm; M.g = g;
+  // The vapour leaves in the first instant, before the shock has evened out,
+  // and keeps the impactor's sideways motion (Pierazzo and Melosh 2000): at
+  // 45 degrees it leans and runs long downrange, grazing it is a fan.
+  M.down = downBody; M.asym = 1.0 - std::clamp(sinT, 0.0, 1.0) * std::clamp(sinT, 0.0, 1.0);
+  M.vp = std::min(std::max(0.3 * v, 2000.0), 0.9 * std::sqrt(2.0 * g * Rm));
+  M.tTop = M.vp / g;
+  M.Rf = 2.0 * R0;
+  M.tGlow = std::max(0.25 * tForm, 2.0);
+  M.T0 = 300.0 + 5700.0 * std::clamp(v / 15e3, 0.5, 1.0);
+  M.kM = 0.5 * 3.0 * mV / kPi;              // vapour and melt, a few times the impactor, as millimetre drops (0.5 m^2/kg)
+  M.life = 2.2 * M.tTop;
+  return M;
+}
+// Which of the two a blow of E joules makes in the air.
+Mush makeVolume(const dvec3& upBody, const dvec3& downBody, double sinT, double E, double h0, double g, double Rm, float seed, bool air,
+                double R0, double mV, double v, double tForm) {
+  const double k = scaleHeight(g) / 7200.0;
+  if (air && E / 4.184e15 < 100.0 * std::pow(k, 2.5)) return makeMush(upBody, E, h0, g, Rm, seed);
+  return makePlume(upBody, downBody, sinT, E, R0, mV, v, g, Rm, tForm, seed);
+}
 
 // Its shape at t seconds (metres): a ball that rises, flattens into a cap
 // rolling as a ring, on a stem of the ground's dust with a skirt at its foot.
-struct MushNow { bool on{false}; dvec3 up{}; double hc, Rh, Rv, Rr, Rs, skirtR, skirtH, Tc, fade, grey, evo; };
+struct MushNow { bool on{false}, plume{false}; dvec3 up{}, down{}; double hc, Rh, Rv, Rr, Rs, skirtR, skirtH, Tc, fade, grey, evo, K{18}, surf{0};
+                 double asym{0}, shear{0}, jet{0}, fall{0}, airTop{0}, hB{0}, coneS{0}, coneC{1}; };
 MushNow mushNow(const Mush& M, double t, const double R[9]) {
   MushNow n;
   if (!M.on || t < 0.0 || t > M.life) return n;
   const dvec3 b = M.up;
   n.up = normalize(dvec3{R[0]*b.x + R[1]*b.y + R[2]*b.z, R[3]*b.x + R[4]*b.y + R[5]*b.z, R[6]*b.x + R[7]*b.y + R[8]*b.z});
+  auto ss0 = [](double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); };
+  if (M.plume) {
+    // Blown out: the air stops what goes sideways, so the vapour leaves up the
+    // hole the impactor bored, a column through the air, and fans out above
+    // it. Each bit flies on its own: at t they are in a ball of radius vp t
+    // round a centre that has fallen 1/2 g t^2 below the top of the column,
+    // cut to the cone they left in (38 degrees round the axis, as
+    // Shoemaker-Levy 9's plumes on Jupiter). The
+    // axis leans downrange by the impact angle. The rim comes down into the
+    // upper air far out, and glows there.
+    n.plume = true;
+    const double H = scaleHeight(M.g);
+    n.hB = 5.0 * H;                                         // where the column opens out
+    n.Rh = std::min(M.Rf + M.vp * t, 0.8 * M.Rm);
+    n.hc = n.hB - 0.5 * M.g * t * t;
+    n.Rv = n.hB; n.Rr = 0.0;
+    n.Rs = M.Rf;                                            // the column, as wide as the fireball
+    n.coneS = std::sin(38.0 * kPi / 180.0); n.coneC = std::cos(38.0 * kPi / 180.0);
+    const dvec3 d = M.down;
+    n.down = normalize(dvec3{R[0]*d.x + R[1]*d.y + R[2]*d.z, R[3]*d.x + R[4]*d.y + R[5]*d.z, R[6]*d.x + R[7]*d.y + R[8]*d.z});
+    n.asym = M.asym; n.shear = 0.8 * M.asym;
+    n.jet = 1.0 - ss0((t - 0.3 * M.tTop) / (0.9 * M.tTop));
+    n.fall = ss0((t - 0.3 * M.tTop) / (0.4 * M.tTop));
+    n.airTop = 120e3 * H / 7200.0;
+    n.skirtR = 0.0; n.skirtH = 0.0;
+    n.Tc = 300.0 + (M.T0 - 300.0) / (1.0 + std::pow(t / M.tGlow, 1.3));
+    n.surf = 1.0 / (1.0 + std::pow(t / (1.5 * M.tGlow), 2.0));
+    // gone once the whole ball has fallen back under the top of the column (2 tTop)
+    n.fade = ss0(t / std::max(0.05 * M.tGlow, 0.05)) * (1.0 - ss0((t - 1.6 * M.tTop) / (0.5 * M.tTop)));
+    n.grey = 0.45;
+    n.evo = 0.04 * t / M.tGlow;
+    const double fan = n.Rh * n.coneS;
+    n.K = std::clamp(M.kM / (fan * fan), 0.6, 26.0);       // optical depth a ball radius: its mass over the fan's area
+    n.on = n.fade > 1e-3;
+    return n;
+  }
   const double tau = t / M.tRise, tf = std::max(0.02 * M.tRise, 0.3);
   const double Rb = M.Rf * std::min(std::pow(t / tf + 0.02, 0.4), 1.0);
   const double s1 = 1.0 - std::exp(-2.2 * tau), sm = s1 * s1 * (3.0 - 2.0 * s1);
@@ -128,6 +200,7 @@ MushNow mushNow(const Mush& M, double t, const double R[9]) {
   n.skirtR = n.Rs > 0.0 ? n.Rh * (0.5 + 1.0 * ss(tau / 0.4)) : 0.0;
   n.skirtH = 0.12 * n.Rh;
   n.Tc = 300.0 + 5700.0 / (1.0 + std::pow(t / M.tGlow, 1.3));
+  n.surf = 1.0 / (1.0 + std::pow(t / M.tGlow, 2.0));      // the young fireball glows all over; smoke comes as it cools
   n.fade = ss(t / (0.5 * tf)) * (1.0 - ss((tau - 5.0) / 9.0));
   n.grey = 0.22 + 0.25 * s1;                                       // soot first, then lighter dust and condensed water
   n.evo = 0.15 * tau + 0.02 * t / tf;
@@ -140,11 +213,15 @@ struct Impact {
   double clock0{0};                 // the simulation clock at contact, years
   Model m;
   dvec3 dirBody{};                  // the crater's middle in the target's own axes
+  dvec3 downBody{};                 // downrange there, the same axes
+  double R0[9]{1,0,0, 0,1,0, 0,0,1};    // the target's turn at contact: world = R0 body
   dvec3 site{};                     // and in world axes at contact (the frame the thrown-out orbits are in)
   float seed{0};
   double tEnd{0};                   // seconds after contact when the last piece is down
   std::vector<Ej> ej;
   GLuint vbo{0}, vao{0};
+  std::vector<Ej> sp;               // fragments and sparks, drawn as streaks along their paths
+  GLuint spVbo{0}, spVao{0};
   Mush mush;
 };
 std::vector<Impact> gImpacts;
@@ -153,6 +230,36 @@ dvec3 cross3(const dvec3& a, const dvec3& b) { return dvec3{a.y*b.z - a.z*b.y, a
 double dot3(const dvec3& a, const dvec3& b) { return a.x*b.x + a.y*b.y + a.z*b.z; }
 
 // c: the crater's middle (unit, world axes); down: along the ground the way the impactor was going.
+// What is thrown out is a CURTAIN: a sheet of rock leaving the crater, ring by
+// ring from the middle out, as an inverted cone that runs out over the ground.
+// It is sampled on a grid (kCurtX rings by where in the crater they leave from,
+// log-spaced so the fast inner part that flies far has its share; kCurtP
+// azimuths), each point on its own orbit, and drawn as ONE sheet between them
+// (impactCurtainVert): thousands of separate puffs stood for a continuous
+// sheet as dots, and piled on each other they cost tens of millions of pixels.
+// The small pieces that fly out of it are streaks.
+Ej orbitFrom(const dvec3& r0, const dvec3& v0, double mu, double tL) {
+  Ej p{};
+  const dvec3 hv = cross3(r0, v0);
+  const double vv = dot3(v0, v0), a = -mu / (2.0 * (0.5 * vv - mu));
+  const dvec3 ev = cross3(v0, hv) * (1.0 / mu) - r0;
+  const double e = std::sqrt(dot3(ev, ev));
+  p.tL = (float)tL;
+  if (!(e > 1e-9) || !(a > 0.0) || !(e < 1.0)) {          // stays where it is
+    p.P[0] = (float)r0.x; p.P[1] = (float)r0.y; p.P[2] = (float)r0.z; p.a = 1.0f; p.b = 1.0f; p.tLand = (float)tL;
+    return p;
+  }
+  const dvec3 P = ev * (1.0 / e), Q = normalize(cross3(normalize(hv), P));
+  const double n = std::sqrt(mu / (a * a * a));
+  const double E0 = std::atan2(dot3(r0, v0) / (e * std::sqrt(mu * a)), (1.0 - 1.0 / a) / e);
+  const double M0 = E0 - e * std::sin(E0), E1 = 2.0 * kPi - E0, M1 = E1 - e * std::sin(E1);
+  const double flight = std::min((M1 - M0) / n, 4.0 * 3600.0);   // what flies on for longer fades out by then
+  p.P[0] = (float)P.x; p.P[1] = (float)P.y; p.P[2] = (float)P.z; p.a = (float)a;
+  p.Q[0] = (float)Q.x; p.Q[1] = (float)Q.y; p.Q[2] = (float)Q.z; p.b = (float)(a * std::sqrt(std::max(1.0 - e * e, 0.0)));
+  p.e = (float)e; p.n = (float)n; p.M0 = (float)M0; p.tLand = (float)(tL + flight);
+  return p;
+}
+
 void throwOut(Impact& im, const dvec3& c, const dvec3& down) {
   const Model& m = im.m;
   const dvec3 side = cross3(c, down);
@@ -160,49 +267,51 @@ void throwOut(Impact& im, const dvec3& c, const dvec3& down) {
   const double vEsc = std::sqrt(2.0 * m.g * m.Rm), Xr = 0.5 * m.Dtc, x0 = std::min(m.Ri, 0.5 * Xr);
   unsigned rng = 2166136261u ^ (unsigned)(im.seed * 1000.0f);
   auto uni = [&]{ rng = rng * 1664525u + 1013904223u; return (double)(rng >> 8) / 16777216.0; };
-  im.ej.clear(); im.ej.reserve(kRock + kVapour);
-  im.tEnd = 0.0;
-  for (int k = 0; k < kRock + kVapour; ++k) {
-    const bool vap = k >= kRock;
-    // Rock from all through the crater, by volume (so most of it from the outer
-    // part, slow, landing near); vapour and melt from round where it struck.
-    const double u = uni();
-    const double x = vap ? x0 * std::pow(3.0, u) : std::cbrt(u * (Xr * Xr * Xr - x0 * x0 * x0) + x0 * x0 * x0);
-    const double phi = uni() * 2.0 * kPi;
-    double v = vap ? (0.12 + 0.38 * uni()) * m.v
-                   : std::min(0.55 * std::sqrt(m.g * Xr) * std::pow(x / Xr, -1.0 / 0.55) * std::sqrt(std::max(1.0 - x / (1.2 * Xr), 0.03)), 0.5 * m.v);
-    v *= 1.0 + 0.5 * (1.0 - m.sinT) * std::cos(phi);              // more of it thrown on the way it was going
-    v *= 0.85 + 0.3 * uni();
-    v = std::min(v, 0.985 * vEsc);
-    const double beta = (vap ? 25.0 + 45.0 * uni() : 45.0 + 16.0 * (uni() - 0.5)) * kPi / 180.0;
+  const double fast = std::clamp(m.v / 12e3, 0.45, 1.0);
+  // Speed out of the crater by where it left (Housen and Holsapple), faster on
+  // the way the impactor was going.
+  auto speed = [&](double x, double phi) {
+    double v = std::min(0.55 * std::sqrt(m.g * Xr) * std::pow(x / Xr, -1.0 / 0.55) * std::sqrt(std::max(1.0 - x / (1.2 * Xr), 0.03)), 0.5 * m.v);
+    return v * (1.0 + 0.5 * (1.0 - m.sinT) * std::cos(phi));
+  };
+  auto launch = [&](double x, double phi, double v, double beta, double tL) {
     const double psi = x / m.Rm;
     const dvec3 ut = down * std::cos(phi) + side * std::sin(phi);
     const dvec3 r0 = c * std::cos(psi) + ut * std::sin(psi);
     const dvec3 h  = ut * std::cos(psi) - c * std::sin(psi);
-    const dvec3 v0 = (h * std::cos(beta) + r0 * std::sin(beta)) * (v / m.Rm);
-    // Its orbit, from where and how fast it left.
-    const dvec3 hv = cross3(r0, v0);
-    const double vv = dot3(v0, v0), a = -mu / (2.0 * (0.5 * vv - mu));
-    const dvec3 ev = cross3(v0, hv) * (1.0 / mu) - r0;
-    const double e = std::sqrt(dot3(ev, ev));
-    if (!(e > 1e-9) || !(a > 0.0)) continue;
-    const dvec3 P = ev * (1.0 / e), Q = normalize(cross3(normalize(hv), P));
-    const double n = std::sqrt(mu / (a * a * a));
-    const double E0 = std::atan2(dot3(r0, v0) / (e * std::sqrt(mu * a)), (1.0 - 1.0 / a) / e);
-    const double M0 = E0 - e * std::sin(E0), E1 = 2.0 * kPi - E0, M1 = E1 - e * std::sin(E1);
-    const double tL = vap ? 0.02 * m.tForm * uni() : m.tForm * std::pow(x / Xr, 2.8);
-    const double flight = std::min((M1 - M0) / n, 4.0 * 3600.0);   // what flies on for longer fades out by then
-    Ej p;
-    p.P[0] = (float)P.x; p.P[1] = (float)P.y; p.P[2] = (float)P.z; p.a = (float)a;
-    p.Q[0] = (float)Q.x; p.Q[1] = (float)Q.y; p.Q[2] = (float)Q.z; p.b = (float)(a * std::sqrt(std::max(1.0 - e * e, 0.0)));
-    p.e = (float)e; p.n = (float)n; p.M0 = (float)M0; p.tL = (float)tL; p.tLand = (float)(tL + flight);
-    const double fast = std::clamp(m.v / 12e3, 0.45, 1.0);
-    p.T0 = vap ? (float)((4500.0 + 4500.0 * uni()) * std::clamp(m.v / 15e3, 0.4, 1.0))
-               : (float)(300.0 + 2400.0 * std::pow(x0 / x, 1.5) * fast * fast);
-    p.s0 = (float)((vap ? 0.10 : 0.045 * (0.7 + 0.6 * uni())) * Xr / m.Rm);
-    p.kind = vap ? 1.0f : 0.0f;
-    im.ej.push_back(p);
-    im.tEnd = std::max(im.tEnd, tL + flight);
+    return orbitFrom(r0, (h * std::cos(beta) + r0 * std::sin(beta)) * (std::min(v, 0.985 * vEsc) / m.Rm), mu, tL);
+  };
+  im.ej.clear(); im.ej.reserve((size_t)(kCurtX * kCurtP));
+  im.sp.clear(); im.sp.reserve(kFrag);
+  im.tEnd = 0.0;
+  // A ragged curtain: speed and angle vary smoothly round it and across it.
+  double ph[6]; for (double& q : ph) q = uni() * 2.0 * kPi;
+  for (int i = 0; i < kCurtX; ++i) {
+    const double s = (double)i / (kCurtX - 1);
+    const double x = x0 * std::pow(Xr / x0, s);
+    const double tL = m.tForm * std::pow(x / Xr, 2.8);
+    for (int j = 0; j < kCurtP; ++j) {
+      const double phi = 2.0 * kPi * j / kCurtP;
+      const double w = std::sin(3.0 * phi + ph[0] + 4.0 * s) * 0.5 + std::sin(7.0 * phi + ph[1] - 6.0 * s) * 0.3 + std::sin(13.0 * phi + ph[2]) * 0.2;
+      const double v = speed(x, phi) * (1.0 + 0.12 * w);
+      const double beta = (45.0 + 6.0 * std::sin(5.0 * phi + ph[3] + 3.0 * s)) * kPi / 180.0;
+      Ej p = launch(x, phi, v, beta, tL);
+      p.T0 = (float)(300.0 + 2400.0 * std::pow(x0 / x, 1.5) * fast * fast);
+      im.ej.push_back(p);
+      im.tEnd = std::max(im.tEnd, (double)p.tLand);
+    }
+  }
+  // Sparks of melt and clods of rock: from the inner part, faster and lower.
+  for (int k = 0; k < kFrag; ++k) {
+    const double u = uni();
+    const double x = x0 + (0.6 * Xr - x0) * u * u, phi = uni() * 2.0 * kPi;
+    const double v = speed(x, phi) * (1.1 + 0.9 * uni()) * (0.85 + 0.3 * uni());
+    const double beta = (20.0 + 55.0 * uni()) * kPi / 180.0;
+    Ej p = launch(x, phi, v, beta, m.tForm * std::pow(x / Xr, 2.8));
+    p.T0 = uni() < 0.45 ? (float)(1500.0 + 1600.0 * uni() * fast) : 300.0f;
+    p.kind = 2.0f;
+    im.sp.push_back(p);
+    im.tEnd = std::max(im.tEnd, (double)p.tLand);
   }
 }
 
@@ -401,7 +510,9 @@ void buildTrail(Entry& e, double rho0) {
     TrailPt q{};
     q.P[0] = (float)p.x; q.P[1] = (float)p.y; q.P[2] = (float)p.z; q.tb = (float)tm;
     q.m = (float)(at(cumM, tb) - at(cumM, ta));
-    q.w0 = (float)std::max({at(f.r, tm), wake(tm), 0.6 * dS, 1.0});
+    // A wake wider than the air is deep blows out upward (that is the plume),
+    // it does not spread the dust sideways.
+    q.w0 = (float)std::max({at(f.r, tm), std::min(wake(tm), 2.0 * H), 0.6 * dS, 1.0});
     q.kind = 1.0f;
     if (q.m > 0.0f) e.pts.push_back(q);
   }
@@ -417,7 +528,7 @@ void deleteGl(GLuint& vbo, GLuint& vao) {
 // The crater and what it throws out, at the clock it strikes. c: where, world
 // axes; down: along the ground the way it was going; dirBody: c in the target's axes.
 void strike(std::vector<PhysicsObject>& objs, int i, int j, const Model& m, const dvec3& c, const dvec3& down,
-            const dvec3& dirBody, double clock0) {
+            const dvec3& dirBody, const dvec3& downBody, double clock0) {
   Impact im;
   im.target = i; im.impactor = j; im.m = m;
   im.clock0 = clock0;
@@ -425,7 +536,17 @@ void strike(std::vector<PhysicsObject>& objs, int i, int j, const Model& m, cons
   im.dirBody = dirBody;
   im.site = c;
   throwOut(im, c, down);
-  if (airRho0(objs[(size_t)i]) > 0.0) im.mush = makeMush(dirBody, 0.25 * m.E, 0.0, m.g, m.Rm, im.seed);
+  im.downBody = downBody;
+  {
+    const dvec3 sw = cross3(c, down), sb = cross3(dirBody, downBody);
+    const dvec3 W[3] = {c, down, sw}, B[3] = {dirBody, downBody, sb};
+    for (int r = 0; r < 3; ++r)
+      for (int q = 0; q < 3; ++q) {
+        auto comp = [](const dvec3& v, int i) { return i == 0 ? v.x : i == 1 ? v.y : v.z; };
+        im.R0[r * 3 + q] = comp(W[0], r) * comp(B[0], q) + comp(W[1], r) * comp(B[1], q) + comp(W[2], r) * comp(B[2], q);
+      }
+  }
+  im.mush = makeVolume(dirBody, downBody, m.sinT, 0.25 * m.E, 0.0, m.g, m.Rm, im.seed, airRho0(objs[(size_t)i]) > 0.0, m.Ri, m.mI, m.v, m.tForm);
   std::cerr << "[impact] " << objs[(size_t)j].name << " into " << objs[(size_t)i].name << ": " << m.v / 1000.0 << " km/s at "
             << std::asin(m.sinT) * 180.0 / kPi << " deg, crater " << m.Df / 1000.0 << " km (transient " << m.Dtc / 1000.0
             << "), " << m.E << " J, opens in " << m.tForm << " s\n";
@@ -580,7 +701,7 @@ int ImpactPace(std::vector<PhysicsObject>& objs, std::vector<std::unique_ptr<Clo
         const dvec3 b = normalize(entryPlace(e, f.phi.back(), 0.0));
         const dvec3 down = normalize(e.u * std::cos(f.phi.back()) - e.e0 * std::sin(f.phi.back()));
         const Model m = modelFor(T, Ri, f.mG, f.vG, rhoI, f.sinG);
-        strike(objs, i, j, m, toWorld(R, b), toWorld(R, down), b, e.clock0 + f.t.back() / kYrS);
+        strike(objs, i, j, m, toWorld(R, b), toWorld(R, down), b, down, e.clock0 + f.t.back() / kYrS);
       }
       e.burst = !f.ground && f.E > 4e13;
       if (e.burst)
@@ -603,7 +724,7 @@ int ImpactPace(std::vector<PhysicsObject>& objs, std::vector<std::unique_ptr<Clo
   double R[9]; EulerDegToMat3d(T.renderedObject.rotationDeg, R);
   dvec3 down = v * (1.0 / V) - c * (dot3(v, c) / V);
   if (dot3(down, down) < 1e-8) down = cross3(c, std::abs(c.y) < 0.9 ? dvec3{0, 1, 0} : dvec3{1, 0, 0});
-  strike(objs, i, j, m, c, normalize(down), toBody(R, c), r.simClockYears + tau);
+  strike(objs, i, j, m, c, normalize(down), toBody(R, c), toBody(R, normalize(down)), r.simClockYears + tau);
   absorb(T, I, i);
   return wanted;
 }
@@ -629,6 +750,7 @@ void ImpactsCarryOn(std::vector<PhysicsObject>& objs) {
     I.absorbedInto = -1;
     if (im.vbo) glDeleteBuffers(1, &im.vbo);
     if (im.vao) glDeleteVertexArrays(1, &im.vao);
+    deleteGl(im.spVbo, im.spVao);
     gImpacts.erase(gImpacts.begin() + (long)k);
   }
 }
@@ -637,6 +759,7 @@ void ForgetImpacts(std::vector<PhysicsObject>& objs) {
   for (Impact& im : gImpacts) {
     if (im.vbo) glDeleteBuffers(1, &im.vbo);
     if (im.vao) glDeleteVertexArrays(1, &im.vao);
+    deleteGl(im.spVbo, im.spVao);
   }
   gImpacts.clear();
   for (Entry& e : gEntries) deleteGl(e.vbo, e.vao);
@@ -820,16 +943,22 @@ void Renderer::DrawImpacts(std::vector<PhysicsObject>& objs) {
     if (fs) glDeleteShader(fs);
     return p;
   };
-  static GLuint prog = 0, trailProg = 0; static bool failed = false;
+  static GLuint prog = 0, trailProg = 0, streakProg = 0; static bool failed = false;
   if (failed) return;
   if (!prog) {
-    prog = build("src/shaders/impactVert.glsl", "src/shaders/impactFrag.glsl");
+    prog = build("src/shaders/impactCurtainVert.glsl", "src/shaders/impactCurtainFrag.glsl");
+    streakProg = build("src/shaders/impactStreakVert.glsl", "src/shaders/impactStreakFrag.glsl");
     trailProg = build("src/shaders/trailVert.glsl", "src/shaders/impactFrag.glsl");
-    if (!prog || !trailProg) { failed = true; return; }
+    if (!prog || !trailProg || !streakProg) { failed = true; return; }
   }
-  GLint vp[4]; glGetIntegerv(GL_VIEWPORT, vp);
+  // Everything here goes into the nebulae's reduced-size pass: the fireballs
+  // first, then what is drawn round them, depth-tested against them, so dust in
+  // front of a fireball covers it (the pass is laid over the scene in one step).
+  // Cheaper too: the curtain and trails are soft and need no more pixels.
+  bool inNeb = false;
+  GLint vp[4]{};
   float proj[16];
-  bool setUp = false, progSet = false;
+  bool setUp = false;
   auto begin = [&](PhysicsObject& T) {
     if (setUp) return;
     setUp = true;
@@ -837,41 +966,17 @@ void Renderer::DrawImpacts(std::vector<PhysicsObject>& objs) {
                                  RenderedObject::sZNear, RenderedObject::sZFar, proj);
     glEnable(GL_PROGRAM_POINT_SIZE);
     glEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_GREATER);
+    // premultiplied over; in the pass its alpha is transmittance, which multiplies
+    if (inNeb) glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
+    else glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
-  };
-  auto U = [&](const char* n) { return glGetUniformLocation(prog, n); };
-  // The puff program, with what is the same for every body.
-  auto useProg = [&](PhysicsObject& T) {
-    begin(T);
-    glUseProgram(prog);
-    glActiveTexture(GL_TEXTURE5);
-    glBindTexture(GL_TEXTURE_3D, billowTexture());
-    glActiveTexture(GL_TEXTURE0);
-    if (progSet) return;
-    progSet = true;
-    glUniformMatrix4fv(U("uProj"), 1, GL_FALSE, proj);
-    glUniformMatrix3fv(U("uViewRot"), 1, GL_TRUE, camMatrix);
-    glUniform1f(U("uPxPerRad"), (float)((double)vp[3] / (2.0 * std::tan((double)zoom * M_PI / 360.0))));
-    glUniform1f(U("uHotGain"), std::exp2(hotMatterStops));
-    glUniform1f(U("uHotSqueeze"), 1.0f - hotMatterRange);
-    glUniform1i(U("uBillow"), 5);
   };
   auto centreOf = [&](const RenderedObject& ro) {
     return dvec3{(ro.coordinates.x - gCamAnchor[0]) + cameraTranslate[0] + ro.localOffset.x,
                  (ro.coordinates.y - gCamAnchor[1]) + cameraTranslate[1] + ro.localOffset.y,
                  (ro.coordinates.z - gCamAnchor[2]) + cameraTranslate[2] + ro.localOffset.z};
-  };
-  auto bodyUniforms = [&](PhysicsObject& T) {
-    const RenderedObject& ro = T.renderedObject;
-    const dvec3 c = centreOf(ro);
-    glUniform3f(U("uCentre"), (float)c.x, (float)c.y, (float)c.z);
-    glUniform1f(U("uRad"), (float)((double)T.renderRadius() * (double)activeSizeExag()));
-    const vec3 alb = ro.hasMeanColor() ? ro.meanColor : T.data.color;
-    glUniform3f(U("uAlbedo"), alb.x, alb.y, alb.z);
-    const int nl = (int)std::min({ro.litPositions.size(), ro.litColors.size(), (size_t)8});
-    glUniform1i(U("uLightCount"), nl);
-    if (nl > 0) { glUniform3fv(U("uLightPositions"), nl, &ro.litPositions[0].x); glUniform3fv(U("uLightColors"), nl, &ro.litColors[0].x); }
   };
   struct Vol { MushNow n; PhysicsObject* T; double Rm; float seed; double dist; };
   std::vector<Vol> vols;
@@ -884,39 +989,243 @@ void Renderer::DrawImpacts(std::vector<PhysicsObject>& objs) {
     vols.push_back({n, &T, Rm, M.seed, std::sqrt(dot3(g, g)) * Rm / rad});
   };
   for (Impact& im : gImpacts) {
+    if (im.target < 0 || im.target >= (int)objs.size()) continue;
+    const double age = (simClockYears - im.clock0) * kYrS;
+    if (age >= 0.0) drawMush(im.mush, objs[(size_t)im.target], age, im.m.Rm);
+  }
+  for (Entry& e : gEntries) {                       // a burst's fireball
+    if (!e.mush.on || e.target < 0 || e.target >= (int)objs.size()) continue;
+    drawMush(e.mush, objs[(size_t)e.target], (simClockYears - e.clock0) * kYrS - e.f.tPeak, e.Rm);
+  }
+  // Craters stay in the list for good: open the pass only while something flies.
+  bool busy = !vols.empty();
+  for (const Impact& im : gImpacts) {
+    const double age = (simClockYears - im.clock0) * kYrS;
+    busy = busy || (age >= 0.0 && age <= im.tEnd);
+  }
+  for (const Entry& e : gEntries) {
+    const double age = (simClockYears - e.clock0) * kYrS;
+    busy = busy || (age >= 0.0 && age <= e.life && !e.pts.empty());
+  }
+  if (!busy) return;
+  BeginNebulaPass();
+  inNeb = nebPassActive;
+  glGetIntegerv(GL_VIEWPORT, vp);
+  // Fireballs and mushrooms: marched as volumes in the nebulae's reduced-size
+  // pass (its target, its depth, its composite), far ones first.
+  static GLuint volProg = 0; static bool volFailed = false;
+  if (!volFailed && !volProg && !(volProg = build("src/shaders/fireballVert.glsl", "src/shaders/fireballFrag.glsl"))) volFailed = true;
+  if (inNeb && !vols.empty() && volProg) {
+  std::sort(vols.begin(), vols.end(), [](const Vol& x, const Vol& y) { return x.dist > y.dist; });
+  // Each pixel writes the depth where the volume has hidden half of what is
+  // behind it (else where its ray ends), so the curtain and trails drawn into
+  // the same pass afterwards are hidden behind a fireball and drawn over it in
+  // front; and a body in front of the fireball hides it.
+  glEnable(GL_DEPTH_TEST);
+  glDepthFunc(GL_GREATER);
+  glDepthMask(GL_TRUE);
+  glEnable(GL_BLEND);
+  glBlendFuncSeparate(GL_ONE, GL_SRC_ALPHA, GL_ZERO, GL_SRC_ALPHA);   // colour composites, transmittance multiplies
+  glUseProgram(volProg);
+  auto V = [&](const char* n) { return glGetUniformLocation(volProg, n); };
+  glActiveTexture(GL_TEXTURE5); glBindTexture(GL_TEXTURE_3D, billowTexture()); glActiveTexture(GL_TEXTURE0);
+  glUniform1i(V("uBillow"), 5);
+  glUniformMatrix3fv(V("uViewRot"), 1, GL_TRUE, camMatrix);
+  const double th = std::tan((double)zoom * M_PI / 360.0);
+  glUniform2f(V("uTan"), (float)(th * (fbHeight > 0 ? (double)fbWidth / (double)fbHeight : 1.0)), (float)th);
+  glUniform2f(V("uRes"), (float)nebFboW, (float)nebFboH);
+  glUniform1f(V("uHotGain"), std::exp2(hotMatterStops));
+  glUniform1f(V("uHotSqueeze"), 1.0f - hotMatterRange);
+  glUniform2f(V("uNF"), RenderedObject::sZNear, RenderedObject::sZFar);
+  glBindVertexArray(blitVAO);
+  for (const Vol& v : vols) {
+    const MushNow& n = v.n;
+    const RenderedObject& ro = v.T->renderedObject;
+    const double rad = (double)v.T->renderRadius() * (double)activeSizeExag();
+    const double L = n.Rh, k = v.Rm / rad / L;                     // AU to local units (the cap's radius)
+    const dvec3 pc = centreOf(ro) * k, g = (centreOf(ro) + n.up * rad) * k;
+    glUniform3f(V("uPC"), (float)pc.x, (float)pc.y, (float)pc.z);
+    glUniform3f(V("uG"), (float)g.x, (float)g.y, (float)g.z);
+    glUniform1f(V("uPR"), (float)(v.Rm / L));
+    glUniform1f(V("uLen"), (float)(rad * L / v.Rm));
+    glUniform3f(V("uUp"), (float)n.up.x, (float)n.up.y, (float)n.up.z);
+    if (n.plume) {
+      glUniform4f(V("uShape0"), (float)(n.hc / L), 1.0f, (float)(n.hB / L), (float)(n.Rs / L));
+      glUniform4f(V("uShape1"), (float)n.coneS, (float)n.coneC, 0.0f, 0.0f);
+    } else {
+      glUniform4f(V("uShape0"), (float)(n.hc / L), 1.0f, (float)(n.Rv / L), (float)(n.Rr / L));
+      glUniform4f(V("uShape1"), (float)(n.Rs / L), n.Rs > 0.0 ? 1.0f : 0.0f, (float)(std::max(n.skirtR, 1.0) / L), (float)(n.skirtH / L));
+    }
+    glUniform4f(V("uHeat"), (float)n.Tc, (float)n.fade, (float)n.grey, (float)n.evo);
+    glUniform1f(V("uK"), (float)n.K);
+    glUniform1f(V("uSurf"), (float)n.surf);
+    glUniform1f(V("uSeed"), v.seed);
+    glUniform1f(V("uPlOn"), n.plume ? 1.0f : 0.0f);
+    glUniform3f(V("uDown"), (float)n.down.x, (float)n.down.y, (float)n.down.z);
+    glUniform4f(V("uPl"), (float)n.asym, (float)n.shear, (float)n.fall, (float)(n.airTop / L));
+    glUniform1f(V("uJet"), (float)n.jet);
+    {   // what it is made of: the ground round where it struck
+      double Rb[9]; EulerDegToMat3d(ro.rotationDeg, Rb);
+      float Rf[9]; for (int q = 0; q < 9; ++q) Rf[q] = (float)Rb[q];
+      glUniformMatrix3fv(V("uBodyR"), 1, GL_TRUE, Rf);
+      const GLuint tex = n.plume ? ro.textureHandle() : 0;
+      glActiveTexture(GL_TEXTURE6); glBindTexture(GL_TEXTURE_2D, tex); glActiveTexture(GL_TEXTURE0);
+      glUniform1i(V("uPic"), 6);
+      glUniform1f(V("uPicOn"), tex ? 1.0f : 0.0f);
+      const vec3 mc = ro.hasMeanColor() ? ro.meanColor : v.T->data.color;
+      glUniform3f(V("uRockMean"), mc.x, mc.y, mc.z);
+    }
+    // What bounds it: the ground up to the cap's top, the cap's width and its billows
+    // (a plume's lean and its long downrange side too).
+    double top = (n.hc + n.Rv) / L, half = 0.5 * top + 0.3, wide = std::max(1.0, n.skirtR / L) + 0.6;
+    dvec3 bc = g + n.up * (half - 0.3);
+    double Br = std::sqrt(half * half + wide * wide);
+    if (n.plume) {                 // the ball round its fallen centre, leaned and stretched, and the column under it
+      const double hc = n.hc / L, reach = (1.0 + 0.6 * n.asym) * (1.0 + n.shear) + 0.4;
+      top = std::max(hc + 1.0, n.hB / L);
+      const double lo = std::max(hc - 1.0, 0.0);
+      half = 0.5 * (top - lo);
+      bc = g + n.up * (lo + half) + n.down * (0.5 * n.shear * top);
+      Br = std::sqrt(half * half + reach * reach) + 0.3;
+    }
+    glUniform3f(V("uBc"), (float)bc.x, (float)bc.y, (float)bc.z);
+    glUniform1f(V("uBr"), (float)Br);
+    // The strongest light, as the puffs take it.
+    vec3 sunDir{0, 1, 0}, sunLit{0, 0, 0}; float best = -1.0f;
+    const size_t nl = std::min({ro.litPositions.size(), ro.litColors.size(), (size_t)8});
+    const dvec3 gw = centreOf(ro) + n.up * rad;
+    for (size_t i = 0; i < nl; ++i) {
+      const dvec3 Lv{ro.litPositions[i].x - gw.x, ro.litPositions[i].y - gw.y, ro.litPositions[i].z - gw.z};
+      const double d2 = std::max(dot3(Lv, Lv), 1e-30);
+      const vec3 lc = ro.litColors[i] * (float)(1.0 / d2);
+      const float kk = 0.2126f * lc.x + 0.7152f * lc.y + 0.0722f * lc.z;
+      if (kk > best) { best = kk; sunLit = lc * 0.6f; sunDir = vec3(normalize(Lv)); }
+    }
+    glUniform3f(V("uSunDir"), sunDir.x, sunDir.y, sunDir.z);
+    glUniform3f(V("uSunLit"), sunLit.x, sunLit.y, sunLit.z);
+    // Only the pixels its bounds can cover: the corners of a box round the
+    // bounding sphere, in view; the whole pass if any is behind the camera.
+    float rect[4] = {-1.0f, -1.0f, 1.0f, 1.0f};
+    {
+      double x0 = 1e30, y0 = 1e30, x1 = -1e30, y1 = -1e30; bool behind = false;
+      for (int cI = 0; cI < 8 && !behind; ++cI) {
+        const dvec3 w{bc.x + ((cI & 1) ? Br : -Br), bc.y + ((cI & 2) ? Br : -Br), bc.z + ((cI & 4) ? Br : -Br)};
+        const double vx = camMatrix[0] * w.x + camMatrix[1] * w.y + camMatrix[2] * w.z;
+        const double vy = camMatrix[3] * w.x + camMatrix[4] * w.y + camMatrix[5] * w.z;
+        const double vz = camMatrix[6] * w.x + camMatrix[7] * w.y + camMatrix[8] * w.z;
+        if (vz > -1e-6 * Br) { behind = true; break; }
+        const double nx = vx / -vz / (th * (fbHeight > 0 ? (double)fbWidth / (double)fbHeight : 1.0)), ny = vy / -vz / th;
+        x0 = std::min(x0, nx); x1 = std::max(x1, nx); y0 = std::min(y0, ny); y1 = std::max(y1, ny);
+      }
+      if (!behind) {
+        if (x1 < -1.0 || x0 > 1.0 || y1 < -1.0 || y0 > 1.0) continue;          // not in view
+        rect[0] = (float)std::max(x0, -1.0); rect[1] = (float)std::max(y0, -1.0);
+        rect[2] = (float)std::min(x1, 1.0);  rect[3] = (float)std::min(y1, 1.0);
+      }
+    }
+    glUniform4fv(V("uRect"), 1, rect);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  }
+  glBindVertexArray(0);
+  glDepthMask(GL_FALSE);
+  setUp = false;                                    // the draws below set their own state again
+  }
+  for (Impact& im : gImpacts) {
     if (im.target < 0 || im.target >= (int)objs.size() || im.ej.empty()) continue;
     PhysicsObject& T = objs[(size_t)im.target];
     const double age = (simClockYears - im.clock0) * kYrS;
     if (age < 0.0) continue;
-    drawMush(im.mush, T, age, im.m.Rm);
     if (age > im.tEnd) continue;
-    useProg(T);
-    if (!im.vbo) {
-      glGenVertexArrays(1, &im.vao); glGenBuffers(1, &im.vbo);
-      glBindVertexArray(im.vao);
-      glBindBuffer(GL_ARRAY_BUFFER, im.vbo);
-      glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(im.ej.size() * sizeof(Ej)), im.ej.data(), GL_STATIC_DRAW);
-      for (int a = 0; a < 4; ++a) {
-        glEnableVertexAttribArray((GLuint)a);
-        glVertexAttribPointer((GLuint)a, 4, GL_FLOAT, GL_FALSE, sizeof(Ej), (const void*)(sizeof(float) * 4 * a));
-      }
+    begin(T);
+    const RenderedObject& ro = T.renderedObject;
+    const dvec3 cc = centreOf(ro);
+    const float rad = (float)((double)T.renderRadius() * (double)activeSizeExag());
+    const vec3 alb = ro.hasMeanColor() ? ro.meanColor : T.data.color;
+    const int nl = (int)std::min({ro.litPositions.size(), ro.litColors.size(), (size_t)8});
+    const float atm = T.atmosphereEnabled ? std::min(T.atmosphereHeight, 0.03f) : 0.0f;
+    auto common = [&](GLuint pr) {
+      auto L = [&](const char* n) { return glGetUniformLocation(pr, n); };
+      glUniformMatrix4fv(L("uProj"), 1, GL_FALSE, proj);
+      glUniformMatrix3fv(L("uViewRot"), 1, GL_TRUE, camMatrix);
+      glUniform3f(L("uCentre"), (float)cc.x, (float)cc.y, (float)cc.z);
+      glUniform1f(L("uRad"), rad);
+      glUniform1f(L("uAge"), (float)age);
+      glUniform1f(L("uTForm"), (float)im.m.tForm);
+      glUniform1f(L("uMu"), (float)(im.m.g / im.m.Rm));
+      glUniform1f(L("uRadM"), (float)im.m.Rm);
+      glUniform1f(L("uAtm"), atm);
+      glUniform1f(L("uHotGain"), std::exp2(hotMatterStops));
+      glUniform1f(L("uHotSqueeze"), 1.0f - hotMatterRange);
+      glUniform3f(L("uAlbedo"), alb.x, alb.y, alb.z);
+      glUniform1i(L("uLightCount"), nl);
+      if (nl > 0) { glUniform3fv(L("uLightPositions"), nl, &ro.litPositions[0].x); glUniform3fv(L("uLightColors"), nl, &ro.litColors[0].x); }
+      return L;
+    };
+    // The curtain: one sheet over the grid, its points read from a buffer.
+    static GLuint gridVao = 0, gridEbo = 0; static GLsizei gridN = 0;
+    if (!gridVao) {
+      std::vector<GLuint> idx;
+      const GLuint cols = kCurtP + 1;
+      for (GLuint i = 0; i + 1 < (GLuint)kCurtX; ++i)
+        for (GLuint j = 0; j < (GLuint)kCurtP; ++j) {
+          const GLuint a = i * cols + j, b = a + 1, c = a + cols, d = c + 1;
+          idx.insert(idx.end(), {a, c, b, b, c, d});
+        }
+      glGenVertexArrays(1, &gridVao); glGenBuffers(1, &gridEbo);
+      glBindVertexArray(gridVao);
+      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gridEbo);
+      glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(idx.size() * sizeof(GLuint)), idx.data(), GL_STATIC_DRAW);
       glBindVertexArray(0);
+      gridN = (GLsizei)idx.size();
     }
-    bodyUniforms(T);
-    glUniform3f(U("uSite"), (float)im.site.x, (float)im.site.y, (float)im.site.z);
-    glUniform1f(U("uAge"), (float)age);
-    glUniform1f(U("uTForm"), (float)im.m.tForm);
-    glUniform1f(U("uMu"), (float)(im.m.g / im.m.Rm));
-    glUniform1f(U("uRadM"), (float)im.m.Rm);
-    glUniform1f(U("uAtm"), T.atmosphereEnabled ? std::min(T.atmosphereHeight, 0.03f) : 0.0f);
-    glBindVertexArray(im.vao);
-    glDrawArrays(GL_POINTS, 0, (GLsizei)im.ej.size());
-  }
-  // A burst's fireball.
-  for (Entry& e : gEntries) {
-    if (!e.mush.on || e.target < 0 || e.target >= (int)objs.size()) continue;
-    const double age = (simClockYears - e.clock0) * kYrS - e.f.tPeak;
-    drawMush(e.mush, objs[(size_t)e.target], age, e.Rm);
+    if (!im.vbo) {
+      glGenBuffers(1, &im.vbo);
+      glBindBuffer(GL_SHADER_STORAGE_BUFFER, im.vbo);
+      glBufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)(im.ej.size() * sizeof(Ej)), im.ej.data(), GL_STATIC_DRAW);
+      glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+    }
+    glUseProgram(prog);
+    {
+      auto L = common(prog);
+      glUniform1i(L("uNX"), kCurtX); glUniform1i(L("uNP"), kCurtP);
+      glUniform1f(L("uTau0"), 6.0f);
+      glUniform1f(L("uSeed"), std::fmod(im.seed * 0.137f, 1.0f));
+      glActiveTexture(GL_TEXTURE5); glBindTexture(GL_TEXTURE_3D, billowTexture()); glActiveTexture(GL_TEXTURE0);
+      glUniform1i(L("uBillow"), 5);
+      // its rock: the ground each part of it was thrown from, read over a
+      // wider patch than the crater so the ground's own patterns show in it
+      float R0f[9]; for (int q = 0; q < 9; ++q) R0f[q] = (float)im.R0[q];
+      glUniformMatrix3fv(L("uToBody0"), 1, GL_TRUE, R0f);
+      glUniform3f(L("uSite"), (float)im.site.x, (float)im.site.y, (float)im.site.z);
+      glUniform1f(L("uWide"), (float)(0.04 * im.m.Rm / (0.5 * im.m.Dtc)));
+      const GLuint tex = ro.textureHandle();
+      glActiveTexture(GL_TEXTURE6); glBindTexture(GL_TEXTURE_2D, tex); glActiveTexture(GL_TEXTURE0);
+      glUniform1i(L("uPic"), 6);
+      glUniform1f(L("uPicOn"), tex ? 1.0f : 0.0f);
+    }
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 23, im.vbo);
+    glBindVertexArray(gridVao);
+    glDrawElements(GL_TRIANGLES, gridN, GL_UNSIGNED_INT, nullptr);
+    // The small pieces, as streaks along their paths.
+    if (!im.sp.empty()) {
+      if (!im.spVbo) {
+        glGenVertexArrays(1, &im.spVao); glGenBuffers(1, &im.spVbo);
+        glBindVertexArray(im.spVao);
+        glBindBuffer(GL_ARRAY_BUFFER, im.spVbo);
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(im.sp.size() * sizeof(Ej)), im.sp.data(), GL_STATIC_DRAW);
+        for (int a = 0; a < 4; ++a) {
+          glEnableVertexAttribArray((GLuint)a);
+          glVertexAttribPointer((GLuint)a, 4, GL_FLOAT, GL_FALSE, sizeof(Ej), (const void*)(sizeof(float) * 4 * a));
+          glVertexAttribDivisor((GLuint)a, 1);
+        }
+      }
+      glUseProgram(streakProg);
+      auto S = common(streakProg);
+      glUniform1f(S("uBlur"), (float)(0.2 * im.m.tForm));
+      glUniform2f(S("uRes"), (float)vp[2], (float)vp[3]);
+      glBindVertexArray(im.spVao);
+      glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, (GLsizei)im.sp.size());
+    }
   }
   // The trails of what came through the air.
   for (Entry& e : gEntries) {
@@ -968,68 +1277,5 @@ void Renderer::DrawImpacts(std::vector<PhysicsObject>& objs) {
     glDisable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
   }
-  // Fireballs and mushrooms: marched as volumes in the nebulae's reduced-size
-  // pass (its target, its depth, its composite), far ones first.
-  if (vols.empty() || !blitVAO) return;
-  static GLuint volProg = 0; static bool volFailed = false;
-  if (volFailed) return;
-  if (!volProg && !(volProg = build("src/shaders/fireballVert.glsl", "src/shaders/fireballFrag.glsl"))) { volFailed = true; return; }
-  std::sort(vols.begin(), vols.end(), [](const Vol& x, const Vol& y) { return x.dist > y.dist; });
-  BeginNebulaPass();
-  if (!nebPassActive) return;
-  glDisable(GL_DEPTH_TEST);
-  glDepthMask(GL_FALSE);
-  glEnable(GL_BLEND);
-  glBlendFuncSeparate(GL_ONE, GL_SRC_ALPHA, GL_ZERO, GL_SRC_ALPHA);   // colour composites, transmittance multiplies
-  glUseProgram(volProg);
-  auto V = [&](const char* n) { return glGetUniformLocation(volProg, n); };
-  glActiveTexture(GL_TEXTURE5); glBindTexture(GL_TEXTURE_3D, billowTexture()); glActiveTexture(GL_TEXTURE0);
-  glUniform1i(V("uBillow"), 5);
-  glUniformMatrix3fv(V("uViewRot"), 1, GL_TRUE, camMatrix);
-  const double th = std::tan((double)zoom * M_PI / 360.0);
-  glUniform2f(V("uTan"), (float)(th * (fbHeight > 0 ? (double)fbWidth / (double)fbHeight : 1.0)), (float)th);
-  glUniform2f(V("uRes"), (float)nebFboW, (float)nebFboH);
-  glUniform1f(V("uHotGain"), std::exp2(hotMatterStops));
-  glUniform1f(V("uHotSqueeze"), 1.0f - hotMatterRange);
-  glBindVertexArray(blitVAO);
-  for (const Vol& v : vols) {
-    const MushNow& n = v.n;
-    const RenderedObject& ro = v.T->renderedObject;
-    const double rad = (double)v.T->renderRadius() * (double)activeSizeExag();
-    const double L = n.Rh, k = v.Rm / rad / L;                     // AU to local units (the cap's radius)
-    const dvec3 pc = centreOf(ro) * k, g = (centreOf(ro) + n.up * rad) * k;
-    glUniform3f(V("uPC"), (float)pc.x, (float)pc.y, (float)pc.z);
-    glUniform3f(V("uG"), (float)g.x, (float)g.y, (float)g.z);
-    glUniform1f(V("uPR"), (float)(v.Rm / L));
-    glUniform3f(V("uUp"), (float)n.up.x, (float)n.up.y, (float)n.up.z);
-    glUniform4f(V("uShape0"), (float)(n.hc / L), 1.0f, (float)(n.Rv / L), (float)(n.Rr / L));
-    glUniform4f(V("uShape1"), (float)(n.Rs / L), n.Rs > 0.0 ? 1.0f : 0.0f, (float)(std::max(n.skirtR, 1.0) / L), (float)(n.skirtH / L));
-    glUniform4f(V("uHeat"), (float)n.Tc, (float)n.fade, (float)n.grey, (float)n.evo);
-    glUniform1f(V("uSeed"), v.seed);
-    // What bounds it: the ground up to the cap's top, the cap's width and its billows.
-    const double top = (n.hc + n.Rv) / L, half = 0.5 * top + 0.3, wide = std::max(1.0, n.skirtR / L) + 0.6;
-    const dvec3 bc = g + n.up * (half - 0.3);
-    glUniform3f(V("uBc"), (float)bc.x, (float)bc.y, (float)bc.z);
-    glUniform1f(V("uBr"), (float)std::sqrt(half * half + wide * wide));
-    // The strongest light, as the puffs take it.
-    vec3 sunDir{0, 1, 0}, sunLit{0, 0, 0}; float best = -1.0f;
-    const size_t nl = std::min({ro.litPositions.size(), ro.litColors.size(), (size_t)8});
-    const dvec3 gw = centreOf(ro) + n.up * rad;
-    for (size_t i = 0; i < nl; ++i) {
-      const dvec3 Lv{ro.litPositions[i].x - gw.x, ro.litPositions[i].y - gw.y, ro.litPositions[i].z - gw.z};
-      const double d2 = std::max(dot3(Lv, Lv), 1e-30);
-      const vec3 lc = ro.litColors[i] * (float)(1.0 / d2);
-      const float kk = 0.2126f * lc.x + 0.7152f * lc.y + 0.0722f * lc.z;
-      if (kk > best) { best = kk; sunLit = lc * 0.6f; sunDir = vec3(normalize(Lv)); }
-    }
-    glUniform3f(V("uSunDir"), sunDir.x, sunDir.y, sunDir.z);
-    glUniform3f(V("uSunLit"), sunLit.x, sunLit.y, sunLit.z);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
-  }
-  glBindVertexArray(0);
-  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-  glDisable(GL_BLEND);
-  glEnable(GL_DEPTH_TEST);
-  glDepthMask(GL_TRUE);
   EndNebulaPass();
 }

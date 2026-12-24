@@ -65,7 +65,8 @@ void main() {
     emit = hue(aE.w) * rel * 4.394 * uHotGain;
   } else {
     // Dust: spreads by the turbulence of the wake, then slowly; as thick as its mass over its width.
-    sm = aE.z * sqrt(1.0 + a / 30.0) + sqrt(100.0 * a);
+    // (the turbulence is of a set size: a wide wake does not grow by its own width)
+    sm = aE.z + min(aE.z, 2000.0) * (sqrt(1.0 + a / 30.0) - 1.0) + sqrt(100.0 * a);
     float tau = 100.0 * aM.x / (3.14159265 * sm * sm);
     alpha = (1.0 - exp(-tau)) * smoothstep(0.0, 0.3, a) * (1.0 - smoothstep(0.6 * kSmokeLife, kSmokeLife, a));
     for (int i = 0; i < min(uLightCount, 8); ++i) {

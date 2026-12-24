@@ -22,9 +22,14 @@ void main() {
   p.y = -p.y;                                   // gl_PointCoord runs down, the view's y up
   float r2 = dot(p, p);
   vec3 sp = vec3(p, sqrt(max(1.0 - r2, 0.0)));
-  vec3 P = sp * 0.42 + vec3(17.3, 9.1, 5.7) * vSeed + vec3(0.0, vEvo, 0.6 * vEvo);
-  float b = 0.62 * texture(uBillow, P).r + 0.38 * texture(uBillow, P * 2.63 + 0.37).r;
-  vec2 g = vec2(dFdx(b), dFdy(b)) * vPx;        // its slope across the puff (before any discard)
+  // Billows only where they can be seen: a puff a few pixels across is a soft dot
+  // (vPx is the same over the whole sprite, so its derivatives stay valid).
+  float b = 0.55; vec2 g = vec2(0.0);
+  if (vPx >= 4.0) {
+    vec3 P = sp * 0.42 + vec3(17.3, 9.1, 5.7) * vSeed + vec3(0.0, vEvo, 0.6 * vEvo);
+    b = 0.62 * texture(uBillow, P).r + 0.38 * texture(uBillow, P * 2.63 + 0.37).r;
+    g = vec2(dFdx(b), dFdy(b)) * vPx;           // its slope across the puff (before any discard)
+  }
   if (r2 >= 1.0) discard;
   if (vHeat < 0.0) {                            // a meteor's glowing wake: a plain soft glow
     float k = exp(-3.0 * r2) * (1.0 - r2);
