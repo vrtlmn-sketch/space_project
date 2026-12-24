@@ -30,6 +30,7 @@ uniform vec4  uCollT;
 uniform mat3  uShape, uShapeInv;   // a planet coming apart: the stretch of its air about its middle (identity when round)
 uniform float uCollS;       // a planet collision: how hard this planet was struck (collision_shock.glsl)
 uniform float uHotSqueeze;   // Hot Matter Range (collision_light.glsl)
+uniform float uCollF;       // a small body's impact: how strong the squeezed air at its blast front is (0 = none)
 uniform vec3  uCollP;       // a small body's impact: plasma band, plasma heat, how far the blast stays hot (0 / -1 / 0 = a planet)
 
 const int VIEW_SAMPLES  = 24;
@@ -127,6 +128,12 @@ vec4 airShock(vec3 p)
         // Over the crater the air is thrown off into space.
         float strip = min(reach, (0.35 + 0.6 * hard) * (uCollP.z > 0.0 ? min(3.0 * uCollP.z, 1.0) : 1.0));
         left = 1.0 - hard * smoothstep(strip, strip * 0.4, ang) * smoothstep(0.0, 0.4, since);
+        // The front itself: a band of squeezed air running out over the planet,
+        // denser, so it scatters more light (and, where it is moist, condenses).
+        if (uCollF > 0.0) {
+            float w = 0.04 * reach + 0.002;
+            left *= 1.0 + 2.5 * uCollF * exp(-(ang - reach) * (ang - reach) / (w * w));
+        }
     }
     return vec4(T, left, plasma, clear);
 }

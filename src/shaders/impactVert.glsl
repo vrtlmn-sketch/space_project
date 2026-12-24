@@ -32,8 +32,13 @@ out vec3  vSun;    // toward the strongest light, in view axes (z toward the cam
 out float vSeed;
 out vec3  vRel;    // the planet's middle from the puff's, in view axes, in puff radii
 out float vRr;     // the planet's radius in puff radii
+out vec3  vCV;     // the puff's middle, view axes (AU)
+out float vSw;     // its drawn radius (AU)
+out float vPx;     // and in pixels
+out float vHeat;   // 0 cool .. 1 white hot: how much of it shows fire through the folds
+out float vEvo;    // how far its billows have turned over
 
-void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vLit = vEmit = vSun = vRel = vec3(0.0); vA = vSeed = vRr = 0.0; }
+void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vLit = vEmit = vSun = vRel = vCV = vec3(0.0); vA = vSeed = vRr = vSw = vPx = vHeat = vEvo = 0.0; }
 
 float hs(float L) { return L > 1.0 ? pow(L, 1.0 - uHotSqueeze) : L; }
 vec3 glowOf(float T) {
@@ -45,54 +50,66 @@ vec3 glowOf(float T) {
 }
 
 void main() {
-  float t = uAge - aK.w, life = aL.x - aK.w;
-  if (t < 0.0 || uAge > aL.x) { none(); return; }
-  float e = aK.x, M = aK.z + aK.y * t;
-  float E = M + e * sin(M);
-  for (int i = 0; i < 8; ++i) E -= (E - e * sin(E) - M) / (1.0 - e * cos(E));
-  vec3 r = aP.w * (cos(E) - e) * aP.xyz + aQ.w * sin(E) * aQ.xyz;
-  float rl = length(r);
+  vec3 r, qc, alb;
+  float s, a, T, qs, evo, seed;
+  {
+    float t = uAge - aK.w, life = aL.x - aK.w;
+    if (t < 0.0 || uAge > aL.x) { none(); return; }
+    float e = aK.x, M = aK.z + aK.y * t;
+    float E = M + e * sin(M);
+    for (int i = 0; i < 8; ++i) E -= (E - e * sin(E) - M) / (1.0 - e * cos(E));
+    r = aP.w * (cos(E) - e) * aP.xyz + aQ.w * sin(E) * aQ.xyz;
+    float rl = length(r);
+    bool vap = aL.w > 0.5;
+    // Vapour spreads and thins as it rises; rock spreads a little as the curtain opens.
+    float grow = vap ? min(pow(1.0 + 1.5 * t / uTForm, 0.7), 6.0) : min(sqrt(1.0 + t / uTForm), 3.0);
+    s = aL.z * grow;
+    a = vap ? 0.35 / (grow * grow) : 0.6;
+    a *= 1.0 - smoothstep(0.92, 1.0, t / max(life, 1e-3));           // into the ground, or gone at the end
+    a *= smoothstep(0.0, 0.04 * uTForm, t);                            // out of the ground
+    // Its heat: it cools as it flies, and coming back down through the air at
+    // kilometres a second it is heated again.
+    T = 300.0 + (aL.y - 300.0) / (1.0 + t / (uTForm * (vap ? 0.3 : 0.6)));
+    if (uAtm > 0.0 && rl < 1.0 + uAtm && sin(E) < 0.0) {
+      float v = sqrt(max(uMu * (2.0 / rl - 1.0 / aP.w), 0.0)) * uRadM;
+      T = max(T, 300.0 + 2600.0 * smoothstep(2500.0, 9000.0, v) * (1.0 - (rl - 1.0) / uAtm));
+    }
+    alb = vap ? mix(uAlbedo, vec3(0.30, 0.29, 0.28), 0.75) : uAlbedo;  // condensed rock vapour is dark grey
+    qc = uSite; qs = length(r - uSite);
+    evo = 0.03 * t / uTForm;
+    seed = fract(aK.z * 7.31 + aL.y * 0.0137);
+  }
+
   vec3 W = uCentre + r * uRad;
   vec3 V = uViewRot * W;
   if (V.z > -1e-14) { none(); return; }
-
-  bool vap = aL.w > 0.5;
-  // Vapour spreads and thins as it rises; rock spreads a little as the curtain opens.
-  float grow = vap ? min(pow(1.0 + 1.5 * t / uTForm, 0.7), 6.0) : min(sqrt(1.0 + t / uTForm), 3.0);
-  float s = aL.z * grow;
   float px = s * uRad / -V.z * uPxPerRad;
-  float a = vap ? 0.35 / (grow * grow) : 0.6;
-  a *= 1.0 - smoothstep(0.92, 1.0, t / max(life, 1e-3));           // into the ground, or gone at the end
-  a *= smoothstep(0.0, 0.04 * uTForm, t);                            // out of the ground
   if (px < 1.5) { a *= (px / 1.5) * (px / 1.5); px = 1.5; }
   // Larger than a sprite can be drawn (next to the camera): what it covers is
-  // spread thinner over the size it has, not a solid disc of the largest size.
-  if (px > 400.0) { a *= (400.0 / px) * (400.0 / px); px = 400.0; }
+  // spread thinner over the size it has, not a solid disc of the largest size,
+  // and everything below is measured on the drawn size.
+  float sw = s * uRad;
+  if (px > 400.0) { a *= (400.0 / px) * (400.0 / px); sw *= 400.0 / px; px = 400.0; }
   gl_PointSize = 2.0 * px;
   // A sprite is flat: tested against the ground at one depth it is cut along a
-  // straight line. Tested at its front instead, and the part of the round puff
-  // that is under the ground faded off in the fragment shader.
-  float sw = s * uRad, Vl = length(V);
+  // straight line. The fragment shader gives each pixel the depth of the round
+  // puff's front there, and fades out what of it is under the ground.
+  float Vl = length(V);
   gl_Position = uProj * vec4(V * (1.0 - min(sw / Vl, 0.9)), 1.0);
   vRel = (uViewRot * uCentre - V) / sw;
   vRr  = uRad / sw;
-
-  // Its heat: it cools as it flies, and coming back down through the air at
-  // kilometres a second it is heated again.
-  float T = 300.0 + (aL.y - 300.0) / (1.0 + t / (uTForm * (vap ? 0.3 : 0.6)));
-  if (uAtm > 0.0 && rl < 1.0 + uAtm && sin(E) < 0.0) {
-    float v = sqrt(max(uMu * (2.0 / rl - 1.0 / aP.w), 0.0)) * uRadM;
-    T = max(T, 300.0 + 2600.0 * smoothstep(2500.0, 9000.0, v) * (1.0 - (rl - 1.0) / uAtm));
-  }
+  vCV = V; vSw = sw; vPx = px;
   vEmit = glowOf(T);
+  vHeat = clamp((T - 900.0) / 3500.0, 0.0, 1.0);
+  vEvo = evo;
 
   // Sunlight, unless the planet is in the way. The cloud is a body of its own:
   // what lies on its far side from the light is in its shadow, by how far
-  // through it the light has to come (its spread about where it struck).
+  // through it the light has to come.
   vec3 lit = vec3(0.0), sunW = vec3(0.0);
   float best = -1.0;
-  vec3 q = r - uSite;
-  float ql = length(q) + s;
+  vec3 q = r - qc;
+  float ql = max(qs, length(q)) + s;
   for (int i = 0; i < min(uLightCount, 8); ++i) {
     vec3 L = uLightPositions[i] - W;
     float d2 = max(dot(L, L), pow(4.0 * s * uRad, 2.0));
@@ -105,8 +122,8 @@ void main() {
     float through = smoothstep(-0.85, 0.55, dot(q, Ld) / ql);
     lit += uLightColors[i] / d2 * mix(0.08, 1.0, through);
   }
-  vLit = uAlbedo * lit * 0.6;
+  vLit = alb * lit * 0.6;
   vSun = uViewRot * sunW;
-  vSeed = fract(aK.z * 7.31 + aL.y * 0.0137);
+  vSeed = seed;
   vA = a;
 }

@@ -6,6 +6,7 @@ uniform int  uCraterN;
 uniform vec4 uCraterA[4];   // centre (world axes), angular radius so far
 uniform vec4 uCraterB[4];   // depth / diameter, rim height / diameter, melt heat (K), ejecta heat (K)
 uniform vec4 uCraterC[4];   // complex (0, 1), seed, Hot Matter gain, Hot Matter Range squeeze
+uniform vec4 uCraterD[4];   // land the fireball burned: radius (rad), heat of its fires (K), how charred (0..1)
 
 float crHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float crNoise(vec3 p) {
@@ -35,10 +36,24 @@ vec3 craterApply(vec3 dir, inout vec3 base, inout vec3 N) {
   vec3 emit = vec3(0.0);
   for (int i = 0; i < uCraterN && i < 4; ++i) {
     vec3 c = uCraterA[i].xyz; float a = uCraterA[i].w;
+    vec4 B = uCraterB[i], C = uCraterC[i], D = uCraterD[i];
+    float cp = dot(dir, c), ang = acos(clamp(cp, -1.0, 1.0));
+    // Burned land: charred in patches (what grew there burned, bare rock and
+    // sea did not), with fires in it, thinning out toward the edge. The sea is
+    // told by its colour.
+    if (D.x > 0.0 && ang < D.x * 1.15) {
+      float u = ang / D.x;
+      vec3 qs = dir * (60.0 / D.x) + C.y;
+      float m = crNoise(qs) * 0.6 + crNoise(qs * 3.7) * 0.4;
+      float land = 1.0 - smoothstep(0.02, 0.10, base.b - max(base.r, base.g));
+      float burn = land * D.z * smoothstep(1.15, 0.7 + 0.25 * m, u) * smoothstep(0.25, 0.55, m + 0.35 * (1.0 - u));
+      base = mix(base, vec3(0.035, 0.03, 0.027) * (0.7 + 0.6 * m), 0.85 * burn);
+      float fire = smoothstep(0.62, 0.8, crNoise(qs * 9.0 + 3.1)) * burn;
+      emit += crGlow(D.y * (0.85 + 0.25 * m), C.z, C.w) * fire;
+    }
     if (a <= 0.0) continue;
-    float cp = dot(dir, c), s = acos(clamp(cp, -1.0, 1.0)) / a;
+    float s = ang / a;
     if (s > 8.0) continue;
-    vec4 B = uCraterB[i], C = uCraterC[i];
     vec3 t = dir * cp - c; t = t / max(length(t), 1e-9);              // along the ground, away from the middle
     // Slope: rise over run, the run being a crater radius per unit of s, a diameter per unit of height.
     float slope = (crHeight(s + 0.03, B, C.x) - crHeight(max(s - 0.03, 0.0), B, C.x)) / (s > 0.03 ? 0.06 : s + 0.03) * 2.0;

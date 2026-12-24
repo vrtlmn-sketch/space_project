@@ -125,7 +125,7 @@ public:
   // What an impact on this body looks like this frame (collision::Dress): its
   // air, and the light of its fireball (AU from the body, colour x light
   // against the Sun's).
-  struct ImpactAirState { bool on{false}; vec3 other{}; float otherR{0}; vec3 hit{}; float since{-1}, rate{1}, hard{1}, band{0}, plasma{-1}, scale{0}; } impactAir;
+  struct ImpactAirState { bool on{false}; vec3 other{}; float otherR{0}; vec3 hit{}; float since{-1}, rate{1}, hard{1}, band{0}, plasma{-1}, scale{0}, front{0}; } impactAir;
   dvec3 impactLightOff{}; vec3 impactLightCol{};
   unsigned long long editId{0};   // which body this is to the edit history; 0 = not seen by it yet
   std::string name{"Object"};

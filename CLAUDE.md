@@ -4828,6 +4828,11 @@ switching view changes none of them. Built and read through; **not run by me.**
 - `GoToFrame` is the one way to jump to a frame: the date goes with it.
 - Played back to the first frame, play stops and is set to go forward.
 - Exploration: p plays and pauses, P (Shift) turns time round.
+- **The pace a lock sets is held down so nothing near the body jumps**
+  (`SetExploreLock`): a body within 30 of its radii and closing on it goes at
+  most a twentieth of the gap a step. Without it, opening impacts_moon in
+  exploration took the Moon's pace (hours a step) and the asteroids, at 15 km/s,
+  were gone in one step.
 - Leaving exploration while it plays a generated galaxy leaves that galaxy
   simulating in the editor, as an ordinary one.
 
@@ -5518,4 +5523,56 @@ the 0.6 s of a fade.
   puff is depth-tested at its front (`gl_Position` pulled toward the camera by its
   radius) and the part of the round puff under the planet's surface fades out
   (`vRel`, `vRr`). The meteor trail's sprites still have the straight cut.
-- Not built yet: the mushroom (cap and stem), the trail splitting into vortices.
+- **That was not enough** (the user, next day: a half disc standing on the
+  ground with a hard bottom edge). Two faults: a sprite capped at 400 px kept
+  measuring the ground in the radius of the whole puff, and one depth for the
+  whole sprite still cut it where ground lay in front of its middle. Now
+  everything is measured on the DRAWN radius, and each pixel writes the depth of
+  the round puff's front there (`gl_FragDepth`), with the fade reaching 0
+  exactly where that front meets the ground.
+- **Puffs are billows, not discs** (impactFrag): a 64^3 tileable cellular
+  texture made once on the CPU (`billowTexture`, unit 5), two reads a pixel,
+  cuts the outline into heads, shades them (slope from `dFdx`/`dFdy` of the
+  same reads, so no extra reads) and, while hot, lets the fire show through
+  the deep creases while the heads are smoke (`vHeat`). Vapour is soot grey.
+- **The fireball rises into a mushroom, as a VOLUME** (`Mush`, `makeMush`,
+  `mushNow` in impact.cpp; fireballVert/Frag.glsl): for a ground hit with air
+  (a quarter of the blow) and an airburst (all it left in the air). A first
+  version built it of ~700 sprite puffs; the user said explosions "should not
+  seem like balls", and sprites cannot shade one another. Now it is marched,
+  at the end of `DrawImpacts`, in the nebulae's reduced-size pass
+  (`BeginNebulaPass` / `EndNebulaPass`, the same blend), so no call site
+  changed. Shape: a distance field (a ball that rises and flattens into a
+  cap, a stem, a skirt at its foot), cut into rounded heads by the billow
+  texture. 56 steps a ray, 4 toward the strongest light for self-shadow, the
+  planet's shadow analytic; the ground is the planet's sphere (the ray stops
+  there), so it meets the ground exactly at any distance. Fire is black body
+  by a heat field (deep inside the cap, hotter in its creases), seen only where
+  the smoke in front is thin. Lengths are in the cap's radius, camera-relative.
+  Scaling: fireball 70 m x kt^0.4, top 20 km x Mt^0.25 (held at 120 km), cap at
+  most a tenth of the planet's radius, so the 2 km and 50 km bodies get a
+  giant dome too. None under a kiloton; no stem for a burst higher than 0.8 of
+  its top. Not lit by its own fire; casts no shadow on the ground.
+- **The march skips empty space** by the smooth shape's distance (`shape()`;
+  a billow pushes the surface at most `kReach` 0.4 cap radii), then even steps
+  of at most 0.07 cap radii; the smoke is thick, so rays end a few steps in.
+- **One blast front for the clouds and the air** (`blastFront`: Sedov-Taylor
+  then sound; `airFront`). The air shell's impact blast was a fixed 2 km/s
+  front, hot within three crater radii, gone by a few hundred km: a giant's
+  blast showed nothing past its own dome. Now it is the front the cloud push
+  uses (the shader takes a constant speed, so it gets the MEAN speed that puts
+  the front where it is now), hot out to where it was half an atmosphere
+  (`Rhot`), and a band of squeezed, denser air rides the front while it is over
+  0.3% of an atmosphere (`front`, `uCollF`).
+- **The fireball burns the land it can see** (`scorch`, `uCraterD`, in the
+  crater slots; a burst takes a slot with no bowl): out to 0.42 MJ/m^2 of its
+  light (0.3% of the blow for a ground hit, Collins et al.; a tenth for a
+  burst, which must be lower than that radius), no further than its horizon
+  from the top it rises to. Charred in patches, not on sea (told by blue in the
+  colour), with fires at ~1150 K for hours. Only on a world with air.
+ was the meteor TRAIL's dust**, not
+  the puffs: a large body boils off enough that its 2000 dust sprites pile into
+  one solid disc, depth-tested at its middle. The trail now draws with
+  impactFrag too (trailFrag.glsl is gone): billows, per-pixel depth, the
+  ground fade; its glow points are a plain soft glow (`vHeat < 0`).
+- Not built yet: the trail splitting into vortices, base surge.

@@ -25,10 +25,19 @@ uniform vec3  uLightColors[8];
 out vec3  vLit;
 out vec3  vEmit;
 out float vA;
+out vec3  vSun;    // the same as the thrown-out puffs (impactFrag.glsl draws both)
+out float vSeed;
+out vec3  vRel;
+out float vRr;
+out vec3  vCV;
+out float vSw;
+out float vPx;
+out float vHeat;   // under 0: a plain glow, no billows
+out float vEvo;
 
 const float kTauFast = 0.1, kTauTrain = 3.0, kSmokeLife = 3600.0;
 
-void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vLit = vEmit = vec3(0.0); vA = 0.0; }
+void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vLit = vEmit = vSun = vRel = vCV = vec3(0.0); vA = vSeed = vRr = vSw = vPx = vHeat = vEvo = 0.0; }
 
 vec3 hue(float T) {                 // the colour of hot matter, of unit brightness (collision_light.glsl)
   float t = clamp(min(T * mix(0.47, 0.60, smoothstep(4200.0, 6200.0, T)), 3200.0), 1000.0, 6600.0) / 100.0;
@@ -44,8 +53,6 @@ void main() {
   vec3 W = uCentre + (uBodyRot * aP.xyz) * uRad;
   vec3 V = uViewRot * W;
   if (V.z > -1e-14) { none(); return; }
-  gl_Position = uProj * vec4(V, 1.0);
-
   float sm, alpha = 0.0;
   vec3 emit = vec3(0.0), lit = vec3(0.0);
   if (!dust) {
@@ -71,10 +78,30 @@ void main() {
       lit += uLightColors[i] / max(dot(L, L), near * near);
     }
     lit *= vec3(0.62, 0.60, 0.57);
+    if (uLightCount > 0) {
+      float best = -1.0;
+      for (int i = 0; i < min(uLightCount, 8); ++i) {
+        vec3 L = uLightPositions[i] - W;
+        float k = dot(uLightColors[i], vec3(0.2126, 0.7152, 0.0722)) / max(dot(L, L), 1e-30);
+        if (k > best) { best = k; vSun = uViewRot * normalize(L); }
+      }
+    }
   }
   float px = sm / uRadM * uRad / -V.z * uPxPerRad;
   if (px < 1.0) { float k = px * px; emit *= k; alpha *= k; px = 1.0; }
-  if (px > 400.0) { float k = (400.0 / px) * (400.0 / px); emit *= k; alpha *= k; px = 400.0; }
+  float sw = sm / uRadM * uRad;
+  if (px > 400.0) { float k = (400.0 / px) * (400.0 / px); emit *= k; alpha *= k; sw *= 400.0 / px; px = 400.0; }
   gl_PointSize = 2.0 * px;
-  vEmit = emit; vLit = lit; vA = alpha;
+  // Each pixel gets the depth of the round puff's front, and what of it is
+  // under the ground fades out (as for the thrown-out puffs): one depth for the
+  // whole sprite cut it along a straight line where the ground lay in front.
+  gl_Position = uProj * vec4(V * (1.0 - min(sw / length(V), 0.9)), 1.0);
+  vRel = (uViewRot * uCentre - V) / sw;
+  vRr = uRad / sw;
+  vCV = V; vSw = sw; vPx = px;
+  vSeed = fract(aP.w * 0.6180339 + aM.x * 1e-7);
+  vEvo = dust ? 0.02 * a / 60.0 : 0.0;
+  vHeat = dust ? 0.0 : -1.0;
+  if (!dust) vSun = vec3(0.0, 0.0, 1.0);
+  vEmit = emit; vLit = lit; vA = dust ? 0.33 * alpha : alpha;   // a billowed puff covers about three times what the old soft disc did
 }

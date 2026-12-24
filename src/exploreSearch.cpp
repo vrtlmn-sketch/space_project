@@ -256,7 +256,23 @@ bool Renderer::SetExploreLock(std::vector<PhysicsObject>& physicsObjects,
   // be that of its way round the galaxy.)
   const double dayH = o.rotationPeriodH != 0.0f ? std::fabs((double)o.rotationPeriodH) : o.shaderType == ObjectType::Star ? 609.12 : 0.0;
   if (dayH > 0.0) rate = std::min(rate, dayH * 3600.0 / 24.0);
-  rate = 3600.0 * std::exp2(std::round(std::log2(std::max(rate, 1e-9) / 3600.0)));
+  // Nothing near it may jump: a body closing on it goes at most a twentieth of
+  // the way in a step (an asteroid on its way in at 15 km/s, at the Moon's pace
+  // of hours a step, went tens of thousands of km a step and was simply gone).
+  double cap = 1e300;
+  const double oR = (double)o.renderedObject.sphereRadius();
+  for (const PhysicsObject& b : physicsObjects) {
+    if (&b == &o || !b.simulatePhysics || b.inertSlot() || b.renderedObject.inert) continue;
+    const dvec3 r = b.data.position - o.data.position, v = b.data.velocity - o.data.velocity;
+    const double dl = std::sqrt(r.x * r.x + r.y * r.y + r.z * r.z);
+    const double gap = dl - oR - (double)b.renderedObject.sphereRadius();
+    if (dl <= 0.0 || gap > 30.0 * oR) continue;
+    const double vc = -(r.x * v.x + r.y * v.y + r.z * v.z) / dl;       // AU a year, closing
+    if (vc > 0.0) cap = std::min(cap, 0.05 * std::max(gap, 0.0) / vc * kYear * 60.0);
+  }
+  rate = std::min(rate, cap);
+  const double lg = std::log2(std::max(rate, 1e-9) / 3600.0);
+  rate = 3600.0 * std::exp2(rate < cap * 0.999 ? std::round(lg) : std::floor(lg));   // never rounded up past the cap
   paused = true; playingForward = true;
   SetExploreRate(physicsObjects, clouds, rate);
   explorePlayHintAt = ImGui::GetTime();

@@ -73,6 +73,68 @@ Model modelFor(const PhysicsObject& T, double Ri, double MI, double v, double rh
 struct Ej { float P[3], a, Q[3], b, e, n, M0, tL, tLand, T0, s0, kind; };
 static_assert(sizeof(Ej) == 16 * sizeof(float), "four vec4 attributes");
 
+// The fireball of a blow in the air, rising into a mushroom, drawn as a
+// ray-marched volume (fireballFrag.glsl) in the nebulae's reduced-size pass.
+// Nuclear-test scaling, by energy left in the air: fireball 70 m x kt^0.4, cloud
+// top 20 km x Mt^0.25 (1 Mt 20 km, 10 Mt 36, 50 Mt 53), rising for ~5 minutes.
+// Past what the air can hold the top is held at 120 km and the cap at a tenth
+// of the planet's radius: a giant's plume as a dome over the ground.
+struct Mush {
+  bool on{false};
+  dvec3 up{};                                   // ground zero, the body's own axes
+  double h0{0}, H{0}, Rf{0}, Rc{0}, tRise{1}, tGlow{1}, stem{0}, life{0};   // metres, seconds
+  float seed{0};
+};
+
+double scaleHeight(double g);
+Mush makeMush(const dvec3& upBody, double E, double h0, double g, double Rm, float seed) {
+  Mush M;
+  const double Y = E / 4.184e15;                 // megatons
+  if (!(Y > 1e-3)) return M;
+  const double k = scaleHeight(g) / 7200.0;
+  double H = std::min(20e3 * std::pow(Y, 0.25), 120e3) * k;
+  M.Rc = std::min(0.9 * H * std::pow(Y, 0.1), 0.1 * Rm);
+  M.Rf = std::min(70.0 * std::pow(1000.0 * Y, 0.4), 0.6 * M.Rc);
+  H = std::max(H, h0 + 3.0 * M.Rf);
+  M.Rc = std::max(M.Rc, 1.5 * M.Rf);
+  M.on = true; M.up = upBody; M.h0 = std::max(h0, 0.0); M.H = H;
+  M.tRise = std::clamp(300.0 * std::pow(Y, 0.1), 90.0, 1800.0);
+  M.tGlow = std::clamp(3.0 * std::pow(Y, 0.3), 0.3, 300.0);
+  M.stem = h0 <= 0.0 ? 1.0 : std::clamp(1.0 - h0 / (0.8 * H), 0.0, 1.0);
+  M.life = 14.0 * M.tRise;
+  M.seed = seed;
+  return M;
+}
+
+// Its shape at t seconds (metres): a ball that rises, flattens into a cap
+// rolling as a ring, on a stem of the ground's dust with a skirt at its foot.
+struct MushNow { bool on{false}; dvec3 up{}; double hc, Rh, Rv, Rr, Rs, skirtR, skirtH, Tc, fade, grey, evo; };
+MushNow mushNow(const Mush& M, double t, const double R[9]) {
+  MushNow n;
+  if (!M.on || t < 0.0 || t > M.life) return n;
+  const dvec3 b = M.up;
+  n.up = normalize(dvec3{R[0]*b.x + R[1]*b.y + R[2]*b.z, R[3]*b.x + R[4]*b.y + R[5]*b.z, R[6]*b.x + R[7]*b.y + R[8]*b.z});
+  const double tau = t / M.tRise, tf = std::max(0.02 * M.tRise, 0.3);
+  const double Rb = M.Rf * std::min(std::pow(t / tf + 0.02, 0.4), 1.0);
+  const double s1 = 1.0 - std::exp(-2.2 * tau), sm = s1 * s1 * (3.0 - 2.0 * s1);
+  const double fl = std::clamp((s1 - 0.1) / 0.7, 0.0, 1.0), flat = fl * fl * (3.0 - 2.0 * fl);
+  auto ss = [](double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); };
+  n.hc = M.h0 + (M.H - M.h0) * s1;
+  n.Rh = Rb + (M.Rc - Rb) * sm;
+  n.Rv = n.Rh * (1.0 - 0.58 * flat);
+  n.Rr = 0.55 * n.Rh * flat;
+  const double grow = ss((tau - 0.03) / 0.22);
+  n.Rs = M.stem > 0.0 && n.hc - n.Rv > 0.0 ? 0.2 * n.Rh * M.stem * grow : 0.0;
+  n.skirtR = n.Rs > 0.0 ? n.Rh * (0.5 + 1.0 * ss(tau / 0.4)) : 0.0;
+  n.skirtH = 0.12 * n.Rh;
+  n.Tc = 300.0 + 5700.0 / (1.0 + std::pow(t / M.tGlow, 1.3));
+  n.fade = ss(t / (0.5 * tf)) * (1.0 - ss((tau - 5.0) / 9.0));
+  n.grey = 0.22 + 0.25 * s1;                                       // soot first, then lighter dust and condensed water
+  n.evo = 0.15 * tau + 0.02 * t / tf;
+  n.on = n.fade > 1e-3;
+  return n;
+}
+
 struct Impact {
   int target{-1}, impactor{-1};
   double clock0{0};                 // the simulation clock at contact, years
@@ -83,6 +145,7 @@ struct Impact {
   double tEnd{0};                   // seconds after contact when the last piece is down
   std::vector<Ej> ej;
   GLuint vbo{0}, vao{0};
+  Mush mush;
 };
 std::vector<Impact> gImpacts;
 
@@ -251,6 +314,7 @@ struct Entry {
   double life{0};
   std::vector<TrailPt> pts;
   GLuint vbo{0}, vao{0};
+  Mush mush;                        // a burst's fireball, its clock from the burst (f.tPeak)
 };
 std::vector<Entry> gEntries;
 
@@ -361,6 +425,7 @@ void strike(std::vector<PhysicsObject>& objs, int i, int j, const Model& m, cons
   im.dirBody = dirBody;
   im.site = c;
   throwOut(im, c, down);
+  if (airRho0(objs[(size_t)i]) > 0.0) im.mush = makeMush(dirBody, 0.25 * m.E, 0.0, m.g, m.Rm, im.seed);
   std::cerr << "[impact] " << objs[(size_t)j].name << " into " << objs[(size_t)i].name << ": " << m.v / 1000.0 << " km/s at "
             << std::asin(m.sinT) * 180.0 / kPi << " deg, crater " << m.Df / 1000.0 << " km (transient " << m.Dtc / 1000.0
             << "), " << m.E << " J, opens in " << m.tForm << " s\n";
@@ -381,14 +446,26 @@ void absorb(PhysicsObject& T, PhysicsObject& I, int i) {
 // sets how far the air is moved and where the condensation ring shows. The hole:
 // the fireball's own size (70 m x kt^0.4) three times over, the cloud burned
 // off by its heat and lifted by the air rising after it, filling back in an hour.
-void addBlast(RenderedObject& ro, const dvec3& gz, double Eair, double age, double Rm, double rho0, double holeMin) {
-  if (ro.blastN >= 4 || Eair <= 0.0 || age < 0.0) return;
+struct Front { double R, p, Rhot; };
+double overpressure(double Z) { Z = std::max(Z, 1.0); return 0.07 * std::pow(1100.0 / Z, 1.3) + 3.0 * std::pow(150.0 / Z, 3.0); }   // / ambient, Z in m / kt^(1/3)
+Front blastFront(double Eair, double age, double rho0) {
   const double Y = Eair / 4.184e12, cY = std::cbrt(Y), rho = std::max(rho0, 1e-3), cs = 340.0;
   const double k = 1.03 * std::pow(2.0 * Eair / rho, 0.2);
   const double tS = std::pow(0.4 * k / cs, 1.0 / 0.6), RS = k * std::pow(tS, 0.4);
-  const double R = age < tS ? k * std::pow(std::max(age, 1e-6), 0.4) : RS + cs * (age - tS);
-  const double Z = std::max(R / cY, 1.0);
-  const double p = 0.07 * std::pow(1100.0 / Z, 1.3) + 3.0 * std::pow(150.0 / Z, 3.0);   // overpressure / ambient
+  Front f;
+  f.R = age < tS ? k * std::pow(std::max(age, 1e-6), 0.4) : RS + cs * (age - tS);
+  f.p = overpressure(f.R / cY);
+  double lo = 1.0, hi = 1e7;                          // where it is half an atmosphere: the air there was set glowing
+  for (int i = 0; i < 40; ++i) { const double m = std::sqrt(lo * hi); (overpressure(m) > 0.5 ? lo : hi) = m; }
+  f.Rhot = lo * cY;
+  return f;
+}
+
+void addBlast(RenderedObject& ro, const dvec3& gz, double Eair, double age, double Rm, double rho0, double holeMin) {
+  if (ro.blastN >= 4 || Eair <= 0.0 || age < 0.0) return;
+  const double Y = Eair / 4.184e12;
+  const Front fr = blastFront(Eair, age, rho0);
+  const double R = fr.R, p = fr.p;
   const double W = 0.2 * R + 300.0;
   const double D = 0.8 * W * p / (1.0 + p);
   const double ring = 0.8 * std::clamp((p - 0.02) / 0.06, 0.0, 1.0) * (1.0 - std::clamp((p - 1.0) / 3.0, 0.0, 1.0));
@@ -402,6 +479,44 @@ void addBlast(RenderedObject& ro, const dvec3& gz, double Eair, double age, doub
   A[0] = (float)gz.x; A[1] = (float)gz.y; A[2] = (float)gz.z;
   A[3] = front ? (float)(R / Rm) : 0.0f;
   B[0] = front ? (float)(D / Rm) : 0.0f; B[1] = (float)(W / Rm); B[2] = (float)(hole / Rm); B[3] = front ? (float)ring : 0.0f;
+}
+
+// What the fireball's light burns (impact_crater.glsl): out to where its heat
+// is 0.42 MJ/m^2 (10 cal/cm^2, what sets wood alight), no further than the
+// fireball can see over the horizon from the top it rises to, and only on a
+// world with air to burn in. Eth: J of light; hB: how high it went off (m).
+// It burns as the light comes (over the fireball's glow), and the fires go on
+// for hours. D: radius (rad), heat of the fires (K), how charred (0..1).
+void scorch(float* D, bool air, double Eth, double hB, double top, double tGlow, double age, double Rm) {
+  D[0] = D[1] = D[2] = D[3] = 0.0f;
+  if (!air || Eth <= 0.0 || age < 0.0) return;
+  const double rT = std::sqrt(Eth / (2.0 * kPi * 4.2e5));
+  if (rT <= hB) return;
+  const double horizon = std::sqrt(2.0 * Rm * std::max(top, 1000.0));
+  const double r = std::min({std::sqrt(rT * rT - hB * hB), horizon, 0.5 * kPi * Rm});
+  if (r < 200.0) return;
+  D[0] = (float)(r / Rm * (1.0 - std::exp(-age / std::max(1.5 * tGlow, 0.5))));
+  D[1] = (float)(1150.0 * std::exp(-age / 10800.0) * std::min(age / 60.0, 1.0));
+  D[2] = (float)std::min(age / std::max(3.0 * tGlow, 1.0), 1.0);
+}
+
+// The blast in the air seen from outside (atmosphereFrag, airShock): its front
+// at the radius blastFront gives, a band of squeezed air there while it is
+// still over 0.3% of an atmosphere, hot air behind it out to half an
+// atmosphere. The shader takes a constant speed, so it is given the mean speed
+// that puts the front where it is now. c: world axes.
+void airFront(PhysicsObject& T, const dvec3& c, double Eair, double age, double Rm, double g, double rho0, double hotMin) {
+  if (Eair <= 0.0 || age <= 0.0) return;
+  const Front fr = blastFront(Eair, age, rho0);
+  const double ang = fr.R / Rm, hot = std::max(fr.Rhot / Rm, hotMin);
+  const bool front = ang < kPi && fr.p > 0.003;
+  const double Ts = std::sqrt(Rm / g);
+  if (!front && age > 40.0 * Ts) return;
+  auto& a = T.impactAir;
+  a.on = true; a.other = vec3(c * (20.0 * T.visualRadius)); a.otherR = 0.0f; a.hit = vec3(c);
+  a.since = (float)(age / Ts); a.rate = (float)(std::min(ang, kPi) / (age / Ts)); a.hard = 0.6f;
+  a.band = 0.0f; a.plasma = 0.0f; a.scale = (float)std::clamp(hot, 0.002, 1.0);
+  a.front = front ? (float)(fr.p / (fr.p + 0.3)) : 0.0f;
 }
 
 dvec3 toWorld(const double R[9], const dvec3& b) { return dvec3{R[0]*b.x + R[1]*b.y + R[2]*b.z, R[3]*b.x + R[4]*b.y + R[5]*b.z, R[6]*b.x + R[7]*b.y + R[8]*b.z}; }
@@ -468,6 +583,9 @@ int ImpactPace(std::vector<PhysicsObject>& objs, std::vector<std::unique_ptr<Clo
         strike(objs, i, j, m, toWorld(R, b), toWorld(R, down), b, e.clock0 + f.t.back() / kYrS);
       }
       e.burst = !f.ground && f.E > 4e13;
+      if (e.burst)
+        e.mush = makeMush(normalize(entryPlace(e, sampleAt(f.t, f.phi, f.tPeak), 0.0)), f.E, sampleAt(f.t, f.h, f.tPeak), g, e.Rm,
+                          (float)std::fmod(std::abs(e.e0.x * 913.7 + e.e0.y * 271.3), 97.0));
     }
     gEntries.push_back(std::move(e));
     return wanted;
@@ -564,6 +682,10 @@ void Dress(std::vector<PhysicsObject>& objs, double clockYears, float hotGain) {
       A[3] = (float)(m.alpha * std::min(1.0, std::sqrt(age / m.tForm)));
       B[0] = (float)m.depth; B[1] = (float)m.rim; B[2] = (float)meltHeat(age, m); B[3] = (float)blanketHeat(age);
       C[0] = m.complex ? 1.0f : 0.0f; C[1] = im.seed; C[2] = hotGain; C[3] = gHotSqueeze;
+      // The fireball's heat burns what it can see (Collins et al.: 0.3% of the
+      // blow goes out as light from an impact).
+      const double top = im.mush.on ? im.mush.H : m.Dtc;
+      scorch(&ro.craterD[n * 4], T.atmosphereEnabled, 3e-3 * m.E, 0.0, top, im.mush.on ? im.mush.tGlow : 1.0, age, m.Rm);
     }
     double R[9]; EulerDegToMat3d(ro.rotationDeg, R);
     const dvec3 c{R[0]*im.dirBody.x + R[1]*im.dirBody.y + R[2]*im.dirBody.z,
@@ -572,13 +694,9 @@ void Dress(std::vector<PhysicsObject>& objs, double clockYears, float hotGain) {
     // The blast moves the clouds: a tenth of the blow goes into the air.
     if (T.atmosphereEnabled) addBlast(ro, im.dirBody, 0.1 * m.E, age, m.Rm, airRho0(T), 1.0 * m.Dtc);
     // The blast in the air, hot near the crater only; the air over it thrown off.
-    const double Ts = std::sqrt(m.Rm * m.Rm * m.Rm / (m.g * m.Rm * m.Rm));    // the planet's own time unit, seconds
-    if (T.atmosphereEnabled && age < 40.0 * Ts) {
-      auto& a = T.impactAir;
-      a.on = true; a.other = vec3(c * (20.0 * T.visualRadius)); a.otherR = 0.0f; a.hit = vec3(c);
-      a.since = (float)(age / Ts); a.rate = (float)(2000.0 / m.Rm * Ts); a.hard = 0.6f;
-      a.band = 0.0f; a.plasma = 0.0f; a.scale = (float)std::clamp(3.0 * m.alpha, 0.03, 1.0);
-    }
+    // It runs on the same front as the push on the clouds, as far as the
+    // energy carries it; hot out to where it was half an atmosphere.
+    if (T.atmosphereEnabled) airFront(T, c, 0.1 * m.E, age, m.Rm, m.g, airRho0(T), std::max(3.0 * m.alpha, 0.0));
     // The fireball: the vapour's heat over a hemisphere that grows as it rises.
     const double Tv = 300.0 + (7000.0 * std::clamp(m.v / 15e3, 0.4, 1.0) - 300.0) / (1.0 + age / (0.3 * m.tForm));
     const double rf = 0.5 * m.Dtc * std::min(0.6 + age / m.tForm, 4.0);
@@ -613,23 +731,78 @@ void Dress(std::vector<PhysicsObject>& objs, double clockYears, float hotGain) {
       }
     }
     const double since = age - f.tPeak;
+    // A burst low enough burns the ground under it (a tenth of its energy is light).
+    if (e.burst && T.atmosphereEnabled && since >= 0.0 && T.renderedObject.craterN < 4) {
+      RenderedObject& ro = T.renderedObject;
+      const double hB = sampleAt(f.t, f.h, f.tPeak);
+      float D[4]{};
+      scorch(D, true, kLumShare * f.E, hB, e.mush.on ? e.mush.H : hB, e.mush.on ? e.mush.tGlow : 1.0, since, e.Rm);
+      if (D[0] > 0.0f) {
+        const int n = ro.craterN++;
+        const dvec3 b = normalize(entryPlace(e, sampleAt(f.t, f.phi, f.tPeak), 0.0));
+        float* A = &ro.craterA[n * 4]; float* B = &ro.craterB[n * 4]; float* C = &ro.craterC[n * 4];
+        A[0] = (float)b.x; A[1] = (float)b.y; A[2] = (float)b.z; A[3] = 0.0f;     // no bowl
+        B[0] = B[1] = B[2] = B[3] = 0.0f;
+        C[0] = 0.0f; C[1] = (float)std::fmod(std::abs(e.e0.x * 913.7 + e.e0.y * 271.3), 97.0); C[2] = hotGain; C[3] = gHotSqueeze;
+        for (int k = 0; k < 4; ++k) ro.craterD[n * 4 + k] = D[k];
+      }
+    }
     // A burst moves the clouds under it with what it left in the air, half of
     // which went out as light.
     if (e.burst && T.atmosphereEnabled && since >= 0.0)
       addBlast(T.renderedObject, normalize(entryPlace(e, sampleAt(f.t, f.phi, f.tPeak), 0.0)), 0.5 * f.E, since, e.Rm, e.rho0, 0.0);
-    if (e.burst && T.atmosphereEnabled && since >= 0.0 && since < 1200.0) {
-      const double Ts = std::sqrt(e.Rm / e.g);
-      const dvec3 c = normalize(toWorld(R, entryPlace(e, sampleAt(f.t, f.phi, f.tPeak), 0.0)));
-      const double Rb = 15e3 * std::cbrt(f.E / 4.184e15);      // what it flattens: 15 km for a megaton
-      auto& a = T.impactAir;
-      a.on = true; a.other = vec3(c * (20.0 * T.visualRadius)); a.otherR = 0.0f; a.hit = vec3(c);
-      a.since = (float)(since / Ts); a.rate = (float)(2000.0 / e.Rm * Ts); a.hard = 0.6f;
-      a.band = 0.0f; a.plasma = 0.0f; a.scale = (float)std::clamp(Rb / e.Rm, 0.002, 1.0);
-    }
+    if (e.burst && T.atmosphereEnabled && since >= 0.0)
+      airFront(T, normalize(toWorld(R, entryPlace(e, sampleAt(f.t, f.phi, f.tPeak), 0.0))), 0.5 * f.E, since, e.Rm, e.g, e.rho0, 0.0);
   }
 }
 
 }  // namespace collision
+
+namespace {
+// Billows for the puffs: tileable cellular noise (one minus the distance to the
+// nearest of a scatter of points, three sizes), so a puff reads as rounded heads
+// with creases between, as rising hot air does. 64^3, made once.
+GLuint billowTexture() {
+  static GLuint tex = 0;
+  if (tex) return tex;
+  constexpr int N = 64;
+  std::vector<float> v((size_t)N * N * N, 0.0f);
+  const int cellsOf[3] = {4, 8, 16};
+  const float wOf[3] = {0.5f, 0.3f, 0.2f};
+  auto h = [](int x, int y, int z, int k) { unsigned u = (unsigned)(x * 73856093) ^ (unsigned)(y * 19349663) ^ (unsigned)(z * 83492791) ^ ((unsigned)k * 2654435761u);
+                                           u ^= u >> 13; u *= 0x5bd1e995u; u ^= u >> 15; return (float)(u & 0xffffff) / 16777216.0f; };
+  for (int o = 0; o < 3; ++o) {
+    const int C = cellsOf[o]; const float cs = (float)N / (float)C;
+    for (int z = 0; z < N; ++z) for (int y = 0; y < N; ++y) for (int x = 0; x < N; ++x) {
+      const float px = ((float)x + 0.5f) / cs, py = ((float)y + 0.5f) / cs, pz = ((float)z + 0.5f) / cs;
+      const int cx = (int)px, cy = (int)py, cz = (int)pz;
+      float best = 9.0f;
+      for (int dz = -1; dz <= 1; ++dz) for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+        const int gx = cx + dx, gy = cy + dy, gz = cz + dz;
+        const int wx = (gx % C + C) % C, wy = (gy % C + C) % C, wz = (gz % C + C) % C;
+        const float fx = (float)gx + h(wx, wy, wz, 3 * o) - px, fy = (float)gy + h(wx, wy, wz, 3 * o + 1) - py, fz = (float)gz + h(wx, wy, wz, 3 * o + 2) - pz;
+        best = std::min(best, fx * fx + fy * fy + fz * fz);
+      }
+      v[((size_t)z * N + y) * N + x] += wOf[o] * (1.0f - std::min(std::sqrt(best), 1.0f));
+    }
+  }
+  float lo = 1e9f, hi = -1e9f;
+  for (float f : v) { lo = std::min(lo, f); hi = std::max(hi, f); }
+  std::vector<unsigned char> b(v.size());
+  for (size_t i = 0; i < v.size(); ++i) b[i] = (unsigned char)std::lround(255.0f * (v[i] - lo) / std::max(hi - lo, 1e-6f));
+  glGenTextures(1, &tex);
+  glBindTexture(GL_TEXTURE_3D, tex);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexImage3D(GL_TEXTURE_3D, 0, GL_R8, N, N, N, 0, GL_RED, GL_UNSIGNED_BYTE, b.data());
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+  glGenerateMipmap(GL_TEXTURE_3D);
+  glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+  glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  for (GLenum w : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R}) glTexParameteri(GL_TEXTURE_3D, w, GL_REPEAT);
+  glBindTexture(GL_TEXTURE_3D, 0);
+  return tex;
+}
+}  // namespace
 
 // The rock and vapour thrown out, as soft sprites lit by the Sun and glowing by their heat.
 void Renderer::DrawImpacts(std::vector<PhysicsObject>& objs) {
@@ -651,17 +824,73 @@ void Renderer::DrawImpacts(std::vector<PhysicsObject>& objs) {
   if (failed) return;
   if (!prog) {
     prog = build("src/shaders/impactVert.glsl", "src/shaders/impactFrag.glsl");
-    trailProg = build("src/shaders/trailVert.glsl", "src/shaders/trailFrag.glsl");
+    trailProg = build("src/shaders/trailVert.glsl", "src/shaders/impactFrag.glsl");
     if (!prog || !trailProg) { failed = true; return; }
   }
   GLint vp[4]; glGetIntegerv(GL_VIEWPORT, vp);
   float proj[16];
-  bool setUp = false;
+  bool setUp = false, progSet = false;
+  auto begin = [&](PhysicsObject& T) {
+    if (setUp) return;
+    setUp = true;
+    T.renderedObject.perspective((float)(zoom * M_PI / 180.0), fbHeight > 0 ? (float)fbWidth / (float)fbHeight : 1.0f,
+                                 RenderedObject::sZNear, RenderedObject::sZFar, proj);
+    glEnable(GL_PROGRAM_POINT_SIZE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+  };
+  auto U = [&](const char* n) { return glGetUniformLocation(prog, n); };
+  // The puff program, with what is the same for every body.
+  auto useProg = [&](PhysicsObject& T) {
+    begin(T);
+    glUseProgram(prog);
+    glActiveTexture(GL_TEXTURE5);
+    glBindTexture(GL_TEXTURE_3D, billowTexture());
+    glActiveTexture(GL_TEXTURE0);
+    if (progSet) return;
+    progSet = true;
+    glUniformMatrix4fv(U("uProj"), 1, GL_FALSE, proj);
+    glUniformMatrix3fv(U("uViewRot"), 1, GL_TRUE, camMatrix);
+    glUniform1f(U("uPxPerRad"), (float)((double)vp[3] / (2.0 * std::tan((double)zoom * M_PI / 360.0))));
+    glUniform1f(U("uHotGain"), std::exp2(hotMatterStops));
+    glUniform1f(U("uHotSqueeze"), 1.0f - hotMatterRange);
+    glUniform1i(U("uBillow"), 5);
+  };
+  auto centreOf = [&](const RenderedObject& ro) {
+    return dvec3{(ro.coordinates.x - gCamAnchor[0]) + cameraTranslate[0] + ro.localOffset.x,
+                 (ro.coordinates.y - gCamAnchor[1]) + cameraTranslate[1] + ro.localOffset.y,
+                 (ro.coordinates.z - gCamAnchor[2]) + cameraTranslate[2] + ro.localOffset.z};
+  };
+  auto bodyUniforms = [&](PhysicsObject& T) {
+    const RenderedObject& ro = T.renderedObject;
+    const dvec3 c = centreOf(ro);
+    glUniform3f(U("uCentre"), (float)c.x, (float)c.y, (float)c.z);
+    glUniform1f(U("uRad"), (float)((double)T.renderRadius() * (double)activeSizeExag()));
+    const vec3 alb = ro.hasMeanColor() ? ro.meanColor : T.data.color;
+    glUniform3f(U("uAlbedo"), alb.x, alb.y, alb.z);
+    const int nl = (int)std::min({ro.litPositions.size(), ro.litColors.size(), (size_t)8});
+    glUniform1i(U("uLightCount"), nl);
+    if (nl > 0) { glUniform3fv(U("uLightPositions"), nl, &ro.litPositions[0].x); glUniform3fv(U("uLightColors"), nl, &ro.litColors[0].x); }
+  };
+  struct Vol { MushNow n; PhysicsObject* T; double Rm; float seed; double dist; };
+  std::vector<Vol> vols;
+  auto drawMush = [&](Mush& M, PhysicsObject& T, double t, double Rm) {
+    double R[9]; EulerDegToMat3d(T.renderedObject.rotationDeg, R);
+    const MushNow n = mushNow(M, t, R);
+    if (!n.on) return;
+    const double rad = (double)T.renderRadius() * (double)activeSizeExag();
+    const dvec3 g = centreOf(T.renderedObject) + n.up * rad;
+    vols.push_back({n, &T, Rm, M.seed, std::sqrt(dot3(g, g)) * Rm / rad});
+  };
   for (Impact& im : gImpacts) {
     if (im.target < 0 || im.target >= (int)objs.size() || im.ej.empty()) continue;
     PhysicsObject& T = objs[(size_t)im.target];
     const double age = (simClockYears - im.clock0) * kYrS;
-    if (age < 0.0 || age > im.tEnd) continue;
+    if (age < 0.0) continue;
+    drawMush(im.mush, T, age, im.m.Rm);
+    if (age > im.tEnd) continue;
+    useProg(T);
     if (!im.vbo) {
       glGenVertexArrays(1, &im.vao); glGenBuffers(1, &im.vbo);
       glBindVertexArray(im.vao);
@@ -673,41 +902,21 @@ void Renderer::DrawImpacts(std::vector<PhysicsObject>& objs) {
       }
       glBindVertexArray(0);
     }
-    const RenderedObject& ro = T.renderedObject;
-    if (!setUp) {
-      setUp = true;
-      T.renderedObject.perspective((float)(zoom * M_PI / 180.0), fbHeight > 0 ? (float)fbWidth / (float)fbHeight : 1.0f,
-                                   RenderedObject::sZNear, RenderedObject::sZFar, proj);
-      glUseProgram(prog);
-      glUniformMatrix4fv(glGetUniformLocation(prog, "uProj"), 1, GL_FALSE, proj);
-      glUniformMatrix3fv(glGetUniformLocation(prog, "uViewRot"), 1, GL_TRUE, camMatrix);
-      glUniform1f(glGetUniformLocation(prog, "uPxPerRad"), (float)((double)vp[3] / (2.0 * std::tan((double)zoom * M_PI / 360.0))));
-      glUniform1f(glGetUniformLocation(prog, "uHotGain"), std::exp2(hotMatterStops));
-      glUniform1f(glGetUniformLocation(prog, "uHotSqueeze"), 1.0f - hotMatterRange);
-      glEnable(GL_PROGRAM_POINT_SIZE);
-      glEnable(GL_BLEND);
-      glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-      glDepthMask(GL_FALSE);
-    }
-    auto U = [&](const char* n) { return glGetUniformLocation(prog, n); };
-    const double rad = (double)T.renderRadius() * (double)activeSizeExag();
-    glUniform3f(U("uCentre"), (float)((ro.coordinates.x - gCamAnchor[0]) + cameraTranslate[0] + ro.localOffset.x),
-                              (float)((ro.coordinates.y - gCamAnchor[1]) + cameraTranslate[1] + ro.localOffset.y),
-                              (float)((ro.coordinates.z - gCamAnchor[2]) + cameraTranslate[2] + ro.localOffset.z));
-    glUniform1f(U("uRad"), (float)rad);
+    bodyUniforms(T);
     glUniform3f(U("uSite"), (float)im.site.x, (float)im.site.y, (float)im.site.z);
     glUniform1f(U("uAge"), (float)age);
     glUniform1f(U("uTForm"), (float)im.m.tForm);
     glUniform1f(U("uMu"), (float)(im.m.g / im.m.Rm));
     glUniform1f(U("uRadM"), (float)im.m.Rm);
     glUniform1f(U("uAtm"), T.atmosphereEnabled ? std::min(T.atmosphereHeight, 0.03f) : 0.0f);
-    const vec3 alb = ro.hasMeanColor() ? ro.meanColor : T.data.color;
-    glUniform3f(U("uAlbedo"), alb.x, alb.y, alb.z);
-    const int nl = (int)std::min({ro.litPositions.size(), ro.litColors.size(), (size_t)8});
-    glUniform1i(U("uLightCount"), nl);
-    if (nl > 0) { glUniform3fv(U("uLightPositions"), nl, &ro.litPositions[0].x); glUniform3fv(U("uLightColors"), nl, &ro.litColors[0].x); }
     glBindVertexArray(im.vao);
     glDrawArrays(GL_POINTS, 0, (GLsizei)im.ej.size());
+  }
+  // A burst's fireball.
+  for (Entry& e : gEntries) {
+    if (!e.mush.on || e.target < 0 || e.target >= (int)objs.size()) continue;
+    const double age = (simClockYears - e.clock0) * kYrS - e.f.tPeak;
+    drawMush(e.mush, objs[(size_t)e.target], age, e.Rm);
   }
   // The trails of what came through the air.
   for (Entry& e : gEntries) {
@@ -727,35 +936,29 @@ void Renderer::DrawImpacts(std::vector<PhysicsObject>& objs) {
       glBindVertexArray(0);
     }
     const RenderedObject& ro = T.renderedObject;
-    if (!setUp) {
-      setUp = true;
-      T.renderedObject.perspective((float)(zoom * M_PI / 180.0), fbHeight > 0 ? (float)fbWidth / (float)fbHeight : 1.0f,
-                                   RenderedObject::sZNear, RenderedObject::sZFar, proj);
-      glEnable(GL_PROGRAM_POINT_SIZE);
-      glEnable(GL_BLEND);
-      glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-      glDepthMask(GL_FALSE);
-    }
+    begin(T);
     glUseProgram(trailProg);
-    auto U = [&](const char* n) { return glGetUniformLocation(trailProg, n); };
-    glUniformMatrix4fv(U("uProj"), 1, GL_FALSE, proj);
-    glUniformMatrix3fv(U("uViewRot"), 1, GL_TRUE, camMatrix);
+    auto Ut = [&](const char* n) { return glGetUniformLocation(trailProg, n); };
+    glActiveTexture(GL_TEXTURE5); glBindTexture(GL_TEXTURE_3D, billowTexture()); glActiveTexture(GL_TEXTURE0);
+    glUniform1i(Ut("uBillow"), 5);
+    glUniformMatrix4fv(Ut("uProj"), 1, GL_FALSE, proj);
+    glUniformMatrix3fv(Ut("uViewRot"), 1, GL_TRUE, camMatrix);
     double R[9]; EulerDegToMat3d(ro.rotationDeg, R);
     const float Rf[9]{(float)R[0], (float)R[1], (float)R[2], (float)R[3], (float)R[4], (float)R[5], (float)R[6], (float)R[7], (float)R[8]};
-    glUniformMatrix3fv(U("uBodyRot"), 1, GL_TRUE, Rf);
-    glUniform1f(U("uPxPerRad"), (float)((double)vp[3] / (2.0 * std::tan((double)zoom * M_PI / 360.0))));
-    glUniform1f(U("uHotGain"), std::exp2(hotMatterStops));
-    glUniform1f(U("uHotSqueeze"), 1.0f - hotMatterRange);
+    glUniformMatrix3fv(Ut("uBodyRot"), 1, GL_TRUE, Rf);
+    glUniform1f(Ut("uPxPerRad"), (float)((double)vp[3] / (2.0 * std::tan((double)zoom * M_PI / 360.0))));
+    glUniform1f(Ut("uHotGain"), std::exp2(hotMatterStops));
+    glUniform1f(Ut("uHotSqueeze"), 1.0f - hotMatterRange);
     const double rad = (double)T.renderRadius() * (double)activeSizeExag();
-    glUniform3f(U("uCentre"), (float)((ro.coordinates.x - gCamAnchor[0]) + cameraTranslate[0] + ro.localOffset.x),
+    glUniform3f(Ut("uCentre"), (float)((ro.coordinates.x - gCamAnchor[0]) + cameraTranslate[0] + ro.localOffset.x),
                               (float)((ro.coordinates.y - gCamAnchor[1]) + cameraTranslate[1] + ro.localOffset.y),
                               (float)((ro.coordinates.z - gCamAnchor[2]) + cameraTranslate[2] + ro.localOffset.z));
-    glUniform1f(U("uRad"), (float)rad);
-    glUniform1f(U("uRadM"), (float)e.Rm);
-    glUniform1f(U("uAge"), (float)age);
+    glUniform1f(Ut("uRad"), (float)rad);
+    glUniform1f(Ut("uRadM"), (float)e.Rm);
+    glUniform1f(Ut("uAge"), (float)age);
     const int nl = (int)std::min({ro.litPositions.size(), ro.litColors.size(), (size_t)8});
-    glUniform1i(U("uLightCount"), nl);
-    if (nl > 0) { glUniform3fv(U("uLightPositions"), nl, &ro.litPositions[0].x); glUniform3fv(U("uLightColors"), nl, &ro.litColors[0].x); }
+    glUniform1i(Ut("uLightCount"), nl);
+    if (nl > 0) { glUniform3fv(Ut("uLightPositions"), nl, &ro.litPositions[0].x); glUniform3fv(Ut("uLightColors"), nl, &ro.litColors[0].x); }
     glBindVertexArray(e.vao);
     glDrawArrays(GL_POINTS, 0, (GLsizei)e.pts.size());
   }
@@ -765,4 +968,68 @@ void Renderer::DrawImpacts(std::vector<PhysicsObject>& objs) {
     glDisable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
   }
+  // Fireballs and mushrooms: marched as volumes in the nebulae's reduced-size
+  // pass (its target, its depth, its composite), far ones first.
+  if (vols.empty() || !blitVAO) return;
+  static GLuint volProg = 0; static bool volFailed = false;
+  if (volFailed) return;
+  if (!volProg && !(volProg = build("src/shaders/fireballVert.glsl", "src/shaders/fireballFrag.glsl"))) { volFailed = true; return; }
+  std::sort(vols.begin(), vols.end(), [](const Vol& x, const Vol& y) { return x.dist > y.dist; });
+  BeginNebulaPass();
+  if (!nebPassActive) return;
+  glDisable(GL_DEPTH_TEST);
+  glDepthMask(GL_FALSE);
+  glEnable(GL_BLEND);
+  glBlendFuncSeparate(GL_ONE, GL_SRC_ALPHA, GL_ZERO, GL_SRC_ALPHA);   // colour composites, transmittance multiplies
+  glUseProgram(volProg);
+  auto V = [&](const char* n) { return glGetUniformLocation(volProg, n); };
+  glActiveTexture(GL_TEXTURE5); glBindTexture(GL_TEXTURE_3D, billowTexture()); glActiveTexture(GL_TEXTURE0);
+  glUniform1i(V("uBillow"), 5);
+  glUniformMatrix3fv(V("uViewRot"), 1, GL_TRUE, camMatrix);
+  const double th = std::tan((double)zoom * M_PI / 360.0);
+  glUniform2f(V("uTan"), (float)(th * (fbHeight > 0 ? (double)fbWidth / (double)fbHeight : 1.0)), (float)th);
+  glUniform2f(V("uRes"), (float)nebFboW, (float)nebFboH);
+  glUniform1f(V("uHotGain"), std::exp2(hotMatterStops));
+  glUniform1f(V("uHotSqueeze"), 1.0f - hotMatterRange);
+  glBindVertexArray(blitVAO);
+  for (const Vol& v : vols) {
+    const MushNow& n = v.n;
+    const RenderedObject& ro = v.T->renderedObject;
+    const double rad = (double)v.T->renderRadius() * (double)activeSizeExag();
+    const double L = n.Rh, k = v.Rm / rad / L;                     // AU to local units (the cap's radius)
+    const dvec3 pc = centreOf(ro) * k, g = (centreOf(ro) + n.up * rad) * k;
+    glUniform3f(V("uPC"), (float)pc.x, (float)pc.y, (float)pc.z);
+    glUniform3f(V("uG"), (float)g.x, (float)g.y, (float)g.z);
+    glUniform1f(V("uPR"), (float)(v.Rm / L));
+    glUniform3f(V("uUp"), (float)n.up.x, (float)n.up.y, (float)n.up.z);
+    glUniform4f(V("uShape0"), (float)(n.hc / L), 1.0f, (float)(n.Rv / L), (float)(n.Rr / L));
+    glUniform4f(V("uShape1"), (float)(n.Rs / L), n.Rs > 0.0 ? 1.0f : 0.0f, (float)(std::max(n.skirtR, 1.0) / L), (float)(n.skirtH / L));
+    glUniform4f(V("uHeat"), (float)n.Tc, (float)n.fade, (float)n.grey, (float)n.evo);
+    glUniform1f(V("uSeed"), v.seed);
+    // What bounds it: the ground up to the cap's top, the cap's width and its billows.
+    const double top = (n.hc + n.Rv) / L, half = 0.5 * top + 0.3, wide = std::max(1.0, n.skirtR / L) + 0.6;
+    const dvec3 bc = g + n.up * (half - 0.3);
+    glUniform3f(V("uBc"), (float)bc.x, (float)bc.y, (float)bc.z);
+    glUniform1f(V("uBr"), (float)std::sqrt(half * half + wide * wide));
+    // The strongest light, as the puffs take it.
+    vec3 sunDir{0, 1, 0}, sunLit{0, 0, 0}; float best = -1.0f;
+    const size_t nl = std::min({ro.litPositions.size(), ro.litColors.size(), (size_t)8});
+    const dvec3 gw = centreOf(ro) + n.up * rad;
+    for (size_t i = 0; i < nl; ++i) {
+      const dvec3 Lv{ro.litPositions[i].x - gw.x, ro.litPositions[i].y - gw.y, ro.litPositions[i].z - gw.z};
+      const double d2 = std::max(dot3(Lv, Lv), 1e-30);
+      const vec3 lc = ro.litColors[i] * (float)(1.0 / d2);
+      const float kk = 0.2126f * lc.x + 0.7152f * lc.y + 0.0722f * lc.z;
+      if (kk > best) { best = kk; sunLit = lc * 0.6f; sunDir = vec3(normalize(Lv)); }
+    }
+    glUniform3f(V("uSunDir"), sunDir.x, sunDir.y, sunDir.z);
+    glUniform3f(V("uSunLit"), sunLit.x, sunLit.y, sunLit.z);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+  }
+  glBindVertexArray(0);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glDisable(GL_BLEND);
+  glEnable(GL_DEPTH_TEST);
+  glDepthMask(GL_TRUE);
+  EndNebulaPass();
 }

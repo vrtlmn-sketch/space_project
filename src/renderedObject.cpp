@@ -2363,6 +2363,7 @@ void RenderedObject::renderMesh(const double cameraTranslate[3], const float vie
         if ((l = ulocCached(program, "uCraterA")) >= 0) glUniform4fv(l, n, a);
         if ((l = ulocCached(program, "uCraterB")) >= 0) glUniform4fv(l, n, craterB);
         if ((l = ulocCached(program, "uCraterC")) >= 0) glUniform4fv(l, n, craterC);
+        if ((l = ulocCached(program, "uCraterD")) >= 0) glUniform4fv(l, n, craterD);
       }
     }
   }
@@ -2673,6 +2674,7 @@ void RenderedObject::renderAtmosphere(const double cameraTranslate[3], const flo
     glUniform3f(ulocCached(program, "uCollP"), sh.band, sh.plasma, sh.scale);
     glUniform1f(ulocCached(program, "uHotSqueeze"), sh.hotSqueeze);
     glUniform1f(ulocCached(program, "uCollS"), sh.blow);
+    glUniform1f(ulocCached(program, "uCollF"), sh.front);
   }
 
   // Back faces only so the shell renders from inside the atmosphere too.
