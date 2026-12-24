@@ -5703,3 +5703,64 @@ by switching each part off in turn in harness stills (Earth, 50 km body at
   not strike at all in the harness (no entry, no impact); at 400 km it did.
 - The meteor's dust trail of a 50 m body draws as a thick even rope as wide
   as the fireball (the wake, capped at 2 scale heights). Not changed yet.
+
+### A large impact reaches the whole planet, and grows into a collision (2026-12-25)
+
+Asked for by the user: impacts should lead up to planets breaking, so that at
+the largest a crater looks almost like a collision. Built, and the two changed
+shaders compiled and linked on the driver; **not run or looked at by me.**
+
+`globalOf` (impact.cpp) works out, per impact and from its size alone, what
+`impact_global.glsl` draws (functions only, shared by `impact_crater.glsl` and
+atmosphereFrag; times in sqrt(R/g), angles from the site):
+
+- **The shock through the planet** by the collision's own rule (`igShock`, a
+  third copy of `shockStrength` / `ShockStrength`: change all three), blow =
+  how hard x impactor radius over planet radius, speed as `Pair::front`. Same
+  ground look as the collision's lay pass (rubble, dust and spray behind the
+  front, the lifted wall, glow where strongest), plus a faint dust ring off dry
+  land where it only shakes (strength 0.004 to 0.04). Strong again for a moment
+  at the antipode (x20 within 0.1 rad). On the Earth: a 50 km body shakes dust
+  to about 2000 km; just under the 15% handover it breaks the ground over a
+  hemisphere, as the collision does.
+- **The sea**: a wave at deep-water speed (4 km deep) from a SEA site only (the
+  picture read at the site's uv, `uCraterF.xy`), a tenth of the crater's depth
+  high at its rim, falling as 1/distance, white where it breaks. The sea boiled
+  off near the site (a third of the blow into 4 km of water) is white steam for
+  about three days: 600 km for a 50 km body, the whole sea at the handover.
+- **Melt sheet** larger than the crater (0.3 of the blow at 5.6 MJ/kg, a tenth
+  of the crater deep): only the largest; a hemisphere at the handover. The melt
+  cools slower for craters over 5 km (`meltHeat`): this changes large craters.
+- **Rock raining back down** (5% of the blow, 45-degree ballistic flight on a
+  sphere, mass faster than v as v^-1.65): a sheet of meteors glowing at ten
+  scale heights in the air (atmosphereFrag, `uImpG`), arriving at each place
+  at its flight time (11 min at 0.3 rad on the Earth, 41 at the antipode), only
+  where it comes in faster than 2.5 to 4.5 km/s. Chicxulub size: about 10x
+  sunlit white at 2000 km, 0.3x at 6400 km. Where it lands
+  thick enough (1.5e7 J/m^2) land burns for about three hours.
+- **Rock vapour and dust round the planet** (impactor mass x (v/12 km/s)^2,
+  0.3 to 4 times it, at 0.3 m^2/kg), spreading a little ahead of the rain:
+  holds at 2300 K while it radiates its heat of condensing (90 s for a 10 km
+  body, 3 h for 50 km), then cools and, once cool, settles over two months.
+  Opacity capped at 2.5 so the burning ground still shows through at the
+  largest sizes. Lit dust is grey-brown; on the night side it is a dark veil.
+  Only from 1e21 J; only the strongest impact on a planet drives it.
+- **Air thrown off over the site** out to sqrt(2H/R) x (vapour / air above the
+  horizon)^(1/4), at most 1 rad (Vickery and Melosh). It replaces the old
+  guessed cap for ground impacts; bursts keep the old one.
+- An impact strong enough keeps `impactAir` on past 40 time units
+  (`airFront`'s `keep`), so the veil lasts.
+- **A planet has ONE air state**, and every blast used to write over it in
+  turn, bursts last. So the strongest impact's whole-planet terms were drawn at
+  the last blast's place and time: in impacts.json the 2 km body's air-stripped
+  hole sat on the Tunguska burst (the user: "the third one looks different").
+  Once an impact holds it, `airFront` skips every other blast. The price: while
+  a large impact's effects last (up to months), a smaller blast on that planet
+  draws no blast in the air of its own (its clouds, crater and fireball are
+  unaffected). Giving each its own air state is the real fix; not done.
+
+Not done: lightning in plumes (offered as optional), the ground view (from
+below about 1000 km the air shell fades out and its sky has none of this), an
+airless world's vapour, the check at the handover against a real collision.
+All of this is at true brightness, so Hot Matter at -9.5 stops shows the 2300 K
+glows faintly.

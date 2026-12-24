@@ -32,6 +32,12 @@ uniform float uCollS;       // a planet collision: how hard this planet was stru
 uniform float uHotSqueeze;   // Hot Matter Range (collision_light.glsl)
 uniform float uCollF;       // a small body's impact: how strong the squeezed air at its blast front is (0 = none)
 uniform vec3  uCollP;       // a small body's impact: plasma band, plasma heat, how far the blast stays hot (0 / -1 / 0 = a planet)
+// A large impact's effects on the whole planet (impact_global.glsl; zero = none):
+uniform vec4  uImpG;        // time since (sqrt(R/g) units), the crater's angle, how bright the rain of rock is, air thrown off over the site (rad)
+uniform vec4  uImpH;        // the vapour and dust: optical depth over the planet, how long it holds its heat, the height the rain glows at, the air's scale height (radii)
+uniform vec4  uImpK;        // the planet's circular speed (m/s), how long the dust takes to settle (time units)
+
+#include "impact_global.glsl"
 
 const int VIEW_SAMPLES  = 24;
 const int LIGHT_SAMPLES = 8;
@@ -126,7 +132,7 @@ vec4 airShock(vec3 p)
         if (uCollP.z > 0.0) behind *= exp(-ang / uCollP.z);
         clear = 1.0 - behind;
         // Over the crater the air is thrown off into space.
-        float strip = min(reach, (0.35 + 0.6 * hard) * (uCollP.z > 0.0 ? min(3.0 * uCollP.z, 1.0) : 1.0));
+        float strip = min(reach, uImpG.w > 0.0 ? uImpG.w : (0.35 + 0.6 * hard) * (uCollP.z > 0.0 ? min(3.0 * uCollP.z, 1.0) : 1.0));
         left = 1.0 - hard * smoothstep(strip, strip * 0.4, ang) * smoothstep(0.0, 0.4, since);
         // The front itself: a band of squeezed air running out over the planet,
         // denser, so it scatters more light (and, where it is moist, condenses).
@@ -194,8 +200,11 @@ void main()
 
     vec3  coeffs    = uScatterColor * 3.0;   // stronger extinction → sharper, redder terminator
     vec3  inScatter = vec3(0.0);
+    vec3  dustLit   = vec3(0.0);
     vec3  emit      = vec3(0.0);
     float viewOD    = 0.0;
+    float vapOD     = 0.0;                     // rock vapour and dust in front (grey)
+    bool  global    = uColl > 0.0 && uImpG.x > 0.0;
 
     for (int i = 0; i < VIEW_SAMPLES; i++)
     {
@@ -209,6 +218,33 @@ void main()
             dens *= sh.w;
         }
         viewOD += dens * stepLen / thickness;
+
+        // A large impact, over the whole planet: the thrown-out rock coming
+        // back in glows as a sheet of meteors high in the air, and the rock
+        // vapour and dust spread round it, glowing while hot, then a dark veil.
+        float dVap = 0.0;
+        if (global) {
+            vec3  rn  = (p - center) / uPlanetRadius;
+            float rl  = length(rn), alt = rl - 1.0;
+            float phi = acos(clamp(dot(rn / rl, uCollHit), -1.0, 1.0)), s = uImpG.x;
+            float tr  = exp(-vapOD);
+            if (uImpG.z > 0.0 && phi > uImpG.y) {
+                float B = uImpG.z * igRainDens(phi, uImpG.y) * igRainRate(phi, s) * igRainHot(phi, uImpK.x);
+                float w = 4.0 * uImpH.w, x = (alt - uImpH.z) / w;
+                float prof = exp(-x * x) / (1.7725 * w);
+                float L = B * prof * stepLen / uPlanetRadius;
+                if (L > 0.0) emit += igColour(2300.0) * igHot(min(B, 2.0e4), uCollT.w, uHotSqueeze) * (L / max(B, 1e-20)) * tr * exp(-viewOD * coeffs);
+            }
+            if (uImpH.x > 0.0) {
+                float la = igVapourAge(phi, s);
+                float Hv = 4.0 * uImpH.w;
+                float tau = uImpH.x * (1.0 + 2.0 * exp(-phi / 0.3)) * smoothstep(0.0, 0.4, la) * exp(-max(la - uImpH.y, 0.0) / max(uImpK.y, 1.0));
+                dVap = tau * exp(-max(alt, 0.0) / Hv) / Hv * stepLen / uPlanetRadius;
+                float T = igVapourHeat(la, uImpH.y);
+                if (T > 900.0 && dVap > 0.0)
+                    emit += igColour(T) * igHot(min(4.8e6 * exp(-25924.0 / T), 2.0e4), uCollT.w, uHotSqueeze) * dVap * tr * exp(-viewOD * coeffs);
+            }
+        }
 
         int nl = min(uLightCount, 8);
         if (nl == 0)
@@ -238,15 +274,18 @@ void main()
 
             inScatter += uLightColors[L]
                        * exp(-(viewOD + lightOD) * coeffs)
-                       * dens * (stepLen / thickness) * phase;
+                       * dens * (stepLen / thickness) * phase * exp(-vapOD);
+            // Dust lit by the sun: grey-brown, mostly forward.
+            if (dVap > 0.0) dustLit += uLightColors[L] * dVap * exp(-vapOD) * exp(-viewOD * coeffs) * (0.08 + 0.25 * pow(max(mu, 0.0), 4.0));
         }
+        vapOD += dVap;
         p += rd * stepLen;
     }
 
-    vec3 color = inScatter * coeffs * uIntensity + emit;
+    vec3 color = inScatter * coeffs * uIntensity + emit + dustLit * vec3(0.55, 0.48, 0.40);
 
     // Scalar view transmittance for compositing (blend: ONE, ONE_MINUS_SRC_ALPHA)
-    float alpha = 1.0 - exp(-viewOD * dot(coeffs, vec3(0.299, 0.587, 0.114)));
+    float alpha = 1.0 - exp(-viewOD * dot(coeffs, vec3(0.299, 0.587, 0.114)) - vapOD);
     // A planet coming apart: the fire is not behind its air but in it and past
     // it, and a sphere that dims what is behind it drew a dark ring round the fire.
     if (uColl > 0.0 && uCollP.y < 0.0) alpha = 0.0;

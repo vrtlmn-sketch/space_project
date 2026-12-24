@@ -2628,6 +2628,7 @@ void Renderer::DrawAtmosphere(PhysicsObject& obj) {
     sh.on = 1.0f; sh.other = a.other * ex; sh.otherR = a.otherR * ex; sh.hit = a.hit;
     sh.since = a.since; sh.rate = a.rate; sh.hard = a.hard;
     sh.band = a.band * ex; sh.plasma = a.plasma; sh.scale = a.scale; sh.front = a.front;
+    for (int k = 0; k < 4; ++k) { sh.impG[k] = a.impG[k]; sh.impH[k] = a.impH[k]; sh.impK[k] = a.impK[k]; }
     sh.hotGain = std::exp2(hotMatterStops); sh.hotSqueeze = 1.0f - hotMatterRange;
   }
   obj.atmosphereObject.renderAtmosphere(cameraTranslate, camMatrix, zoom, fbWidth, fbHeight,

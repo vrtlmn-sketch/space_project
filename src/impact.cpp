@@ -316,7 +316,8 @@ void throwOut(Impact& im, const dvec3& c, const dvec3& down) {
 }
 
 // The heat of the melt on the crater's floor and of the rock thrown round it.
-double meltHeat(double age, const Model& m) { return 2100.0 * std::pow(1.0 + age / 600.0, -0.25) + 3000.0 * std::exp(-age / (0.5 * m.tForm)); }
+// A thicker sheet cools slower: the time goes with the crater's size past 5 km.
+double meltHeat(double age, const Model& m) { return 2100.0 * std::pow(1.0 + age / (600.0 * std::max(1.0, m.Dtc / 5000.0)), -0.25) + 3000.0 * std::exp(-age / (0.5 * m.tForm)); }
 double blanketHeat(double age) { return 1400.0 * std::pow(1.0 + age / 300.0, -0.4); }
 
 // ---- Through the air ----------------------------------------------------
@@ -626,18 +627,75 @@ void scorch(float* D, bool air, double Eth, double hB, double top, double tGlow,
 // still over 0.3% of an atmosphere, hot air behind it out to half an
 // atmosphere. The shader takes a constant speed, so it is given the mean speed
 // that puts the front where it is now. c: world axes.
-void airFront(PhysicsObject& T, const dvec3& c, double Eair, double age, double Rm, double g, double rho0, double hotMin) {
+void airFront(PhysicsObject& T, const dvec3& c, double Eair, double age, double Rm, double g, double rho0, double hotMin, bool keep = false) {
   if (Eair <= 0.0 || age <= 0.0) return;
+  // One air state a planet: once a large impact holds it for its whole-planet
+  // effects (globalOf), a smaller blast must not move them to its own place and time.
+  if (!keep && T.impactAir.impK[2] > 0.0f) return;
   const Front fr = blastFront(Eair, age, rho0);
   const double ang = fr.R / Rm, hot = std::max(fr.Rhot / Rm, hotMin);
   const bool front = ang < kPi && fr.p > 0.003;
   const double Ts = std::sqrt(Rm / g);
-  if (!front && age > 40.0 * Ts) return;
+  if (!front && age > 40.0 * Ts && !keep) return;
   auto& a = T.impactAir;
   a.on = true; a.other = vec3(c * (20.0 * T.visualRadius)); a.otherR = 0.0f; a.hit = vec3(c);
   a.since = (float)(age / Ts); a.rate = (float)(std::min(ang, kPi) / (age / Ts)); a.hard = 0.6f;
   a.band = 0.0f; a.plasma = 0.0f; a.scale = (float)std::clamp(hot, 0.002, 1.0);
   a.front = front ? (float)(fr.p / (fr.p + 0.3)) : 0.0f;
+}
+
+// What a large impact does to the whole planet (impact_global.glsl), from its
+// size alone, so it grows smoothly into what a planet collision draws:
+// - the shock through the planet, by the collision's own rule (how hard x the
+//   impactor's radius over the planet's), at the collision's speed;
+// - a wave over the sea at the speed of deep water (4 km), as high as a tenth
+//   of the crater's depth at its rim, falling off with distance;
+// - the sea boiled off: a third of the blow into 4 km of water;
+// - a melt sheet: 0.3 of the blow melts rock (5.6 MJ/kg), a tenth of the
+//   crater deep, larger than the crater only for the largest;
+// - the fast part of what is thrown out (5% of the blow) comes back in all
+//   over the planet as meteors (Chicxulub: about 10 kW/m^2 for an hour);
+// - rock vapour and dust round the whole planet: the impactor's mass and as
+//   much of the target again by speed, 0.3 m^2/kg; it holds at 2300 K while it
+//   radiates the heat of condensing, then cools, and settles in two months;
+// - the air above the site's horizon is thrown off when there is more vapour
+//   than air over it (Vickery and Melosh).
+struct Global { float E[4]{}, F[4]{}, G[4]{}, H[4]{}, airG[4]{}, airH[4]{}, airK[4]{}; bool air{false}; };
+Global globalOf(const Model& m, const dvec3& dirBody, double age, double rho0) {
+  Global o;
+  if (m.E <= 0.0 || age <= 0.0) return o;
+  const double Ts = std::sqrt(m.Rm / m.g), s = age / Ts, vc = std::sqrt(m.g * m.Rm);
+  const double hard = std::clamp(m.v / (1.2 * vc), 0.15, 1.0), blow = hard * m.Ri / m.Rm;
+  o.E[0] = (float)s; o.E[1] = (float)blow; o.E[2] = (float)(2.1 * (0.5 + 0.5 * std::sqrt(std::min(1.0, blow))));
+  o.E[3] = (float)(std::sqrt(m.g * 4000.0) * Ts / m.Rm);
+  double u = std::atan2(dirBody.z, dirBody.x) / (2.0 * kPi); if (u < 0.0) u += 1.0;
+  o.F[0] = (float)u; o.F[1] = (float)(std::acos(std::clamp(dirBody.y, -1.0, 1.0)) / kPi);
+  const bool air = rho0 > 0.0;
+  if (air) {
+    const double rs = std::sqrt(0.3 * m.E / 2.6e6 / (1000.0 * 4000.0) / kPi);
+    if (rs > 0.5 * m.Df) {
+      o.F[2] = (float)(rs / m.Rm * std::min(1.0, age / (rs / 1000.0)));
+      o.F[3] = (float)(std::min(1.0, age / 120.0) * std::exp(-age / 2.6e5));
+    }
+    o.H[0] = (float)(std::min(0.1 * m.Dtc, 2000.0) * m.alpha);
+    o.H[1] = (float)(10800.0 / Ts);
+  }
+  const double melt = std::sqrt(0.3 * m.E / 5.6e6 / (2700.0 * 0.1 * m.Dtc) / kPi) / m.Rm;
+  o.G[0] = (float)(0.05 * m.E / (m.Rm * m.Rm));
+  o.G[1] = (float)m.alpha;
+  o.G[2] = (float)std::min(melt * std::min(1.0, std::sqrt(age / m.tForm)), 1.2);
+  o.G[3] = (float)vc;
+  if (!air || m.E < 1e21) return o;
+  o.air = true;
+  const double Mv = m.mI * std::clamp(std::pow(m.v / 12e3, 2.0), 0.3, 4.0), sig = Mv / (4.0 * kPi * m.Rm * m.Rm), tau = 0.3 * sig;
+  const double H = scaleHeight(m.g), mTan = 2.0 * kPi * m.Rm * H * H * rho0;
+  o.airG[0] = (float)s; o.airG[1] = (float)m.alpha; o.airG[2] = (float)(0.05 * m.E / (2.0 * 1361.0 * m.Rm * m.Rm * Ts));
+  o.airG[3] = (float)std::min(std::sqrt(2.0 * H / m.Rm) * std::pow(Mv / mTan, 0.25), 1.0);
+  o.airH[0] = (float)std::min(tau, 2.5);        // past that it only hides the burning ground under it
+  o.airH[1] = (float)(sig * 1.7e7 / (5.67e-8 * std::pow(2300.0, 4.0) * std::max(1.0 - std::exp(-tau), 1e-3)) / Ts);
+  o.airH[2] = (float)(10.0 * H / m.Rm); o.airH[3] = (float)(H / m.Rm);
+  o.airK[0] = (float)vc; o.airK[1] = (float)(5.2e6 / Ts); o.airK[2] = (float)m.E;
+  return o;
 }
 
 dvec3 toWorld(const double R[9], const dvec3& b) { return dvec3{R[0]*b.x + R[1]*b.y + R[2]*b.z, R[3]*b.x + R[4]*b.y + R[5]*b.z, R[6]*b.x + R[7]*b.y + R[8]*b.z}; }
@@ -809,6 +867,11 @@ void Dress(std::vector<PhysicsObject>& objs, double clockYears, float hotGain) {
       // blow goes out as light from an impact).
       const double top = im.mush.on ? im.mush.H : m.Dtc;
       scorch(&ro.craterD[n * 4], T.atmosphereEnabled, 3e-3 * m.E, 0.0, top, im.mush.on ? im.mush.tGlow : 1.0, age, m.Rm);
+      const Global gl = globalOf(m, im.dirBody, age, T.atmosphereEnabled ? airRho0(T) : 0.0);
+      for (int k = 0; k < 4; ++k) {
+        ro.craterE[n * 4 + k] = gl.E[k]; ro.craterF[n * 4 + k] = gl.F[k];
+        ro.craterG[n * 4 + k] = gl.G[k]; ro.craterH[n * 4 + k] = gl.H[k];
+      }
     }
     double R[9]; EulerDegToMat3d(ro.rotationDeg, R);
     const dvec3 c{R[0]*im.dirBody.x + R[1]*im.dirBody.y + R[2]*im.dirBody.z,
@@ -819,7 +882,14 @@ void Dress(std::vector<PhysicsObject>& objs, double clockYears, float hotGain) {
     // The blast in the air, hot near the crater only; the air over it thrown off.
     // It runs on the same front as the push on the clouds, as far as the
     // energy carries it; hot out to where it was half an atmosphere.
-    if (T.atmosphereEnabled) airFront(T, c, 0.1 * m.E, age, m.Rm, m.g, airRho0(T), std::max(3.0 * m.alpha, 0.0));
+    if (T.atmosphereEnabled) {
+      const Global gl = globalOf(m, im.dirBody, age, airRho0(T));
+      auto& a = T.impactAir;
+      const bool strongest = gl.air && (double)a.impK[2] < m.E;
+      airFront(T, c, 0.1 * m.E, age, m.Rm, m.g, airRho0(T), std::max(3.0 * m.alpha, 0.0), strongest);
+      if (strongest)
+        for (int k = 0; k < 4; ++k) { a.impG[k] = gl.airG[k]; a.impH[k] = gl.airH[k]; a.impK[k] = gl.airK[k]; }
+    }
     // The fireball: the vapour's heat over a hemisphere that grows as it rises.
     const double Tv = 300.0 + (7000.0 * std::clamp(m.v / 15e3, 0.4, 1.0) - 300.0) / (1.0 + age / (0.3 * m.tForm));
     const double rf = 0.5 * m.Dtc * std::min(0.6 + age / m.tForm, 4.0);
@@ -867,7 +937,10 @@ void Dress(std::vector<PhysicsObject>& objs, double clockYears, float hotGain) {
         A[0] = (float)b.x; A[1] = (float)b.y; A[2] = (float)b.z; A[3] = 0.0f;     // no bowl
         B[0] = B[1] = B[2] = B[3] = 0.0f;
         C[0] = 0.0f; C[1] = (float)std::fmod(std::abs(e.e0.x * 913.7 + e.e0.y * 271.3), 97.0); C[2] = hotGain; C[3] = gHotSqueeze;
-        for (int k = 0; k < 4; ++k) ro.craterD[n * 4 + k] = D[k];
+        for (int k = 0; k < 4; ++k) {
+          ro.craterD[n * 4 + k] = D[k];
+          ro.craterE[n * 4 + k] = ro.craterF[n * 4 + k] = ro.craterG[n * 4 + k] = ro.craterH[n * 4 + k] = 0.0f;
+        }
       }
     }
     // A burst moves the clouds under it with what it left in the air, half of
