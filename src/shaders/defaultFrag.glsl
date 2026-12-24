@@ -54,6 +54,7 @@ const float PI = 3.14159265359;
 #include "clouds_common.glsl"
 #include "rings_common.glsl"
 #include "impact_crater.glsl"
+#include "cloud_blast.glsl"
 
 // ── Ring shadows ──
 // Keep MAX_RINGS in step with kMaxPlanetRings (physicsObject.h). uRingCount is
@@ -262,7 +263,10 @@ void main() {
       float clatV = vTexCoord.y * PI;
       vec3  nObj = vec3(sin(clatV) * cos(clon), cos(clatV), sin(clatV) * sin(clon));
 
-      float cd = cloudField(nObj, uCloudP0, uCloudP1);
+      // A blast moves the deck (cloud_blast.glsl): read from where its cloud came from.
+      float bDens = 1.0, bAdd = 0.0;
+      if (uBlastN > 0) nObj = blastWarp(nObj, bDens, bAdd);
+      float cd = clamp(cloudField(nObj, uCloudP0, uCloudP1) * bDens + bAdd, 0.0, 1.0);
       if (cd > 0.002) {
         // Cloud colour: white ↔ planet-colour-derived band palette.
         vec3 cloudBase = mix(uPlanetColor * cloudBandTone(nObj, uCloudP0),

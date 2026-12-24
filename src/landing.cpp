@@ -3521,6 +3521,14 @@ void LandingSite::Render(const LandFrame& f) {
         }
       }
       c.m3("uToMap", toMap); c.m3("uToDeck", toDeck);
+      // Blasts, with ground zero put in the frame under the eye (the one the deck is looked up by).
+      c.i("uBlastN", f.blastN);
+      for (int b = 0; b < f.blastN; ++b) {
+        const double g[3] = { f.blastA[b * 4], f.blastA[b * 4 + 1], f.blastA[b * 4 + 2] };
+        const std::string ia = "uBlastA[" + std::to_string(b) + "]", ib = "uBlastB[" + std::to_string(b) + "]";
+        c.f4(ia.c_str(), (float)dot(fr[0], g), (float)dot(fr[1], g), (float)dot(fr[2], g), f.blastA[b * 4 + 3]);
+        c.f4(ib.c_str(), f.blastB[b * 4], f.blastB[b * 4 + 1], f.blastB[b * 4 + 2], f.blastB[b * 4 + 3]);
+      }
       c.f4("uWeatherMap", 0.0f, 0.0f, (float)(0.5 / m.weatherHalf), 2.0f);
       // Cloud toward the sun, stored by place and height: filled whole when the
       // map is drawn again, a few heights a frame when only the sun has moved

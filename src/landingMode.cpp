@@ -2355,6 +2355,8 @@ void Renderer::DrawLanding(std::vector<PhysicsObject>& physicsObjects) {
     f.cloudTint  = skyOnly ? (ro.hasMeanColor() ? ro.meanColor : o.data.color) : gSite.Inputs().planetColor;
     f.cloudGlobe = true;
     f.cloudScale = o.cloudScale; f.cloudBanded = o.cloudBanded; f.cloudTurb = o.cloudTurbulence;
+    f.blastN = std::min(ro.blastN, 4);
+    for (int i = 0; i < 16; ++i) { f.blastA[i] = ro.blastA[i]; f.blastB[i] = ro.blastB[i]; }
   }
   // Waves, plants and wind run on the world's own time: still while it is
   // paused, backwards when it plays backwards, and faster with the pace of time

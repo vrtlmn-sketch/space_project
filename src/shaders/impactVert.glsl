@@ -20,6 +20,7 @@ uniform float uAtm;        // how high the air reaches, in planet radii (0 = non
 uniform float uHotGain;
 uniform float uHotSqueeze;   // Hot Matter Range (collision_light.glsl)
 uniform vec3  uAlbedo;
+uniform vec3  uSite;       // where it struck (unit, the frame the orbits are in)
 uniform int   uLightCount;
 uniform vec3  uLightPositions[8];
 uniform vec3  uLightColors[8];
@@ -27,8 +28,12 @@ uniform vec3  uLightColors[8];
 out vec3  vLit;
 out vec3  vEmit;
 out float vA;
+out vec3  vSun;    // toward the strongest light, in view axes (z toward the camera)
+out float vSeed;
+out vec3  vRel;    // the planet's middle from the puff's, in view axes, in puff radii
+out float vRr;     // the planet's radius in puff radii
 
-void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vLit = vEmit = vec3(0.0); vA = 0.0; }
+void none() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vLit = vEmit = vSun = vRel = vec3(0.0); vA = vSeed = vRr = 0.0; }
 
 float hs(float L) { return L > 1.0 ? pow(L, 1.0 - uHotSqueeze) : L; }
 vec3 glowOf(float T) {
@@ -50,7 +55,6 @@ void main() {
   vec3 W = uCentre + r * uRad;
   vec3 V = uViewRot * W;
   if (V.z > -1e-14) { none(); return; }
-  gl_Position = uProj * vec4(V, 1.0);
 
   bool vap = aL.w > 0.5;
   // Vapour spreads and thins as it rises; rock spreads a little as the curtain opens.
@@ -65,6 +69,13 @@ void main() {
   // spread thinner over the size it has, not a solid disc of the largest size.
   if (px > 400.0) { a *= (400.0 / px) * (400.0 / px); px = 400.0; }
   gl_PointSize = 2.0 * px;
+  // A sprite is flat: tested against the ground at one depth it is cut along a
+  // straight line. Tested at its front instead, and the part of the round puff
+  // that is under the ground faded off in the fragment shader.
+  float sw = s * uRad, Vl = length(V);
+  gl_Position = uProj * vec4(V * (1.0 - min(sw / Vl, 0.9)), 1.0);
+  vRel = (uViewRot * uCentre - V) / sw;
+  vRr  = uRad / sw;
 
   // Its heat: it cools as it flies, and coming back down through the air at
   // kilometres a second it is heated again.
@@ -75,17 +86,27 @@ void main() {
   }
   vEmit = glowOf(T);
 
-  // Sunlight, unless the planet is in the way.
-  vec3 lit = vec3(0.0);
+  // Sunlight, unless the planet is in the way. The cloud is a body of its own:
+  // what lies on its far side from the light is in its shadow, by how far
+  // through it the light has to come (its spread about where it struck).
+  vec3 lit = vec3(0.0), sunW = vec3(0.0);
+  float best = -1.0;
+  vec3 q = r - uSite;
+  float ql = length(q) + s;
   for (int i = 0; i < min(uLightCount, 8); ++i) {
     vec3 L = uLightPositions[i] - W;
     float d2 = max(dot(L, L), pow(4.0 * s * uRad, 2.0));
     vec3 Ld = L * inversesqrt(max(dot(L, L), 1e-30));
+    float k = dot(uLightColors[i], vec3(0.2126, 0.7152, 0.0722)) / d2;
+    if (k > best) { best = k; sunW = Ld; }
     vec3 oc = W - uCentre;
     float b = dot(oc, Ld), c = dot(oc, oc) - uRad * uRad;
     if (c > 0.0 && b < 0.0 && b * b > c) continue;
-    lit += uLightColors[i] / d2;
+    float through = smoothstep(-0.85, 0.55, dot(q, Ld) / ql);
+    lit += uLightColors[i] / d2 * mix(0.08, 1.0, through);
   }
   vLit = uAlbedo * lit * 0.6;
+  vSun = uViewRot * sunW;
+  vSeed = fract(aK.z * 7.31 + aL.y * 0.0137);
   vA = a;
 }

@@ -2333,6 +2333,17 @@ void RenderedObject::renderMesh(const double cameraTranslate[3], const float vie
   }
 
   {
+    // Blasts on the cloud deck, in the body's own axes (the deck is read in them).
+    GLint bn = ulocCached(program, "uBlastN");
+    if (bn >= 0) {
+      const int n = std::min(blastN, 4);
+      glUniform1i(bn, n);
+      GLint l;
+      if (n > 0 && (l = ulocCached(program, "uBlastA")) >= 0) glUniform4fv(l, n, blastA);
+      if (n > 0 && (l = ulocCached(program, "uBlastB")) >= 0) glUniform4fv(l, n, blastB);
+    }
+  }
+  {
     // Craters. The count goes up on every draw, as the ring count does.
     GLint cn = ulocCached(program, "uCraterN");
     if (cn >= 0) {

@@ -149,6 +149,7 @@ float cn(vec3 x) {
              mix(mix(ch(i + vec3(0,0,1)), ch(i + vec3(1,0,1)), f.x), mix(ch(i + vec3(0,1,1)), ch(i + vec3(1,1,1)), f.x), f.y), f.z);
 }
 #include "clouds_common.glsl"
+#include "cloud_blast.glsl"
 float cfbm(vec3 p, int oct) {
   float a = 0.5, s = 0.0;
   for (int i = 0; i < oct; ++i) { s += a * cn(p); p = p * 2.03 + vec3(17.1, 3.3, 9.7); a *= 0.5; }
@@ -242,13 +243,19 @@ vec2  gMapUV = vec2(0.5);  // what the last point asked about left behind: its p
 float gRise = 0.0, gGrow = 0.0, gMapZ = 0.0;   // how the air rises there, how much billows count, the map's edge fade,
 vec3  gQ = vec3(0.0);                          // and its place in the stored noise
 vec3 globeWeather(vec3 dF) {
+  // A blast moves the deck (cloud_blast.glsl): read from where its cloud came
+  // from. Its ground zero is given in this frame, the one under the eye.
+  float bDens = 1.0, bAdd = 0.0;
+  if (uBlastN > 0) dF = blastWarp(dF, bDens, bAdd);
   vec3 vm = uToMap * dF;
   if (vm.y < 0.05) return vec3(0.0);
   vec2 uv = uRadiusM * vm.xz / vm.y * uWeatherMap.z;
   float e = max(abs(uv.x), abs(uv.y));
   if (e >= 0.49) return vec3(0.0);
   gMapUV = uv + 0.5;
-  return vec3(texture(uWeather, uv + 0.5).rg, 1.0 - smoothstep(0.42, 0.49, e));
+  vec2 w = texture(uWeather, uv + 0.5).rg;
+  w.x = clamp(w.x * bDens + bAdd, 0.0, 1.0);
+  return vec3(w, 1.0 - smoothstep(0.42, 0.49, e));
 }
 // Clouds linked to the globe. One number says what stands over a place: how
 // strongly the air is rising there. It is the globe's cloud less the cells

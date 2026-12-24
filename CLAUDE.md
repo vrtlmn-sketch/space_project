@@ -5497,3 +5497,25 @@ the 0.6 s of a fade.
 - Checked once, flying out across the line (`UNIVERSE_TEST=200
   UNIVERSE_CAM_DIST=6e9 CAM_FLY=0,0,-1.5e8 CAM_FLY_VIEW=1`): the mix ran 0 to 1
   over 9 frames there with no jump, and the stills show no step.
+
+### A blast moves the clouds; the thrown-out cloud is shaded as a body (2026-12-22)
+
+- `cloud_blast.glsl` (`uBlastN/A/B`, up to 4 a planet, filled in `collision::Dress` by
+  `addBlast`): the globe's deck and the ground view's weather lookup are READ from
+  where their cloud was before the air moved it, so nothing is made: pushed out
+  behind the front, piled at it, thinner behind it, a condensation ring where the
+  overpressure is 0.02 to 1 atm, and a hole over ground zero (the fireball three
+  times over) that fills back in an hour. Front: Sedov-Taylor until it slows to
+  sound, then 340 m/s. Ground hits put a tenth of the blow into the air, bursts
+  half of what they left there. Ground zero is in the body's axes; the ground view
+  turns it into the frame under the eye (landing.cpp, beside `uToMap`).
+- Rock and vapour puffs (impactVert/Frag) are lit as round heaps toward the
+  strongest light, with a billowed edge, and what lies on the cloud's far side
+  from the light (about where it struck, `uSite`) is in its shadow (to 8%).
+  They used to be lit evenly, which made the plume a flat disc.
+- **A sprite near the ground is cut along a STRAIGHT line** by the depth test (it
+  is flat, at one depth), which read as an image standing in the ground. Each
+  puff is depth-tested at its front (`gl_Position` pulled toward the camera by its
+  radius) and the part of the round puff under the planet's surface fades out
+  (`vRel`, `vRr`). The meteor trail's sprites still have the straight cut.
+- Not built yet: the mushroom (cap and stem), the trail splitting into vortices.

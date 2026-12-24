@@ -519,6 +519,10 @@ public:
   // ejecta heat (K); C: complex, seed, unused, unused.
   int   craterN{0};
   float craterA[16]{}, craterB[16]{}, craterC[16]{};
+  // Blasts moving its cloud deck (cloud_blast.glsl), in its own axes: ground
+  // zero and the front's angle; push, pulse length, hole, condensation ring.
+  int   blastN{0};
+  float blastA[16]{}, blastB[16]{};
 
   // Atmosphere params forwarded to the RT object structs (radius 0 = none)
   float rtAtmoRadius{0.0f};

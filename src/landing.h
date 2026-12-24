@@ -111,6 +111,8 @@ struct LandFrame {
   // from space is where the sky is clouded here.
   bool  cloudGlobe{false};
   float cloudScale{6.0f}, cloudBanded{0.0f}, cloudTurb{0.5f};
+  int   blastN{0};                        // blasts moving the deck (cloud_blast.glsl), in the planet's own axes
+  float blastA[16]{}, blastB[16]{};
   float timeS{0.0f};          // seconds, for waves and swaying plants
   float cloudTimeS{0.0f};     // seconds of wind: runs faster while time is played fast
   vec3  glintDir[3];          // other worlds bright enough to lay a path on water (local), and their light here

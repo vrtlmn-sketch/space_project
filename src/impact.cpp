@@ -78,6 +78,7 @@ struct Impact {
   double clock0{0};                 // the simulation clock at contact, years
   Model m;
   dvec3 dirBody{};                  // the crater's middle in the target's own axes
+  dvec3 site{};                     // and in world axes at contact (the frame the thrown-out orbits are in)
   float seed{0};
   double tEnd{0};                   // seconds after contact when the last piece is down
   std::vector<Ej> ej;
@@ -358,6 +359,7 @@ void strike(std::vector<PhysicsObject>& objs, int i, int j, const Model& m, cons
   im.clock0 = clock0;
   im.seed = (float)std::fmod(std::abs(c.x * 913.7 + c.y * 271.3 + c.z * 577.1), 97.0);
   im.dirBody = dirBody;
+  im.site = c;
   throwOut(im, c, down);
   std::cerr << "[impact] " << objs[(size_t)j].name << " into " << objs[(size_t)i].name << ": " << m.v / 1000.0 << " km/s at "
             << std::asin(m.sinT) * 180.0 / kPi << " deg, crater " << m.Df / 1000.0 << " km (transient " << m.Dtc / 1000.0
@@ -369,6 +371,37 @@ void strike(std::vector<PhysicsObject>& objs, int i, int j, const Model& m, cons
 void absorb(PhysicsObject& T, PhysicsObject& I, int i) {
   T.data.velocity += (I.data.velocity - T.data.velocity) * (I.data.mass / (T.data.mass + I.data.mass));
   I.absorbedInto = i; I.absorbedStep = I.shownSteps;
+}
+
+// A blast in the air and what it does to the cloud deck (cloud_blast.glsl).
+// Eair J goes into the air at ground zero gz (the body's own axes); age s.
+// The front: a strong shock (Sedov-Taylor, over a hemisphere) until it slows
+// to the speed of sound, then sound. Its overpressure by scaled distance
+// (1 psi, 0.07 atm, at 1.1 km for a kiloton and 11 km for a megaton), which
+// sets how far the air is moved and where the condensation ring shows. The hole:
+// the fireball's own size (70 m x kt^0.4) three times over, the cloud burned
+// off by its heat and lifted by the air rising after it, filling back in an hour.
+void addBlast(RenderedObject& ro, const dvec3& gz, double Eair, double age, double Rm, double rho0, double holeMin) {
+  if (ro.blastN >= 4 || Eair <= 0.0 || age < 0.0) return;
+  const double Y = Eair / 4.184e12, cY = std::cbrt(Y), rho = std::max(rho0, 1e-3), cs = 340.0;
+  const double k = 1.03 * std::pow(2.0 * Eair / rho, 0.2);
+  const double tS = std::pow(0.4 * k / cs, 1.0 / 0.6), RS = k * std::pow(tS, 0.4);
+  const double R = age < tS ? k * std::pow(std::max(age, 1e-6), 0.4) : RS + cs * (age - tS);
+  const double Z = std::max(R / cY, 1.0);
+  const double p = 0.07 * std::pow(1100.0 / Z, 1.3) + 3.0 * std::pow(150.0 / Z, 3.0);   // overpressure / ambient
+  const double W = 0.2 * R + 300.0;
+  const double D = 0.8 * W * p / (1.0 + p);
+  const double ring = 0.8 * std::clamp((p - 0.02) / 0.06, 0.0, 1.0) * (1.0 - std::clamp((p - 1.0) / 3.0, 0.0, 1.0));
+  const double Rf = 70.0 * std::pow(Y, 0.4);
+  double hole = std::max(3.0 * Rf, holeMin) * std::min(age / std::max(0.05 * std::pow(Y, 0.4), 0.1), 1.0);
+  hole *= std::exp(-std::max(age - 600.0, 0.0) / 1800.0);
+  const bool front = R < kPi * Rm && p > 0.003;
+  if (!front && hole < 50.0) return;
+  const int n = ro.blastN++;
+  float* A = &ro.blastA[n * 4]; float* B = &ro.blastB[n * 4];
+  A[0] = (float)gz.x; A[1] = (float)gz.y; A[2] = (float)gz.z;
+  A[3] = front ? (float)(R / Rm) : 0.0f;
+  B[0] = front ? (float)(D / Rm) : 0.0f; B[1] = (float)(W / Rm); B[2] = (float)(hole / Rm); B[3] = front ? (float)ring : 0.0f;
 }
 
 dvec3 toWorld(const double R[9], const dvec3& b) { return dvec3{R[0]*b.x + R[1]*b.y + R[2]*b.z, R[3]*b.x + R[4]*b.y + R[5]*b.z, R[6]*b.x + R[7]*b.y + R[8]*b.z}; }
@@ -496,6 +529,7 @@ void ForgetImpacts(std::vector<PhysicsObject>& objs) {
 void Dress(std::vector<PhysicsObject>& objs, double clockYears, float hotGain) {
   for (auto& o : objs) {
     o.renderedObject.craterN = 0;
+    o.renderedObject.blastN = 0;
     o.impactAir = PhysicsObject::ImpactAirState{};
     o.impactLightCol = vec3{0, 0, 0};
   }
@@ -535,6 +569,8 @@ void Dress(std::vector<PhysicsObject>& objs, double clockYears, float hotGain) {
     const dvec3 c{R[0]*im.dirBody.x + R[1]*im.dirBody.y + R[2]*im.dirBody.z,
                   R[3]*im.dirBody.x + R[4]*im.dirBody.y + R[5]*im.dirBody.z,
                   R[6]*im.dirBody.x + R[7]*im.dirBody.y + R[8]*im.dirBody.z};
+    // The blast moves the clouds: a tenth of the blow goes into the air.
+    if (T.atmosphereEnabled) addBlast(ro, im.dirBody, 0.1 * m.E, age, m.Rm, airRho0(T), 1.0 * m.Dtc);
     // The blast in the air, hot near the crater only; the air over it thrown off.
     const double Ts = std::sqrt(m.Rm * m.Rm * m.Rm / (m.g * m.Rm * m.Rm));    // the planet's own time unit, seconds
     if (T.atmosphereEnabled && age < 40.0 * Ts) {
@@ -577,6 +613,10 @@ void Dress(std::vector<PhysicsObject>& objs, double clockYears, float hotGain) {
       }
     }
     const double since = age - f.tPeak;
+    // A burst moves the clouds under it with what it left in the air, half of
+    // which went out as light.
+    if (e.burst && T.atmosphereEnabled && since >= 0.0)
+      addBlast(T.renderedObject, normalize(entryPlace(e, sampleAt(f.t, f.phi, f.tPeak), 0.0)), 0.5 * f.E, since, e.Rm, e.rho0, 0.0);
     if (e.burst && T.atmosphereEnabled && since >= 0.0 && since < 1200.0) {
       const double Ts = std::sqrt(e.Rm / e.g);
       const dvec3 c = normalize(toWorld(R, entryPlace(e, sampleAt(f.t, f.phi, f.tPeak), 0.0)));
@@ -655,6 +695,7 @@ void Renderer::DrawImpacts(std::vector<PhysicsObject>& objs) {
                               (float)((ro.coordinates.y - gCamAnchor[1]) + cameraTranslate[1] + ro.localOffset.y),
                               (float)((ro.coordinates.z - gCamAnchor[2]) + cameraTranslate[2] + ro.localOffset.z));
     glUniform1f(U("uRad"), (float)rad);
+    glUniform3f(U("uSite"), (float)im.site.x, (float)im.site.y, (float)im.site.z);
     glUniform1f(U("uAge"), (float)age);
     glUniform1f(U("uTForm"), (float)im.m.tForm);
     glUniform1f(U("uMu"), (float)(im.m.g / im.m.Rm));
